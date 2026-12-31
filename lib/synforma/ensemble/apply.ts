@@ -53,15 +53,14 @@ export function hintsToDrop(
   after: { plan: Workflow; placed: Placements },
   positions: Positions,
 ): Map<string, string> {
-  const drop = new Map<string, string>();
-  for (const [id, { position }] of hints) if (after.placed.get(id)?.position !== position) drop.set(id, NOT_PLACED);
-  if (drop.size || !hints.size) return drop;
+  // The whole before the single hint: while another form wins, a hint may be out of place through no fault of its own.
   const note = objection(requirements, hints, before, after, positions);
-  if (note === undefined) return drop;
-  // What a person ruled is given up last: only if the plan is still not acceptable without the members' hints.
-  const members = [...hints].filter(([, h]) => h.by === "members");
-  for (const [id] of members.length ? members : hints) drop.set(id, note);
-  return drop;
+  if (note !== undefined) {
+    // What a person ruled is given up last: only if the plan is still not acceptable without the members' hints.
+    const members = [...hints].filter(([, h]) => h.by === "members");
+    return new Map((members.length ? members : [...hints]).map(([id]) => [id, note]));
+  }
+  return new Map([...hints].filter(([id, h]) => after.placed.get(id)?.position !== h.position).map(([id]) => [id, NOT_PLACED]));
 }
 
 /** An item whose hint was taken back: its answer is not in force. */
