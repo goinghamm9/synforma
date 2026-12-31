@@ -30,7 +30,7 @@ import type {
   Workflow,
   WorkflowStep,
 } from "../types";
-import { holds, namesField, offeredOptions, personEntries, personEntryFor, PersonValues, repeatsAnswer, routineContext, usableAnswer, wordsOf } from "./judgment";
+import { holds, JUDGMENT_STOP, LEFT, namesField, offeredOptions, personEntries, personEntryFor, PersonValues, repeatsAnswer, requirementNumber, routineContext, statementText, submittedText, usableAnswer, wordsOf } from "./judgment";
 import { fieldValue, keptFormOpen, makeLedgerEntry, saysDone, undoScope } from "./ledger";
 import { classifyAction, evidenceFor, policyFor, sameControlName, stepTrust } from "./trust";
 
@@ -195,7 +195,6 @@ interface MetField {
   over?: boolean;
 }
 
-const LEFT = "left for you";
 const UNFOUND = "not found on the form";
 const NOT_REACHED = "not yet reached";
 const UNDECIDED = "not decided yet";
@@ -808,15 +807,13 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
 
   /** Judgment requirements that no action of the plan and no field seen so far answers. */
   const unansweredRequirements = (): Requirement[] => (simulated ? [] : requirements.filter((r) => r.judgment && r.kind !== "outcome" && !plannedJudgment.some((p) => p.requirements.includes(r)) && !met.some((m) => m.requirements.includes(r))));
-  const requirementName = (r: Requirement) => `Requirement ${r.id.replace("r", "")} ("${r.text}")`;
+  const requirementName = (r: Requirement) => `Requirement ${requirementNumber(r.id)} ("${r.text}")`;
 
   /** Ends the run where only a person can go on, and says what the run did until then. */
   const stopForJudgment = (open: LeftJudgment[], step: WorkflowStep, control?: string): RunnerResult => {
     const names = Array.from(new Set(open.map((l) => l.why))).map((why) => open.filter((l) => l.why === why).map((l) => l.name).join(", ") + (why === LEFT ? "" : ` (${why})`));
-    const done = consequential();
-    const said = done.length ? done.map((c) => (c.keptFormOpen ? `"${c.name}" was clicked and the application kept the form open.` : `"${c.name}" was already performed in this run.`)).join(" ") : "Nothing was submitted.";
-    const error = `Left for you: ${names.join("; ")}. Synforma does not choose ${open.length === 1 ? "this" : "these"}. ${said}`;
-    hooks.onEvent("run_abandoned", { reason: "judgment left to a person", fields: open, ...(control ? { control } : {}) }, step.id, error);
+    const error = `Left for you: ${names.join("; ")}. Synforma does not choose ${open.length === 1 ? "this" : "these"}. ${submittedText(consequential())}`;
+    hooks.onEvent("run_abandoned", { reason: JUDGMENT_STOP, fields: open, ...(control ? { control } : {}) }, step.id, error);
     hooks.onStep?.(step, "failed");
     return { outcome: "abandoned", requirementsMet: [], ...ending(), failedStepId: step.id, error, leftForYou: open };
   };
@@ -952,7 +949,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       return abandon(`"${name}" is not routine: ${why}`);
     }
     const request = approvalText(live, action, ctx);
-    const summary = [request.summary, ...unanswered.map((r) => `${requirementName(r)} needs your judgment and Synforma found no field for it. Approving means you have judged it.`)].join(" ");
+    const summary = [request.summary, ...unanswered.map((r) => statementText(r.id, r.text))].join(" ");
     const fields = approvalFields();
     const decidedByPerson = fields.filter((f) => f.source === "person").map((f) => f.label);
     const others = fields.filter((f) => f.source !== "person");

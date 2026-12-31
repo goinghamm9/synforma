@@ -40,7 +40,7 @@ export function LedgerTable({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-[12px] text-slate">
           <span className="mono-data">{entries.length}</span> action{entries.length === 1 ? "" : "s"} · <span className="mono-data">{reversible.length}</span> can be restored ·{" "}
-          <span className="mono-data">{entries.filter((e) => e.rolledBackAt).length}</span> undone · <span className="mono-data">{entries.filter((e) => e.regrounded).length}</span> re-grounded
+          <span className="mono-data">{entries.filter((e) => e.rolledBackAt).length}</span> undone · <span className="mono-data">{entries.filter((e) => e.regrounded).length}</span> re-grounded · <span className="mono-data">{entries.filter((e) => e.decidedBy === "person").length}</span> decided by a person
         </div>
         {onUndo && reversible.length ? (
           <Button size="sm" variant="outline" disabled={undoing} onClick={onUndo} data-testid="ledger-undo">
@@ -65,12 +65,13 @@ export function LedgerTable({
           </thead>
           <tbody>
             {rows.map((e) => (
-              <tr key={e.id} className={cn("border-b border-line last:border-0", e.rolledBackAt && "text-mist line-through")} data-testid="ledger-row" data-rolled-back={e.rolledBackAt ? "true" : "false"}>
+              <tr key={e.id} className={cn("border-b border-line last:border-0", e.rolledBackAt && "text-mist line-through")} data-testid="ledger-row" data-decided-by={e.decidedBy} data-rolled-back={e.rolledBackAt ? "true" : "false"}>
                 <td className="mono-data px-2 py-1.5 align-top text-slate">{formatTime(e.t)}</td>
                 <td className="px-2 py-1.5 align-top text-graphite">{stepTitle ? stepTitle(e.stepId) : e.stepId}</td>
                 <td className="px-2 py-1.5 align-top text-ink">
                   {e.action.label}
                   {e.action.liveName ? <span className="text-slate"> · on “{e.action.liveName}”</span> : null}
+                  {e.decidedBy === "person" ? <span className="ml-1 whitespace-nowrap rounded-full border border-line-strong px-1.5 text-[10px] text-ink">decided by a person</span> : null}
                   {e.regrounded ? <span className="ml-1 text-[10px] text-amber">re-grounded</span> : null}
                 </td>
                 <td className="mono-data hidden px-2 py-1.5 align-top text-slate md:table-cell">{CLASS_SHORT[e.actionClass]}</td>

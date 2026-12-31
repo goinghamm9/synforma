@@ -9,6 +9,7 @@ import type { LedgerEntry, Program, Run } from "@/lib/synforma/types";
 import type { RunnerResult } from "@/lib/synforma/engine/runner";
 import type { ChangeRecord, LogLine, TrustStop, UiVariant } from "../types";
 import type { RecordingApi } from "../session/use-recording";
+import { JudgmentStop } from "../judgment-stop";
 import { ChangeList, ErrorNote, LogView, Note, OutcomeBadge, PanelHeader, Stat, TrustStopCard } from "../bits";
 
 export type { TrustStop };
@@ -29,6 +30,8 @@ export interface ActState {
   changes: ChangeRecord[];
   /** Set when the run ended abandoned with reason "conflicting sources". */
   trustStop: TrustStop | null;
+  /** Set when the run ended where only a person can go on; the fields are in `result.leftForYou`. */
+  judgmentStop: boolean;
 }
 
 interface Props {
@@ -167,7 +170,7 @@ export function ActPanel({ state, program, uiVariant, uiBusy, plannerName, requi
         title="Let Synforma perform the workflow"
         description={
           <>
-            The agent executes the workflow inferred by the {plannerName} through the interaction layer. Commits are approval-gated; every action is audited. If the vendor changes the interface, controls are
+            The agent executes the workflow inferred by the {plannerName} through the interaction layer. Fields that need judgment are put to you, and commits are approval-gated; every action is audited. If the vendor changes the interface, controls are
             re-resolved by meaning rather than by selector.
           </>
         }
@@ -286,6 +289,7 @@ export function ActPanel({ state, program, uiVariant, uiBusy, plannerName, requi
             {result.decisions?.asked ? <Stat label="Decisions" value={`${result.decisions.accepted}/${result.decisions.asked}`} tone={result.decisions.accepted ? "verdant" : "ink"} hint="acted on / asked of Jev" /> : null}
           </div>
           {trustStop ? <TrustStopCard trustStop={trustStop} step={stoppedStep} onReviewEvidence={onReviewEvidence} /> : null}
+          {state.judgmentStop ? <JudgmentStop result={result} /> : result.error ? <p className="text-xs text-signal">{result.error}</p> : null}
           <ul className="space-y-1" data-testid="result-checklist">
             {fieldReqs.map((r) => {
               const met = metSet.has(r.id);
@@ -308,7 +312,6 @@ export function ActPanel({ state, program, uiVariant, uiBusy, plannerName, requi
               <p className="text-[11px] text-slate">Nothing was re-configured. Each change was re-resolved by meaning and re-verified by execution; this is the seed of configuration-drift detection.</p>
             </div>
           ) : null}
-          {result.error ? <p className="text-xs text-signal">{result.error}</p> : null}
           {result.outcomeUrl ? (
             <Button variant="outline" size="sm" onClick={() => onOpenOutcome(result.outcomeUrl!)} data-testid="open-outcome">
               <ExternalLink aria-hidden="true" />
