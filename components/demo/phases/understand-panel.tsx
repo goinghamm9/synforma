@@ -3,6 +3,7 @@ import * as React from "react";
 import { ArrowRight, CheckCircle2, ChevronDown, ChevronRight, Eye, HelpCircle, Lock, Pencil, Scale, User } from "lucide-react";
 import { Badge, Button, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui";
 import { AutonomyContractTable, EvidencePanel, GovernanceBadge, TrustDecisions } from "@/components/trust";
+import { stepCannotBeUndone } from "@/lib/synforma/engine/ledger";
 import { neighbors, nodeId } from "@/lib/synforma/graph/work-graph";
 import { cn, formatPercent } from "@/lib/utils";
 import type { Action, AutonomyContract, Claim, GraphNode, PlannerKind, Program, Requirement, WorkGraph, WorkflowStep } from "@/lib/synforma/types";
@@ -68,6 +69,11 @@ function StepCard({ step, requirements, node, planner }: { step: WorkflowStep; r
                 <Lock className="h-3 w-3" aria-hidden="true" />
                 Commit
               </Badge>
+            ) : null}
+            {stepCannotBeUndone(step) ? (
+              <span className="text-[11px] text-slate" data-testid="step-no-undo">
+                Cannot be undone here
+              </span>
             ) : null}
             {step.judgment ? (
               <Badge variant="amber">

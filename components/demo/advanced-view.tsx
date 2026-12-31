@@ -97,6 +97,7 @@ export function AdvancedView() {
         requireApproval={settings.requireApprovalForCommit}
         agentRuns={s.programRuns.filter((r) => r.actor === "agent")}
         ledger={s.programLedger}
+        undo={s.undoable}
         undoing={trust.undoing}
         recording={s.recording}
         onRun={() => void act.run()}

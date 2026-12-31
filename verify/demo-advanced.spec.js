@@ -99,6 +99,8 @@ const store = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("syn
     await page.getByRole("dialog", { name: /Approval required/ }).waitFor({ timeout: 120000 });
     const payloadRows = await page.getByRole("dialog").locator("tbody tr").count();
     record("approval dialog lists payload", payloadRows > 0, `${payloadRows} rows`);
+    const noUndo = await page.getByRole("dialog").getByTestId("approval-no-undo").innerText().catch(() => "");
+    record("approval dialog says the action cannot be undone here", /cannot be undone here/.test(noUndo), noUndo);
     await shot(page, "05-approval");
     await page.getByRole("dialog").getByRole("button", { name: "Approve", exact: true }).click();
     await page.getByTestId("act-result").waitFor({ timeout: 120000 });

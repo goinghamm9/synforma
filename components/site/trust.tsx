@@ -11,8 +11,8 @@ const GUARANTEES: { title: string; body: string }[] = [
     body: "Every workflow states what Synforma may do on a person's behalf, per action class: automatic, ask, or never. Autonomy grows with reversibility and shrinks with consequence.",
   },
   {
-    title: "Rollback ledger",
-    body: "Each action records who asked, what Synforma believed, what it relied on, before and after state, the approval and whether it can be undone. Git history for enterprise work.",
+    title: "Action ledger",
+    body: "Each action records who asked, what Synforma believed, what it relied on, before and after state, the approval and whether it can be undone. Values filled into an open form can be restored; a submitted record cannot.",
   },
   {
     title: "Escalation, not guessing",

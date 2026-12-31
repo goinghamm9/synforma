@@ -158,6 +158,7 @@ const stepState = (page, id) => attr(page, `step-${id}`, "data-state");
   const dialog = page.getByTestId("approval-dialog");
   await dialog.waitFor({ state: "visible", timeout: 60000 }).catch(() => {});
   const dialogShown = (await dialog.count()) === 1;
+  check("Get It Done approval says the commit cannot be undone here", dialogShown && /cannot be undone here/.test(await dialog.textContent()));
   const stG = await readStore(page);
   check("Get It Done stops before the commit and asks for approval", dialogShown && stG.audit.some((a) => a.action === "get it done stopped before commit") && stG.events.some((e) => e.runId === runId && e.type === "approval_requested" && e.data?.via === "get_it_done"), `dialog=${dialogShown}`);
   check("no commit before approval (no 'get it done committed' audit yet)", !stG.audit.some((a) => a.action === "get it done committed"));

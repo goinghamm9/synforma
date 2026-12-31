@@ -104,6 +104,8 @@ async function replan(page, from, to) {
     await page.waitForTimeout(300);
     const contractText = await page.getByTestId("autonomy-contract").innerText();
     record("approve contract → approved", /approved \d\d:\d\d:\d\d by you/.test(contractText), contractText.split("\n").filter((l) => /Contract v/.test(l)).join(" | "));
+    const noUndoSteps = await page.getByTestId("workflow-step").filter({ has: page.getByTestId("step-no-undo") }).allInnerTexts();
+    record("plan preview: only Review and create is marked 'Cannot be undone here'", noUndoSteps.length === 1 && /Review and create/.test(noUndoSteps[0]), noUndoSteps.map((t) => t.split("\n").slice(0, 3).join(" ")).join(" || "));
     const qual = await trustRow(page, "Qualification");
     const review = await trustRow(page, "Review and create");
     record("trust decisions: Qualification = Guide the person, Review and create = Prepare + ask", /Guide the person/.test(qual) && /Prepare \+ ask/.test(review), `${qual} || ${review}`);
@@ -131,13 +133,13 @@ async function replan(page, from, to) {
     record("ledger lists the denied run's actions (≥ 12 rows, ≥ 9 restore value)", rows1 >= 12 && restorable1 >= 9, `${rows1} rows · ${restorable1} restore value`);
     await shot(page, "03-ledger");
     await page.getByTestId("ledger-undo").click();
-    const toast = page.getByText(/Restored \d+ fields?/).first();
+    const toast = page.getByText(/Restored \d+ values?; \d+ could not be restored/).first();
     await toast.waitFor({ timeout: 60000 });
     const toastText = await toast.innerText();
     const restoredN = Number((/Restored (\d+)/.exec(toastText) || [])[1] || 0);
     await page.waitForTimeout(800);
     const undone = await page.locator('[data-testid="ledger-row"][data-rolled-back="true"]').count();
-    record("undo → toast 'Restored N fields' (N ≥ 5) and rows marked undone", restoredN >= 5 && undone === restoredN, `${toastText} · ${undone} rows undone`);
+    record("undo → toast 'Restored N values; M could not be restored' (N ≥ 5) and rows marked undone", restoredN >= 5 && undone === restoredN, `${toastText} · ${undone} rows undone`);
     const stepHeading = await frame.getByText(/Step 1 of 3/).first().innerText().catch(() => "");
     const amount = await frame.getByLabel("Amount").inputValue().catch(() => "?");
     const close = await frame.getByLabel("Expected close date").inputValue().catch(() => "?");
@@ -149,6 +151,10 @@ async function replan(page, from, to) {
     await page.getByTestId("ledger-tab").click();
     const rows2 = await page.getByTestId("ledger-row").count();
     record("ledger has ≥ 15 rows after the completed run", rows2 >= 15, `${rows2} rows`);
+    const committedNote = await page.getByTestId("undo-note").innerText().catch(() => "");
+    const restorable2 = await page.getByTestId("ledger-row").filter({ hasText: "restore value" }).count();
+    const noUndoRows = await page.getByTestId("ledger-row").filter({ hasText: "cannot be undone here" }).count();
+    record("committed run: the ledger offers no Undo, promises no row and names the record that stays", (await page.getByTestId("ledger-undo").count()) === 0 && restorable2 === 0 && noUndoRows >= 1 && /Create opportunity.*a submitted record stays/.test(committedNote), `${restorable2} restore value · ${noUndoRows} cannot be undone · ${committedNote}`);
     const s1 = await store(page);
     const ledgerAgent = (s1.ledger || []).filter((e) => e.programId === prog0.id);
     record("ledger entries carry provenance (intent, decidedBy, before/after)", ledgerAgent.length >= 15 && ledgerAgent.every((e) => e.intent && e.decidedBy && e.requestedBy === "agent") && ledgerAgent.some((e) => e.before && e.after), `${ledgerAgent.length} entries · ${ledgerAgent.filter((e) => e.rolledBackAt).length} rolled back`);

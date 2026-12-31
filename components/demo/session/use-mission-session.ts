@@ -9,6 +9,7 @@ import type { DecisionStatus } from "@/lib/synforma/decisions";
 import { fetchPlannerStatus, plannerVendor, resolvePlannerKind } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import { contextFor, DEMO_TARGETS, targetById, targetForProgram, TARGET_APPS, type TargetApp } from "@/lib/synforma/targets";
+import { undoScope, type UndoScope } from "@/lib/synforma/engine/ledger";
 import type { AuditEntry, Hypothesis, Intervention, LedgerEntry, PlannerKind, Program, Run, RunEvent, SynformaSettings, WorkGraph } from "@/lib/synforma/types";
 import { PHASE_INDEX, type PhaseId, type UiVariant } from "../types";
 import { clearPrefs, readPrefs, readSandboxUiVariant, writePrefs } from "../demo-prefs";
@@ -57,6 +58,8 @@ export interface MissionSession {
   recording: RecordingApi;
   /** Provenance + rollback ledger entries for this program's agent runs. */
   programLedger: LedgerEntry[];
+  /** What Undo can still do for the last agent run. */
+  undoable: UndoScope;
   /** The trust layer's demonstration recorder, with `start` clearing the agent overlays first. */
   demonstration: TrustLayerApi["demonstration"];
   /** Work context Synforma may use; restored from the program after hydration. */
@@ -81,7 +84,7 @@ export interface MissionSession {
   evidenceFocus: number;
   reviewEvidence: () => void;
   approveProgram: () => void;
-  /** Undo reversible fills of the ledger in the live interface. */
+  /** Restore the fills in `undoable` in the live interface. */
   undoLedger: () => Promise<void>;
   openOutcome: (url: string) => Promise<void>;
   exportJSON: () => void;
@@ -233,20 +236,26 @@ export function useMissionSession(): MissionSession {
 
   // ─────────────── operator actions ───────────────
   const actStatus = act.state.status;
+  const programLedger = React.useMemo(() => trust.ledger.filter((e) => e.programId === programId && e.requestedBy === "agent"), [trust.ledger, programId]);
+  // Scoped by the run, not by the newest entry: a later run that stopped before its first action has already left the earlier form.
+  const lastAgentRunId = programRuns.filter((r) => r.actor === "agent").at(-1)?.id;
+  const undoable = React.useMemo(() => undoScope(programLedger.filter((e) => e.runId === lastAgentRunId)), [programLedger, lastAgentRunId]);
   const undoLedger = React.useCallback(async () => {
     const driver = getDriver();
     if (!driver || actStatus === "running") return;
     try {
-      const restored = await undo();
+      const { restored, skipped } = await undo(undoable.restorable);
       hideOverlays();
       syncUrl();
-      if (restored > 0) toast.success(`Restored ${restored} field${restored === 1 ? "" : "s"}`, { description: "Previous values written back in the live interface; the ledger rows are marked undone." });
-      else toast.warning("Nothing could be restored", { description: "The fields are no longer on screen. A committed record needs a compensating action in the target system, which the sandbox does not expose." });
+      const title = `Restored ${restored} value${restored === 1 ? "" : "s"}; ${skipped.length} could not be restored`;
+      const missed = Array.from(new Set(skipped)).join(", ");
+      if (!skipped.length) toast.success(title, { description: "Previous values written back in the live interface; the ledger rows are marked undone." });
+      else toast.warning(title, { description: `Not restored: ${missed}. Synforma could not reach or change ${skipped.length === 1 ? "that field" : "those fields"} on the open screen.` });
     } catch (e) {
       hideOverlays();
       toast.error(`Undo failed: ${errorMessage(e)}`);
     }
-  }, [actStatus, getDriver, hideOverlays, syncUrl, undo]);
+  }, [actStatus, getDriver, hideOverlays, syncUrl, undo, undoable]);
 
   const reviewEvidence = React.useCallback(() => {
     setEvidenceFocus((n) => n + 1);
@@ -400,7 +409,6 @@ export function useMissionSession(): MissionSession {
   }, [connected, program, programRuns, programInterventions]);
 
   const drawerEvents = React.useMemo(() => (drawerRun ? programEvents.filter((e) => e.runId === drawerRun.id) : []), [drawerRun, programEvents]);
-  const programLedger = React.useMemo(() => trust.ledger.filter((e) => e.programId === programId && e.requestedBy === "agent"), [trust.ledger, programId]);
   const demonstration = React.useMemo(() => ({ ...trust.demonstration, start: startDemonstration }), [trust.demonstration, startDemonstration]);
 
   return {
@@ -426,6 +434,7 @@ export function useMissionSession(): MissionSession {
     trust,
     recording,
     programLedger,
+    undoable,
     demonstration,
     context,
     phase,

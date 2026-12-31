@@ -4,6 +4,7 @@ import { AlertTriangle, Check, CheckCircle2, Circle, ExternalLink, GitCompareArr
 import { Badge, Button, Label, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui";
 import { LedgerTable } from "@/components/trust";
 import { cn, formatDuration } from "@/lib/utils";
+import type { UndoScope } from "@/lib/synforma/engine/ledger";
 import type { LedgerEntry, Program, Run } from "@/lib/synforma/types";
 import type { RunnerResult } from "@/lib/synforma/engine/runner";
 import type { ChangeRecord, LogLine, TrustStop, UiVariant } from "../types";
@@ -41,6 +42,8 @@ interface Props {
   agentRuns: Run[];
   /** Provenance + rollback ledger entries for this program's agent runs. */
   ledger: LedgerEntry[];
+  /** What Undo can still do for the last agent run. */
+  undo: UndoScope;
   undoing: boolean;
   /** Screen recording for a stimulus analysis (research). Started only from its button here. */
   recording: RecordingApi;
@@ -143,7 +146,7 @@ function ChangesCounter({ count }: { count: number }) {
   );
 }
 
-export function ActPanel({ state, program, uiVariant, uiBusy, plannerName, requireApproval, agentRuns, ledger, undoing, recording, onRun, onStop, onToggleUi, onOpenOutcome, onUndo, onReviewEvidence }: Props) {
+export function ActPanel({ state, program, uiVariant, uiBusy, plannerName, requireApproval, agentRuns, ledger, undo, undoing, recording, onRun, onStop, onToggleUi, onOpenOutcome, onUndo, onReviewEvidence }: Props) {
   const workflow = program.workflow;
   const parsed = program.parsed;
   const running = state.status === "running";
@@ -156,7 +159,6 @@ export function ActPanel({ state, program, uiVariant, uiBusy, plannerName, requi
   const trustStop = state.trustStop;
   const stoppedStep = trustStop?.stepId ? workflow?.steps.find((s) => s.id === trustStop.stepId) : undefined;
   const stepTitle = React.useCallback((id: string) => workflow?.steps.find((s) => s.id === id)?.title ?? id, [workflow]);
-  const reversible = ledger.filter((e) => e.rollback.possible && !e.rolledBackAt).length;
 
   return (
     <div className="space-y-5 p-5">
@@ -342,13 +344,10 @@ export function ActPanel({ state, program, uiVariant, uiBusy, plannerName, requi
           </TabsContent>
           <TabsContent value="ledger" className="space-y-2">
             <p className="text-xs leading-relaxed text-graphite">
-              Every action the agent performed: who asked, what Synforma believed, before → after, approval and result. Fills are undone by restoring the previous value in the live interface, stepping back through the wizard when needed;
-              a committed record needs a compensating action in the target system.
+              Every action the agent performed: who asked, what Synforma believed, before → after, approval and result. Undo works on the last run only: it restores the previous value of the fields it filled while the form is open,
+              stepping back through the wizard when needed.
             </p>
-            <LedgerTable entries={ledger} stepTitle={stepTitle} onUndo={onUndo} undoing={undoing || running} />
-            {reversible && lastRun?.outcome === "completed" && !running ? (
-              <Note tone="amber">The last run committed its record. Undo restores the fields only while the form is still open (for example after a denied approval or a trust stop); a committed record needs a compensating action.</Note>
-            ) : null}
+            <LedgerTable entries={ledger} stepTitle={stepTitle} undo={undo} onUndo={onUndo} undoing={undoing || running} />
           </TabsContent>
         </Tabs>
       ) : null}

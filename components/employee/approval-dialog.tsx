@@ -1,6 +1,7 @@
 "use client";
 import { Lock } from "lucide-react";
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui";
+import { CANNOT_BE_UNDONE } from "@/lib/synforma/engine/ledger";
 import type { PendingApproval } from "./use-guide-run";
 
 /** Commit actions are always approval-gated: the person sees exactly what will be written. */
@@ -39,6 +40,9 @@ export function ApprovalDialog({ approval, onDecide }: { approval: PendingApprov
             ))}
           </div>
         ) : null}
+        <p className="mt-3 text-[12px] text-graphite" data-testid="approval-no-undo">
+          {CANNOT_BE_UNDONE}
+        </p>
         <DialogFooter>
           <Button variant="outline" onClick={() => onDecide("denied")} data-testid="deny-commit">
             {approval?.denyLabel ?? "Deny"}

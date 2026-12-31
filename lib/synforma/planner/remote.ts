@@ -44,6 +44,9 @@ function describeFailure(e: unknown): string {
   return "planner API unreachable";
 }
 
+/** How much each mode automates. A model answer may lower a step's mode, never raise it above the rule-based one. */
+const AUTOMATION = { guide: 0, assist: 1, act: 2 } as const;
+
 type Mapping = { requirementId: string; fieldKey: string; stateId: string; confidence: number };
 
 /** Merge the model's reading of an objective over the heuristic's without changing the executable requirement list. */
@@ -189,7 +192,7 @@ export class RemotePlanner implements Planner {
     for (const sm of llm.stepModes) {
       const st = input.states.find((s) => s.id === sm.stateId);
       const step = st ? wf.steps.find((x) => x.screenId === st.screenNodeId && !x.commit) : undefined;
-      if (step && !(step.judgment && sm.mode === "act")) {
+      if (step && AUTOMATION[sm.mode] <= AUTOMATION[step.mode]) {
         step.mode = sm.mode;
         step.modeRationale = `${sm.rationale} (language model)`;
       }

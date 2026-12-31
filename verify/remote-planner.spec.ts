@@ -4,8 +4,9 @@
  * Verifies, with a mocked planner API: a call that does not answer within the deadline falls back to the
  * heuristic result and records why; the model's objective reading is merged additively (heuristic requirement
  * list kept, titles and judgment taken, model requirements used only when the heuristic found none); a model
- * field mapping fills a gap but never overrides a confident heuristic mapping; every call leaves one record with
- * its model, tokens and latency, or the reason for the fallback, and never any text of the objective.
+ * field mapping fills a gap but never overrides a confident heuristic mapping; a model step mode can lower a
+ * step's automation but never raise it above the rule-based mode; every call leaves one record with its model,
+ * tokens and latency, or the reason for the fallback, and never any text of the objective.
  */
 import type { DiscoveredState } from "../lib/synforma/engine/explorer";
 import { createGraph } from "../lib/synforma/graph/work-graph";
@@ -128,6 +129,27 @@ function mockFetch(answer: (req: PlannerRequest) => { result: unknown; delayMs?:
   check("through the client: model title, heuristic requirements, mapping gap filled, no error recorded", parsed.title === "Create a qualified opportunity" && parsed.requirements.length === 4 && labels2.some((l) => /^Name ← requirement 4/.test(l)) && remote.lastError === null, remote.lastError ?? "ok");
   const s1Step = wf2.steps.find((s) => s.screenId === "screen:s1");
   check("a model step mode is applied with its rationale labelled", s1Step?.mode === "act" && /language model/.test(s1Step?.modeRationale ?? ""), s1Step?.modeRationale);
+
+  // 4b. The model may lower a step's automation, never raise it above the rule-based mode. A list page leads to the form, so each form state has its own step.
+  const list = { ...stateOf("s0", "/app/opportunities", "Opportunities", [], [el("a:new", "New opportunity", "link")], 0), route: "/app/opportunities" };
+  const basics = { ...s1, parentId: "s0" };
+  const qualification = { ...s2, page: { ...s2.page, actions: [el("a:back", "Back", "button"), el("a:next2", "Next", "button")] } };
+  const review = stateOf("s3", "/app/opportunities/new?step=3", "Step 3 of 3 · Review", [], [el("a:create", "Create opportunity", "button", { commit: true })], 3, "s2");
+  const wizard = [list, basics, qualification, review];
+  const formSteps = async (modes: Record<string, string> | null) => {
+    mockFetch((req) => (modes && req.task === "mapFields" ? { result: { mappings: [], stepModes: Object.entries(modes).map(([stateId, mode]) => ({ stateId, mode, rationale: "model says so" })) } } : null));
+    const w = await remote.inferWorkflow({ parsed: base, states: wizard, graph: createGraph("g_test_modes"), startUrl: "/app" });
+    const at = (id: string) => w.steps.find((s) => s.screenId === `screen:${id}` && !s.commit);
+    return { basics: at("s1"), qualification: at("s2") };
+  };
+  const rule = await formSteps(null);
+  check("rule-based modes of the fixture: assist, and guide on the judgment step", rule.basics?.mode === "assist" && rule.qualification?.mode === "guide" && rule.qualification.judgment, `${rule.basics?.mode}, ${rule.qualification?.mode}`);
+  const raised = await formSteps({ s1: "act", s2: "act" });
+  check("the model cannot raise assist to act, and the rule's own rationale stays", raised.basics?.mode === "assist" && raised.basics.modeRationale === rule.basics?.modeRationale, `${raised.basics?.mode}: ${raised.basics?.modeRationale}`);
+  check("the model cannot raise a judgment step to act", raised.qualification?.mode === "guide", raised.qualification?.mode);
+  check("the model cannot raise a judgment step to assist", (await formSteps({ s2: "assist" })).qualification?.mode === "guide");
+  const lowered = await formSteps({ s1: "guide" });
+  check("the model can lower assist to guide", lowered.basics?.mode === "guide" && /model says so \(language model\)/.test(lowered.basics.modeRationale), lowered.basics?.modeRationale);
 
   // 5. A 503 (no provider) is a clean fallback.
   mockFetch(() => null);

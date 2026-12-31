@@ -361,6 +361,7 @@ async function wander(page, box, ms) {
       const dt = await dialog.textContent();
       check("(d) approval names the judgment fields left for you (Decision-maker, Funding stage)", (await count(page, "approval-left-for-you")) === 1 && /Decision-maker/.test(dt) && /Funding stage/.test(dt), dt.slice(0, 200));
       check("(d) approval payload carries the routine values (Amount, Next step)", /Amount/.test(dt) && /48000/.test(dt) && /Next step/.test(dt));
+      check("(d) approval says the commit cannot be undone here", /cannot be undone here/.test(dt));
       check("(d) deny button reads 'Let me finish first'", (await page.getByTestId("deny-commit").textContent()).trim() === "Let me finish first");
       await shot(page, "10-gid-approval");
       await page.getByTestId("deny-commit").click();

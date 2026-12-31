@@ -114,7 +114,8 @@ the heuristic planner.
 
 - **Simple** is one screen with three stages. Connect is automatic. Objective offers
   "Discover and plan", which runs discovery and planning together. Run offers "Run it" (execution with
-  the approval gate), then Undo, and "Vendor update" plus "Run again" to show self-healing. A one-line
+  the approval gate), Undo when the last run left fills that can still be put back (never for a submitted
+  record; the card says so), and "Vendor update" plus "Run again" to show self-healing. A one-line
   trust summary shows claims, contested count and contract status, and a "Details" link opens the
   advanced view.
 - **Advanced** is the five-phase layout: Connect, Understand, Act, Guide & Observe, Adapt, Measure, with
@@ -182,7 +183,7 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `engine/synthetic.ts` | Synthetic personas: the runner with capabilities switched off |
 | `engine/evidence.ts` | Claims (source, authority, freshness, confidence, scope, validator, contradictions), belief resolution, truth report |
 | `engine/trust.ts` | Action classes, Autonomy Contract, trust decision (act / prepare_ask / guide / ask / stop) |
-| `engine/ledger.ts` | Provenance and rollback ledger entries with before/after state; undo of reversible actions |
+| `engine/ledger.ts` | Provenance and rollback ledger entries with before/after state; what a run can still undo (`undoScope`) and the undo of its fills |
 | `engine/demonstration.ts` | Demonstration recorder (semantic trace, no typed values) and workflow reconstruction with clarification questions |
 | `science/techniques.ts`, `science/citations.ts` | The only sources of techniques and citations |
 | `analysis/stimulus.ts` | Stimulus analysis contract (Zod): the predicted cortical response of an average subject to recorded screen content, produced offline by the TRIBE v2 bridge (`services/tribe-bridge`) and imported as JSON; `parseStimulusAnalysis`, per-step means, the verbatim disclaimer. A property of the screens, never a measurement of a person |
@@ -221,7 +222,9 @@ Enforced in code, not policy text.
 - **Discovery never commits.** `snapshot.ts` classifies commit controls by one vocabulary (`interaction/vocabulary.ts`): submit buttons, buttons and menu items with commit or destructive wording, links with destructive wording, and buttons in a dialog that proposes either. `explorer.ts` records them with the reason and never executes them. A menu item the vocabulary does not recognise is still tried; ENGINE.md §3 states that gap.
 - **Unknown fails closed.** In a run, a click nothing vouches for (its name, its role, or what discovery observed) is treated as consequential and asks; a destructive one is never performed.
 - **Commits are approval-gated.** With the default `RunPolicy` (`commits: "ask"`), `runner.ts` requests approval before the committing action of any step flagged `commit`; denial abandons the run. Approvals are stored with the exact payload shown. `commits: "auto"` exists only for simulations and for a commit the person approved a moment ago.
-- **Judgment is never automated away.** Steps with judgment requirements are `guide`; the adoption engine gives `act` techniques zero context fit there; the routine scope leaves judgment fields to the person; a language-model step mode can never turn a judgment step into `act`.
+- **Judgment is never automated away.** Steps with judgment requirements are `guide`; the adoption engine gives `act` techniques zero context fit there; the routine scope leaves judgment fields to the person; a language-model step mode can lower a step's automation, never raise it above the rule-based mode.
+- **Undo is offered only where it is real.** Fills can be put back while their form is open. Consequential and destructive actions cannot be undone here; the plan and the approval request say so before they happen, and no Undo is offered for what came before them.
+- **Application text is data.** The planner prompt marks everything read from an application, and the objective, as data inside delimiters that the text cannot close (`planner/server/prompts.ts`).
 - **Conflicting sources stop autonomy.** A contested claim on a step makes the trust decision `stop` and the runner abandons the run.
 - **Everything is audited.** Every executed action, re-grounding, approval, trust decision and run lifecycle event is an event or audit entry; every executed action can also be a ledger entry with before and after state.
 - **Nothing inferred is presented as fact.** Nodes carry `confidence`, `status` (hypothesis / observed / confirmed) and `provenance`; metrics return `null` until `MINIMUM_RUNS`.

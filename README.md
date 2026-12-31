@@ -161,8 +161,9 @@ Open `/demo`. Mission Control starts in the **simple view**: one screen, three s
 3. **Run.** Press **Run it**. The agent opens the lead, uses the Actions menu, fills the basics,
    qualifies, expands the hidden section, acknowledges the data-quality dialog, then stops: approval
    required, with the exact payload. Approve. The outcome screen is verified: 5 of 5 requirements on
-   the created record, every action audited. Press **Undo** to restore the fields Synforma filled
-   (while the form is still open). Then press **Vendor update** (labels renamed, menu becomes a kebab,
+   the created record, every action audited. The created record cannot be undone here, so no Undo is
+   offered for that run. Deny the approval instead and **Undo** appears: it puts back the fields Synforma
+   filled while the form is still open. Then press **Vendor update** (labels renamed, menu becomes a kebab,
    collapsible becomes a tab, ids change) and **Run again**: the log shows each control re-grounded by
    meaning and 5 of 5 verified. Nothing was re-configured.
 
@@ -206,7 +207,7 @@ text), an observable friction taxonomy, DO_NOTHING as a first-class decision, in
 composition, proficiency fading, Get It Done, control/treatment cohorts, synthetic users, metrics
 computed only from stored events, an admin system-vs-human diagnosis, semantic self-healing across the
 sandbox's two UI versions, and the trust layer: evidence claims with contradictions that stop autonomy,
-an Autonomy Contract per workflow, a provenance ledger with undo, and teach-by-demonstration with
+an Autonomy Contract per workflow, a provenance ledger with undo of unsubmitted fills, and teach-by-demonstration with
 versioned, governed workflows. All of it is exercised end to end by the scripts in `verify/`.
 
 Simulated or absent: the target application is a bundled sandbox (Meridian CRM) and its "vendor

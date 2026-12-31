@@ -2,6 +2,7 @@
 import * as React from "react";
 import { ShieldCheck } from "lucide-react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui";
+import { CANNOT_BE_UNDONE } from "@/lib/synforma/engine/ledger";
 import type { ApprovalRequest, WorkflowStep } from "@/lib/synforma/types";
 
 interface Props {
@@ -63,7 +64,10 @@ export function ApprovalDialog({ request, step, onDecide }: Props) {
                 </tbody>
               </table>
             </div>
-            <p className="text-xs text-slate">Every action in this run is audited. Denying stops the run before anything is committed.</p>
+            <p className="text-xs text-ink" data-testid="approval-no-undo">
+              {CANNOT_BE_UNDONE}
+            </p>
+            <p className="text-xs text-slate">Every action in this run is audited. Denying stops the run before this action.</p>
           </div>
         ) : null}
         <DialogFooter>

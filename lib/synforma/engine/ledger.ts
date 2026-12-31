@@ -1,6 +1,7 @@
 import type { IframeDriver } from "../interaction/driver";
-import type { Action, ActionClass, LedgerEntry, PageModel, RunActor, PlannerKind } from "../types";
+import type { Action, ActionClass, LedgerEntry, PageModel, RunActor, PlannerKind, WorkflowStep } from "../types";
 import { shortId } from "@/lib/utils";
+import { classifyAction } from "./trust";
 
 /**
  * Provenance + rollback ledger — git history for enterprise work.
@@ -42,7 +43,7 @@ export function makeLedgerEntry(d: LedgerDraft): LedgerEntry {
     : d.action.kind === "expand" || d.action.kind === "navigate" || d.action.kind === "wait"
       ? { possible: false, method: "none", reason: "no state change to reverse" }
       : d.actionClass === "C_consequential_write" || d.actionClass === "D_external_or_destructive"
-        ? { possible: false, method: "compensating_action", reason: "requires a compensating action in the target system (not available in the sandbox)" }
+        ? { possible: false, method: "compensating_action", reason: "cannot be undone here: it needs a compensating action in the application itself" }
         : { possible: false, method: "none", reason: "navigation-only click" };
   return {
     id: shortId("ldg"),
@@ -65,6 +66,38 @@ export function makeLedgerEntry(d: LedgerDraft): LedgerEntry {
   };
 }
 
+const cannotBeUndone = (cls: ActionClass) => cls === "C_consequential_write" || cls === "D_external_or_destructive";
+
+/** Said wherever a person approves a class C or D action. */
+export const CANNOT_BE_UNDONE = "This cannot be undone here. Whatever it saves stays in the application and has to be changed or removed there.";
+
+/** True when a planned step holds an action of class C or D, which Synforma cannot take back once performed. */
+export function stepCannotBeUndone(step: WorkflowStep): boolean {
+  return step.commit || step.actions.some((a) => cannotBeUndone(classifyAction(a)));
+}
+
+/** What undo can and cannot do for one run. */
+export interface UndoScope {
+  /** Fills whose previous value can still be put back, as long as their form is open. */
+  restorable: LedgerEntry[];
+  /** Actions of class C or D that were performed. Undo never touches what they did. */
+  consequential: LedgerEntry[];
+}
+
+/**
+ * Read the undo scope from the entries of ONE run, in the order they were recorded. Only fills made after the last
+ * consequential action count: before it, the values belong to something already submitted, and writing the old ones
+ * into whatever form is open now would not change that.
+ */
+export function undoScope(runEntries: LedgerEntry[]): UndoScope {
+  const performed = runEntries.filter((e) => e.result === "ok");
+  const last = performed.reduce((at, e, i) => (cannotBeUndone(e.actionClass) ? i : at), -1);
+  return {
+    restorable: performed.slice(last + 1).filter((e) => e.rollback.possible && e.before && !e.rolledBackAt),
+    consequential: performed.filter((e) => cannotBeUndone(e.actionClass)),
+  };
+}
+
 const BACK_RE = /^(back|previous)\b/i;
 
 /** Bring a field back on screen by stepping back through a wizard (never forward, never a commit). */
@@ -80,7 +113,7 @@ async function locateField(driver: IframeDriver, key: string, name?: string): Pr
   return false;
 }
 
-/** Undo reversible entries (newest first) by restoring the previous value in the live interface. */
+/** Undo fills (newest first) by restoring the previous value in the live interface. Submitted records are not touched: see undoScope. */
 export async function rollbackEntries(driver: IframeDriver, entries: LedgerEntry[]): Promise<{ restored: LedgerEntry[]; skipped: LedgerEntry[] }> {
   const restored: LedgerEntry[] = [];
   const skipped: LedgerEntry[] = [];

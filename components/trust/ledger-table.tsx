@@ -2,10 +2,12 @@
 import * as React from "react";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui";
+import type { UndoScope } from "@/lib/synforma/engine/ledger";
 import type { LedgerEntry } from "@/lib/synforma/types";
 import { cn } from "@/lib/utils";
 import { ToneBadge } from "./tone-badge";
 import { CLASS_SHORT, formatTime } from "./trust-tone";
+import { UndoNote } from "./undo-note";
 
 /**
  * Provenance + rollback ledger — git history for enterprise work. Every
@@ -15,33 +17,38 @@ import { CLASS_SHORT, formatTime } from "./trust-tone";
 export function LedgerTable({
   entries,
   stepTitle,
+  undo,
   onUndo,
   undoing = false,
   compact = false,
 }: {
   entries: LedgerEntry[];
   stepTitle?: (stepId: string) => string;
-  /** Undo all reversible entries not yet rolled back (newest first). */
+  /** What can still be undone: the last run's scope, since entries of earlier runs belong to forms that are gone. */
+  undo: UndoScope;
+  /** Restore the entries in `undo.restorable` (newest first). Offered only when there are any. */
   onUndo?: () => void;
   undoing?: boolean;
   compact?: boolean;
 }) {
-  const reversible = entries.filter((e) => e.rollback.possible && !e.rolledBackAt);
+  const reversible = undo.restorable;
+  const restorableIds = new Set(reversible.map((e) => e.id));
   const rows = compact ? entries.slice(-12) : entries;
   if (!entries.length) return <p className="text-sm text-slate">No actions in the ledger yet.</p>;
   return (
     <div className="space-y-3" data-testid="ledger">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-[12px] text-slate">
-          <span className="mono-data">{entries.length}</span> action{entries.length === 1 ? "" : "s"} · <span className="mono-data">{reversible.length}</span> reversible ·{" "}
+          <span className="mono-data">{entries.length}</span> action{entries.length === 1 ? "" : "s"} · <span className="mono-data">{reversible.length}</span> can be restored ·{" "}
           <span className="mono-data">{entries.filter((e) => e.rolledBackAt).length}</span> undone · <span className="mono-data">{entries.filter((e) => e.regrounded).length}</span> re-grounded
         </div>
-        {onUndo ? (
-          <Button size="sm" variant="outline" disabled={!reversible.length || undoing} onClick={onUndo} data-testid="ledger-undo">
+        {onUndo && reversible.length ? (
+          <Button size="sm" variant="outline" disabled={undoing} onClick={onUndo} data-testid="ledger-undo">
             <RotateCcw /> {undoing ? "Undoing…" : `Undo ${reversible.length} fill${reversible.length === 1 ? "" : "s"}`}
           </Button>
         ) : null}
       </div>
+      <UndoNote scope={undo} />
       <div className="max-h-[420px] overflow-auto rounded-lg border border-line bg-surface scrollbar-thin">
         <table className="w-full text-[12px]">
           <thead className="sticky top-0 bg-surface">
@@ -81,15 +88,15 @@ export function LedgerTable({
                 <td className="px-2 py-1.5 align-top">
                   <ToneBadge tone={e.result === "ok" ? "graphite" : "signal"}>{e.result}</ToneBadge>
                 </td>
-                <td className="px-2 py-1.5 align-top text-slate" title={e.rollback.reason}>
-                  {e.rolledBackAt ? "undone" : e.rollback.possible ? "restore value" : e.rollback.method === "compensating_action" ? "compensating action needed" : "—"}
+                <td className="px-2 py-1.5 align-top text-slate" title={e.rollback.reason ?? (e.rollback.possible && !e.rolledBackAt && !restorableIds.has(e.id) ? "The form this value was typed into has been submitted, or a later run left it" : undefined)}>
+                  {e.rolledBackAt ? "undone" : restorableIds.has(e.id) ? "restore value" : e.rollback.method === "compensating_action" ? "cannot be undone here" : e.rollback.possible ? "no longer possible" : "—"}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <p className="text-[11px] text-slate">Fills are undone by restoring the previous value in the live interface. Committed records need a compensating action in the target system, which the sandbox does not expose.</p>
+      <p className="text-[11px] text-slate">Undo restores the previous value of a filled field while its form is open. A submitted record cannot be undone here; it has to be changed or removed in the application.</p>
     </div>
   );
 }
