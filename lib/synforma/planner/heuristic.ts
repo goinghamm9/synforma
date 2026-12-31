@@ -12,8 +12,8 @@ import type {
   Requirement,
   SemanticAnchor,
   SemanticElement,
-  Workflow,
   ValueSource,
+  Workflow,
   WorkflowStep,
 } from "../types";
 import type {
@@ -648,15 +648,11 @@ export class HeuristicPlanner implements Planner {
 // ─────────────── helpers ───────────────
 
 export function requirementFieldScore(r: Requirement, f: SemanticElement): number {
-  const s = answerScore(r, f);
   // An acknowledgement box ("I understand …") repeats the policy's words but holds no data: it is a gate, not the requirement's field.
-  return isAcknowledgement(f) ? s * 0.3 : s;
+  return scoreField(r, f, (f.role === "checkbox" || f.role === "switch") && CONSENT_RE.test(f.name) && /^(i |we )/i.test(f.name) ? 0.3 : 1);
 }
 
-const isAcknowledgement = (f: SemanticElement) => (f.role === "checkbox" || f.role === "switch") && CONSENT_RE.test(f.name) && /^(i |we )/i.test(f.name);
-
-/** How much a field asks for what the requirement asks for, whatever the plan does with it. */
-function answerScore(r: Requirement, f: SemanticElement): number {
+function scoreField(r: Requirement, f: SemanticElement, weight: number): number {
   const hint = r.expectation?.fieldHint ?? r.text;
   const fieldText = [f.name, f.description ?? ""].join(" ");
   let s = similarity(hint, f.name) * 0.7 + similarity(hint, fieldText) * 0.2;
@@ -671,6 +667,7 @@ function answerScore(r: Requirement, f: SemanticElement): number {
   }
   if (f.role === "checkbox" && r.expectation?.acceptedValues?.some((v) => similarity(v, f.name) > 0.8)) s += 0.5;
   if (f.role === "checkbox" && f.description) s += 0.4 * similarity(hint, f.description);
+  s *= weight;
   // "… enabled" / "… switched on" names a toggle.
   if (f.role === "switch" && /\b(enabled|switched on|turned on|on from the start|activated)\b/i.test(r.text)) s += 0.25;
   // Token overlap between requirement keywords and field tokens.
@@ -681,22 +678,20 @@ function answerScore(r: Requirement, f: SemanticElement): number {
   return Math.min(1, s);
 }
 
-/** From here on a field asks for what the requirement asks for. */
-const ANSWERS = 0.55;
-/** From here on it may, when they also have a word in common; a synonym alone ("name" for "contact") is not enough. */
-const MAY_ANSWER = 0.5;
+/** From here on a field asks for what a judgment requirement asks for: one of two words in common is enough. */
+const ANSWERS = 0.5;
 
 /**
  * The judgment requirements a field answers, by what the field asks. It does not matter whether another requirement
  * fits better, and a statement in the first person ("I confirm the budget is approved") counts in full: asking a person
- * once too often is the cheap mistake, choosing for one is the expensive mistake.
+ * once too often is the cheap mistake, choosing for one is the expensive mistake. Only the word "name" is not a reason:
+ * the lexicon has it for "contact", and nearly every form has a field called so.
  */
 export function judgmentAnsweredBy(requirements: Requirement[], f: SemanticElement): Requirement[] {
-  const words = () => new Set(wordTokens([f.name, f.description ?? ""].join(" ")));
   return requirements.filter((r) => {
     if (!r.judgment || r.kind === "outcome") return false;
-    const s = answerScore(r, f);
-    return s >= ANSWERS || (s >= MAY_ANSWER && wordTokens(r.expectation?.fieldHint ?? r.text).some((w) => w.length >= 4 && words().has(w)));
+    const asksForName = /\bname\b/i.test(r.expectation?.fieldHint ?? r.text);
+    return scoreField(r, asksForName ? f : { ...f, name: f.name.replace(/\bname\b/gi, " ").trim() }, 1) >= ANSWERS;
   });
 }
 
