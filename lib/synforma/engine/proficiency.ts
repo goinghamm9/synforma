@@ -115,15 +115,14 @@ export function deriveMode(input: { getItDone: boolean; recentFailure: boolean; 
   return "learning";
 }
 
-/** Teach-after recap computed from events; never invented. */
-export function composeRecap(events: RunEvent[], workflow: Workflow, runId: string): { handled: string[]; decided: string[]; approvals: number; skipped: string[]; text: string } {
+/** Teach-after recap computed from events: what Synforma handled, which judgment fields it left, what was approved. What the person then entered is not known here and not claimed. */
+export function composeRecap(events: RunEvent[], runId: string): { handled: string[]; left: string[]; approvals: number; text: string } {
   const mine = events.filter((e) => e.runId === runId);
-  const handled = Array.from(new Set(mine.filter((e) => e.type === "action_executed" && e.data?.ok !== false).map((e) => e.message ?? "").filter((m) => m && !/^Undo/.test(m))));
-  const skipped = mine.filter((e) => e.type === "note" && e.data?.skippedJudgment).map((e) => String(e.data?.skippedJudgment));
+  const handled = Array.from(new Set(mine.filter((e) => e.type === "action_executed" && e.data?.ok !== false && !e.data?.decidedByPerson).map((e) => e.message ?? "").filter((m) => m && !/^Undo/.test(m))));
+  const left = Array.from(new Set(mine.filter((e) => e.type === "note" && e.data?.skippedJudgment).map((e) => String(e.data?.skippedJudgment))));
   const approvals = mine.filter((e) => e.type === "approval_granted").length;
-  const decided = skipped.length ? skipped : workflow.steps.filter((s) => s.judgment).map((s) => s.title);
-  const text = `Synforma handled ${handled.length} routine action${handled.length === 1 ? "" : "s"}. You made ${decided.length} decision${decided.length === 1 ? "" : "s"} requiring judgment${approvals ? ` and ${approvals} approval${approvals === 1 ? "" : "s"}` : ""}.`;
-  return { handled, decided, approvals, skipped, text };
+  const text = `Synforma handled ${handled.length} routine action${handled.length === 1 ? "" : "s"} and left ${left.length || "no"} judgment field${left.length === 1 ? "" : "s"} to you.${approvals ? ` You gave ${approvals} approval${approvals === 1 ? "" : "s"}.` : ""}`;
+  return { handled, left, approvals, text };
 }
 
 /** Interruption multiplier from proficiency: more independent → interventions cost more. */

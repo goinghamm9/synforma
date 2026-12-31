@@ -30,10 +30,10 @@ export function submittedText(done: { name: string; keptFormOpen: boolean }[]): 
   return done.map((c) => (c.keptFormOpen ? `"${c.name}" was clicked and the application kept the form open.` : `"${c.name}" was already performed in this run.`)).join(" ");
 }
 
-/** How a run ended, in one sentence about why and one about what `done`, the ledger of everything before, says it did. */
+/** How a run ended, in why, and what `done`, the ledger of everything before, says it did. */
 export function endText(result: { outcome: string; error?: string; consequential: { name: string; keptFormOpen: boolean }[] }, done = result.consequential): string {
-  const why = (result.error ?? `The run ${result.outcome === "completed" ? "went through its actions" : result.outcome}`).replace(submittedText(result.consequential), "").trim();
-  return `${why}${/[.!?]$/.test(why) ? "" : "."} ${submittedText(done)}`;
+  const why = (result.error ?? (result.outcome === "completed" ? "" : `Run ${result.outcome}`)).replace(submittedText(result.consequential), "").trim();
+  return `${why && !/[.!?]$/.test(why) ? `${why}.` : why} ${submittedText(done)}`.trim();
 }
 
 const fieldHintOf = (r: Requirement) => r.expectation?.fieldHint ?? r.text;

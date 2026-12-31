@@ -21,6 +21,7 @@ import { DEFAULT_SETTINGS } from "../types";
 import type { DiscoveredState } from "../engine/explorer";
 import type { StimulusAnalysis } from "../analysis/stimulus";
 import { shortId } from "@/lib/utils";
+import { approvalRecord, withoutDecidedValues } from "./export";
 
 /**
  * Local persistence for the prototype. All state lives in the browser
@@ -75,11 +76,13 @@ export interface SynformaState {
   addHypothesis: (h: Hypothesis) => void;
   upsertIntervention: (i: Intervention) => void;
   addAudit: (a: Omit<AuditEntry, "id" | "t"> & { t?: number }) => AuditEntry;
+  /** Keeps the record of a request: of a field a person decided, that a person decided it. The open dialog shows the request itself. */
   addApproval: (a: ApprovalRequest) => void;
   decideApproval: (id: string, decision: "granted" | "denied") => void;
   setSettings: (patch: Partial<SynformaSettings>) => void;
   deleteProgram: (id: string) => void;
   resetAll: () => void;
+  /** Everything stored, except the values a person decided in judgment fields. */
   exportJSON: () => string;
   importJSON: (json: string) => boolean;
 }
@@ -147,7 +150,7 @@ export const useSynforma = create<SynformaState>()(
         set((s) => ({ audit: [...s.audit.slice(-1999), entry] }));
         return entry;
       },
-      addApproval: (a) => set((s) => ({ approvals: { ...s.approvals, [a.id]: a } })),
+      addApproval: (a) => set((s) => ({ approvals: { ...s.approvals, [a.id]: approvalRecord(a, s.ledger.filter((e) => e.runId === a.runId)) } })),
       decideApproval: (id, decision) => set((s) => (s.approvals[id] ? { approvals: { ...s.approvals, [id]: { ...s.approvals[id], decision, decidedAt: Date.now() } } } : {})),
       setSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
       deleteProgram: (id) =>
@@ -178,7 +181,8 @@ export const useSynforma = create<SynformaState>()(
       resetAll: () => set(empty()),
       exportJSON: () => {
         const s = get();
-        const { programs, graphs, discoveries, runs, events, signals, hypotheses, interventions, audit, approvals, proficiency, claims, ledger, contracts, analyses, settings } = s;
+        const { graphs, discoveries, runs, events, signals, hypotheses, interventions, audit, proficiency, claims, contracts, analyses, settings } = s;
+        const { programs, approvals, ledger } = withoutDecidedValues(s);
         return JSON.stringify({ exportedAt: new Date().toISOString(), programs, graphs, discoveries, runs, events, signals, hypotheses, interventions, audit, approvals, proficiency, claims, ledger, contracts, analyses, settings }, null, 2);
       },
       importJSON: (json) => {

@@ -1,14 +1,16 @@
 // Judgment fields in Mission Control: the question, what "I will enter it myself" does (the button, Escape, a click
 // outside, a partial answer, a field filled in the application meanwhile), Stop, the sources in the approval dialog, and
-// where a person's value ends up. On both interface versions, and with every requirement flagged (also at 390 px).
+// where a person's value ends up: also in the stored approvals and in an export, after a denied and an approved run. Who
+// wrote an entry of the work context, on the day it was saved and later. On both interface versions, and with every requirement flagged (also at 390 px).
 // Run from synforma/: CHROMIUM_PATH=/path/to/chrome node verify/demo-judgment.spec.js (server on :3000).
+const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright");
 const { mockJev } = require("./fixtures/jev-mock");
-const { crmPersonForAll, readQuestion, answerQuestion, untilApproval, approveAll } = require("./fixtures/judgment");
+const { inDays, crmPersonForAll, readQuestion, answerQuestion, untilApproval, approveAll } = require("./fixtures/judgment");
 const BASE = process.env.BASE_URL || "http://localhost:3000";
 const OUT = path.join(__dirname, "..", ".verify");
-require("fs").mkdirSync(OUT, { recursive: true });
+fs.mkdirSync(OUT, { recursive: true });
 let failed = 0;
 const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${String(detail).slice(0, 500)}` : ""}`); if (!ok) failed += 1; };
 const words = (t) => t.replace(/\s+/g, " ");
@@ -24,17 +26,43 @@ const opportunities = (page) => page.evaluate(() => {
   const db = JSON.parse(localStorage.getItem("meridian-crm-db") || "{}");
   return (db.opportunities || []).map((o) => ({ contact: (db.contacts || []).find((c) => c.id === o.decisionMakerContactId)?.name ?? null, funding: o.fundingStage }));
 });
+/** The file that Settings writes, read from a page of its own. */
+async function exported(context) {
+  const page = await context.newPage();
+  await page.goto(`${BASE}/settings`, { waitUntil: "networkidle" });
+  const [file] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), page.getByRole("button", { name: "Export JSON" }).click()]);
+  const data = JSON.parse(fs.readFileSync(await file.path(), "utf8"));
+  await page.close();
+  return data;
+}
+
+/** The slices that record what happened. What the application offers and what the objective says (options, "Allocated") is in the others. */
+const recorded = (s) => JSON.stringify([s.runs, s.events, s.signals, s.audit, s.approvals, s.ledger, s.hypotheses, s.interventions, Object.values(s.programs).map((p) => p.context)]);
+
+/** Neither the stored approvals nor an export hold what the person decided; both say that a person decided it. */
+async function nothingLeaves(context, page, label, decision) {
+  const s = await store(page);
+  const approvals = Object.values(s.approvals).sort((a, b) => b.requestedAt - a.requestedAt);
+  check(`${label}: the stored approval says that a person decided two fields, and not what`, approvals[0].decision === decision && approvals[0].fields.filter((f) => f.source === "person" && /Decided by a person/.test(f.value)).length === 2 && !VALUE_RE.test(JSON.stringify(approvals)), JSON.stringify(approvals[0]));
+  const file = await exported(context);
+  const leak = VALUE_RE.exec(recorded(file));
+  const decided = file.ledger.filter((e) => e.decidedBy === "person");
+  check(`${label}: the export holds none of the person's values, only that a person decided`, !leak && decided.length >= 2 && decided.every((e) => !e.before && !e.after), leak ? recorded(file).slice(Math.max(0, leak.index - 200), leak.index + 80) : `${decided.length} decided`);
+  check(`${label}: the ledger in this browser keeps them, for Undo`, s.ledger.filter((e) => e.decidedBy === "person" && e.after).every((e) => VALUE_RE.test(e.after.value)));
+}
+
 const question = (page) => page.getByTestId("judgment-dialog");
 const result = (page) => page.locator('[data-testid="simple-result"][data-outcome]');
 
-async function plannedDemo(browser, errors, answerKey, objective) {
+async function plannedDemo(browser, errors, answerKey, objective, { target, prepare } = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   if (answerKey) await mockJev(context, answerKey);
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-  await page.goto(`${BASE}/demo`, { waitUntil: "networkidle", timeout: 120000 });
+  await page.goto(`${BASE}/demo${target ? `?target=${target}` : ""}`, { waitUntil: "networkidle", timeout: 120000 });
   await page.getByTestId("simple-connect-status").filter({ hasText: "Connected" }).waitFor({ timeout: 60000 });
   if (objective) await page.getByTestId("simple-objective-text").fill(objective(await page.getByTestId("simple-objective-text").inputValue()));
+  if (prepare) await prepare(page);
   await page.getByTestId("simple-discover").click();
   await page.locator('[data-testid="simple-progress"][data-stage="planned"]').waitFor({ timeout: 180000 });
   return { context, page };
@@ -165,6 +193,12 @@ async function endInFront(page, version, before, names, label) {
         const before = (await opportunities(page)).length;
         await toQuestion(page, version);
         await answerQuestion(page, PERSON);
+        const refused = await untilApproval(page, { answers: PERSON });
+        await refused.getByRole("button", { name: "Deny", exact: true }).click();
+        await page.locator('[data-testid="simple-result"][data-outcome="abandoned"]').waitFor({ timeout: 30000 });
+        await nothingLeaves(context, page, `${version} denied`, "denied");
+        await toQuestion(page, version);
+        await answerQuestion(page, PERSON);
         const dialog = await untilApproval(page, { answers: PERSON });
         const rows = await dialog.getByTestId("approval-field").evaluateAll((els) => els.map((e) => ({ source: e.dataset.source, name: e.children[0].textContent, said: e.querySelector('[data-testid="approval-source"]')?.textContent })));
         const dialogText = words(await dialog.innerText());
@@ -181,6 +215,7 @@ async function endInFront(page, version, before, names, label) {
         check(`${version}: the person's values are in no stored event`, !leak, leak ? text.slice(Math.max(0, leak.index - 200), leak.index + 100) : `${s.events.length} events`);
         check(`${version}: the audit says that a person decided, and not what`, s.audit.some((a) => a.action === "Judgment given" && a.actor === "admin" && NAMES[version].every((n) => a.detail.includes(n))) && !VALUE_RE.test(JSON.stringify(s.audit)));
         const decided = s.ledger.filter((e) => e.decidedBy === "person" && e.runId === Object.values(s.runs).sort((a, b) => b.startedAt - a.startedAt)[0].id);
+        await nothingLeaves(context, page, `${version} approved`, "granted");
         check(`${version}: the ledger marks the person's two values`, decided.length === 2 && decided.every((e) => VALUE_RE.test(e.after.value)), JSON.stringify(decided.map((e) => e.action.label)));
       }
     } catch (e) {
@@ -240,6 +275,90 @@ async function endInFront(page, version, before, names, label) {
     } catch (e) {
       check("C script", false, e.stack || String(e));
       await page.screenshot({ path: path.join(OUT, "demo-judgment-99-c.png") }).catch(() => {});
+    }
+    await context.close();
+  }
+
+  // ── D. Who wrote the work context ──
+  const STEP = "Site walkthrough at the plant";
+  const programOf = async (page) => Object.values((await store(page)).programs)[0];
+  const reopen = async (page) => {
+    await page.reload({ waitUntil: "networkidle" });
+    await page.getByTestId("simple-connect-status").filter({ hasText: "Connected" }).waitFor({ timeout: 60000 });
+    await page.locator('[data-testid="simple-progress"][data-stage="planned"]').waitFor({ timeout: 60000 });
+  };
+  {
+    const { context, page } = await plannedDemo(browser, errors, { __judgment: ["A next step scheduled within 14 days"] }, null, {
+      prepare: async (page) => {
+        await page.getByTestId("simple-objective-details").click();
+        const amount = page.locator("#simple-ctx-amount");
+        const was = await amount.inputValue();
+        await amount.fill("1");
+        await amount.fill(was);
+        await page.locator("#simple-ctx-nextStep").fill(STEP);
+      },
+    });
+    try {
+      const prog = await programOf(page);
+      check("work context: the entry a person changed is recorded as theirs; one put back as it was is not", JSON.stringify(prog.personKeys) === '["nextStep"]' && prog.context.nextStep === STEP, JSON.stringify([prog.personKeys, prog.context]));
+      await reopen(page);
+      const q = await toQuestion(page, "v1");
+      check("work context, page opened again: the person's entry for exactly this field is not asked about, everything else is", q.fields.map((f) => f.name).join() === "Decision-maker,Funding stage,Next step date", q.fields.map((f) => f.name).join());
+      const person = { ...PERSON, "Next step date": inDays(5) };
+      await answerQuestion(page, person);
+      const dialog = await untilApproval(page, { answers: person });
+      const row = words(await dialog.getByTestId("approval-field").filter({ hasText: STEP }).innerText());
+      check("work context: the approval marks the entry as decided by the person", row === `Next step ${STEP} Decided by you`, row);
+      await dialog.getByRole("button", { name: "Approve", exact: true }).click();
+      await page.locator('[data-testid="simple-result"][data-outcome="completed"]').waitFor({ timeout: 120000 });
+      const s = await store(page);
+      check("work context: the ledger marks it as the person's, and no event or approval holds it", s.ledger.some((e) => e.decidedBy === "person" && e.action.liveName !== "" && e.after?.value === STEP) && !JSON.stringify([s.events, s.approvals, s.audit]).includes(STEP));
+      const file = await exported(context);
+      const out = Object.values(file.programs)[0];
+      check("work context: the export leaves the entry out, with its key, and keeps the suggestions", !JSON.stringify(file).includes(STEP) && out.personKeys.length === 0 && out.context.amount === "48000", JSON.stringify([out.personKeys, out.context]));
+
+      // The same program as a version of Synforma without the record stored it.
+      await page.evaluate(() => {
+        const all = JSON.parse(localStorage.getItem("synforma-store-v1"));
+        for (const p of Object.values(all.state.programs)) delete p.personKeys;
+        localStorage.setItem("synforma-store-v1", JSON.stringify(all));
+      });
+      await reopen(page);
+      const old = await toQuestion(page, "v1");
+      check("a program stored without a record: nobody wrote its context, so the field is asked about", old.fields.map((f) => f.name).join() === "Decision-maker,Funding stage,Next step,Next step date" && (await programOf(page)).context.nextStep === STEP, old.fields.map((f) => f.name).join());
+      await page.keyboard.press("Escape");
+    } catch (e) {
+      check("D script", false, e.stack || String(e));
+      await page.screenshot({ path: path.join(OUT, "demo-judgment-99-d.png") }).catch(() => {});
+    }
+    await context.close();
+  }
+
+  // ── E. A date Synforma suggested on an earlier day ──
+  {
+    const { context, page } = await plannedDemo(browser, errors, { __judgment: ["A requested delivery date at least 10 days out"] }, null, { target: "erp" });
+    try {
+      const saved = (await programOf(page)).context.deliveryDate;
+      await context.addInitScript((shift) => {
+        const Real = Date;
+        window.Date = class extends Real {
+          constructor(...a) { if (a.length) super(...a); else super(Real.now() + shift); }
+          static now() { return Real.now() + shift; }
+        };
+      }, 3 * 86400000);
+      await reopen(page);
+      const today = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+      await page.getByTestId("simple-run").click();
+      const q = await readQuestion(page);
+      const date = q.fields.find((f) => /delivery date/i.test(f.name));
+      check("three days later: the date suggested when the program was planned is asked about, and nothing is entered", today === inDays(3) && saved === inDays(14) && date && !date.text, JSON.stringify({ today, saved, fields: q.fields.map((f) => f.name) }));
+      await page.keyboard.press("Escape");
+      await result(page).waitFor({ timeout: 120000 });
+      const s = await store(page);
+      check("three days later: the run ends in front of the commit, and nothing is recorded as a person's decision", (await result(page).getAttribute("data-outcome")) === "abandoned" && !s.ledger.some((e) => e.decidedBy === "person") && !s.ledger.some((e) => e.after?.value === saved) && Object.keys(s.approvals).length === 0, words(await result(page).innerText()));
+    } catch (e) {
+      check("E script", false, e.stack || String(e));
+      await page.screenshot({ path: path.join(OUT, "demo-judgment-99-e.png") }).catch(() => {});
     }
     await context.close();
   }

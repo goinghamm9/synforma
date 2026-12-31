@@ -9,6 +9,7 @@ import type { DecisionStatus } from "@/lib/synforma/decisions";
 import { fetchPlannerStatus, plannerVendor, resolvePlannerKind } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import { contextFor, DEMO_TARGETS, targetById, targetForProgram, TARGET_APPS, type TargetApp } from "@/lib/synforma/targets";
+import { personKeysOf } from "@/lib/synforma/engine/judgment";
 import { afterLeavingTheForm, formStillOpen, NOTHING_TO_UNDO, undoScope, type UndoScope } from "@/lib/synforma/engine/ledger";
 import type { AuditEntry, Hypothesis, Intervention, LedgerEntry, PlannerKind, Program, Run, RunEvent, SynformaSettings, WorkGraph } from "@/lib/synforma/types";
 import { PHASE_INDEX, type PhaseId, type UiVariant } from "../types";
@@ -19,6 +20,7 @@ import { useDiscovery, type DiscoveryApi } from "./use-discovery";
 import { useActRun, type ActRunApi } from "./use-act-run";
 import { useSyntheticRuns, type SyntheticRunsApi } from "./use-synthetic-runs";
 import { useRecording, type RecordingApi } from "./use-recording";
+import type { WorkContextInput } from "./use-work-context";
 import { defaultPhaseFor, errorMessage, maxPhaseIndex, patchProgram, plannerLabelFor } from "./helpers";
 
 export type DemoView = SynformaSettings["demoView"];
@@ -64,6 +66,8 @@ export interface MissionSession {
   demonstration: TrustLayerApi["demonstration"];
   /** Work context Synforma may use; restored from the program after hydration. */
   context: Record<string, string>;
+  /** The entries of it a person wrote; the rest are suggestions. */
+  personKeys: string[];
   phase: PhaseId;
   setPhase: (id: PhaseId) => void;
   /** Highest phase index the operator may open. */
@@ -100,6 +104,9 @@ export interface MissionSession {
   setTarget: (id: string) => void;
 }
 
+/** The work context an application starts with: nobody wrote any of it. */
+const suggested = (target: TargetApp): WorkContextInput => ({ values: contextFor(target), personKeys: [] });
+
 export function useMissionSession(): MissionSession {
   const hydrated = useStoreHydrated();
 
@@ -132,7 +139,7 @@ export function useMissionSession(): MissionSession {
   const [phaseReady, setPhaseReady] = React.useState(false);
   const [plannerStatus, setPlannerStatus] = React.useState<PlannerStatus | null>(null);
   const target = React.useMemo(() => (program ? targetForProgram(program) : targetById(settings.demoTarget)), [program, settings.demoTarget]);
-  const [context, setContext] = React.useState<Record<string, string>>(() => contextFor(target));
+  const [{ values: context, personKeys }, setWork] = React.useState<WorkContextInput>(() => suggested(target));
   /** The sandbox's UI version as stored right now ("v1" on the server, where nothing reads it). */
   const [uiVariant, setUiVariant] = React.useState<UiVariant>(() => readSandboxUiVariant(target.uiVersionKey));
   const [uiBusy, setUiBusy] = React.useState(false);
@@ -153,7 +160,7 @@ export function useMissionSession(): MissionSession {
   }, []);
 
   const decision = useDecider();
-  const discovery = useDiscovery({ connection, programId, plannerStatus, setPhase, setContext, target, decider: decision.decider });
+  const discovery = useDiscovery({ connection, programId, plannerStatus, setPhase, setWork, target, decider: decision.decider });
   const act = useActRun({ connection, programId, context, applyRegroundings, setUiVariant, target, decider: decision.decider });
   const synth = useSyntheticRuns({ connection, programId, context });
   const recording = useRecording({ programId, currentRunId: act.state.runId });
@@ -185,7 +192,7 @@ export function useMissionSession(): MissionSession {
       const prefs = readPrefs(p.id);
       const t = targetForProgram(p);
       // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore after store hydration
-      setContext({ ...contextFor(t), ...(prefs.context ?? {}), ...(p.context ?? {}) });
+      setWork({ values: { ...contextFor(t), ...(prefs.context ?? {}), ...(p.context ?? {}) }, personKeys: personKeysOf(p) });
       setUiVariant(readSandboxUiVariant(t.uiVersionKey));
       const max = maxPhaseIndex(p, true);
       const wanted = prefs.phase && PHASE_INDEX[prefs.phase] <= max ? prefs.phase : defaultPhaseFor(p);
@@ -199,7 +206,7 @@ export function useMissionSession(): MissionSession {
       const id = wanted && TARGET_APPS.some((t) => t.id === wanted) ? wanted : s.settings.demoTarget;
       if (id !== s.settings.demoTarget) s.setSettings({ demoTarget: id });
       const t = targetById(id);
-      setContext(contextFor(t));
+      setWork(suggested(t));
       setUiVariant(readSandboxUiVariant(t.uiVersionKey));
     }
     setPhaseReady(true);
@@ -328,9 +335,9 @@ export function useMissionSession(): MissionSession {
   };
   const sessionDiscovery: DiscoveryApi = {
     ...discovery,
-    start: (text, ctx, mode) => {
+    start: (text, work, mode) => {
       if (mode === "discover") leaveForm();
-      return startDiscovery(text, ctx, mode);
+      return startDiscovery(text, work, mode);
     },
     restart: () => {
       leaveForm();
@@ -377,7 +384,7 @@ export function useMissionSession(): MissionSession {
       if (useSynforma.getState().activeProgramId) return;
       const t = targetById(id);
       useSynforma.getState().setSettings({ demoTarget: t.id });
-      setContext(contextFor(t));
+      setWork(suggested(t));
       setUiVariant(readSandboxUiVariant(t.uiVersionKey));
       void connect(t);
     },
@@ -420,7 +427,7 @@ export function useMissionSession(): MissionSession {
     resetDiscovery();
     resetAct();
     resetSynth();
-    setContext(contextFor(targetById(useSynforma.getState().settings.demoTarget)));
+    setWork(suggested(targetById(useSynforma.getState().settings.demoTarget)));
     resetConnection();
     setPhaseState("connect");
     setConfirmReset(false);
@@ -517,6 +524,7 @@ export function useMissionSession(): MissionSession {
     undoable,
     demonstration,
     context,
+    personKeys,
     phase,
     setPhase,
     maxIndex,

@@ -411,10 +411,10 @@ async function wander(page, box, ms) {
       const skipped = evs.filter((e) => e.type === "note" && e.data?.skippedJudgment).length;
       const approvals = evs.filter((e) => e.type === "approval_granted").length;
       const h = Number(await page.getByTestId("recap-handled").textContent());
-      const d = Number(await page.getByTestId("recap-decided").textContent());
+      const d = Number(await page.getByTestId("recap-left").textContent());
       const a = Number(await page.getByTestId("recap-approvals").textContent());
-      check("(5) recap numbers match the stored events (handled / decided / approvals)", h === handledExpected && d === skipped && a === approvals && h > 0 && d === 2 && a === 1, JSON.stringify({ h, handledExpected, d, skipped, a, approvals }));
-      check("(5) recap names the judgment fields decided by you", /Decision-maker/.test(await recap.textContent()) && /Funding stage/.test(await recap.textContent()));
+      check("(5) recap numbers match the stored events (handled / left / approvals)", h === handledExpected && d === skipped && a === approvals && h > 0 && d === 2 && a === 1, JSON.stringify({ h, handledExpected, d, skipped, a, approvals }));
+      check("(5) recap names the judgment fields left to the person, and claims no decision", /Decision-maker/.test(await recap.textContent()) && /Funding stage/.test(await recap.textContent()) && !/decided/i.test(await recap.textContent()));
       check("(5) run flagged getItDone and approval events via get_it_done", st.runs[runId]?.getItDone === true && evs.some((e) => e.type === "approval_denied" && e.data?.deferred === true) && evs.some((e) => e.type === "approval_granted" && e.data?.via === "get_it_done"));
       check("(5) completion verified 5 of 5 after Get It Done + your judgment", (await page.getByTestId("completion-summary").textContent()).includes("5 of 5"));
       await shot(page, "12-recap");

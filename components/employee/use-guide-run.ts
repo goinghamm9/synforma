@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import type { IframeDriver } from "@/lib/synforma/interaction/driver";
 import { HumanObserver, type ChecklistItem } from "@/lib/synforma/engine/observer";
 import { assignCohort } from "@/lib/synforma/engine/adoption";
+import { personKeysOf } from "@/lib/synforma/engine/judgment";
+import { performedControls } from "@/lib/synforma/engine/ledger";
 import { fetchPlannerStatus, resolvePlannerKind } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import { contextFor, targetForProgram } from "@/lib/synforma/targets";
@@ -62,7 +64,8 @@ function readUiVariant(driver: IframeDriver): string {
 export function useGuideRun(program: Program, iframeRef: RefObject<HTMLIFrameElement | null>): GuideRunApi {
   const workflow = program.workflow!;
   const requirements = useMemo(() => program.parsed?.requirements ?? [], [program.parsed]);
-  const context = useMemo(() => ({ ...contextFor(targetForProgram(program)), ...((program as Program & { context?: Record<string, string> }).context ?? {}) }), [program]);
+  const context = useMemo(() => ({ ...contextFor(targetForProgram(program)), ...(program.context ?? {}) }), [program]);
+  const personKeys = useMemo(() => personKeysOf(program), [program]);
   const startUrl = workflow.startUrl || context.entryUrl || program.application.baseUrl;
   const settings = useSynforma((s) => s.settings);
 
@@ -74,12 +77,13 @@ export function useGuideRun(program: Program, iframeRef: RefObject<HTMLIFrameEle
   const [page, setPage] = useState<PageModel | null>(null);
   const [completion, setCompletion] = useState<{ requirementsMet: string[]; outcomeUrl: string } | null>(null);
   const [plannerStatus, setPlannerStatus] = useState<PlannerStatus | null>(null);
+  const [submitted, setSubmitted] = useState<{ name: string; keptFormOpen: boolean }[]>([]);
   const [startingAnother, setStartingAnother] = useState(false);
   const [preference, setPreferenceState] = useState<AssistancePreference>(() => useSynforma.getState().settings.assistancePreference);
   const [friction, setFriction] = useState<FrictionInference | null>(null);
 
   const refs = useGuideRefs(preference);
-  const { observerRef, runIdRef, phaseRef, currentStepRef, preferenceRef, getItDoneRef, foundRef } = refs;
+  const { observerRef, runIdRef, phaseRef, currentStepRef, preferenceRef, getItDoneRef, foundRef, ledgerRef } = refs;
 
   const sensing: SensingStatus = !settings.interactionSensing ? "off" : settings.sensingPaused ? "paused" : "on";
 
@@ -121,8 +125,8 @@ export function useGuideRun(program: Program, iframeRef: RefObject<HTMLIFrameEle
   const approvals = useApprovals({ refs, programId: program.id });
   const { approval, requestApproval, decideApproval, clear: clearApproval } = approvals;
   const { decider } = useDecider();
-  const { assistingStepId, assistStep } = useAssist({ refs, programId: program.id, workflow, requirements, context, record, currentRun, requestApproval, dismissIntervention, setCursor, decider });
-  const gid = useGetItDone({ refs, program, workflow, requirements, context, record, currentRun, approvals, dismissIntervention, setCursor, setPreferenceState, decider });
+  const { assistingStepId, assistStep } = useAssist({ refs, programId: program.id, workflow, requirements, context, personKeys, record, currentRun, requestApproval, dismissIntervention, setCursor, decider });
+  const gid = useGetItDone({ refs, program, workflow, requirements, context, personKeys, record, currentRun, approvals, dismissIntervention, setCursor, setPreferenceState, decider });
   const { attachShortcut, beginRun: beginGetItDone, endRun: endGetItDone } = gid;
   const { fadedSteps, clearFaded, overrideProficiency, applyProficiency } = useProficiency({ refs, programId: program.id, workflow, record });
 
@@ -144,12 +148,13 @@ export function useGuideRun(program: Program, iframeRef: RefObject<HTMLIFrameEle
       currentStepRef.current = null;
       foundRef.current = null;
       setFriction(null);
+      setSubmitted(performedControls(ledgerRef.current));
       clearApproval();
       clearOverlay();
       phaseRef.current = outcome;
       setPhase(outcome);
     },
-    [applyProficiency, clearApproval, clearInterventions, clearOverlay, currentRun, currentStepRef, endGetItDone, foundRef, observerRef, phaseRef, program.id],
+    [applyProficiency, clearApproval, clearInterventions, clearOverlay, currentRun, currentStepRef, endGetItDone, foundRef, ledgerRef, observerRef, phaseRef, program.id],
   );
 
   const startRun = useCallback(() => {
@@ -179,6 +184,7 @@ export function useGuideRun(program: Program, iframeRef: RefObject<HTMLIFrameEle
     resetInterventions();
     getItDoneRef.current = false;
     foundRef.current = null;
+    ledgerRef.current = [];
     beginGetItDone();
     currentStepRef.current = null;
     phaseRef.current = "running";
@@ -247,7 +253,7 @@ export function useGuideRun(program: Program, iframeRef: RefObject<HTMLIFrameEle
     });
     observerRef.current = observer;
     observer.start();
-  }, [attachShortcut, beginGetItDone, clearFaded, clearOverlay, currentStepRef, finishRun, foundRef, getDriver, getItDoneRef, handleSignal, measureFrame, observerRef, phaseRef, preferenceRef, program.id, program.parsed?.policyConstraints, record, refreshOverlay, requirements, resetInterventions, runIdRef, setLastKeyboard, setLastPointer, setQuiet, updateOverlay, workflow]);
+  }, [attachShortcut, beginGetItDone, clearFaded, clearOverlay, currentStepRef, finishRun, foundRef, getDriver, getItDoneRef, handleSignal, ledgerRef, measureFrame, observerRef, phaseRef, preferenceRef, program.id, program.parsed?.policyConstraints, record, refreshOverlay, requirements, resetInterventions, runIdRef, setLastKeyboard, setLastPointer, setQuiet, updateOverlay, workflow]);
 
   const abandonRun = useCallback(() => {
     if (phaseRef.current !== "running") return;
@@ -317,6 +323,7 @@ export function useGuideRun(program: Program, iframeRef: RefObject<HTMLIFrameEle
     lastKeyboard: interventions.lastKeyboard,
     sensing,
     getItDone: gid.getItDone,
+    submitted,
     fadedSteps,
     startRun,
     startAnotherRun,
