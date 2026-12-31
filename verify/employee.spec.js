@@ -197,17 +197,21 @@ async function wander(page, box, ms) {
     // Quiet line: idle past the 3 s threshold on Qualification → hesitation → DO_NOTHING.
     const quiet = page.getByTestId("quiet-line");
     await quiet.waitFor({ state: "visible", timeout: 12000 }).catch(() => {});
-    const quietShown = (await quiet.count()) === 1;
+    // Read the line and open "Why?" at once, before anything slower. The person in this scenario stays idle, so a later
+    // signal replaces the quiet line with a card within seconds; a click that waits behind the store read loses that race
+    // on a slow machine.
+    const qt = await quiet.textContent({ timeout: 2000 }).catch(() => null);
+    const quietShown = qt !== null;
+    const whyOpened = quietShown && (await page.getByTestId("quiet-why").click({ timeout: 5000 }).then(() => true, () => false));
+    const why = page.getByTestId("quiet-why-content");
+    const whyText = whyOpened ? await why.textContent({ timeout: 2000 }).catch(() => "") : "";
+    const n = whyOpened ? await why.locator("ol li").count() : 0;
     const stQ = await readStore(page);
     const withheldEvents = stQ.events.filter((e) => e.runId === runId && e.type === "intervention_withheld");
     check("(a) quiet line or intervention_withheld event appears (DO_NOTHING recorded)", quietShown || withheldEvents.length >= 1, `quietLine=${quietShown} withheld=${withheldEvents.length}`);
     if (quietShown) {
-      const qt = await quiet.textContent();
       check("(2) quiet line reads 'Synforma stayed quiet — <state> (<confidence>%). Why?'", /Synforma stayed quiet — .+\. ?Why\?/.test(qt) || /Synforma stayed quiet — .+Why\?/.test(qt), qt);
-      await page.getByTestId("quiet-why").click();
-      const why = page.getByTestId("quiet-why-content");
-      const n = await why.locator("ol li").count();
-      check("(2) 'Why?' lists at most three candidates with scores, Do nothing among them", n >= 1 && n <= 3 && /Do nothing/.test(await why.textContent()) && /\d\.\d{3}/.test(await why.textContent()), `candidates=${n}`);
+      check("(2) 'Why?' lists at most three candidates with scores, Do nothing among them", whyOpened && n >= 1 && n <= 3 && /Do nothing/.test(whyText) && /\d\.\d{3}/.test(whyText), `opened=${whyOpened} candidates=${n}`);
       check("(2) withheld event carries candidates and reason", withheldEvents.length >= 1 && Array.isArray(withheldEvents[0].data?.candidates) && typeof withheldEvents[0].data?.reason === "string");
       check("(2) run.withheld incremented", (stQ.runs[runId]?.withheld ?? 0) >= 1);
       check("signals strip shows the quiet count", (await count(page, "withheld-count")) === 1);
