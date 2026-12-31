@@ -56,7 +56,7 @@ export function createPlanner(kind: PlannerKind, status: PlannerStatus | null = 
   return kind === "heuristic" ? new HeuristicPlanner() : new RemotePlanner(kind, undefined, undefined, status?.jobs);
 }
 
-const VENDOR = { claude: "Claude", openai: "OpenAI", gemini: "Gemini", grok: "Grok", open: "Open model", heuristic: "Heuristic" } as const;
+const VENDOR = { claude: "Claude", openai: "OpenAI", gemini: "Gemini", grok: "Grok", open: "Open model", ensemble: "Ensemble", heuristic: "Heuristic" } as const;
 
 /** Vendor name for prose ("Claude", "OpenAI", "Gemini", "Grok", "Open model", "Heuristic"). */
 export function plannerVendor(kind: PlannerKind | null | undefined): (typeof VENDOR)[PlannerKind] {
