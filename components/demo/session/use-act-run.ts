@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { CLASS_SHORT, DECISION_LABEL } from "@/components/trust";
 import { useSynforma } from "@/lib/synforma/store";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
-import { JUDGMENT_STOP } from "@/lib/synforma/engine/judgment";
+import { JUDGMENT_STOP, personKeysOf } from "@/lib/synforma/engine/judgment";
 import { runWorkflow } from "@/lib/synforma/engine/runner";
 import type { ActionClass, ApprovalRequest, JudgmentAnswer, JudgmentRequest, Run, RunEvent, TrustDecision } from "@/lib/synforma/types";
 import { shortId } from "@/lib/utils";
@@ -123,6 +123,7 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
         workflow,
         requirements: parsed.requirements,
         context: prog.context ?? context,
+        personKeys: personKeysOf(prog),
         actor: "agent",
         policy: { commits: s.settings.requireApprovalForCommit ? "ask" : "auto", scope: "all", trust: { contract, claims } },
         signal: ac.signal,

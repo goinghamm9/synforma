@@ -31,7 +31,7 @@ import type {
   WorkflowStep,
 } from "../types";
 import { holds, JUDGMENT_STOP, LEFT, namesField, offeredOptions, personEntries, personEntryFor, PersonValues, repeatsAnswer, requirementNumber, routineContext, statementText, submittedText, usableAnswer, wordsOf } from "./judgment";
-import { fieldValue, keptFormOpen, makeLedgerEntry, saysDone, undoScope } from "./ledger";
+import { fieldValue, keptFormOpen, makeLedgerEntry, performedControls, saysDone } from "./ledger";
 import { classifyAction, evidenceFor, policyFor, sameControlName, stepTrust } from "./trust";
 
 /**
@@ -128,6 +128,8 @@ export interface RunnerResult {
   error?: string;
   /** Consequential controls the run activated, by their live names, read from its own ledger entries. Empty: nothing was submitted. */
   consequential: { name: string; keptFormOpen: boolean }[];
+  /** The values the run entered in the form that is still open, with their sources, except what a person decided. */
+  entered?: ApprovalField[];
   /** Judgment fields without a person's answer, and why. */
   leftForYou?: LeftJudgment[];
   outcomeUrl?: string;
@@ -418,15 +420,12 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   };
 
   /** Consequential controls the run activated, from its own ledger entries, the way Undo reads them. */
-  const consequential = () => {
-    const { consequential: done } = undoScope(attempts);
-    return attempts.filter((e) => e.result === "ok" && isGated(e.actionClass)).map((e) => ({ name: e.action.liveName ?? e.action.targetName ?? e.action.label, keptFormOpen: !done.includes(e) }));
-  };
+  const consequential = () => performedControls(attempts);
 
   /** What every result says besides its outcome. */
-  const ending = (): Pick<RunnerResult, "regroundings" | "decisions" | "consequential" | "leftForYou"> => {
+  const ending = (): Pick<RunnerResult, "regroundings" | "decisions" | "consequential" | "entered" | "leftForYou"> => {
     const open = met.filter((m) => m.state !== "answered" && !m.over).map(leftJudgment);
-    return { regroundings, decisions, consequential: consequential(), ...(open.length ? { leftForYou: open } : {}) };
+    return { regroundings, decisions, consequential: consequential(), entered: approvalFields().filter((f) => f.source !== "person"), ...(open.length ? { leftForYou: open } : {}) };
   };
 
   // ── Judgment fields ──

@@ -139,6 +139,12 @@ export function undoScope(runEntries: LedgerEntry[]): UndoScope {
   };
 }
 
+/** What a run did that cannot be taken back: every consequential control it activated, by its live name, and whether the form stayed open. */
+export function performedControls(runEntries: LedgerEntry[]): { name: string; keptFormOpen: boolean }[] {
+  const { consequential } = undoScope(runEntries);
+  return runEntries.filter((e) => e.result === "ok" && cannotBeUndone(e.actionClass)).map((e) => ({ name: e.action.liveName ?? e.action.targetName ?? e.action.label, keptFormOpen: !consequential.includes(e) }));
+}
+
 const screensOf = (entries: LedgerEntry[]) => Array.from(new Set(entries.flatMap((e) => (e.screens ? [e.screens.before, e.screens.after] : []))));
 
 /** The scope once the frame has left the form: nothing can be put back, and how many values that concerns. */

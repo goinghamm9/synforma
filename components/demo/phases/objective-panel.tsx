@@ -4,21 +4,23 @@ import { ArrowLeft, Compass, Loader2, RotateCcw } from "lucide-react";
 import { Badge, Button, Input, Label, Textarea } from "@/components/ui";
 import type { ContextField } from "@/lib/synforma/targets";
 import { Note, PanelHeader } from "../bits";
+import { PERSON_ENTRY_NOTE, useWorkContext, type WorkContextInput } from "../session/use-work-context";
 
 interface Props {
   objective: string;
   context: Record<string, string>;
+  personKeys: readonly string[];
   contextFields: readonly ContextField[];
   hasDiscovery: boolean;
   plannerLabel: string;
   busy: boolean;
-  onStart: (objective: string, context: Record<string, string>, mode: "discover" | "replan") => void;
+  onStart: (objective: string, work: WorkContextInput, mode: "discover" | "replan") => void;
   onBack: () => void;
 }
 
-export function ObjectivePanel({ objective, context, contextFields, hasDiscovery, plannerLabel, busy, onStart, onBack }: Props) {
+export function ObjectivePanel({ objective, context, personKeys, contextFields, hasDiscovery, plannerLabel, busy, onStart, onBack }: Props) {
   const [text, setText] = React.useState(objective);
-  const [ctx, setCtx] = React.useState<Record<string, string>>(context);
+  const work = useWorkContext(context, personKeys);
   const valid = text.trim().length > 10;
   return (
     <div className="space-y-5 p-5">
@@ -37,14 +39,14 @@ export function ObjectivePanel({ objective, context, contextFields, hasDiscovery
 
       <fieldset className="space-y-3" disabled={busy}>
         <legend className="text-sm font-medium text-ink">Work context Synforma may use</legend>
-        <p className="text-xs text-slate">Values Synforma is allowed to use when acting on behalf of a person. Judgment fields are never guessed from these.</p>
+        <p className="text-xs text-slate">Values Synforma is allowed to use when acting on behalf of a person. Judgment fields are never guessed from these. {PERSON_ENTRY_NOTE}</p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {contextFields.map((f) => (
             <div key={f.key} className="space-y-1.5">
               <Label htmlFor={`ctx-${f.key}`} className="text-xs">
                 {f.label}
               </Label>
-              <Input id={`ctx-${f.key}`} value={ctx[f.key] ?? ""} onChange={(e) => setCtx((c) => ({ ...c, [f.key]: e.target.value }))} className={f.key === "entryUrl" ? "mono-data text-xs" : undefined} />
+              <Input id={`ctx-${f.key}`} value={work.values[f.key] ?? ""} onChange={(e) => work.edit(f.key, e.target.value)} className={f.key === "entryUrl" ? "mono-data text-xs" : undefined} />
               <p className="text-[11px] text-slate">{f.hint}</p>
             </div>
           ))}
@@ -54,17 +56,17 @@ export function ObjectivePanel({ objective, context, contextFields, hasDiscovery
       <div className="flex flex-wrap items-center gap-2">
         {hasDiscovery ? (
           <>
-            <Button onClick={() => onStart(text, ctx, "replan")} disabled={!valid || busy} data-testid="replan">
+            <Button onClick={() => onStart(text, work, "replan")} disabled={!valid || busy} data-testid="replan">
               {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Compass aria-hidden="true" />}
               Re-plan with existing discovery
             </Button>
-            <Button variant="outline" onClick={() => onStart(text, ctx, "discover")} disabled={!valid || busy} data-testid="start-discovery">
+            <Button variant="outline" onClick={() => onStart(text, work, "discover")} disabled={!valid || busy} data-testid="start-discovery">
               <RotateCcw aria-hidden="true" />
               Run discovery again
             </Button>
           </>
         ) : (
-          <Button onClick={() => onStart(text, ctx, "discover")} disabled={!valid || busy} data-testid="start-discovery">
+          <Button onClick={() => onStart(text, work, "discover")} disabled={!valid || busy} data-testid="start-discovery">
             {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Compass aria-hidden="true" />}
             Start discovery
           </Button>

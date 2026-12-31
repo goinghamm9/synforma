@@ -174,8 +174,7 @@ export default function EngineHarness() {
         return { traceCount: trace.length, summary: rec.summary, steps: rec.workflow.steps.map((s) => `${s.title} [${s.mode}${s.commit ? ", commit" : ""}] ${s.actions.map((a) => `${a.kind}:${a.targetName}`).join(" ; ")}`), questions: rec.questions.map((q) => q.question), deviations: rec.deviations, version: rec.workflow.version };
       },
       recap() {
-        const workflow = (api as Record<string, unknown>).workflow as Workflow;
-        return composeRecap(api.events.map((e, i) => ({ id: String(i), runId: "run_test", t: Date.now(), type: e.type!, stepId: e.stepId, message: e.message, data: e.data })), workflow, "run_test");
+        return composeRecap(api.events.map((e, i) => ({ id: String(i), runId: "run_test", t: Date.now(), type: e.type!, stepId: e.stepId, message: e.message, data: e.data })), "run_test");
       },
       skill() {
         const now = Date.now();

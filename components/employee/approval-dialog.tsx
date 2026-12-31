@@ -1,13 +1,14 @@
 "use client";
 import { Lock } from "lucide-react";
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui";
-import { ApprovalControl } from "@/components/trust";
+import { ApprovalControl, SOURCE_TEXT } from "@/components/trust";
 import { CANNOT_BE_UNDONE } from "@/lib/synforma/engine/ledger";
+import type { ValueSource } from "@/lib/synforma/types";
 import type { PendingApproval } from "./use-guide-run";
 
 /** Commits, and clicks of unknown effect, are approval-gated: the person sees exactly what will be written. */
 export function ApprovalDialog({ approval, onDecide }: { approval: PendingApproval | null; onDecide: (d: "granted" | "denied") => void }) {
-  const entries = approval ? Object.entries(approval.payload) : [];
+  const entries: { label: string; value: string; source?: ValueSource }[] = approval ? (approval.fields ?? Object.entries(approval.payload).map(([label, value]) => ({ label, value }))) : [];
   const left = approval?.leftForYou ?? [];
   return (
     <Dialog open={Boolean(approval)} onOpenChange={(open) => (!open && approval ? onDecide("denied") : undefined)}>
@@ -20,11 +21,12 @@ export function ApprovalDialog({ approval, onDecide }: { approval: PendingApprov
         {approval ? <ApprovalControl request={approval} /> : null}
         {entries.length ? (
           <dl className="mt-4 max-h-64 divide-y divide-line overflow-y-auto rounded-md border border-line text-[13px]">
-            {entries.map(([k, v]) => (
+            {entries.map(({ label: k, value: v, source }) => (
               <div key={k} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-3 px-3 py-1.5">
                 <dt className="truncate text-slate">{k}</dt>
-                <dd className="mono-data truncate text-ink" title={v}>
-                  {v || "—"}
+                <dd className="min-w-0" title={v}>
+                  <span className="mono-data block truncate text-ink">{v || "—"}</span>
+                  {source ? <span className="block text-[11px] text-slate">{SOURCE_TEXT[source]}</span> : null}
                 </dd>
               </div>
             ))}

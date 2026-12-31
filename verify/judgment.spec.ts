@@ -4,15 +4,17 @@
  * the review that broke the first form of this rule; each has a case here or a note with the reason it has none.
  * Run from the repository root: npx tsx verify/judgment.spec.ts
  */
-import { holds, namesField, offeredOptions, personEntries, personEntryFor, PersonValues, repeatsAnswer, storedApproval, usableAnswer } from "../lib/synforma/engine/judgment";
+import { endText, holds, namesField, offeredOptions, personEntries, personEntryFor, personKeysOf, PersonValues, repeatsAnswer, storedApproval, usableAnswer } from "../lib/synforma/engine/judgment";
 import { reconstructWorkflow, type TraceEvent } from "../lib/synforma/engine/demonstration";
 import type { DiscoveredState } from "../lib/synforma/engine/explorer";
 import type { Decider } from "../lib/synforma/decisions/types";
+import { performedControls } from "../lib/synforma/engine/ledger";
+import { composeRecap } from "../lib/synforma/engine/proficiency";
 import { runWorkflow, type RunPolicy } from "../lib/synforma/engine/runner";
 import { createGraph } from "../lib/synforma/graph/work-graph";
 import { IframeDriver } from "../lib/synforma/interaction/driver";
 import { HeuristicPlanner, judgmentAnsweredBy, parseRequirements, resolveValue } from "../lib/synforma/planner/heuristic";
-import type { Action, ApprovalRequest, ElementRole, JudgmentAnswer, JudgmentRequest, LedgerEntry, PageModel, Requirement, RunActor, SemanticElement, Workflow, WorkflowStep } from "../lib/synforma/types";
+import type { Action, ApprovalRequest, ElementRole, JudgmentAnswer, JudgmentRequest, LedgerEntry, PageModel, Program, Requirement, RunActor, RunEvent, SemanticElement, Workflow, WorkflowStep } from "../lib/synforma/types";
 import { element, fakeApp, pageWith, type FakeApp } from "./fixtures/fake-app";
 
 let failed = 0;
@@ -617,6 +619,86 @@ async function planCases() {
   check("demonstration: a workflow stored before this rule asks as well", oldReplay.questions[0]?.fields.length === 2 && oldReplay.outcome === "completed", oldReplay.shown);
 }
 
+// ─────────────── what is stored and exported ───────────────
+
+async function recordCases() {
+  const kept = new Map<string, string>();
+  Object.assign(globalThis, { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) } });
+  const { useSynforma } = await import("../lib/synforma/store");
+  const store = useSynforma.getState;
+  const VALUE = /Tom Reyes|Procurement|Allocated/i;
+  const program = (extra: Partial<Program> = {}): Program => ({ id: "p", title: "P", objectiveText: "x", application: { name: "A", baseUrl: "/app" }, parsed: { requirements: REQS } as Program["parsed"], workflow: PLAN, graphId: "g", status: "active", planner: "heuristic", createdAt: 0, updatedAt: 0, ...extra });
+
+  // A run whose application repeats the choice in the name of its submit button and in the address.
+  const perform = async (decision: "granted" | "denied") => {
+    store().resetAll();
+    store().upsertProgram(program());
+    store().addRun({ id: "r", programId: "p", workflowId: "w", actor: "agent", mode: "act", startedAt: 0, interventionIds: [], requirementsMet: [], regroundings: 0 });
+    const app = savingApp([DM, FS, f("Notes", "textbox"), CREATE], { url: "/app/new?contact=Tom+Reyes" });
+    const shown: Request[] = [];
+    const r = await run(app, flow(step("s1", [fill(DM, "{{req:r1}}"), fill(FS, "{{req:r2}}"), fill(f("Notes", "textbox"), "Seen by Ana"), commit])), {
+      ask: BOTH,
+      approve: (q) => {
+        shown.push(q);
+        const request: ApprovalRequest = { ...q, title: "Create opportunity for Tom Reyes", id: "apr_1", runId: "r", requestedAt: 1 };
+        store().addApproval(request);
+        store().decideApproval("apr_1", decision);
+        return decision;
+      },
+    });
+    for (const e of r.ledger) store().addLedger({ ...e, action: { ...e.action, ...(e.actionClass === "C_consequential_write" ? { liveName: "Create opportunity for Tom Reyes" } : {}) } });
+    for (const e of r.events) store().addEvent({ runId: "r", type: e.type as RunEvent["type"], data: e.data, message: e.message });
+    return { r, shown };
+  };
+  for (const decision of ["denied", "granted"] as const) {
+    const { r, shown } = await perform(decision);
+    const record = store().approvals.apr_1;
+    const text = JSON.stringify(store().approvals);
+    check(`a ${decision} approval: the request the dialog shows holds the person's values, the stored record does not`, VALUE.test(JSON.stringify(shown[0].payload)) && !VALUE.test(text) && !VALUE.test(JSON.stringify({ ...JSON.parse(kept.get("synforma-store-v1")!).state, ledger: [], programs: {} })), text);
+    check(`a ${decision} approval: the record says which fields a person decided, and the decision`, record.decision === decision && record.fields!.filter((x) => x.source === "person").map((x) => x.name).join() === "Decision-maker,Funding stage" && /Decided by a person/.test(record.payload["Decision-maker"]) && /\[Decision-maker\]/.test(record.title) && record.payload.Notes === "Seen by Ana", text);
+    check(`after a ${decision} approval the ledger keeps the values, for Undo`, store().ledger.filter((e) => e.decidedBy === "person").every((e) => VALUE.test(e.after!.value) && e.before) && r.ledger.length > 2);
+    const { programs, ...file } = JSON.parse(store().exportJSON());
+    const exported = JSON.stringify(file);
+    const leak = VALUE.exec(exported);
+    check(`after a ${decision} approval the export holds none of the values, and says that a person decided`, !leak && file.ledger.filter((e: LedgerEntry) => e.decidedBy === "person" && !e.before && !e.after && !e.rollback.possible).length === 2 && Boolean(programs.p), leak ? exported.slice(Math.max(0, leak.index - 200), leak.index + 60) : exported.slice(0, 200));
+    check(`after a ${decision} approval the export keeps the values nobody had to judge`, file.ledger.some((e: LedgerEntry) => e.action.targetName === "Notes" && e.after?.value === "Seen by Ana" && e.before?.value === ""), exported.slice(0, 200));
+  }
+
+  // Another request of the same run, about a form that no longer lists the answer.
+  await perform("granted");
+  store().addApproval({ id: "apr_tom", runId: "r", stepId: "s1", title: "Notify Tom Reyes", summary: "", payload: {}, requestedAt: 2 });
+  check("a later request of the run that names the person's choice is stored without it", !VALUE.test(JSON.stringify(store().approvals.apr_tom)), JSON.stringify(store().approvals.apr_tom));
+  store().addApproval({ id: "apr_123", runId: "r", stepId: "s1", title: "t", summary: "", payload: { Seats: "123" }, fields: [{ key: "k", name: "Seats", label: "Seats", value: "123", source: "person" }], requestedAt: 2 });
+  check("a short value is not looked for in the identifiers of the record", store().approvals.apr_123?.id === "apr_123" && store().approvals.apr_123.payload.Seats !== "123");
+
+  // Who wrote the work context.
+  const context = { entryUrl: "/app", decisionMaker: TOM, fundingStage: "Unknown", amount: "61000", note: "x" };
+  check("a program without a record has no person's keys, nor has a record that does not fit its context", personKeysOf(program({ context })).length === 0 && personKeysOf(program({ context, personKeys: "amount" as unknown as string[] })).length === 0 && personKeysOf(program({ personKeys: ["amount"] })).length === 0 && personKeysOf(program({ context, personKeys: ["amount", "gone"] })).join() === "amount");
+  store().resetAll();
+  store().upsertProgram(program({ context, personKeys: ["decisionMaker", "amount"] }));
+  const file = store().exportJSON();
+  const p = JSON.parse(file).programs.p as Program;
+  check("export: the entry with which a person answers a judgment field is left out, with its key; their other entries stay", !VALUE.test(JSON.stringify(p.context)) && !("decisionMaker" in p.context!) && p.context!.amount === "61000" && p.personKeys!.join() === "amount", JSON.stringify(p));
+  check("export: a suggestion for a judgment field is nobody's decision and stays", p.context!.fundingStage === "Unknown");
+  check("export: the stored program is not changed by it", store().programs.p.context!.decisionMaker === TOM);
+  store().importJSON(file);
+  const back = store().programs.p;
+  const again = await run(savingApp([DM, CREATE]), flow(step("s1", [fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], context: back.context, personKeys: personKeysOf(back), ask: nobody });
+  check("an imported program asks again", again.questions.length === 1 && again.app.saved.length === 0, again.shown);
+
+  // The end of a run, in words.
+  const kindly = await run(savingApp([DM, f("Cost code", "textbox"), CREATE]), flow(step("s1", [fill(f("Cost code", "textbox"), "CC-1"), fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: BOTH, approve: () => "denied" });
+  check("a result lists what was entered, without what a person decided", kindly.entered?.map((x) => `${x.label}=${x.value}`).join() === "Cost code=CC-1" && kindly.entered[0].source === "rule", JSON.stringify(kindly.entered));
+  const twice = await run(fakeApp(pageWith([button("Create account"), CREATE], FORM)), flow(step("s1", [click("Create account"), commit])), { requirements: [], approve: (_q, _a, n) => (n === 1 ? "granted" : "denied") });
+  check("one commit performed and a second denied: the end names the first and does not say that nothing was submitted", endText(twice) === 'Approval denied. "Create account" was already performed in this run.', endText(twice) + twice.shown);
+  check("nothing performed: the end says so once", endText(kindly) === "Approval denied. Nothing was submitted.", endText(kindly));
+  const stopped = await run(savingApp([DM, FS, CREATE]), PLAN, { ask: nobody });
+  check("the end is told from everything done before, not from the last call alone", (endText(stopped, performedControls(twice.ledger)).match(/submitted|performed/g) ?? []).join() === "performed", endText(stopped, performedControls(twice.ledger)));
+  const event = (type: RunEvent["type"], data: Record<string, unknown>, message = ""): RunEvent => ({ id: "e", runId: "r", t: 0, type, data, message });
+  const recap = composeRecap([event("action_executed", { ok: true }, "Fill Amount"), event("action_executed", { ok: true, decidedByPerson: true }, "Decision-maker, a person's decision"), event("note", { skippedJudgment: "Funding stage" }), event("note", { skippedJudgment: "Funding stage" })], "r");
+  check("the recap says what was left, once, and claims no decision", recap.text === "Synforma handled 1 routine action and left 1 judgment field to you." && recap.left.join() === "Funding stage", recap.text);
+}
+
 void (async () => {
   valueCases();
   await questionCases();
@@ -626,6 +708,7 @@ void (async () => {
   await evidenceCases();
   await endCases();
   await planCases();
+  await recordCases();
   console.log(failed ? `\n${failed} check(s) failed` : "\nALL PASS");
   process.exit(failed ? 1 : 0);
 })();

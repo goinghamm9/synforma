@@ -2,7 +2,7 @@
 import * as React from "react";
 import { ShieldCheck } from "lucide-react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui";
-import { ApprovalControl } from "@/components/trust";
+import { ApprovalControl, SOURCE_ORDER, SOURCE_TEXT } from "@/components/trust";
 import { requirementNumber, statementText } from "@/lib/synforma/engine/judgment";
 import { CANNOT_BE_UNDONE } from "@/lib/synforma/engine/ledger";
 import type { ApprovalRequest, ValueSource, WorkflowStep } from "@/lib/synforma/types";
@@ -13,16 +13,6 @@ interface Props {
   step?: WorkflowStep;
   onDecide: (decision: "granted" | "denied") => void;
 }
-
-/** Where a value comes from, in words, in the order in which the sources are listed. */
-const SOURCE_TEXT: Record<ValueSource, string> = {
-  person: "Decided by you",
-  statement: "You make this statement by approving",
-  context: "From your work context",
-  rule: "Chosen by Synforma's rules",
-  application: "Already in the form",
-};
-const SOURCE_ORDER = Object.keys(SOURCE_TEXT) as ValueSource[];
 
 interface Row {
   key: string;

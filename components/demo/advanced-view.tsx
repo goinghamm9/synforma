@@ -45,11 +45,12 @@ export function AdvancedView() {
         key={program?.id ?? "new"}
         objective={program?.objectiveText ?? s.target.objective}
         context={s.context}
+        personKeys={s.personKeys}
         contextFields={s.target.contextFields}
         hasDiscovery={Boolean(program?.discovery?.endedAt)}
         plannerLabel={plannerLabel}
         busy={discovery.state.status === "running" || discovery.state.status === "planning"}
-        onStart={(o, c, m) => void discovery.start(o, c, m)}
+        onStart={(o, w, m) => void discovery.start(o, w, m)}
         onBack={() => setPhase("connect")}
       />
     );
