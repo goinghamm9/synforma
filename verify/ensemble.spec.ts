@@ -388,6 +388,12 @@ async function objectiveJob() {
   check("objective: a list of the same length is aligned by position, and only flags", json(same.parsed.requirements) === json(base.requirements.map((r, i) => ({ ...r, judgment: i < 2 }))) && same.item("judgment:r1")?.outcome === "single" && same.item("judgment:r2")?.outcome === "agreed" && answersOf(same.item("judgment:r2")) === `rules=judgment ${ID.A}=judgment`);
   const other = await parseJob({ a: read({ requirements: model([["Priority", true], ["The economic buyer named", false]]) }), b: read({ requirements: model([["zebra", true], ["giraffe", true]]) }) });
   check("objective: a list of another length is aligned by text; what aligns with nothing is ignored", json(other.parsed.requirements.map((r) => r.judgment)) === "[false,true,true]" && answersOf(other.item("judgment:r3")) === `${ID.A}=judgment` && answersOf(other.item("judgment:r2")) === "rules=judgment", json(other.report.items));
+  const weak = await parseJob({ a: read({ requirements: model([["Priority penguin zebra", true]]) }) });
+  check("objective: a pair below 0.6 is no pair", weak.parsed.requirements[2].judgment === false);
+  const hidden = { objectiveText: "Create an order.\n1. Decision of a maker noted\n2. An amount recorded", appName: "Orders" };
+  const hiddenBase = await heuristic.parseObjective(hidden);
+  const [hiddenAlone, hiddenRead] = [await parseJob({}, {}, hidden), await parseJob({ a: read() }, {}, hidden)];
+  check("objective: the rules also flag by the field hint once a model has answered; alone, only their own flag speaks", hiddenBase.requirements[0].judgment === false && hiddenAlone.item("judgment:r1")?.outcome === "silent" && json(hiddenAlone.parsed) === json(hiddenBase) && hiddenRead.parsed.requirements[0].judgment === true && answersOf(hiddenRead.item("judgment:r1")) === "rules=judgment", json(hiddenBase.requirements[0]));
   const doubled = await parseJob({ a: read({ requirements: model([["An amount recorded", false], ["An amount recorded today", true]]) }) });
   check("objective: text alignment is one to one, best pair first", doubled.parsed.requirements[0].judgment === false);
 
@@ -415,6 +421,8 @@ async function objectiveJob() {
 
   const words = await parseJob({ a: read({ title: " ", population: "Clerks", objectHints: ["thing"], entryHints: [], confidence: 0.95 }), b: read({ title: "B title", population: "Others", successDefinition: "Done", targetBehavior: "Do it", entryHints: ["mail"], confidence: 0.3 }) });
   check("wording: the first value that is not empty, else the rules'; hints are the rules' when they have any; the largest confidence", words.parsed.title === "B title" && words.parsed.population === "Clerks" && words.parsed.successDefinition === "Done" && words.parsed.targetBehavior === "Do it" && json(words.parsed.objectHints) === json(base.objectHints) && json(words.parsed.entryHints) === '["mail"]' && words.parsed.confidence === 0.95);
+  const fromMail = { objectiveText: `${objective}\nStart from a request.`, appName: "Orders" };
+  check("wording: entry hints of the rules stay", json((await parseJob({ a: read({ entryHints: ["mail"], objectHints: ["thing"] }) }, {}, fromMail)).parsed.entryHints) === '["request"]');
   const blank = await parseJob({ a: read() });
   check("wording: an empty reading changes nothing", json(blank.parsed) === json(base) && blank.planner.kindFor("parseObjective") === "heuristic" && words.planner.kindFor("parseObjective") === "ensemble");
 }
@@ -467,6 +475,19 @@ async function mappingJob() {
   check("names: the hint and nothing else is compared", names.item("mapping:r5")?.answers.some((a) => a.member === "rules:names" && a.counted && a.confidence === 1 && a.answer === at("f:remarks")) === true);
   const near = stateOf("n", FORM, "Near", [el("x", "Zebra", "textbox"), el("y", "zebra", "textbox")], [el("button:create", "Create order", "button", { commit: true })], 1, "s0");
   check("names: two positions that close are undecided", (await mapJob({}, parsedOf(gap), {}, [s0, near])).item("mapping:r3")?.answers.find((a) => a.member === "rules:names")?.counted === false);
+  // Two words of three in common: 0.54.
+  const third = stateOf("n", FORM, "Third", [el("x", "giraffe lion tiger", "textbox")], [el("button:create", "Create order", "button", { commit: true })], 1, "s0");
+  const partly = (await mapJob({}, parsedOf(need("r3", "zebra giraffe lion")), {}, [s0, third])).item("mapping:r3")?.answers.find((a) => a.member === "rules:names");
+  const apart = await parseJob({ a: read({ policyConstraints: ["zebra giraffe lion", "giraffe lion tiger"] }) });
+  check("names and constraints: 0.54 is not the same", partly?.counted === false && partly.confidence! > 0.5 && apart.report.items.filter((i) => i.kind === "constraint").length === 3, json(partly));
+  // 0.9 against 0.8475 and against 0.8: five words in another order, with one and with two more.
+  const words = "zebra giraffe lion tiger otter";
+  const closeTo = async (extra: string) => {
+    const pair = stateOf("n", FORM, "Near", [el("x", "otter tiger lion giraffe zebra", "textbox"), el("y", `otter tiger lion giraffe zebra ${extra}`, "textbox")], [el("button:create", "Create order", "button", { commit: true })], 1, "s0");
+    return (await mapJob({}, parsedOf(need("r3", words)), {}, [s0, pair])).item("mapping:r3")?.answers.find((a) => a.member === "rules:names");
+  };
+  const margins = [await closeTo("panda"), await closeTo("panda koala"), await closeTo("panda koala badger")];
+  check("names: within 0.1 is undecided, at exactly 0.1 too, beyond it is not", margins.map((a) => a?.counted).join() === "false,false,true" && margins.every((a) => a?.answer === at("x")), json(margins));
   const low = (await mapJob({}, parsedOf(need("r5", "Shipping giraffe lion")))).item("mapping:r5");
   check("names: below 0.6 nothing counts, and no word in common is no answer", low?.answers.every((a) => a.member !== "rules:names" || (a.confidence! >= 0.6) === a.counted) === true && !(silent.item("mapping:r3")?.answers.length), json(low));
   const urgent = need("r6", "Zebra", { expectation: { fieldHint: "Zebra", acceptedValues: ["urgent", "Immediate"] } });
@@ -498,6 +519,12 @@ async function mappingJob() {
   await planWith(both.planner, readParsed);
   const bothReport = both.planner.takeEnsemble();
   check("decision: its flags join the objective's items once, and an unknown id none", itemOf(bothReport, "judgment:r2")?.outcome === "agreed" && itemOf(bothReport, "judgment:r1")?.answers.length === 1 && bothReport.items.filter((i) => i.kind === "judgment").length === 3);
+  let certain = 0.95;
+  const changes = ensemble({}, { decider: deciderOf({ judgment: () => [{ id: "r2", judgment: certain }] }) });
+  await planWith(changes.planner, parsed);
+  certain = 0;
+  await planWith(changes.planner, parsed);
+  check("decision: planning again leaves nothing of its earlier flags", !changes.planner.takeEnsemble().items.some((i) => i.kind === "judgment"));
   const hangs = ensemble({ a: mapped([map("r3", "s1", "f:remarks")]) }, { decider: { ...deciderOf({}), chooseMapping: () => new Promise(() => {}) } as Decider, callDeadlineMs: 50 });
   let deciderAsked = 0;
   const waits: (PlannerWait | null)[] = [];
@@ -510,7 +537,7 @@ async function mappingJob() {
   check("decision: one that never answers is given up like any member", hung.at.r3 === at("f:remarks") && json(jobOf(hangs.planner.takeEnsemble(), "decision", "mapFields")) === json({ status: "failed", reason: "no answer in time", latencyMs: 50 }) && modelsBack);
   const release = deferred<null>();
   const slowDecider = ensemble({}, { decider: { ...deciderOf({}), chooseMapping: () => (deciderAsked++, release.promise), assessJudgment: async () => (deciderAsked++, null) } as Decider, callDeadlineMs: 50 });
-  const slowJob = planWith(slowDecider.planner, parsedOf(gap));
+  const slowJob = planWith(slowDecider.planner, parsedOf(gap, need("r4", "Giraffe")));
   await tick(50);
   await slowJob;
   release.resolve(null);
@@ -531,7 +558,7 @@ async function rulings() {
   const run = (...given: Ruling[]) => mapJob(offers, parsed, { rulings: given });
   const fit = await run(rule());
   check("ruling: one that fits settles the item, in any order of the positions", fit.item("mapping:r3")?.outcome === "ruled" && fit.item("mapping:r3")?.applied === at("f:shipping") && fit.at.r3 === at("f:shipping") && json(fit.report.rulingsApplied) === '["mapping:r3"]' && fit.report.rulingsIgnored.length === 0 && json(fit.report.disputes.map((d) => d.requirementId)) === '["r1"]' && fit.planner.kindFor("mapFields") === "ensemble");
-  for (const [name, over] of [["another position was on offer", { among: [at("f:shipping"), at("f:remarks"), at("f:amount")] }], ["one is missing", { among: [at("f:shipping")] }], ["it chose something not on offer", { answer: at("f:amount") }], ["the item is not there", { itemId: "mapping:r77" }], ["the item is not disputed", { itemId: "mapping:r2", among: [at("f:amount")], answer: at("f:amount") }]] as [string, Partial<Ruling>][]) {
+  for (const [name, over] of [["another position was on offer", { among: [at("f:shipping"), at("f:remarks"), at("f:amount")] }], ["another took the place of one", { among: [at("f:shipping"), at("f:amount")] }], ["one is missing", { among: [at("f:shipping")] }], ["it chose something not on offer", { answer: at("f:amount") }], ["the item is not there", { itemId: "mapping:r77" }], ["the item is not disputed", { itemId: "mapping:r2", among: [at("f:amount")], answer: at("f:amount") }]] as [string, Partial<Ruling>][]) {
     const stale = await run(rule(over));
     check(`ruling: not applied and listed when ${name}`, stale.item("mapping:r3")?.outcome === "disputed" && stale.at.r3 === undefined && json(stale.report.rulingsIgnored) === json([over.itemId ?? "mapping:r3"]) && stale.report.rulingsApplied.length === 0);
   }
@@ -559,6 +586,11 @@ async function guard() {
   check("fixture: the two hints together make the other form win", rules.at.r1 === at("f:owner") && forced.at.r1 === undefined && forced.at.r4 === at("f:topic", s9.route), json([rules.at, forced.at]));
   const held = await mapJob({ a: mapped(hints) }, start, {}, over);
   check("guard: every hint is given up when a judgment requirement would leave its screen", json(held.wf.steps) === json(rules.wf.steps) && ["mapping:r2", "mapping:r4"].every((id) => held.item(id)?.note === "given up: it would move a judgment requirement" && held.item(id)?.applied === undefined && held.item(id)?.outcome === "single"), json(held.report.items));
+  const firm = need("r5", "Amount");
+  const settled = await mapJob({ a: mapped([...hints, map("r6", "s9", "f:topic")]) }, { ...start, requirements: [...start.requirements, firm, need("r6", "Walrus")] }, {}, over);
+  check("guard: an answer the rules' plan already has is no hint and is not given up", settled.item("mapping:r5")?.applied === at("f:amount") && settled.item("mapping:r5")?.note === undefined && /judgment requirement$/.test(settled.item("mapping:r2")?.note ?? ""), json(settled.report.items.map((i) => [i.id, i.note])));
+  const overruled = await mapJob({ a: mapped(hints), b: mapped([map("r2", "s1", "f:remarks")]) }, start, { rulings: [{ itemId: "mapping:r2", answer: at("f:case", s9.route), among: [at("f:case", s9.route), at("f:remarks")], by: "Ada", at: 1 }] }, over);
+  check("guard: a ruling given up with the hints is ruled, but not listed as applied", overruled.item("mapping:r2")?.outcome === "ruled" && /judgment requirement$/.test(overruled.item("mapping:r2")?.note ?? "") && overruled.report.rulingsApplied.length === 0 && overruled.report.rulingsIgnored.length === 0 && json(overruled.at) === json(rules.at), json(overruled.report));
   const routine = { ...start, requirements: [{ ...buyer, judgment: false }, zebra, giraffe] };
   const quiet = await mapJob({ a: mapped(hints) }, routine, {}, over);
   check("guard: nor does a requirement nobody asked to move leave its field", quiet.at.r1 === at("f:owner") && /^given up: /.test(quiet.item("mapping:r2")?.note ?? "") && quiet.item("mapping:r2")?.note !== held.item("mapping:r2")?.note);
@@ -619,12 +651,14 @@ async function whole() {
   check("order: the replies' order leaves no trace in plan, report or records", new Set(outcomes).size === 1);
 
   const e = await mapJob({ a: mappings[0], b: mappings[1] }, parsed);
+  const untouched = json(e.report);
   const copy = e.planner.takeEnsemble();
-  copy.items.length = 0;
+  copy.items[0].answers.length = 0;
   copy.members[0].id = "changed";
   copy.budget.limit.maxCalls = 0;
   copy.disputes[0].options[0].members.push("changed");
-  check("copies: what the caller does to a report stays with the caller", json(e.planner.takeEnsemble()) === json(e.report));
+  copy.items.push(copy.items[0]);
+  check("copies: what the caller does to a report stays with the caller", json(e.planner.takeEnsemble()) === untouched);
   check("the inputs are not changed", json(parsed) === json(parsedOf(buyer, need("r2", "Amount"), need("r3", "Zebra"))));
   const fresh = ensemble({ a: read() });
   check("kind: before a job, the ensemble when a model would be asked", fresh.planner.kind === "ensemble" && fresh.planner.kindFor("parseObjective") === "ensemble" && ensemble({}).planner.kindFor("mapFields") === "heuristic" && ensemble({ a: read() }, { budget: { maxCalls: 0 } }).planner.kindFor("mapFields") === "heuristic" && ensemble({ a: read() }, { jobs: { mapFields: { configured: false, provider: "none" } } }).planner.kindFor("mapFields") === "heuristic");

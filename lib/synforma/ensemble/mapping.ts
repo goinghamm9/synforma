@@ -98,7 +98,7 @@ export async function settleHints(parsed: ParsedObjective, table: Table, sources
     const hinted = withHints(parsed, hints, sources);
     const at = placementsOf(await plan(hinted), sources.positions);
     const moved = parsed.requirements.filter((r) => r.kind === "field" && !hints.has(r.id) && at.get(r.id)?.position !== rulesAt.get(r.id)?.position);
-    const note = firstRow(GIVE_UP, { judgment: moved.filter((r) => r.judgment && rulesAt.has(r.id)).length, other: moved.length });
+    const note = firstRow(GIVE_UP, { judgment: moved.filter((r) => r.judgment).length, other: moved.length });
     if (note) {
       drop([...hints.keys()], note);
       break;
