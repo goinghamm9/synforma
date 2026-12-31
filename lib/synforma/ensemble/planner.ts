@@ -143,7 +143,7 @@ export class EnsemblePlanner implements Planner {
     const members = new Map<string, JobEntry>([["rules", { status: "answered" }], ...modelEntries(roll, answers)]);
     this.jobs.parseObjective = { members, items, disputes: [], rulings: { applied: [], ignored: [] } };
     this.did.set("parseObjective", JSON.stringify(parsed) === JSON.stringify(base) ? "heuristic" : "ensemble");
-    return structuredClone(parsed);
+    return parsed;
   }
 
   async inferWorkflow(input: InferWorkflowInput): Promise<Workflow> {
