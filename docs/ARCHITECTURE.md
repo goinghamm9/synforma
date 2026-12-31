@@ -159,7 +159,7 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 |---|---|
 | `lib/synforma/types.ts` | Domain contracts: PageModel, Action, WorkGraph, Program, Workflow, Run, RunEvent, StruggleSignal, Hypothesis, Intervention, Claim, AutonomyContract, LedgerEntry, ProficiencyState, AuditEntry, Metrics, SynformaSettings |
 | `interaction/accessible-name.ts` | Pragmatic WAI-ARIA accessible name / description / group name |
-| `interaction/snapshot.ts` | DOM → `PageModel`: interactive elements with semantic keys, roles, values, options, container paths, dialogs, alerts, tables, definition lists, commit classification, route generalization, state fingerprint |
+| `interaction/snapshot.ts` | DOM → `PageModel`: interactive elements with semantic keys, roles, values, options, container paths, dialogs, alerts, status messages, tables, definition lists, commit classification, route generalization, state fingerprint |
 | `interaction/vocabulary.ts` | What a control's name says about activating it: destructive, commit, safe or unknown, in English and Spanish, with the word that decided; shared by snapshot, discovery, trust and runner |
 | `interaction/text.ts` | Tokenizer, small enterprise synonym lexicon, similarity, hashing |
 | `interaction/grounding.ts` | Semantic grounding: score elements by role, name, description/options, hints, region, commit affinity |
@@ -220,7 +220,7 @@ and row-level security added):
 
 Enforced in code, not policy text.
 
-- **Discovery never commits.** `snapshot.ts` classifies commit controls by one vocabulary (`interaction/vocabulary.ts`): submit buttons, buttons and menu items with commit or destructive wording, links with destructive wording, and buttons in a dialog that proposes either. `explorer.ts` records them with the reason and never executes them. A menu item the vocabulary does not recognise is still tried; ENGINE.md §3 states that gap.
+- **Discovery never commits.** `snapshot.ts` classifies commit controls by one vocabulary (`interaction/vocabulary.ts`): submit buttons, buttons and menu items with commit or destructive wording, links with destructive wording, links that lead nowhere with either, and buttons in a dialog whose name or heading proposes either. `explorer.ts` records them with the reason and never executes them; it also leaves alone every switch and checkbox outside a form, since those take effect at once. A menu item the vocabulary does not recognise is still tried; ENGINE.md §3 states that gap.
 - **Unknown fails closed.** In a run, a click nothing vouches for (its name, its role, or what discovery observed) is treated as consequential and asks; a destructive one is never performed.
 - **Commits are approval-gated.** With the default `RunPolicy` (`commits: "ask"`), `runner.ts` requests approval before the committing action of any step flagged `commit`; denial abandons the run. Approvals are stored with the exact payload shown. `commits: "auto"` exists only for simulations and for a commit the person approved a moment ago.
 - **Judgment is never automated away.** Steps with judgment requirements are `guide`; the adoption engine gives `act` techniques zero context fit there; the routine scope leaves judgment fields to the person; a language-model answer can lower a step's automation, never raise it above the mode the rules give without it, neither by a mode nor by mapping a judgment requirement elsewhere.

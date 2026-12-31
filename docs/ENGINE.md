@@ -26,24 +26,36 @@ drives a same-origin iframe). Only the planner route (`app/api/planner`) and the
 - **Commit classification** (`interaction/vocabulary.ts`, one place for every word list): a name is
   *destructive*, *commit*, *safe* or *unknown*, and the word that decided is kept (`commitReason`).
   - Names are lowercased and stripped of diacritics; whole words match anywhere in the name; destructive
-    beats commit beats safe. "Yes, delete" is destructive. A safe name must start with a safe word.
-  - Cancel or close followed by a business object (account, subscription, order, plan, project…) is
-    destructive; alone, or about a piece of interface ("Close account menu"), it is a dismissal.
+    beats commit beats safe. "Yes, delete" is destructive.
+  - A name is safe only when it is a safe word or phrase, alone ("Next", "Keep it") or followed by nothing but
+    pieces of interface and editing ("Close window", "Cancel changes", "View all details"). A safe word in
+    front of anything else is unknown: "Open dispute", "View archive", "Sort order".
+  - The listed verbs are recognised in their inflected forms: English -s, -ing and -ed; Spanish infinitive,
+    imperative (tú and usted), gerund, and each with a pronoun attached ("Elimínalo", "Envíe"). A form that
+    is another word altogether ("Active", "Done") counts as the Spanish verb only in front of an article.
+  - Cancel, close, end or stop followed by a business object (account, subscription, order, deal, period,
+    service…) is destructive. Cancel and close alone, or about a piece of interface, are dismissals.
   - Words that are also nouns (order, purchase, refund, transfer, archive, schedule…) decide only where a
-    verb stands: first, after "yes", after "and"/"to", after a comma. "Sort order" is safe. "Create
-    purchase requisition" and "Issue refund" are commits.
+    verb stands: first, after "yes", after "and"/"to", after a comma. "Create purchase requisition" and
+    "Issue refund" are commits.
   - Record identifiers ("PAY-3020") and the record named by a menu button ("Actions for ci-deploy") are
     not read as wording.
-  - Buttons and menu items get the full vocabulary. Links navigate, so only destructive wording counts for
-    them, and "Approve requisitions" (a verb and a plural) is read as a link to the list. Tabs only switch
-    panels.
-  - A button in a dialog whose name or first heading is destructive or commit takes that class unless it is
-    a dismissal (cancel, close, back, no): "Continue" in "Delete all records?" is destructive.
+  - Buttons and menu items get the full vocabulary. A link with a real destination navigates, so only a
+    destructive instruction counts for it ("Deleted items" is a place), and "Approve requisitions" (a verb
+    and a plural) is read as a link to the list. A link whose href is empty, `#` or `javascript:` is judged
+    like a button. Tabs only switch panels.
+  - A dialog is judged by its accessible name and by its first heading, whichever is worse, and there the
+    nouns count too ("Record deletion", "Confirmation", "Eliminación de registros"). A button in a destructive
+    or commit dialog takes that class unless it is a dismissal (cancel, close, back, no, keep it): "Continue"
+    in "Delete all records?" is destructive. When what the dialog proposes is itself to cancel or close
+    ("Cancel subscription?"), a bare "Cancel" or "Close" in it is ambiguous, so unknown.
   - `type=submit` is a commit unless the name is safe (Next, Search, Cancel).
   - One narrow exception: a **menu item** named exactly "Refund payment" (or charge, invoice, order) is
     unknown, not destructive, because in the billing pattern it opens the refund form.
   - The lists cover English and Spanish. A name in any other language is unknown.
-- **Structure**: open dialogs, alerts (`role=alert`, `aria-live=assertive`), tables (name, headers,
+- **Forms**: `inForm` marks a control that belongs to a form (closest `form` or `role=form`).
+- **Structure**: open dialogs, alerts (`role=alert`, `aria-live=assertive`), status messages (`role=status`,
+  `output`, `aria-live=polite`; not loading states, nor a form's own progress line), tables (name, headers,
   rows), definition lists (label → value), visible h1–h3 headings.
 - **Route generalization**: id-like segments (`L-1001`, numbers, UUIDs, long hex) become `:id`; query
   values become `:v`. **Fingerprint** = hash(route pattern, dialog titles, secondary headings, field keys,
@@ -97,22 +109,27 @@ record route pattern, time budget 120 s. Within each state:
 2. Queue in-app links.
 3. **Disclosures** (`aria-expanded=false`, no popup): expand; fields that appear are recorded with
    `revealedBy` and a `reveals` edge.
+   **Switches and checkboxes** inside a form are turned on and off again, and the fields they reveal are
+   recorded. One outside a form takes effect at once, and one with destructive or commit wording may, so
+   both are left alone, with `notTried`, the reason, on the field's node.
 4. **Tabs**: open each; merge revealed fields into the screen; queue links inside.
 5. **Menus** (`aria-haspopup`): open, enumerate items, try each non-commit item; navigation targets are
-   registered with the human path (open menu → item); dialogs are registered then dismissed with the way
-   out (Cancel / Close / No), else an acknowledgement (I understand / OK), else Escape; never with a button
-   whose effect is unknown. When the item led only to another screen or a dialog, with no new alert, the
-   path action carries `evidence: "navigates" | "discloses"`.
-6. **Wizards**: if a Next/Continue button exists, fill only *required* empty fields with discovery values
+   registered with the human path (open menu → item); dialogs are registered then left by a control that is
+   plainly the way out (Cancel / Close / No / Keep it), else by Escape; never by an acknowledgement (Continue /
+   OK / Done / I understand) nor by an ambiguous "Cancel" (§1). When the item led only to another screen or a
+   dialog, with no new alert or status message, the path action carries `evidence: "navigates" | "discloses"`.
+   A record page (its route ends in an identifier, or carries one and shows no form) earns none: it may be
+   the record the click just wrote.
+6. **Wizards**: if a Next/Continue button with a safe name exists, fill only *required* empty fields with discovery values
    (never committed), click Next, and recurse; on validation alerts, fill the invalid fields once and retry.
 7. **Commit controls are recorded, never executed**, whatever their role: destructive and commit buttons and
    menu items, and destructive links, are in the Work Graph with `commit: true` and `notTried`, the reason.
+   Links without a destination are recorded with `notTried` too.
 
 Output: `DiscoveredState[]` (page model + replayable path + revealed groups) and the Work Graph.
 
 **Menu items and the decision model.** Discovery never executes a control the vocabulary classifies as a
-commit. Before a menu's items are tried, the ones the vocabulary does not classify (and whose wording does
-not say they only look, open or edit locally) are put to the decision model, when one is configured, as
+commit. Before a menu's items are tried, the ones the vocabulary does not classify are put to the decision model, when one is configured, as
 one yes / no question each: would activating it immediately commit data? The probability becomes the
 item's confidence in the Work Graph (`commitProbability`, `decidedBy` on the action node) instead of the
 placeholder 0.85; an item at or above `COMMIT_PROBABILITY` (0.95) is treated as a commit and never tried.
@@ -125,8 +142,16 @@ CRM and the billing workflows are then never found, because both start behind on
 "Refund payment") and neither item carries an `href` that would show it navigates. So a menu item that commits
 at once under a name that says nothing ("Duplicate", "Mark as paid"), or one in a language other than
 English or Spanish ("Löschen"), can be activated during discovery. Two more limits: a dialog whose danger is
-only in its body text ("Are you sure?") is not recognised, and an application that saves a switch the
-moment it is flipped is changed by the toggle probe, then changed back. Unknown *buttons* are never tried.
+only in its body text ("Are you sure?") is not recognised, and a form that saves each switch the moment it is
+flipped is changed by the toggle probe, then changed back. Unknown *buttons* are never tried.
+
+**What evidence cannot tell.** It is what the screen showed, not what the server did. A click that writes and
+then says nothing, or says it only in plain text or after the page has settled, looks like navigation when it
+leads to a screen without a record identifier or to a form (a copy that opens for editing), and like
+disclosure when it opens a dialog. An identifier is recognised by its shape (§1), so a record page whose
+address holds a plain word is taken for a screen. The rule errs the other way too: a menu item that only opens
+a record ("View customer") earns no evidence and asks in a run.
+
 The other side of the rule: a form behind a menu item with commit wording ("Create refund") is not
 discovered through that item.
 
@@ -388,7 +413,7 @@ naming claim with a live observation. People can validate or reject claims.
 
 Action classes: A read/navigate · B reversible write · C consequential write · D external or destructive.
 A click is classified in this order: destructive by its name or its dialog (§1) → D; commit by name, or
-flagged by the planner → C; safe by name, a tab, or a link → A; anything else needs positive evidence
+flagged by the planner or the live snapshot → C; safe by name, a tab, or a link → A; anything else needs positive evidence
 (`Action.evidence`: discovery activated exactly this control and saw only navigation or disclosure, or the
 control has `aria-expanded` / `aria-haspopup`) → A; without it → C. `targetCommit: false` is not evidence: it
 only says nobody recognised the control. A workflow stored before this field existed asks once at its unknown
@@ -796,9 +821,10 @@ contract and claims to the runner as `policy.trust`.
 
 ## Vocabulary — `@/lib/synforma/interaction/vocabulary`
 
-`classifyControl({ name, role?, dialogName?, submit? })` → `{ class: destructive | commit | safe | unknown, word?,
-from? }`; `classifyName(name)` reads the words alone; `isDismissal(name)`; `explainVerdict(verdict)` gives the
-phrase shown in the Work Graph and the approval request. Pure, no DOM.
+`classifyControl({ name, role?, dialogName?, submit?, href? })` → `{ class: destructive | commit | safe | unknown,
+word?, from? }`; pass a link's `href` as written, because without the field a link is taken at its role.
+`classifyName(name)` reads the words alone; `isDismissal(name, dialogName?)`; `hasDestination(href)`;
+`explainVerdict(verdict)` gives the phrase shown in the Work Graph and the approval request. Pure, no DOM.
 
 ## Ledger — `@/lib/synforma/engine/ledger`
 

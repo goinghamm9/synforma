@@ -77,8 +77,10 @@ export interface SemanticElement {
   commitReason?: { class: "commit" | "destructive"; why: string };
   /** True when the element is inside an open dialog. */
   inDialog?: boolean;
-  /** Accessible name or first heading of that dialog. */
+  /** Accessible name of that dialog and its first heading, joined by " · " when they differ. */
   dialogName?: string;
+  /** True when the element belongs to a form (closest form or role=form): what it holds waits for the form to be sent. */
+  inForm?: boolean;
   /** True when the element opens a popup menu (aria-haspopup). */
   popup?: boolean;
 }
@@ -95,6 +97,8 @@ export interface PageModel {
   fields: SemanticElement[];
   actions: SemanticElement[];
   alerts: string[];
+  /** Texts of visible status messages (role=status, output, polite live regions), without loading states and a form's own progress line. */
+  statuses?: string[];
   dialogs: string[];
   /** Data tables: a strong signal for business objects. */
   tables: { name: string; headers: string[]; rows: number }[];
@@ -112,7 +116,7 @@ export type ActionKind = "click" | "type" | "select" | "check" | "navigate" | "w
 /**
  * Positive evidence that activating a control changes nothing stored: "navigates" (it led to another screen) or
  * "discloses" (it opened a menu, a section or a dialog). Set when discovery activated exactly this control and saw
- * only that, or when the control itself has disclosure semantics. Its absence means "not known", never "safe".
+ * only that (no new alert or status message, no record page), or when the control itself has disclosure semantics. Its absence means "not known", never "safe".
  */
 export type ActivationEvidence = "navigates" | "discloses";
 

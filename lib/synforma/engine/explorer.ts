@@ -3,7 +3,7 @@ import type { IframeDriver } from "../interaction/driver";
 import { COMMIT_PROBABILITY, type Decider } from "../decisions/types";
 import { generalizeRoute, pageStateLabel } from "../interaction/snapshot";
 import { slug } from "../interaction/text";
-import { classifyControl, isDismissal } from "../interaction/vocabulary";
+import { classifyControl, explainVerdict, hasDestination, isDismissal } from "../interaction/vocabulary";
 import { annotateNode, nodeId, upsertEdge, upsertNode } from "../graph/work-graph";
 
 /**
@@ -66,24 +66,43 @@ export interface ExploreOptions {
   decider?: Decider;
 }
 
-/** Menu items whose wording already says they only look, open or edit locally are not worth a question. */
-const OBVIOUSLY_SAFE_RE = /^(view|open|show|edit|details|copy|export|print|refresh|reload|expand|collapse|preview|download)\b/i;
-
 const NEXT_RE = /^(next|continue|proceed)\b/i;
-const DISMISS_RE = /^(i understand|got it|ok|okay|close|dismiss|cancel|acknowledge|continue|done)\b/i;
 
 /** Why discovery left a control alone, for its Work Graph node; undefined when it may be tried. */
 function notTriedReason(a: SemanticElement): string | undefined {
-  return a.commit ? (a.commitReason?.why ?? "a commit") : undefined;
+  if (a.commit) return a.commitReason?.why ?? "a commit";
+  return a.role === "link" && !hasDestination(a.href) ? "a link that leads nowhere is a button of unknown effect" : undefined;
 }
 
 /**
- * What discovery saw a click do, when it saw only navigation or disclosure. A new alert ("Project duplicated") means
- * something else happened too, so the click earns no evidence.
+ * Why discovery does not flip a switch or a checkbox; undefined when it may. In a form a toggle is a draft until the
+ * form is sent; outside one it takes effect at once, whatever it is called.
+ */
+export function toggleNotTriedReason(t: SemanticElement): string | undefined {
+  const verdict = classifyControl({ name: t.name, role: t.role, dialogName: t.dialogName });
+  if (verdict.class === "destructive" || verdict.class === "commit") return explainVerdict(verdict);
+  return t.inForm ? undefined : "it is not in a form, so flipping it may take effect at once";
+}
+
+/** The page of one record: its route ends in an identifier, or carries one and shows no form of its own to fill in. */
+function isRecordPage(before: PageModel, after: PageModel): boolean {
+  const path = generalizeRoute(after.url.split("?")[0]).split("/").filter(Boolean);
+  if (path[path.length - 1] === ":id") return true;
+  const known = new Set(before.fields.map((f) => f.key));
+  const hasForm = after.fields.some((f) => f.inForm && f.inputType !== "search" && !known.has(f.key));
+  const carriesId = path.includes(":id") || (after.url.split("?")[1] ?? "").split("&").some((kv) => generalizeRoute(`/${kv.split("=")[1] ?? ""}`) === "/:id");
+  return carriesId && !hasForm;
+}
+
+/**
+ * What discovery saw a click do, when it saw only navigation or disclosure. A new alert or status message ("Project
+ * duplicated") means something else happened too, and a record page may be the record the click just wrote, so neither
+ * earns evidence. A write that says nothing and leads to a form or a plain screen still looks like navigation here.
  */
 export function observedEvidence(before: PageModel, after: PageModel): ActivationEvidence | undefined {
   if (after.alerts.some((x) => !before.alerts.includes(x))) return undefined;
-  if (after.url !== before.url) return "navigates";
+  if ((after.statuses ?? []).some((x) => !(before.statuses ?? []).includes(x))) return undefined;
+  if (after.url !== before.url) return isRecordPage(before, after) ? undefined : "navigates";
   if (after.dialogs.length > before.dialogs.length) return "discloses";
   return undefined;
 }
@@ -253,14 +272,14 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
         upsertEdge(graph, screenNodeId, aid, "contains");
         continue;
       }
-      if (a.role === "link" && a.href && !inApp(a.href)) continue;
+      if (a.role === "link" && hasDestination(a.href) && !inApp(a.href!)) continue;
       const aid = nodeId("action", route, a.key);
       const notTried = notTriedReason(a);
       upsertNode(graph, {
         id: aid,
         type: "action",
         label: a.name,
-        description: [a.role, notTried ? `commit — never executed during discovery (${notTried})` : "", a.region ? `in ${a.region}` : ""].filter(Boolean).join(" · "),
+        description: [a.role, a.commit ? `commit — never executed during discovery (${notTried})` : notTried ? `not tried (${notTried})` : "", a.region ? `in ${a.region}` : ""].filter(Boolean).join(" · "),
         status: "observed",
         confidence: 0.85,
         data: { key: a.key, role: a.role, commit: Boolean(a.commit), ...(notTried ? { notTried } : {}), href: a.href ?? null, region: a.region ?? null, screen: screenNodeId },
@@ -299,13 +318,9 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
   async function dismissDialog(page: PageModel): Promise<PageModel> {
     let current = page;
     for (let i = 0; i < 2 && current.dialogs.length; i++) {
-      // The way out (Cancel, Close, No) before an acknowledgement (OK, I understand); never a button whose effect is
-      // unknown: Escape closes a dialog that offers nothing better.
-      const buttons = current.actions.filter((a) => a.inDialog && a.role === "button" && !a.commit && !a.disabled);
-      const btn =
-        buttons.find((a) => isDismissal(a.name)) ??
-        buttons.find((a) => DISMISS_RE.test(a.name)) ??
-        buttons.find((a) => classifyControl({ name: a.name, role: "button", dialogName: a.dialogName }).class === "safe");
+      // Only a control that is plainly the way out (Cancel, Close, No, Keep it), else Escape. Never an acknowledgement
+      // (Continue, OK, Done), which may do what the dialog proposes, nor "Cancel" in "Cancel subscription?".
+      const btn = current.actions.find((a) => a.inDialog && a.role === "button" && !a.commit && !a.disabled && isDismissal(a.name, a.dialogName));
       if (!btn) {
         const escaped = await perform({ kind: "press", value: "Escape", label: `Dismiss "${current.dialogs[0]}" with Escape` });
         if (escaped.page) current = escaped.page;
@@ -394,8 +409,13 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
       }
     }
 
-    // Toggles → switch each unchecked switch on, record the fields it reveals, switch it back off.
-    for (const t of page.fields.filter((f) => (f.role === "switch" || f.role === "checkbox") && !f.checked && !/^(i |we )/i.test(f.name))) {
+    // Toggles → switch each unchecked switch on, record the fields it reveals, switch it back off. One whose words are
+    // consequential, or that sits outside a form and so takes effect at once, is recorded with the reason and left alone.
+    for (const t of page.fields.filter((f) => f.role === "switch" || f.role === "checkbox")) {
+      const notTried = toggleNotTriedReason(t);
+      if (notTried) annotateNode(graph, nodeId("field", state.route, t.key), { description: [t.role, t.region ? `in ${t.region}` : "", `not tried (${notTried})`].filter(Boolean).join(" · "), data: { notTried } });
+    }
+    for (const t of page.fields.filter((f) => (f.role === "switch" || f.role === "checkbox") && !f.checked && !/^(i |we )/i.test(f.name) && !toggleNotTriedReason(f))) {
       if (overBudget()) return;
       const before = new Set(page.fields.map((f) => f.key));
       const on = await perform({ kind: "check", target: t.key, targetName: t.name, targetRole: t.role, value: "true", label: `Turn on ${t.name} (discovery)` });
@@ -485,7 +505,7 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
       // are never downgraded; an item the model marks as a commit (p ≥ COMMIT_PROBABILITY) is never tried; every
       // assessed item's node carries the calibrated probability instead of the placeholder confidence.
       if (opts.decider) {
-        const unsure = items.filter((i) => !i.commit && !i.disabled && !OBVIOUSLY_SAFE_RE.test(i.name));
+        const unsure = items.filter((i) => !i.commit && !i.disabled && classifyControl({ name: i.name, role: "menuitem" }).class !== "safe");
         if (unsure.length) {
           const assessed = await opts.decider.assessCommits({ screen: { heading: page.heading, url: page.url }, context: `The items of the menu "${mb.name}"`, controls: unsure });
           if (assessed) {
@@ -569,8 +589,8 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
     }
 
     // Wizard: fill and advance through Next/Continue.
-    const nextBtn = page.actions.find((a) => a.role === "button" && NEXT_RE.test(a.name) && !a.commit && !a.disabled);
-    if (!nextBtn && page.actions.some((a) => NEXT_RE.test(a.name))) log(`Wizard on ${state.label}: the forward control is present but disabled or a commit; not advanced`, "warn");
+    const nextBtn = page.actions.find((a) => a.role === "button" && NEXT_RE.test(a.name) && !a.commit && !a.disabled && classifyControl({ name: a.name, role: "button", dialogName: a.dialogName }).class === "safe");
+    if (!nextBtn && page.actions.some((a) => NEXT_RE.test(a.name))) log(`Wizard on ${state.label}: the forward control is present but disabled, a commit, or named after something Synforma does not know; not advanced`, "warn");
     if (nextBtn && state.depth < limits.maxDepth + 3) {
       log(`Wizard on ${state.label}: advancing through "${nextBtn.name}"`);
       const fillActions: Action[] = [];
@@ -610,7 +630,7 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
         r = await perform(clickNext);
       }
       if (r.ok && r.page && r.page.fingerprint !== page.fingerprint) {
-        clickNext.evidence = "navigates";
+        if (r.page.url !== page.url ? observedEvidence(page, r.page) : !r.page.alerts.length) clickNext.evidence = "navigates";
         const nextState = registerState(r.page, [...state.path, ...fillActions, clickNext], state.depth + 1, state.id, clickNext);
         if (nextState) {
           const nextActionId = nodeId("action", state.route, nextBtn.key);

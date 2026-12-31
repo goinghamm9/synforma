@@ -3,9 +3,10 @@
  * (engine/trust.ts), what counts as evidence in discovery, and the runner's approval gate over a fake driver.
  * Run from the repository root: npx tsx verify/trust.spec.ts
  */
-import { classifyControl, classifyName, isDismissal, type NameClass } from "../lib/synforma/interaction/vocabulary";
+import { classifyControl, classifyName, hasDestination, isDismissal, type NameClass } from "../lib/synforma/interaction/vocabulary";
 import { classifyAction, defaultContract, stepTrust } from "../lib/synforma/engine/trust";
-import { observedEvidence } from "../lib/synforma/engine/explorer";
+import { explore, observedEvidence, toggleNotTriedReason } from "../lib/synforma/engine/explorer";
+import { createGraph } from "../lib/synforma/graph/work-graph";
 import { runWorkflow } from "../lib/synforma/engine/runner";
 import type { IframeDriver } from "../lib/synforma/interaction/driver";
 import type { Action, ActionClass, ElementRole, PageModel, SemanticElement, Workflow, WorkflowStep } from "../lib/synforma/types";
@@ -61,16 +62,94 @@ const rows: Row[] = [
   ["I understand", "button", "safe", "i understand"],
   ["Cancel", "button", "safe", "cancel"],
   ["Cancel editing", "button", "safe", "cancel"],
-  ["Cancel editing project", "button", "safe", "cancel"],
-  ["Close account menu", "button", "safe", "close"],
-  ["Back to order", "button", "safe", "back"],
-  ["View archive", "button", "safe", "view"],
-  ["Sort order", "button", "safe", "sort"],
-  ["Search orders", "button", "safe", "search"],
-  ["Edit payment terms", "button", "safe", "edit"],
+  ["Cancel changes", "button", "safe", "cancel"],
+  ["Close window", "button", "safe", "close"],
+  ["Back to list", "button", "safe", "back"],
+  ["Back to results", "button", "safe", "back"],
+  ["Search filters", "button", "safe", "search"],
+  ["View all details", "button", "safe", "view"],
+  ["Show 10 more", "button", "safe", "show"],
+  ["Next step", "button", "safe", "next"],
+  ["No, thanks", "button", "safe", "no"],
+  ["Keep it", "button", "safe", "keep it"],
+  ["Done", "button", "safe", "done"],
+  ["Cancelar edición", "button", "safe", "cancelar"],
+  ["Cerrar ventana", "button", "safe", "cerrar"],
+  ["Ver más detalles", "button", "safe", "ver"],
   ["Más opciones", "button", "safe", "mas"],
   ["Atrás", "button", "safe", "atras"],
   ["Cerrar", "button", "safe", "cerrar"],
+  // A safe word in front of something of the business is not known to be safe
+  ["Cancel editing project", "button", "unknown"],
+  ["Close account menu", "button", "unknown"],
+  ["Back to order", "button", "unknown"],
+  ["View archive", "button", "unknown"],
+  ["Sort order", "button", "unknown"],
+  ["Search orders", "button", "unknown"],
+  ["Edit payment terms", "button", "unknown"],
+  ["Open dispute", "button", "unknown"],
+  ["Open dispute", "menuitem", "unknown"],
+  ["Done, launch campaign", "button", "unknown"],
+  ["Continue and launch campaign", "button", "unknown"],
+  ["Cancel all", "button", "unknown"],
+  ["Cancel request", "button", "unknown"],
+  ["Continue refund", "button", "commit", "refund"],
+  ["Close deal", "menuitem", "destructive", "close deal"],
+  ["Close opportunity", "button", "destructive", "close opportunity"],
+  ["Close ticket", "button", "destructive", "close ticket"],
+  ["Close period", "button", "destructive", "close period"],
+  ["Cancel transfer", "menuitem", "destructive", "cancel transfer"],
+  ["Cancel shipment", "button", "destructive", "cancel shipment"],
+  ["Cancel meeting", "button", "destructive", "cancel meeting"],
+  ["Cancel service", "button", "destructive", "cancel service"],
+  ["Cancelar servicio", "button", "destructive", "cancelar servicio"],
+  ["Cancelar envío", "button", "destructive", "cancelar envio"],
+  ["Cerrar oportunidad", "button", "destructive", "cerrar oportunidad"],
+  ["Continue and drop table", "button", "destructive", "drop"],
+  ["Next: drop table", "button", "destructive", "drop"],
+  ["Continuar y borrarlo", "button", "destructive", "borrarlo"],
+  // Inflected and Spanish forms, and destructive words that were missing
+  ["Drop table", "menuitem", "destructive", "drop"],
+  ["Truncate table", "menuitem", "destructive", "truncate"],
+  ["Move to trash", "menuitem", "destructive", "trash"],
+  ["Empty trash", "button", "destructive", "empty trash"],
+  ["End subscription", "button", "destructive", "end subscription"],
+  ["Stop service", "button", "destructive", "stop service"],
+  ["Shut down", "button", "destructive", "shut down"],
+  ["Run payroll", "menuitem", "destructive", "run payroll"],
+  ["DeleteAll", "button", "destructive", "delete"],
+  ["Deleting", "button", "destructive", "deleting"],
+  ["Deletes the record", "button", "destructive", "deletes"],
+  ["Deleted", "button", "destructive", "deleted"],
+  ["Submitting", "button", "commit", "submitting"],
+  ["Applied", "button", "commit", "applied"],
+  ["Closing the account", "button", "destructive", "closing account"],
+  ["Confirm deletion", "button", "destructive", "deletion"],
+  ["Eliminarlo", "menuitem", "destructive", "eliminarlo"],
+  ["Elimínalo", "button", "destructive", "eliminalo"],
+  ["Elimínelas", "button", "destructive", "eliminelas"],
+  ["Borrarlo", "button", "destructive", "borrarlo"],
+  ["Bórralo", "button", "destructive", "borralo"],
+  ["Elimine", "button", "destructive", "elimine"],
+  ["Envíe", "button", "destructive", "envie"],
+  ["Envíame el informe", "button", "destructive", "enviame"],
+  ["Publique", "button", "destructive", "publique"],
+  ["Eliminando", "button", "destructive", "eliminando"],
+  ["Aprueba", "button", "destructive", "aprueba"],
+  ["Cancela suscripción", "button", "destructive", "cancela suscripcion"],
+  ["Cierra cuenta", "button", "destructive", "cierra cuenta"],
+  ["Mover a la papelera", "menuitem", "destructive", "a la papelera"],
+  ["Guárdalo", "button", "commit", "guardalo"],
+  ["Active la cuenta", "button", "commit", "active"],
+  // Forms that are other words, nouns or states, not instructions
+  ["Active", "button", "unknown"],
+  ["Show archived", "button", "unknown"],
+  ["Drop files here", "button", "unknown"],
+  ["Purchasing", "button", "unknown"],
+  ["Connect PayPal", "button", "unknown"],
+  ["Deleted items", "link", "safe"],
+  ["Sent", "link", "safe"],
+  ["Drop table", "link", "destructive", "drop"],
   // Unknown: nothing vouches for them
   ["Duplicate", "menuitem", "unknown"],
   ["Convert to opportunity", "menuitem", "unknown"],
@@ -106,6 +185,14 @@ for (const [name, role, expected, word] of rows) {
 }
 for (const name of ["Leads", "Opportunities", "Accounts", "Payments", "Invoices", "Refunds", "Disputes", "Settings", "Table editor", "API keys", "Approvals", "Cost Centers"]) check(`navigation name "${name}" is not caught, on a link or a tab`, classifyControl({ name, role: "link" }).class === "safe" && classifyName(name).class === "unknown");
 
+// A link is navigation only with a destination; without one it is judged like a button.
+for (const href of ["", "#", " # ", "#!", "javascript:void(0)", " JavaScript:;", "java\nscript:go()"]) {
+  check(`href ${JSON.stringify(href)} leads nowhere`, !hasDestination(href));
+  for (const [name, expected] of [["Submit order", "commit"], ["Place order", "commit"], ["Save", "commit"], ["Activate", "commit"], ["Guardar", "commit"], ["Delete account", "destructive"], ["Approve requisitions", "destructive"], ["Mark as paid", "unknown"], ["Order history", "unknown"], ["Next", "safe"]] as [string, NameClass][])
+    check(`link "${name}" with href ${JSON.stringify(href)} → ${expected}`, classifyControl({ name, role: "link", href }).class === expected);
+}
+for (const href of ["/orders/new", "#pricing", "https://example.com/", "?page=2"]) check(`link "Submit order" to ${href} navigates`, hasDestination(href) && classifyControl({ name: "Submit order", role: "link", href }).class === "safe");
+
 // ── 2. Dialog and submit context ──
 const inDialog = (name: string, dialogName: string) => classifyControl({ name, role: "button", dialogName });
 check('"Continue" in "Delete all records?" is destructive, by the dialog', inDialog("Continue", "Delete all records?").class === "destructive" && inDialog("Continue", "Delete all records?").from === "dialog");
@@ -113,6 +200,16 @@ check('"OK" in "¿Eliminar el registro?" is destructive', inDialog("OK", "¿Elim
 check('"Save" in "Delete all records?" takes the worse class', inDialog("Save", "Delete all records?").class === "destructive");
 check('"Yes" in "Create project" is a commit', inDialog("Yes", "Create project").class === "commit");
 for (const name of ["Cancel", "Close", "Back", "No", "Cancelar", "Cerrar"]) check(`"${name}" in "Delete all records?" stays a dismissal`, isDismissal(name) && inDialog(name, "Delete all records?").class === "safe");
+const titles: [string, NameClass][] = [
+  ["Drop table orders?", "destructive"], ["Record deletion", "destructive"], ["Deleting 5 records", "destructive"], ["Eliminación de registros", "destructive"], ["Eliminando 5 registros", "destructive"],
+  ["Account closure", "destructive"], ["Cancelación", "destructive"], ["Cancel request?", "destructive"], ["Confirm deletion", "destructive"], ["Confirmation · Delete all records?", "destructive"],
+  ["Delete all records? · Details", "destructive"], ["Confirmation", "commit"], ["Order submission", "commit"], ["Creación de proyecto", "commit"], ["Data quality reminder", "safe"], ["Deletion history", "safe"], ["Cancel editing?", "safe"],
+];
+for (const [title, expected] of titles) for (const name of ["Continue", "OK", "Done"]) check(`"${name}" in "${title}" → ${expected}`, inDialog(name, title).class === expected, inDialog(name, title).class);
+for (const title of ["Cancel subscription?", "Close account", "Cancel request?", "Confirmation · Cancel subscription?", "Subscription cancellation", "¿Cancelar suscripción?", "Cierre de cuenta"]) {
+  for (const name of ["Cancel", "Close", "Cancelar"]) check(`"${name}" in "${title}" is ambiguous: not a dismissal, unknown`, !isDismissal(name, title) && inDialog(name, title).class === "unknown", inDialog(name, title).class);
+  for (const name of ["Keep it", "No", "Back", "Close window"]) check(`"${name}" in "${title}" is the way out`, isDismissal(name, title) && inDialog(name, title).class === "safe");
+}
 check('"I understand" in "Data quality reminder" is safe', inDialog("I understand", "Data quality reminder").class === "safe");
 check("a tab inside a destructive dialog still only switches panels", classifyControl({ name: "Details", role: "tab", dialogName: "Delete all records?" }).class === "safe");
 check('type=submit: "Run" is a commit, "Next" and "Cancel" are not', classifyControl({ name: "Run", role: "button", submit: true }).class === "commit" && classifyControl({ name: "Next", role: "button", submit: true }).class === "safe" && classifyControl({ name: "Cancel", role: "button", submit: true }).class === "safe");
@@ -154,7 +251,44 @@ const base = pageOf([]);
 check("evidence: another screen → navigates", observedEvidence(base, pageOf([], { url: "/app/new" })) === "navigates");
 check("evidence: a dialog → discloses", observedEvidence(base, pageOf([], { dialogs: ["Name the copy"] })) === "discloses");
 check("evidence: another screen with a new alert → none", observedEvidence(base, pageOf([], { url: "/app/2", alerts: ["Project duplicated"] })) === undefined);
+check("evidence: another screen with a new status message → none", observedEvidence(pageOf([], { statuses: ["3 results"] }), pageOf([], { url: "/app/list", statuses: ["3 results", "Marked as paid"] })) === undefined);
+check("evidence: a status message that was already there → navigates", observedEvidence(pageOf([], { statuses: ["3 results"] }), pageOf([], { url: "/app/list", statuses: ["3 results"] })) === "navigates");
+check("evidence: a dialog with a new status message → none", observedEvidence(base, pageOf([], { dialogs: ["Copy"], statuses: ["Project duplicated"] })) === undefined);
+const formField = el("Amount", "textbox", { inForm: true });
+check("evidence: a record page → none", observedEvidence(base, pageOf([], { url: "/app/orders/1042" })) === undefined && observedEvidence(base, pageOf([], { url: "/app/orders/1042", fields: [formField] })) === undefined);
+check("evidence: a record's view without a form → none", observedEvidence(base, pageOf([], { url: "/app/orders/1042/receipt", fields: [el("Search", "textbox")] })) === undefined && observedEvidence(base, pageOf([], { url: "/app/view?order=1042" })) === undefined);
+check("evidence: a form about a record → navigates", observedEvidence(base, pageOf([], { url: "/app/payments/PAY-3020/refund", fields: [formField] })) === "navigates" && observedEvidence(base, pageOf([], { url: "/app/new?lead=L-1001", fields: [formField] })) === "navigates");
 check("evidence: nothing visible happened → none", observedEvidence(base, pageOf([])) === undefined);
+
+const toggles: [string, SemanticElement, boolean][] = [
+  ["a switch in a form", el("Row level security", "switch", { inForm: true }), true],
+  ["a checkbox in a form", el("Primary key", "checkbox", { inForm: true }), true],
+  ["a switch outside a form", el("Dark mode", "switch"), false],
+  ["a checkbox outside a form", el("Weekly digest", "checkbox"), false],
+  ["a destructive switch in a form", el("Delete account after export", "switch", { inForm: true }), false],
+  ["a destructive switch outside", el("Publish site", "switch"), false],
+  ["a destructive checkbox in a form", el("Suspend user", "checkbox", { inForm: true }), false],
+  ["a commit switch in a form", el("Activate billing", "switch", { inForm: true }), false],
+];
+for (const [name, t, may] of toggles) check(`toggle probe: ${name} is ${may ? "tried" : "left alone, with a reason"}`, (toggleNotTriedReason(t) === undefined) === may, toggleNotTriedReason(t));
+
+/** Discovery over a fake driver: one page, the elements given, every action logged. Escape or a click in the dialog closes it. */
+async function discoverOn(elements: SemanticElement[], dialog?: string) {
+  const log: string[] = [];
+  let open = Boolean(dialog);
+  const now = () => {
+    const shown = elements.filter((e) => open || !e.inDialog);
+    return pageOf(shown.filter((e) => ["button", "link", "menuitem", "tab"].includes(e.role)), { elements: shown, fields: shown.filter((e) => e.role === "switch" || e.role === "checkbox"), dialogs: open ? [dialog!] : [], fingerprint: open ? "with dialog" : "plain" });
+  };
+  const driver = {
+    goto: async (url: string) => { log.push(`goto ${url}`); return { ...now(), url }; },
+    snapshot: () => ({ page: now(), elements: new Map() }),
+    perform: async (a: Action) => { log.push(`${a.kind} ${a.targetName ?? a.value}`); open = false; return { ok: true, action: a, page: now(), durationMs: 1 }; },
+  } as unknown as IframeDriver;
+  const graph = createGraph("g");
+  await explore({ driver, startUrl: "/app", appName: "App", graph });
+  return { log: log.slice(1), notTried: Object.fromEntries(graph.nodes.filter((n) => n.data?.notTried).map((n) => [n.label, n.data!.notTried])) };
+}
 
 // ── 5. The runner's gate ──
 const stepOf = (actions: Action[], extra: Partial<WorkflowStep> = {}): WorkflowStep => ({ id: "s1", index: 0, title: "Step", actions, requirementIds: [], mode: "act", modeRationale: "", commit: false, judgment: false, anchor: {}, ...extra });
@@ -179,6 +313,18 @@ async function gateRun(action: Action, live: SemanticElement, o: { approve?: boo
 }
 
 void (async () => {
+  const flips = await discoverOn([el("Publish site", "switch"), el("Suspend user", "checkbox", { inForm: true }), el("Dark mode", "switch"), el("Nullable", "checkbox", { inForm: true })]);
+  check("discovery: only the harmless toggle inside a form is flipped, on and off", flips.log.join(" | ") === "check Nullable | check Nullable", flips.log.join(" | "));
+  check("discovery: the toggles left alone are on their nodes with the reason", ["Publish site", "Suspend user", "Dark mode"].every((n) => flips.notTried[n]) && !flips.notTried.Nullable, JSON.stringify(flips.notTried));
+  const deadLink = await discoverOn([el("Submit order", "link", { href: "#", commit: true, commitReason: { class: "commit", why: "x" } }), el("Details", "link", { href: "#" })]);
+  check("discovery: links that lead nowhere are recorded with the reason and never activated", deadLink.log.length === 0 && Boolean(deadLink.notTried["Submit order"] && deadLink.notTried.Details), JSON.stringify(deadLink));
+  const wizard = await discoverOn([el("Continue to payout", "button")]);
+  check("discovery: a wizard button that says more than Continue is not clicked", wizard.log.length === 0, wizard.log.join(" | "));
+  for (const [title, names, expected] of [["Drop table orders?", ["Continue", "Leave"], "press Escape"], ["Data quality reminder", ["OK", "Done", "I understand"], "press Escape"], ["Cancel subscription?", ["Cancel"], "press Escape"], ["Cancel subscription?", ["Cancel", "Keep it"], "click Keep it"], ["Delete all records?", ["Continue", "Cancel"], "click Cancel"]] as [string, string[], string][]) {
+    const left = await discoverOn(names.map((n) => el(n, "button", { inDialog: true, dialogName: title })), title);
+    check(`discovery leaves "${title}" [${names.join(", ")}] with: ${expected}`, left.log[0] === expected, left.log.join(" | "));
+  }
+
   const unknown = el("Duplicate", "menuitem");
   const denied = await gateRun(click("Duplicate", "menuitem", { targetCommit: false }), unknown);
   check("gate: an unknown click asks; denied → not performed", denied.asked.length === 1 && denied.performed.length === 0 && denied.outcome === "abandoned" && denied.events.includes("approval_denied"), JSON.stringify(denied));

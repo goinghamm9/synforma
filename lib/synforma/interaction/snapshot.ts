@@ -1,7 +1,7 @@
 import type { ElementRole, PageModel, SemanticElement } from "../types";
 import { accessibleDescription, accessibleName, groupName, isFormControl } from "./accessible-name";
 import { hashString, normalizeText, slug } from "./text";
-import { classifyControl, explainVerdict } from "./vocabulary";
+import { classifyControl, DIALOG_NAME_SEPARATOR, explainVerdict } from "./vocabulary";
 
 /**
  * Universal Interaction Layer — DOM observer.
@@ -199,9 +199,20 @@ function dialogNameOf(d: Element, doc: Document): string {
   return t.replace(/\s+/g, " ").trim();
 }
 
+/**
+ * What a dialog says it is about, for judging the buttons in it: its accessible name and its first heading. An
+ * aria-label "Confirmation" must not hide the heading "Delete all records?".
+ */
+function dialogTitleOf(d: Element, doc: Document): string {
+  const name = dialogNameOf(d, doc);
+  const first = d.querySelector("h1,h2,h3,h4,h5,h6,[role='heading']");
+  const heading = first ? headingText(first) : "";
+  return heading && !normalizeText(name).includes(normalizeText(heading)) ? [name, heading].join(DIALOG_NAME_SEPARATOR) : name;
+}
+
 /** The commit side of a button, a menu item or a link; undefined when its words do not put it there. */
 function classifyCommit(role: ElementRole, name: string, el: Element, dialogName?: string): SemanticElement["commitReason"] {
-  const verdict = classifyControl({ name, role, dialogName, submit: el.getAttribute("type") === "submit" });
+  const verdict = classifyControl({ name, role, dialogName, submit: el.getAttribute("type") === "submit", href: role === "link" ? (el.getAttribute("href") ?? "") : undefined });
   if (verdict.class !== "destructive" && verdict.class !== "commit") return undefined;
   return { class: verdict.class, why: explainVerdict(verdict) };
 }
@@ -288,8 +299,9 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
       rect: { x: rect.left, y: rect.top, w: rect.width, h: rect.height },
       inDialog,
     };
-    const dialogName = dialog ? dialogNameOf(dialog, d) : "";
+    const dialogName = dialog ? dialogTitleOf(dialog, d) : "";
     if (dialogName) model.dialogName = dialogName;
+    if (el.closest("form,[role='form']") || (el as HTMLInputElement).form) model.inForm = true;
     const desc = accessibleDescription(el, d);
     if (desc) model.description = desc;
     const disabled = (el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true";
@@ -303,7 +315,7 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     if (role === "link") {
       const href = (el as HTMLAnchorElement).getAttribute("href") ?? "";
       model.href = href;
-      const reason = classifyCommit(role, name, el);
+      const reason = classifyCommit(role, name, el, dialogName);
       if (reason) {
         model.commit = true;
         model.commitReason = reason;
@@ -350,6 +362,12 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
   const alerts = Array.from(doc.querySelectorAll("[role='alert'],[aria-live='assertive']"))
     .filter(isVisible)
     .map((a) => (a.textContent ?? "").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+
+  // A loading skeleton says nothing was done yet, and "Step 2 of 3" inside a form is the form's own progress.
+  const statuses = Array.from(doc.querySelectorAll("[role='status'],output,[aria-live='polite']"))
+    .filter((s) => isVisible(s) && !s.closest("[aria-busy='true']") && (s.getAttribute("role") === "status" || !s.closest("form,[role='form']")))
+    .map(headingText)
     .filter(Boolean);
 
   const landmarks = Array.from(doc.querySelectorAll("main,nav,header,footer,aside,form,dialog,[role]"))
@@ -421,6 +439,7 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     fields,
     actions,
     alerts,
+    statuses,
     dialogs: dialogTitles,
     tables,
     definitions,

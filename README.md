@@ -134,7 +134,7 @@ context, a simulated vendor update (labels, menus, tabs and DOM ids change) and 
 | Lumen Workspace | assistant project with approved instructions, a knowledge source, retention within policy and a reviewer | 5/5 requirements, self-healed |
 
 The engine changes that made this possible are generic, not per app: discovery keeps prefilled values,
-retries rejected fields with values derived from the validation message, reads fields behind toggles,
+retries rejected fields with values derived from the validation message, reads fields behind toggles in a form,
 closes menus it opened and replays a wizard's path instead of reloading it; the planner picks the
 terminal commit control, sets selects the objective names outright and ticks acknowledgement boxes on
 the commit screen; the runner finds fields a vendor update moved into a tab, skips a "Next" the new
