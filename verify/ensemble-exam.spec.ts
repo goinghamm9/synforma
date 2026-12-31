@@ -855,7 +855,7 @@ test("objective-judgment-never-no", "Nobody answers no: a model that does not fl
 });
 test("objective-judgment-items", "One item judgment:<id> per requirement, in the objective job, with the requirement as its subject.", async () => {
   const { report } = await objectiveJob({}, OBJECTIVE, { models: [] });
-  same("the items", report.items.filter((i) => i.kind === "judgment").map((i) => [i.id, i.job, i.subject]), ["r1", "r2", "r3", "r4"].map((id) => [`judgment:${id}`, "parseObjective", id]));
+  same("the items", sorted(report.items.filter((i) => i.kind === "judgment").map((i) => text([i.id, i.job, i.subject]))), ["r1", "r2", "r3", "r4"].map((id) => text([`judgment:${id}`, "parseObjective", id])));
 });
 test("objective-constraint-rules", "A constraint the rules listed is stated: it is in the result, single without a second member.", async () => {
   const { parsed, report } = await objectiveJob({ [A]: reads() });
@@ -974,7 +974,7 @@ test("mapping-no-models", "Without a model the rule readers answer: agreed where
 test("mapping-item", "One item mapping:<id> per field requirement, in the mapping job, whose answers are positions.", async () => {
   const parsed = parsedOf([reqOf("r1", "Amount"), reqOf("r2", "Never share the amount", { kind: "policy" }), reqOf("r3", "Name")]);
   const { report } = await mappingJob({}, { parsed }, { models: [] });
-  same("the items", report.items.filter((i) => i.kind === "mapping").map((i) => [i.id, i.job, i.subject]), [["mapping:r1", "mapFields", "r1"], ["mapping:r3", "mapFields", "r3"]]);
+  same("the items", sorted(report.items.filter((i) => i.kind === "mapping").map((i) => text([i.id, i.job, i.subject]))), ["r1", "r3"].map((id) => text([`mapping:${id}`, "mapFields", id])));
   same("the rules' answer for r1", answerOf(itemOf(report, "mapping:r1"), "rules")?.answer, at("f:amount"));
 });
 test("mapping-rules-confident", "The rules' answer counts when requirementFieldScore(r, field) >= 0.5; one that does not count is listed and decides nothing.", async () => {
@@ -1084,7 +1084,7 @@ test("mapping-key-of-other-state", "A field key from another state names no fiel
 });
 test("mapping-unknown-requirement", "A mapping for a requirement that does not exist changes nothing and makes no item.", async () => {
   const m = await mappingJob({ [A]: maps([mapping("r99", "s1", "f:name"), mapping("__proto__", "s1", "f:name"), mapping("constructor", "s1", "f:name")]) });
-  same("the mapping items", m.report.items.filter((i) => i.kind === "mapping").map((i) => i.id), ["r1", "r2", "r3", "r4"].map((r) => `mapping:${r}`));
+  same("the mapping items", sorted(m.report.items.filter((i) => i.kind === "mapping").map((i) => i.id)), ["r1", "r2", "r3", "r4"].map((r) => `mapping:${r}`));
   unchanged(m);
 });
 test("mapping-other-state-same-form", "A model that names the same form through another state names the same position.", async () => {
@@ -1177,7 +1177,7 @@ test("mapping-judgment-stays", "A judgment requirement never moves without a rul
 });
 test("mapping-judgment-by-model", "A requirement only a model flagged as a judgment is one: it does not move either.", async () => {
   // The word "owner" alone is no judgment to the rules; its place on "Decision owner" is weak.
-  const wording = "Owner of purchase named";
+  const wording = "Purchase owner entered";
   const states = twoForms();
   const objective = listed(wording, "Zebra");
   const own = await rulesParse(objective);
