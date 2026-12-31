@@ -7,7 +7,7 @@ import { decide } from "@/lib/synforma/engine/adoption";
 import { FRICTION_SHORT } from "@/lib/synforma/engine/friction";
 import { PERSONAS, type Persona } from "@/lib/synforma/engine/synthetic";
 import { DO_NOTHING_ID } from "@/lib/synforma/science/techniques";
-import { createPlanner, plannerCallSummary } from "@/lib/synforma/planner";
+import { createPlanner, plannerCallSummary, programPlannerKind } from "@/lib/synforma/planner";
 import type { AssistancePreference, FrictionState, RunEventType, StruggleType } from "@/lib/synforma/types";
 import { shortId } from "@/lib/utils";
 import { readSandboxUiVariant } from "../demo-prefs";
@@ -102,7 +102,7 @@ export function useSyntheticRuns({ connection, programId, context }: Options): S
     const ac = new AbortController();
     abortRef.current = ac;
     const { workflow, parsed } = prog;
-    const planner = createPlanner(prog.planner);
+    const planner = createPlanner(programPlannerKind(prog.planner, s0.settings.plannerPreference));
     planner.onWait = (waiting) => setSynth((st) => ({ ...st, waiting }));
     driver.paceMs = 0;
     driverLogSinkRef.current = null;

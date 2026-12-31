@@ -149,7 +149,8 @@ outputTokens }` over all attempts, a declined one before a fallback included, wh
 after a call carry the same accounting without `modelReported`. The browser keeps one record per call (`PlannerCallRecord`):
 task, provider, model, reported model, latency, tokens, attempts and, for a fallback, its reason. Calls
 made while planning are stored on the program (`plannerCalls`, the last 40), calls made during a run are
-`planner_call` events of that run. A record never contains the objective or any other text.
+`planner_call` events of that run. A record never contains the objective or any other text. The Work Graph's Runs and Evidence
+lenses count them per source, job and model ("Which model did what").
 
 ### Time limits of a planner call
 
@@ -221,7 +222,8 @@ The planner has four jobs, and each can have its own model. A route is set with 
 **A job whose route is wrong uses the rules and never another vendor.** That covers a value that cannot be read (a list
 with commas among them), an unknown name, and a provider that is not configured. The other jobs are not affected. The
 server log has one line per process that names the variable, not its value. Whether a model id exists is
-known only to the provider: a wrong one fails at the first call, and the rules answer.
+known only to the provider: a wrong one fails at the first call, and the rules answer. Settings → Planner shows which
+model does which job; the browser sends no request for a job that has none.
 
 **Named endpoints** are servers that speak OpenAI's chat completions, such as Ollama, vLLM or a gateway.
 `MODEL_ENDPOINTS` lists their names, separated by commas. A name is a lower-case letter and up to 23 more lower-case
@@ -376,7 +378,9 @@ and the daily budget with a given clock, stores that fail, hang or answer out of
 for its HTTP API, the refusals of the route handlers themselves, and that `build-static.sh` puts back what it moves.
 `planner-route.spec.ts` calls the route handler with the vendor's API replaced: reported model, usage and
 latency, the corrective retry, the unchanged retry, what is not retried, the fields the route fills in, and the
-deadlines. `prompts.spec.ts` covers the planner prompts: poisoned names, options, labels and objectives stay inside their
+deadlines. `model-mesh.spec.ts` covers the named endpoints, the
+route of each job, the status, which jobs the browser sends, the Settings matrix and the counts of which model did what, against a
+stand-in on 127.0.0.1 (`verify/fixtures/openai-compatible-mock.ts`). `prompts.spec.ts` covers the planner prompts: poisoned names, options, labels and objectives stay inside their
 data block, no instruction line is lost, and the model is not asked for the fields the route fills in. `undo.spec.ts` covers what a run can still undo, what the ledger says after retries, repairs and refusals, and that Undo writes only into its own form. `text.spec.ts` covers acronym-aware matching and
 requirement kinds. `trust.spec.ts` covers the control-name vocabulary in English and Spanish with its inflected forms, links with and
 without a destination, dialog context, what discovery flips and how it leaves a dialog, the action classes with and without evidence, whose evidence and whose approval counts, and the runner's gate before every click. `decider.spec.ts` covers the decision model without credentials: reply normalisation
@@ -486,6 +490,7 @@ CHROMIUM_PATH=/path/to/chrome node verify/decider-browser.spec.js
 | `employee.spec.js` | Employee view against the fixture program in `verify/fixtures/employee-seed.json`: guide flow, quiet decisions, intervention cards and feedback, completion, proficiency, Get It Done (deny → reopen → approve), recap, sensing pause, mobile |
 | `employee-guide.spec.js` | Planner badge, step ring on the current step, checklist advancing on typing, hesitation → recorded decision, assist completing a step, Get It Done approve path, start another run, abandon |
 | `graph.spec.js` | Work Graph process map: sample graph, lenses, search, 3D toggle, seeded fixture, Runs lens after a Mission Control run, mobile |
+| `model-mesh-browser.spec.js` | The Settings matrix without keys, with two models and mixed jobs, and with the rules by preference; the model-call line and panel on the Runs and Evidence lenses from seeded records; both at 390 px. The status is answered by the spec, no model is called |
 | `stimulus.spec.js` | Science → stimulus analysis import, chart and table, disclaimer wording; Record screen control in the advanced Act panel |
 | `sandbox-billing.spec.js`, `sandbox-data.spec.js`, `sandbox-erp.spec.js`, `sandbox-assistant.spec.js` | Each replica application by hand: its workflow on both UI versions, validation, the two small workflows, reset, mobile |
 | `targets.spec.js [ids]` | The engine on every target application: discover → plan → Act on v1 → vendor update → Act on v2 (self-healing); prints a summary row per app and exits non-zero unless every app completes both runs with all requirements verified. `DECIDER_MOCK=1` serves a stand-in decision model from the browser (`verify/fixtures/jev-mock.js`) so the runs also show how often the rules were unsure and what a "none" answer does |

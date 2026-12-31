@@ -1,6 +1,6 @@
 import { useSynforma } from "@/lib/synforma/store";
 import { bumpVersion } from "@/lib/synforma/engine/demonstration";
-import { plannerLabel } from "@/lib/synforma/planner";
+import { plannerLabel, plannerWord } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import type { PageModel, PlannerKind, Program, WorkGraph, Workflow } from "@/lib/synforma/types";
 import type { ConnectionInfo, LogLevel, LogLine, PhaseId } from "../types";
@@ -49,9 +49,11 @@ export function summarizePage(page: PageModel): ConnectionInfo {
   };
 }
 
-export function plannerLabelFor(kind: PlannerKind | null, status: PlannerStatus | null): string {
+/** `planned`: the kind is an existing program's, which says what mapped its fields, so the label names the model of that job. */
+export function plannerLabelFor(kind: PlannerKind | null, status: PlannerStatus | null, planned: boolean): string {
   if (!kind) return "Resolving planner…";
-  if (kind !== "heuristic") return plannerLabel(kind, status);
+  if (kind !== "heuristic") return plannerLabel(kind, (planned && status?.jobs?.mapFields) || status);
+  if (status?.configured && status.jobs?.mapFields?.configured === false) return "Heuristic planner — no model maps the fields";
   return status?.configured ? "Heuristic planner — by preference" : "Heuristic planner — no API key configured";
 }
 
@@ -82,7 +84,7 @@ export function patchProgram(id: string, patch: Partial<Program>) {
  */
 export function versionWorkflow(workflow: Workflow, previous: Workflow | undefined, planner: PlannerKind, replanned: boolean): Workflow {
   const version = previous?.version ? bumpVersion(previous.version) : "1.0";
-  const reason = previous ? (replanned ? `Re-planned from the existing discovery by the ${planner} planner` : `Re-discovered and re-planned by the ${planner} planner`) : `Inferred from discovery by the ${planner} planner`;
+  const reason = previous ? (replanned ? `Re-planned from the existing discovery by the ${plannerWord(planner)} planner` : `Re-discovered and re-planned by the ${plannerWord(planner)} planner`) : `Inferred from discovery by the ${plannerWord(planner)} planner`;
   return {
     ...workflow,
     version,

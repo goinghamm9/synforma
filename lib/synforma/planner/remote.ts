@@ -2,14 +2,15 @@ import { ZodError } from "zod";
 import type { DiscoveredState } from "../engine/explorer";
 import { annotateNode, createGraph, nodeId } from "../graph/work-graph";
 import { keywordsOf } from "../interaction/grounding";
+import type { PlannerTask } from "../models/jobs";
 import type { ParsedObjective, PlannerCallRecord, PlannerKind, Requirement, Workflow } from "../types";
 import { HeuristicPlanner, needsJudgment, requirementFieldScore } from "./heuristic";
 import { REMOTE_DEADLINE_MS } from "./deadlines";
-import { AssistanceSchema, DiagnosisSchema, FieldMappingSchema, ParsedObjectiveSchema, PlannerCallMetaSchema, type PlannerRequest } from "./protocol";
+import { AssistanceSchema, DiagnosisSchema, FieldMappingSchema, ParsedObjectiveSchema, PlannerCallMetaSchema, plannerKindOf, type PlannerJobs, type PlannerRequest } from "./protocol";
 import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, DiagnoseOutput, InferWorkflowInput, ParseObjectiveInput, Planner, PlannerWait } from "./types";
 
 /**
- * RemotePlanner — browser-side client for the server-side LLM planner (Claude, OpenAI, Gemini or Grok).
+ * RemotePlanner — browser-side client for the server-side LLM planner (Claude, OpenAI, Gemini, Grok or a named endpoint).
  *
  * The LLM runs only on the server (app/api/planner). It receives structured
  * inputs and must return JSON that validates against the protocol schemas.
@@ -29,6 +30,10 @@ import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, Diagnose
  *
  * Every call leaves a PlannerCallRecord (`takeCalls`): the caller stores it with
  * the program or the run it belongs to.
+ *
+ * The server can give each job its own model. The browser never chooses one: it
+ * learns from the status which jobs have a model, sends no request for the
+ * others, and `kindFor` says what did a job.
  */
 
 /** A heuristic mapping at or above this score is kept even when the model prefers another field. */
@@ -118,13 +123,27 @@ export class RemotePlanner implements Planner {
   lastError: string | null = null;
   onWait?: (wait: PlannerWait | null) => void;
   private calls: PlannerCallRecord[] = [];
+  /** What did each job the last time it was asked for. */
+  private readonly did = new Map<PlannerTask, PlannerKind>();
 
   constructor(
     /** The vendor the server reported as configured; only used for labels and provenance. */
     readonly kind: Exclude<PlannerKind, "heuristic">,
     private readonly endpoint = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/planner`,
     private readonly deadlineMs = REMOTE_DEADLINE_MS,
+    /** Which model the server gives each job; absent from an older server, and then every job is sent. */
+    private readonly jobs?: PlannerJobs,
   ) {}
+
+  kindFor(task: PlannerTask): PlannerKind {
+    const job = this.jobs?.[task];
+    if (job && !job.configured) return "heuristic";
+    return this.did.get(task) ?? plannerKindOf(this.providerOf(task));
+  }
+
+  private providerOf(task: PlannerTask): string {
+    return this.jobs?.[task]?.provider ?? this.kind;
+  }
 
   takeCalls(): PlannerCallRecord[] {
     const taken = this.calls;
@@ -132,12 +151,14 @@ export class RemotePlanner implements Planner {
     return taken;
   }
 
-  private record(task: PlannerRequest["task"], at: number, body: unknown, fallbackReason?: string) {
+  private record(task: PlannerTask, at: number, body: unknown, fallbackReason?: string) {
     const meta = PlannerCallMetaSchema.safeParse(body).data;
+    const provider = meta?.provider ?? this.providerOf(task);
+    this.did.set(task, fallbackReason ? "heuristic" : plannerKindOf(provider));
     this.calls.push({
       at,
       task,
-      provider: meta?.provider ?? this.kind,
+      provider,
       model: meta?.model,
       modelReported: meta?.modelReported,
       latencyMs: meta?.latencyMs ?? Date.now() - at,
@@ -148,11 +169,13 @@ export class RemotePlanner implements Planner {
     });
   }
 
+  /** The server's answer, or null when the rules do the job: the call failed, or the job has no model and none was made. */
   private async call<T>(req: PlannerRequest, parse: (raw: unknown) => T): Promise<T | null> {
+    if (this.jobs?.[req.task]?.configured === false) return null;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.deadlineMs);
     const at = Date.now();
-    this.onWait?.({ kind: this.kind, task: req.task, since: at, deadlineMs: this.deadlineMs });
+    this.onWait?.({ kind: plannerKindOf(this.providerOf(req.task)), task: req.task, since: at, deadlineMs: this.deadlineMs });
     let body: unknown;
     try {
       const res = await fetch(this.endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req), signal: controller.signal });

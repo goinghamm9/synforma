@@ -4,7 +4,7 @@ import { useSynforma } from "@/lib/synforma/store";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
 import { annotatePlanDecisions, decidePlan, summarizePlanDecisions } from "@/lib/synforma/decisions/planning";
 import { explore, type DiscoveredState } from "@/lib/synforma/engine/explorer";
-import { createPlanner, fetchPlannerStatus, plannerVendor, resolvePlannerKind } from "@/lib/synforma/planner";
+import { createPlanner, fetchPlannerStatus, plannerKindOf, plannerVendor, plannerWord, programPlannerKind, resolvePlannerKind } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import { cloneGraph, countByType, createGraph } from "@/lib/synforma/graph/work-graph";
 import type { TargetApp } from "@/lib/synforma/targets";
@@ -76,23 +76,26 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
         const placed = decisions.mappings.filter((m) => m.accepted).length;
         const flagged = decisions.judgment.filter((j) => j.applied).length;
         const fallback = kind !== "heuristic" ? ((planner as { lastError?: string | null }).lastError ?? null) : null;
-        const effectiveKind: PlannerKind = fallback ? "heuristic" : kind;
+        const effectiveKind: PlannerKind = fallback ? "heuristic" : (planner.kindFor?.("mapFields") ?? kind);
+        const calls = planner.takeCalls?.() ?? [];
+        // `lastError` is about the last call, and the jobs can have different models.
+        const unavailable = plannerVendor(calls.length ? plannerKindOf(calls[calls.length - 1].provider) : kind);
         const workflow = versionWorkflow(inferred, prog.workflow, effectiveKind, replanned);
         const s = useSynforma.getState();
         s.saveGraph(graph);
         const fieldReqs = parsed.requirements.filter((r) => r.kind === "field");
         const mapped = new Set(workflow.steps.flatMap((st) => st.requirementIds)).size;
         // Planning has no run: its planner calls are kept with the program they produced.
-        const plannerCalls = [...(s.programs[prog.id]?.plannerCalls ?? []), ...(planner.takeCalls?.() ?? [])].slice(-MAX_PLANNER_CALLS);
+        const plannerCalls = [...(s.programs[prog.id]?.plannerCalls ?? []), ...calls].slice(-MAX_PLANNER_CALLS);
         patchProgram(prog.id, { parsed, workflow, title: parsed.title, status: "understood", planner: effectiveKind, ...(plannerCalls.length ? { plannerCalls } : {}) });
         s.addAudit({
           actor: "synforma",
           action: "Program understood",
           programId: prog.id,
-          detail: `${effectiveKind} planner · ${mapped}/${fieldReqs.length} requirements mapped · ${workflow.steps.length} steps${fallback ? ` · ${plannerVendor(kind)} unavailable (${fallback}), heuristic fallback` : ""}${decisions.asked ? ` · ${decider?.name ?? "decision model"}: ${placed} placed, ${flagged} flagged for judgment (${decisions.asked} questions)` : ""}`,
+          detail: `${plannerWord(effectiveKind)} planner · ${mapped}/${fieldReqs.length} requirements mapped · ${workflow.steps.length} steps${fallback ? ` · ${unavailable} unavailable (${fallback}), heuristic fallback` : ""}${decisions.asked ? ` · ${decider?.name ?? "decision model"}: ${placed} placed, ${flagged} flagged for judgment (${decisions.asked} questions)` : ""}`,
         });
         setLiveGraph(cloneGraph(graph));
-        pushDiscoveryLog("done", `${effectiveKind} planner mapped ${mapped}/${fieldReqs.length} requirements into ${workflow.steps.length} steps (workflow v${workflow.version})${fallback ? ` (${plannerVendor(kind)} unavailable: ${fallback})` : ""}`);
+        pushDiscoveryLog("done", `${plannerWord(effectiveKind)} planner mapped ${mapped}/${fieldReqs.length} requirements into ${workflow.steps.length} steps (workflow v${workflow.version})${fallback ? ` (${unavailable} unavailable: ${fallback})` : ""}`);
         setDiscovery((d) => ({ ...d, status: "done", planned: { mapped, total: fieldReqs.length, steps: workflow.steps.length, decided: placed, flagged } }));
         setPhase("understand");
       } catch (e) {
@@ -211,7 +214,7 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
         s.upsertProgram(prog);
         s.setActiveProgram(prog.id);
         s.saveGraph(createGraph(prog.graphId));
-        s.addAudit({ actor: "admin", action: "Program created", programId: prog.id, target: target.name, detail: `planner: ${kind}` });
+        s.addAudit({ actor: "admin", action: "Program created", programId: prog.id, target: target.name, detail: `planner: ${plannerWord(kind)}` });
       } else {
         prog = { ...prog, objectiveText, planner: kind, context: ctx };
         s.upsertProgram(prog);
@@ -242,7 +245,7 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
     const s = useSynforma.getState();
     const prog = programId ? s.programs[programId] : null;
     if (!prog) return;
-    void discover(prog, prog.planner);
+    void discover(prog, programPlannerKind(prog.planner, s.settings.plannerPreference));
   }, [discover, programId]);
 
   const reset = React.useCallback(() => {

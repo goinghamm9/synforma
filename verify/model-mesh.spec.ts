@@ -5,20 +5,28 @@
  * and that nothing it answers or where it is reaches an error message; that OpenAI and Grok requests are byte for byte
  * what they were; the default order and the pins; the provider cache; the route of each job, and that a wrong one never
  * reaches another provider; the POST handler end to end, rate limit and budget included; what the status reveals.
+ * In the browser: which jobs are sent and what kindFor says, provenance of a fallen-back text, the Settings matrix, and
+ * the counts of which model did what.
  */
 import { POST } from "../app/api/planner/route";
 import { GET } from "../app/api/planner/status/route";
+import { decide } from "../lib/synforma/engine/adoption";
+import { modelActivity, type ModelActivityRow } from "../lib/synforma/engine/model-activity";
+import { DO_NOTHING_ID } from "../lib/synforma/science/techniques";
 import { PLANNER_JOBS, type PlannerTask } from "../lib/synforma/models/jobs";
 import { defaultProvider, providerFor, registeredModels } from "../lib/synforma/models/server/registry";
 import { providerForTask, ROUTE_VARIABLES } from "../lib/synforma/models/server/routing";
-import { HeuristicPlanner } from "../lib/synforma/planner/heuristic";
-import { PlannerStatusSchema, type PlannerRequest } from "../lib/synforma/planner/protocol";
+import { buildModelMatrix } from "../lib/synforma/models/matrix";
+import { configuredLlmKind, createPlanner, HeuristicPlanner, plannerKindOf, plannerLabel, plannerVendor, programPlannerKind, RemotePlanner, resolvePlannerKind } from "../lib/synforma/planner";
+import { PlannerStatusSchema, type PlannerRequest, type PlannerStatus } from "../lib/synforma/planner/protocol";
 import { describePlanner, describeProvider, getProvider } from "../lib/synforma/planner/server";
 import { toOutputSchema } from "../lib/synforma/planner/server/anthropic-provider";
 import { OpenAICompatibleProvider } from "../lib/synforma/planner/server/openai-compatible-provider";
 import { ProviderError, type LLMProvider } from "../lib/synforma/planner/server/provider";
 import { getUsageStore } from "../lib/synforma/server/guard/usage-store";
 import { TARGET_APPS } from "../lib/synforma/targets";
+import type { Intervention, PlannerCallRecord, Program, Run, RunEvent, StruggleSignal } from "../lib/synforma/types";
+import seed from "./fixtures/employee-seed.json";
 import { completion, startMock } from "./fixtures/openai-compatible-mock";
 
 let failed = 0;
@@ -317,6 +325,142 @@ async function status(mock: Awaited<ReturnType<typeof startMock>>) {
   check("7 a key but every job on rules: not configured, heuristic, no model", same({ ...off, jobs: undefined, models: undefined }, rules) && off.models?.length === 4, JSON.stringify(off));
 }
 
+const RULES = { configured: false, provider: "heuristic" };
+const LOCAL = { configured: true, provider: "local", model: "org/small" };
+const CLAUDE = { configured: true, provider: "claude", model: "claude-opus-5-6" };
+const MIXED: PlannerStatus = { ...CLAUDE, jobs: { parseObjective: CLAUDE, mapFields: RULES, diagnose: LOCAL, composeAssistance: LOCAL }, models: [CLAUDE, LOCAL] };
+const program = { ...(seed as unknown as { program: Program }).program };
+const step = program.workflow!.steps[0];
+const signal: StruggleSignal = { id: "sig1", runId: "run1", stepId: step.id, type: "hesitation", magnitude: 1, t: 1, frictionState: "VISUAL_SEARCH", frictionConfidence: 0.95 };
+const diagnoseInput = { step, workflow: program.workflow!, requirements: program.parsed!.requirements, signals: [signal] };
+const objectiveInput = { objectiveText: target.objective, appName: target.name };
+
+/** The planner route as the browser sees it: every request is noted, `answer` decides the reply. */
+async function withRoute<T>(answer: (req: PlannerRequest) => { status?: number; body: unknown }, work: (sent: PlannerRequest["task"][]) => Promise<T>): Promise<T> {
+  const inner = globalThis.fetch;
+  const sent: PlannerRequest["task"][] = [];
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    const req = JSON.parse(String(init?.body)) as PlannerRequest;
+    sent.push(req.task);
+    const { status = 200, body } = answer(req);
+    return new Response(JSON.stringify(body), { status });
+  }) as typeof fetch;
+  try {
+    return await work(sent);
+  } finally {
+    globalThis.fetch = inner;
+  }
+}
+
+const DIAGNOSIS = { stepId: step.id, barrier: "opportunity_visibility", confidence: 0.7, evidence: ["The control was not found."], alternatives: [] };
+
+async function browserPlanner() {
+  check("8 kinds: the four vendors, the rules, and anything else is an open model", same(["claude", "openai", "gemini", "grok", "heuristic", "none", "local"].map(plannerKindOf), ["claude", "openai", "gemini", "grok", "heuristic", "heuristic", "open"]));
+  const own: PlannerStatus = { ...LOCAL };
+  check("8 an endpoint as the default resolves to an open model with an honest label", configuredLlmKind(own) === "open" && resolvePlannerKind("auto", own) === "open" && resolvePlannerKind("heuristic", own) === "heuristic" && plannerVendor("open") === "Open model" && plannerLabel("open", own) === "Open model planner · local · org/small" && plannerLabel("open", CLAUDE) === "Open model planner" && plannerLabel("claude", CLAUDE) === "Claude planner · claude-opus-5-6", plannerLabel("open", own));
+
+  await withRoute(({ task }) => (task === "diagnose" ? { body: { result: DIAGNOSIS, provider: "local", model: "org/small", attempts: 1, latencyMs: 5 } } : { status: 502, body: { error: "planner provider error", detail: "local answered HTTP 500", provider: "local", model: "org/small" } }), async (sent) => {
+    const planner = createPlanner("claude", MIXED) as RemotePlanner;
+    const kinds = () => TASKS.map((t) => planner.kindFor(t));
+    check("8 before any call, kindFor gives each job's configured kind", same(kinds(), ["claude", "heuristic", "open", "open"]), JSON.stringify(kinds()));
+    const rules = await new HeuristicPlanner().parseObjective(objectiveInput);
+    planner.lastError = "an earlier failure";
+    const wf = await planner.inferWorkflow({ parsed: rules, states: (seed as unknown as { states: Parameters<RemotePlanner["inferWorkflow"]>[0]["states"] }).states, graph: structuredClone((seed as unknown as { graph: Parameters<RemotePlanner["inferWorkflow"]>[0]["graph"] }).graph), startUrl: program.application.baseUrl });
+    check("8 a job on rules: the work is done, no request, no record, lastError untouched", wf.steps.length > 0 && sent.length === 0 && planner.takeCalls().length === 0 && planner.lastError === "an earlier failure");
+    const diagnosis = await planner.diagnose(diagnoseInput);
+    check("8 after an answer: the kind of the provider that gave it", diagnosis.barrier === "opportunity_visibility" && planner.kindFor("diagnose") === "open" && planner.lastError === null && same(sent, ["diagnose"]));
+    await planner.parseObjective(objectiveInput);
+    check("8 after a fallback: heuristic, for that job only", same(kinds(), ["heuristic", "heuristic", "open", "open"]) && planner.lastError === "Planner API 502", JSON.stringify([kinds(), planner.lastError]));
+  });
+
+  // A failure that names no provider is put down to the one the status gave for the job, not to the overall one.
+  await withRoute(() => ({ status: 429, body: { error: "rate limit exceeded" } }), async () => {
+    const planner = createPlanner("claude", MIXED);
+    await planner.diagnose(diagnoseInput);
+    const [record] = planner.takeCalls!();
+    check("8 a refusal without a provider is recorded under the job's provider, with no model named", record.provider === "local" && record.model === undefined && record.fallbackReason === "Planner API 429: rate limit exceeded", JSON.stringify(record));
+  });
+
+  await withRoute(() => ({ body: { result: DIAGNOSIS } }), async (sent) => {
+    for (const [what, planner] of [["an old status", createPlanner("gemini", { configured: true, provider: "gemini" })], ["three arguments", new RemotePlanner("gemini", "/api/planner", 1_000)]] as const) {
+      const before = planner.kindFor!("diagnose");
+      await planner.diagnose(diagnoseInput);
+      check(`8 ${what}, no jobs: every job is sent and labelled with the overall kind`, before === "gemini" && planner.kindFor!("diagnose") === "gemini" && planner.takeCalls!()[0].provider === "gemini" && sent.pop() === "diagnose");
+    }
+  });
+  check("8 a program the rules mapped by route still gets the models of the other jobs", programPlannerKind("heuristic", "auto", MIXED) === "claude" && programPlannerKind("heuristic", "heuristic", MIXED) === "heuristic" && programPlannerKind("heuristic", "auto", CLAUDE) === "heuristic" && programPlannerKind("open", "auto", MIXED) === "open");
+}
+
+async function provenance() {
+  const compose = (ok: boolean) =>
+    withRoute(({ task }) => (task === "diagnose" ? { body: { result: DIAGNOSIS, provider: "claude", model: "claude-opus-5-6" } } : ok ? { body: { result: { title: "Look here", body: "The field is below.", offerAssist: false }, provider: "local", model: "org/small" } } : { status: 502, body: { error: "planner output failed validation" } }), async (sent) => {
+      let saved: Intervention | null = null;
+      const decision = await decide(signal, { planner: createPlanner("claude", { ...MIXED, jobs: { ...MIXED.jobs, diagnose: CLAUDE } }), program, getSignalsForStep: () => [signal], getInterventionsForStep: () => [], getRuns: () => [], saveHypothesis: () => undefined, saveIntervention: (i) => void (saved = i), preference: "teach_me" });
+      return { sent: sent.join(), selected: decision?.selected, by: (saved as Intervention | null)?.generatedBy };
+    });
+  const [failedCall, answered] = [await compose(false), await compose(true)];
+  check("9 a composeAssistance that fell back → generatedBy heuristic, although another model named the barrier", failedCall.selected !== DO_NOTHING_ID && failedCall.sent === "diagnose,composeAssistance" && failedCall.by === "heuristic", JSON.stringify(failedCall));
+  check("9 one that was answered → the kind of the model that wrote it", answered.by === "open", JSON.stringify(answered));
+}
+
+function matrix() {
+  const view = (status: PlannerStatus, preference: "auto" | "heuristic" | "llm" = "auto") => {
+    const m = buildModelMatrix(status, preference);
+    return [m.columns.map((c) => (c.rules ? "rules" : `${c.provider} ${c.model}`)).join(), ...m.rows.map((r) => r.roles.map((role) => role[0]).join(""))];
+  };
+  const off = { parseObjective: RULES, mapFields: RULES, diagnose: RULES, composeAssistance: RULES };
+  const all = (s: typeof CLAUDE) => ({ parseObjective: s, mapFields: s, diagnose: s, composeAssistance: s });
+  const cases: [string, string[], string[]][] = [
+    ["no keys: one column, the rules do every job", view({ ...RULES, jobs: off, models: [] }), ["rules", "a", "a", "a", "a"]],
+    ["one model: it does every job, the rules take over", view({ ...CLAUDE, jobs: all(CLAUDE), models: [CLAUDE] }), ["rules,claude claude-opus-5-6", "fa", "fa", "fa", "fa"]],
+    ["mixed routes", view(MIXED), ["rules,claude claude-opus-5-6,local org/small", "fan", "ann", "fna", "fna"]],
+    ["two models of one provider are told apart", view({ ...LOCAL, jobs: { ...all(LOCAL), diagnose: { ...LOCAL, model: "org/large" } }, models: [LOCAL, { ...LOCAL, model: "org/large" }] }), ["rules,local org/small,local org/large", "fan", "fan", "fna", "fan"]],
+    ["preference heuristic: the rules everywhere, the models still listed", view(MIXED, "heuristic"), ["rules,claude claude-opus-5-6,local org/small", "ann", "ann", "ann", "ann"]],
+    ["an old status: the overall model does every job", view(CLAUDE), ["rules,claude claude-opus-5-6", "fa", "fa", "fa", "fa"]],
+    ["no status could be read", view({ configured: false, provider: "none" }), ["rules", "a", "a", "a", "a"]],
+    ["models without a job", view({ ...RULES, jobs: off, models: [CLAUDE] }), ["rules,claude claude-opus-5-6", "an", "an", "an", "an"]],
+  ];
+  for (const [what, got, wanted] of cases) check(`10 matrix, ${what}`, same(got, wanted), JSON.stringify(got));
+  check("10 the rows are the four jobs in order", same(buildModelMatrix(MIXED, "auto").rows.map((r) => r.job), TASKS));
+}
+
+function activity() {
+  const call = (over: Partial<PlannerCallRecord> = {}): PlannerCallRecord => ({ at: 1, task: "mapFields", provider: "local", model: "org/small", latencyMs: 100, attempts: 1, ...over });
+  const run = (id: string, actor: Run["actor"], programId = program.id) => ({ id, programId, actor }) as Run;
+  const event = (runId: string, data: unknown, type: RunEvent["type"] = "planner_call") => ({ id: "e", runId, t: 1, type, data }) as RunEvent;
+  const REJECTED = "Planner API 502: planner output failed validation";
+  const planned = {
+    ...program,
+    plannerCalls: [
+      call({ latencyMs: 100, inputTokens: 10, outputTokens: 5, modelReported: "org/small" }),
+      call({ latencyMs: 300, attempts: 2, inputTokens: 30, modelReported: "org/small-0801" }),
+      call({ latencyMs: 9_000, attempts: 2, inputTokens: 100, fallbackReason: REJECTED }),
+      call({ latencyMs: 9_000, fallbackReason: "no answer within 10 s" }),
+      call({ task: "parseObjective", provider: "claude", model: "claude-opus-5-6", latencyMs: 7_000, fallbackReason: "Planner API 504: planner timed out" }),
+      call({ model: undefined, fallbackReason: "Planner API 429: rate limit exceeded" }),
+      { ...call(), latencyMs: "fast" }, { ...call(), task: "writePoem" }, { ...call(), inputTokens: -1 }, null, "text",
+    ] as PlannerCallRecord[],
+  };
+  const runs = [run("h", "human"), run("s", "synthetic"), run("a", "agent"), run("other", "human", "another-program")];
+  const events = [
+    event("h", call({ task: "diagnose", latencyMs: 50 })), event("s", call({ task: "diagnose", latencyMs: 70 })), event("s", call({ task: "diagnose", latencyMs: 90 })), event("a", call({ task: "diagnose" })),
+    event("gone", call({ task: "diagnose" })), event("other", call({ task: "diagnose" })), event("h", { task: "diagnose" }), event("h", undefined), event("h", call(), "note"),
+  ];
+  const rows = modelActivity(planned, runs, events);
+  const row = (source: string, task: string, model: string | undefined = "org/small") => rows.find((r) => r.source === source && r.task === task && r.model === model);
+  check("11 rows: sources in order, jobs in order, one per provider and model asked for", same(rows.map((r) => `${r.source} ${r.task} ${r.provider} ${r.model ?? "-"} ${r.calls}`), [
+    "planning parseObjective claude claude-opus-5-6 1", "planning mapFields local org/small 4", "planning mapFields local - 1", "human diagnose local org/small 1", "synthetic diagnose local org/small 2", "agent diagnose local org/small 1",
+  ]), JSON.stringify(rows.map((r) => [r.source, r.task, r.model, r.calls])));
+  const main = row("planning", "mapFields") as ModelActivityRow;
+  check("11 answered, asked again, rejected and all fallbacks", same([main.answered, main.askedAgain, main.rejected, main.fellBack], [2, 1, 1, 2]), JSON.stringify(main));
+  check("11 the median is over answered calls only, and null without one", main.medianMs === 200 && row("planning", "parseObjective", "claude-opus-5-6")?.medianMs === null && row("synthetic", "diagnose")?.medianMs === 80);
+  check("11 tokens: sums of what was reported, null for a side nobody reported", same([main.inputTokens, main.outputTokens, main.callsReportingTokens], [140, 5, 3]) && row("human", "diagnose")?.inputTokens === null && row("human", "diagnose")?.callsReportingTokens === 0);
+  check("11 reported model ids: only those that differ from the one asked for", same(main.modelsReported, ["org/small-0801"]));
+  check("11 malformed records, an event without its run and another program's run are not counted", rows.reduce((n, r) => n + r.calls, 0) === 10);
+  check("11 in every row, answered + fellBack = calls", rows.every((r) => r.answered + r.fellBack === r.calls && r.rejected <= r.fellBack && r.askedAgain <= r.answered));
+  check("11 nothing stored → no rows", modelActivity(program, [], []).length === 0 && modelActivity({ ...program, plannerCalls: "x" as unknown as PlannerCallRecord[] }, [], []).length === 0);
+}
+
 (async () => {
   const mock = await startMock();
   await endpointEntries();
@@ -326,6 +470,10 @@ async function status(mock: Awaited<ReturnType<typeof startMock>>) {
   await routes(mock.baseUrl);
   await handler(mock);
   await status(mock);
+  await browserPlanner();
+  await provenance();
+  matrix();
+  activity();
   check("no request left this machine", contacted.every((url) => new URL(url).hostname === "127.0.0.1"), [...new Set(contacted.map((u) => new URL(u).host))].join(" "));
   await mock.close();
   console.log(failed ? `\n${failed} check(s) failed` : "\nAll checks passed");
