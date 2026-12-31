@@ -71,15 +71,17 @@ export const CLASS_PROFILE: Record<ActionClass, { reversibility: number; consequ
   D_external_or_destructive: { reversibility: 0.05, consequence: 0.9, externalVisibility: 0.9 },
 };
 
+/** What Synforma may do per class unless a workflow's own contract says otherwise. */
+export const DEFAULT_RULES: AutonomyRule[] = [
+  { actionClass: "A_read", label: ACTION_CLASS_LABEL.A_read, human: true, synforma: "auto", rationale: "Reading and navigating changes nothing." },
+  { actionClass: "B_reversible_write", label: ACTION_CLASS_LABEL.B_reversible_write, human: true, synforma: "auto", rationale: "Draft inputs are reversible until a commit; every fill is recorded in the ledger with its previous value." },
+  { actionClass: "C_consequential_write", label: ACTION_CLASS_LABEL.C_consequential_write, human: true, synforma: "ask", rationale: "Creating or submitting a record is consequential: preview and approval every time." },
+  { actionClass: "D_external_or_destructive", label: ACTION_CLASS_LABEL.D_external_or_destructive, human: true, synforma: "never", rationale: "Sending, deleting, paying or approving is never automated in this workflow." },
+];
+
 /** The default contract for a discovered workflow: reversible work is automatic; commits ask; destructive never runs alone. */
 export function defaultContract(workflow: Workflow): AutonomyContract {
-  const rules: AutonomyRule[] = [
-    { actionClass: "A_read", label: ACTION_CLASS_LABEL.A_read, human: true, synforma: "auto", rationale: "Reading and navigating changes nothing." },
-    { actionClass: "B_reversible_write", label: ACTION_CLASS_LABEL.B_reversible_write, human: true, synforma: "auto", rationale: "Draft inputs are reversible until a commit; every fill is recorded in the ledger with its previous value." },
-    { actionClass: "C_consequential_write", label: ACTION_CLASS_LABEL.C_consequential_write, human: true, synforma: "ask", rationale: "Creating or submitting a record is consequential: preview and approval every time." },
-    { actionClass: "D_external_or_destructive", label: ACTION_CLASS_LABEL.D_external_or_destructive, human: true, synforma: "never", rationale: "Sending, deleting, paying or approving is never automated in this workflow." },
-  ];
-  return { workflowId: workflow.id, version: 1, rules, generatedAt: Date.now() };
+  return { workflowId: workflow.id, version: 1, rules: DEFAULT_RULES.map((r) => ({ ...r })), generatedAt: Date.now() };
 }
 
 export function policyFor(contract: AutonomyContract | undefined, cls: ActionClass): AutonomyPolicy {

@@ -415,6 +415,18 @@ export interface Program {
 
 export type RunActor = "agent" | "human" | "synthetic";
 
+/** Who asks to perform an action, for the action gate (engine/gate.ts). Run records keep their own `RunActor`. */
+export type ActorKind = "person" | "synforma_agent" | "swarm_worker" | "outside_agent";
+
+export interface ActionActor {
+  kind: ActorKind;
+  id?: string;
+  /** The agent that started this one. */
+  parentId?: string;
+  /** The program the agent runs in, as it names itself. */
+  harness?: string;
+}
+
 export type RunOutcome = "completed" | "abandoned" | "failed";
 
 export type RunEventType =
