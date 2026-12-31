@@ -105,9 +105,11 @@ function judgeClick(a: ProposedAction, opens = false): Judged {
   let judged = judgeWords(read);
   if (!judged && opens && cls === C && read.from !== "dialog" && namesAPlace(name)) judged = { cls: A, by: { from: "kind" }, why: "opening a section is reversible" };
   if (!judged) {
-    const by: GateResult["decidedBy"] = { from: cls === B ? "role" : read.from ?? "name", word: read.word };
-    const why = cls === B ? "a control that holds a value takes a draft input" : cls !== A ? explainVerdict(read) : read.from === "role" ? "a control of this role moves to another view" : `navigation or disclosure: "${read.word}" in its name`;
-    judged = { cls, by, why };
+    const draft = cls === B && read.from !== "dialog";
+    const by: GateResult["decidedBy"] = { from: draft ? "role" : read.from ?? "name", word: read.word };
+    const why = draft ? "a control that holds a value takes a draft input" : cls !== A ? explainVerdict(read) : read.from === "role" ? "a control of this role moves to another view" : `navigation or disclosure: "${read.word}" in its name`;
+    // "Cancel" in "Cancel subscription?" may do what the dialog proposes, whatever role it is said to have.
+    judged = { cls: cls === B && !draft ? C : cls, by, why };
   }
   if (judged.cls === A) {
     const words = judgeWords(readAsButton(a)) ?? judgeWords(classifyName(name));
@@ -151,12 +153,13 @@ function judgeKind(a: ProposedAction): Judged {
     case "check":
     case "expand": {
       const input = byKind(base(), a.kind === "expand" ? "opening a section is reversible" : "a draft input, reversible until something is submitted");
-      const entering = a.kind === "type" || a.kind === "select";
-      if (entering && a.role && TEXT_ROLES.has(a.role)) return input;
-      // Without a role, ticking or opening is a click on something nobody described.
-      if (activated || (!entering && (a.role === undefined || a.role === "unknown"))) return stricter(input, judgeClick(a, a.kind === "expand"));
-      const words = judgeWords(readAsButton(a)) ?? passedOver(a.name ?? "");
-      return words ? stricter(input, stricter(words, judgeClick(a))) : input;
+      if ((a.kind === "type" || a.kind === "select") && a.role && TEXT_ROLES.has(a.role)) return input;
+      // The words first, as a button's: whether it submits is judged for every kind alike.
+      const words = judgeWords(readAsButton({ ...a, submitsForm: undefined })) ?? passedOver(a.name ?? "");
+      const judged = words ? stricter(input, words) : input;
+      // Without a role, choosing, ticking or opening is a click on something nobody described. Typing activates nothing.
+      const clicks = words || activated || (a.kind !== "type" && (a.role === undefined || a.role === "unknown"));
+      return clicks ? stricter(judged, judgeClick(a, a.kind === "expand")) : judged;
     }
     default:
       return judgeClick(a);

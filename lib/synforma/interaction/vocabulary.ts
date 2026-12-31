@@ -487,7 +487,7 @@ const SHOWING = words(`view see show ver mostrar`);
 /** In a dialog's title these say that something is being changed: "Done" in "Edit details" may store it. */
 const CHANGING = words(`edit edits editing changes edicion cambios`);
 
-const plainWords = (s: string) => s.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/['’]/g, "").match(/[\p{L}\p{N}]+/gu) ?? [];
+const plainWords = (s: string): string[] => s.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/['’]/g, "").match(/[\p{L}\p{N}]+/gu) ?? [];
 const small = (w: string) => SMALL_WORDS.has(w) || /^\d{1,2}$/.test(w);
 
 /** Whether a name is only words for places in an application: "Orders", "Payment history", "View all invoices". */

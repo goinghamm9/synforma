@@ -109,7 +109,7 @@ function Connection() {
           <div data-testid="agents-status" data-configured="false">
             <Badge variant="muted">Off</Badge>
             <StatusLine>
-              Set <code className={code}>SYNFORMA_MCP_TOKEN</code> on the server to a random value of at least 32 characters, for example from <code className={code}>openssl rand -hex 32</code>, and restart the server. A shorter value is ignored.
+              Set <code className={code}>SYNFORMA_MCP_TOKEN</code> on the server to a random value of at least 32 characters without spaces, for example from <code className={code}>openssl rand -hex 32</code>, and restart the server. Any other value is ignored.
             </StatusLine>
           </div>
         )}
@@ -186,8 +186,8 @@ function GateTrial() {
           <Badge variant={verdict.variant}>{verdict.label}</Badge>
           <span className="mono-data text-[12px] text-slate">{result.verdict}</span>
         </div>
-        <p className="mt-3 text-sm leading-relaxed text-ink">{result.reason}</p>
-        <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px] leading-relaxed">
+        <p className="mt-3 text-sm leading-relaxed text-ink [overflow-wrap:anywhere]">{result.reason}</p>
+        <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] leading-relaxed [overflow-wrap:anywhere]">
           <dt className="text-slate">Class</dt>
           <dd className="text-graphite">{result.actionClass[0]}: {ACTION_CLASS_LABEL[result.actionClass]}</dd>
           <dt className="text-slate">Decided by</dt>
