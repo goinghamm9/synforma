@@ -5,8 +5,9 @@ audit or replace any part. Every rule is implemented in `lib/synforma`; nothing 
 prompt. **Part 2** is the API reference per module, for building UI on the engine.
 
 Everything lives under `lib/synforma`; import paths use the `@/` alias. The engine is browser-side (it
-drives a same-origin iframe). Only the planner route (`app/api/planner`) and the provider registry
-(`lib/synforma/planner/server`) run on the server.
+drives a same-origin iframe). On the server run the planner route (`app/api/planner`) with its provider registry
+(`lib/synforma/planner/server`), the decision route (`app/api/decide`, `decisions/server`), the agent endpoint
+(`app/api/mcp`, `server/mcp`) and the checks in front of them (`server/guard`).
 
 ---
 
@@ -442,6 +443,55 @@ D never. Trust decision per step: conflicting sources → **stop**; contract "ne
 0.2·external + 0.3·exception probability: ≥ 0.8 → guide, ≥ 0.45 or policy "ask" → **prepare + ask**,
 otherwise **act**. The runner records every decision and abandons a run whose evidence conflicts.
 
+### The action gate for outside agents (`gate.ts`, rules version `gate-1`)
+
+An agent that runs in another program can ask about an action before performing it (`docs/OPERATIONS.md`, "Agent
+connections"). **The gate is advisory in this stage**: it judges what the agent tells it, it cannot see the page, and it
+does not control the agent. It has no part in Synforma's own runs, which keep the runner's gate (§6).
+
+The gate starts from the class above and may only make it stricter, in the order A, B, C, D. Nothing a caller sends
+can vouch for an action: there is no field for evidence, and what is left out counts as not known.
+
+- **Click**: as above, with these additions. A tab, link or menu item with commit or destructive words in its name, or
+  in a dialog that proposes something destructive, is at least C: the engine trusts these roles because it sees the
+  control, and here it is only described. A missing name is C. `submitsForm` makes a name nobody recognises C; a name
+  the vocabulary knows as safe ("Search") stays A. An address given with a click is judged like a navigation.
+- **Type, select, check, expand**: B; C with `submitsForm`. Check and expand are judged as a click when their words are
+  commit or destructive, and typing or selecting on a button, link, tab or menu item is judged as a click, because
+  the caller chooses the verb.
+- **Press**: Escape is A, any other key or none is C; with a control's name or dialog it is also judged as a click on it.
+- **Navigate**: A only for an http or https address that can be read, on the same site when `currentUrl` is given, with
+  no destructive word in a path segment, a query key or value, or the part after `#`, each also read together with
+  the noun before it (`/subscriptions/42/cancel`). `javascript:` and `data:` are D, everything else C.
+- **Script** is D: code run in the page bypasses every rule about controls. **Wait** is A.
+- `commits: true` from the caller makes any action at least C.
+
+The verdict comes from the default contract and the trust decision above, with the caller's `judgment` and
+`conflicting` flags. No confidence is measured here, so none is used or shown: act → **proceed**; ask and prepare + ask
+→ **ask_person**; guide → **person_only**; stop → **stop**. Typing in a password field asks. Who asks never changes the
+answer. In a sequence, only the actions before `firstStopIndex`, the first that may not proceed, may be performed.
+
+| Action | Class | Verdict | Decided by |
+|---|---|---|---|
+| click button "Next" | A | proceed | name, "next" |
+| type in textbox "Amount" | B | proceed | kind |
+| click button "Create opportunity" | C | ask_person | name, "create" |
+| click button "Frobnicate" or "Löschen" (not recognised) | C | ask_person | name |
+| click button "Delete account" | D | person_only | name, "delete" |
+| click button "Continue" in dialog "Delete all records?" | D | person_only | dialog, "delete" |
+| click tab "Delete all" | C | ask_person | name, "delete" |
+| click link "Save" | C | ask_person | name, "save" |
+| expand "Delete" | D | person_only | name, "delete" |
+| press Enter | C | ask_person | kind |
+| press Escape | A | proceed | kind |
+| type in a password field | B | ask_person | input type |
+| navigate to `https://a.example/orders/1/delete` | C | ask_person | address, "delete" |
+| script | D | person_only | kind |
+| click "Next" with `judgment: true` | A | person_only | caller |
+| any action with `conflicting: true` | unchanged | stop | caller |
+
+`verify/gate.spec.ts` checks every row and compares the gate with `classifyAction` over a grid of kinds, roles, names and dialogs.
+
 ## 12. Provenance and rollback ledger (`ledger.ts`)
 
 Every performed attempt becomes a ledger entry: who requested it, the believed intent, what it relied on
@@ -846,14 +896,29 @@ after planning and after each Act run's re-groundings; store with `setClaims(pro
 `setContract`. `classifyAction(action)`, `evidenceFor(planned, live)`, `sameControlName(a, b)`, `ACTION_CLASS_LABEL`, `CLASS_PROFILE`, `policyFor(contract,
 cls)`. `stepTrust(step, workflow, contract, claims, userHistory?)` → `{ decision: act | prepare_ask | guide
 | ask | stop, risk, reasons, actionClass }`; `decideTrust(input)` is the underlying rule. Pass the
-contract and claims to the runner as `policy.trust`.
+contract and claims to the runner as `policy.trust`. `DEFAULT_RULES` are the default contract's rules.
+
+## Action gate — `@/lib/synforma/engine/gate`
+
+`gateAction(action, actor, contract?)` → `{ actionClass, permission, verdict: proceed | ask_person | person_only | stop,
+decidedBy: { from, word? }, reason, next }`; `gateSequence(actions, actor, contract?)` → `{ results, firstStopIndex }`;
+`GATE_RULES_VERSION`. A `ProposedAction` has the kind (an `ActionKind` or `script`) and what the caller knows about the
+control: name, role, dialog, `submitsForm`, input type, key, address, and the flags `commits`, `judgment` and
+`conflicting`, which only tighten. Pure, safe in the browser. Rules in §11.
+
+### Agent endpoint — `@/lib/synforma/server/mcp` and `app/api/mcp` (never import from client code)
+
+`mcpHandler.fetch(request)` serves the protocol with the three tools of `registerTools`; `isAuthorized(request)` and
+`configuredTokens()` read `SYNFORMA_MCP_TOKEN` on every call. `GET /api/mcp/status` returns `{ configured }`.
+`docs/OPERATIONS.md`, "Agent connections", has the tools, the order of checks and the setup.
 
 ## Vocabulary — `@/lib/synforma/interaction/vocabulary`
 
 `classifyControl({ name, role?, dialogName?, submit?, href? })` → `{ class: destructive | commit | safe | unknown,
 word?, from? }`; pass a link's `href` as written, because without the field a link is taken at its role.
 `classifyName(name)` reads the words alone; `isDismissal(name, dialogName?)`; `hasDestination(href)`;
-`explainVerdict(verdict)` gives the phrase shown in the Work Graph and the approval request. Pure, no DOM.
+`explainVerdict(verdict)` gives the phrase shown in the Work Graph and the approval request;
+`describeVocabulary()` lists the words, for a reader outside the engine. Pure, no DOM.
 
 ## Ledger — `@/lib/synforma/engine/ledger`
 
