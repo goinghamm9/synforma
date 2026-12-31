@@ -505,8 +505,8 @@ async function objective() {
   check("a constraint without a word is not stated", item(wordless.report, "constraint:2")?.outcome === "rejected");
   const repeats = await withModels([reading({ policyConstraints: ["Request equipment only", "Only request equipment"] })]);
   check("a member that says one constraint twice does not agree with itself", item(repeats.report, "constraint:2")?.outcome === "single" && item(repeats.report, "constraint:2")?.answers.length === 1 && repeats.parsed.policyConstraints.length === 2, brief(item(repeats.report, "constraint:2")));
-  const terse = "File a request. You must not. Record an amount.";
-  check("what the rules listed counts as stated, whatever its words", (await rulesParse(terse)).policyConstraints.includes("You must not.") === (await withModels([reading({ title: "T" })], terse)).parsed.policyConstraints.includes("You must not."));
+  const terse = "File a request.\n1. An amount recorded\nYou must not.";
+  check("what the rules listed counts as stated, whatever its words", same((await rulesParse(terse)).policyConstraints, ["You must not."]) && same((await withModels([reading({ title: "T" })], terse)).parsed.policyConstraints, ["You must not."]));
   const twins = "File it. Never share prices with staff. Never share prices with suppliers or staff.";
   const twinBase = await rulesParse(twins);
   const twinParsed = await withModels([reading({ title: "T" })], twins);
@@ -614,7 +614,7 @@ async function table() {
 async function guard() {
   const left = () => stateOf("left", "Left form", "/left", [el("l:sign", "Signatory person", "textbox"), el("l:a", "Alpha", "textbox")], [el("a:next", "Next", "button")], 1);
   const leftEnd = () => stateOf("left2", "Left end", "/left", [el("l:b", "Omega", "textbox")], [el("a:l", "Create left", "button", { commit: true })], 2, "left");
-  const right = () => stateOf("right", "Right form", "/right", [el("r:a", "Kilo", "textbox"), el("r:b", "Lima", "textbox"), el("r:c", "Mike", "textbox")], [el("a:r", "Create right", "button", { commit: true })], 1);
+  const right = () => stateOf("right", "Right form", "/right", [el("r:a", "Kilo tango", "textbox"), el("r:b", "Lima", "textbox"), el("r:c", "Mike", "textbox")], [el("a:r", "Create right", "button", { commit: true })], 1);
   const states = () => [left(), leftEnd(), right()];
   const need = (id: string, hint: string, judgment = false): Requirement => ({ id, text: hint, kind: "field", keywords: [], judgment, expectation: { fieldHint: hint } });
   const parsedOf = (...requirements: Requirement[]) => reading({ requirements });
@@ -633,6 +633,9 @@ async function guard() {
   const along = { ...parsedOf(need("r2", "zzqx"), need("r3", "Kilo paper")), objectHints: ["left"] };
   const opened = await mapped([mapping([["r2", "right", "r:b"]])], {}, { states: states(), parsed: along });
   check("… and what the rules can place on that form comes along", opened.rules.steps.length === 0 && whereIs(opened.wf, "r2") === "/right::r:b" && whereIs(opened.wf, "r3") === "/right::r:a", `${opened.rules.steps.length} ${brief(item(opened.report, "mapping:r2"))}`);
+
+  const contested = await mapped([mapping([["r2", "right", "r:b"], ["r3", "right", "r:c"]]), mapping([["r3", "left", "l:a"]])], {}, { states: states(), parsed: along });
+  check("… but not a disputed one: nothing is chosen for it", item(contested.report, "mapping:r3")?.outcome === "disputed" && contested.wf.steps.length === 0, brief(item(contested.report, "mapping:r2")));
 
   // One hint that cannot be placed must not cost the one that can.
   const one = await mapped([mapping([["r2", "left", "l:a"], ["r3", "right", "r:b"]])], {}, { states: states(), parsed: parsedOf(need("r1", "Signatory person", true), need("r2", "zzqx"), need("r3", "wwqy")) });
