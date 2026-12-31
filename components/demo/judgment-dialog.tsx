@@ -131,7 +131,7 @@ function Question({ request, step, onAnswer }: Props & { request: JudgmentReques
           </div>
         ))}
       </div>
-      <p className="mt-3 text-xs text-graphite" role="status" data-testid="judgment-progress">
+      <p className="-mx-4 border-t border-line px-4 pt-3 text-xs text-graphite sm:-mx-6 sm:px-6" role="status" data-testid="judgment-progress">
         {given.length} of {fields.length} answered.
         {given.length && given.length < fields.length ? " What you leave open is yours to enter, and then you also submit it yourself." : ""}
       </p>
