@@ -590,6 +590,8 @@ export function wordsAfterMenu(name: string): { text: string; certain: boolean }
   const parts = rest.split(/\s(?:and|then|y|e|luego)\s/);
   return parts.filter((part) => {
     const word = classifyName(part).word;
+    // "Actions for order 42": the record, by its kind.
+    if (BUSINESS_OBJECTS.has(plainWords(part)[0])) return false;
     return word !== undefined && plainWords(part)[0] === word.split(" ")[0];
   }).map((text) => ({ text, certain: false }));
 }
@@ -621,7 +623,7 @@ export function joinedVerb(word: string, commits: Set<string>): string | undefin
   const acts = (v: string) => v !== "purchase" && (DESTRUCTIVE.anywhere.get(v) === "instruction" || DESTRUCTIVE.whereAVerbStands.get(v) === "instruction" || CANCEL_OR_CLOSE.get(v) === "instruction" || commits.has(v));
   for (let i = 2; i <= Math.min(20, word.length - 2); i++) {
     const front = word.slice(0, i), rest = word.slice(i);
-    if (END_OR_STOP.get(front) === "instruction" && BUSINESS_OBJECTS.has(rest)) return front;
+    if (END_OR_STOP.get(front) === "instruction" && isObject(rest) && !/^users?$/.test(rest)) return front;
     if (acts(front) || front === "del") {
       if (isObject(rest) || JOINED_WHOLE.has(rest)) return front;
       for (let n = 4; n <= Math.min(14, rest.length); n++) if (isObject(rest.slice(0, n))) return front;

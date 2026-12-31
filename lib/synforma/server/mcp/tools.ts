@@ -95,7 +95,7 @@ function hideInner(text: string): string {
 const showInner = (s: string) => Object.entries(INNER).reduce((all, [shown, hidden]) => all.replaceAll(hidden, shown), s);
 
 /** Words that begin an explanation, not a value: "(required, set by the manager)". */
-const EXPLAINS = /^(required|optional|mandatory|obligatory|if|when|where|unless|set|by|see|e\.?g|i\.?e|for|in|on|at|per|as|with|without|including|approved by|obligatori[oa]|opcional|si|por|seg[uú]n)\b/i;
+const EXPLAINS = /^(required|optional|mandatory|obligatory|if|when|unless|set by|decided by|approved by|by|see|e\.g|i\.e|for example|such as|including|obligatori[oa]|opcional|si|por|seg[uú]n)\b/i;
 
 /** The values each requirement accepts and rejects, and how many brackets were read as an explanation instead. */
 function valuesOf(requirements: Requirement[], text: string): { requirements: Requirement[]; explanations: number } {
@@ -160,7 +160,7 @@ function countUnread(text: string, read: { text: string }[], used: string[]): nu
     from = at + r.text.length;
   }
   const sentences = `${rest}${text.slice(from)}`.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim());
-  const repeated = (s: string) => !LIST_IN_LINE.test(s) && used.some((u) => s.toLowerCase() === u.toLowerCase() || (s.toLowerCase().endsWith(u.toLowerCase()) && OPENING.test(s.slice(0, -u.length))));
+  const repeated = (s: string) => !LIST_IN_LINE.test(s) && used.some((u) => u.toLowerCase().includes(s.toLowerCase()) || (s.toLowerCase().endsWith(u.toLowerCase()) && OPENING.test(s.slice(0, -u.length))));
   return sentences.filter((s) => /\p{L}{2}/u.test(s) && !onlyIntroduces(s) && !repeated(s)).length;
 }
 

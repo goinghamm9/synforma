@@ -7,17 +7,25 @@
  * process or keeps anything, and that nothing sent is logged or repeated in a header.
  */
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import fs, { readFileSync } from "node:fs";
+import childProcess from "node:child_process";
+import crypto from "node:crypto";
+import dgram from "node:dgram";
+import dns from "node:dns";
+import fs, { readdirSync, readFileSync } from "node:fs";
 import http from "node:http";
+import http2 from "node:http2";
 import https from "node:https";
 import net from "node:net";
 import path from "node:path";
+import tls from "node:tls";
+import ts from "typescript";
 import { DELETE, GET, OPTIONS, PATCH, POST, PUT } from "../app/api/mcp/route";
 import { GET as getStatus } from "../app/api/mcp/status/route";
 import { gateAction, type ProposedAction } from "../lib/synforma/engine/gate";
 import { DEFAULT_RULES } from "../lib/synforma/engine/trust";
 import { configuredTokens, isAuthorized } from "../lib/synforma/server/mcp/auth";
 import { completeWithin } from "../lib/synforma/server/mcp/handler";
+import { CallerLimits } from "../lib/synforma/server/mcp/limits";
 import { structureObjective } from "../lib/synforma/server/mcp/tools";
 
 // This spec's own lines go through the original stream; everything else that is written counts as logged.
@@ -42,7 +50,7 @@ globalThis.fetch = (() => {
   throw new Error("this spec allows no network");
 }) as typeof fetch;
 
-/** Whatever a tool could do beyond answering: write a file, open a connection. */
+/** Whatever a tool could do beyond answering: write a file, open a connection, look up a name, start a program. */
 const effects: string[] = [];
 function spy(owner: object, names: string[]) {
   const o = owner as Record<string, (...args: unknown[]) => unknown>;
@@ -59,6 +67,12 @@ spy(fs.promises, ["writeFile", "appendFile", "open", "mkdir", "rename", "rm", "u
 spy(net.Socket.prototype, ["connect"]);
 spy(http, ["request", "get"]);
 spy(https, ["request", "get"]);
+spy(http2, ["connect"]);
+spy(tls, ["connect"]);
+spy(dgram, ["createSocket"]);
+spy(dns, ["lookup", "resolve", "resolve4", "resolve6", "resolveTxt", "resolveAny"]);
+spy(dns.promises, ["lookup", "resolve", "resolve4", "resolve6", "resolveTxt", "resolveAny"]);
+spy(childProcess, ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"]);
 
 const URL_ = "https://synforma.example/api/mcp";
 const TOKEN = "first-token-0123456789-abcdefghijklmnop";
@@ -135,6 +149,22 @@ async function token() {
     check(`${label} bearer: 401`, r.status === 401 && r.headers.get("www-authenticate") === 'Bearer realm="synforma"' && r.headers.get("cache-control") === "no-store" && JSON.stringify(await r.json()) === '{"jsonrpc":"2.0","id":null,"error":{"code":-32000,"message":"unauthorized"}}');
   }
   for (const method of ["GET", "DELETE", "OPTIONS", "PUT", "PATCH"]) check(`${method} without a token: 401, not the protocol's answer`, (await send(new Request(URL_, { method }))).status === 401);
+  // Every token is compared, also after one that matched, so that the time does not say which one it was.
+  process.env.SYNFORMA_MCP_TOKEN = `${TOKEN},${OTHER},${"z".repeat(40)}`;
+  const { timingSafeEqual } = crypto;
+  let compared = 0;
+  crypto.timingSafeEqual = ((a, b) => {
+    compared += 1;
+    return timingSafeEqual(a, b);
+  }) as typeof timingSafeEqual;
+  const counts = [TOKEN, OTHER, "w".repeat(40)].map((t) => {
+    compared = 0;
+    authorized(`Bearer ${t}`);
+    return compared;
+  });
+  crypto.timingSafeEqual = timingSafeEqual;
+  process.env.SYNFORMA_MCP_TOKEN = TOKEN;
+  check("every configured token is compared, whether or not one matched", counts.join() === "3,3,3", counts.join());
   // How long a comparison takes cannot be tested reliably, so this reads the source.
   const source = readFileSync(path.join(__dirname, "..", "lib", "synforma", "server", "mcp", "auth.ts"), "utf8");
   check("tokens are compared as digests with timingSafeEqual, and in no other way", /timingSafeEqual\(sentDigest, digest\(token\)\)/.test(source) && !/sent\w*\s*[!=]==|\.includes\(sent|===?\s*token\b/.test(source));
@@ -152,10 +182,37 @@ async function order() {
   check("the site's own Origin and none at all are allowed", own.status === 200 && (await post(ping)).status === 200);
   const guessing = Array.from({ length: 240 }, () => post(ping, { authorization: undefined, "x-forwarded-for": "192.0.2.1" }));
   const statuses = new Set((await Promise.all(guessing)).map((r) => r.status));
-  const limited = await post(ping, { "x-forwarded-for": "192.0.2.1" });
-  check("240 requests a minute per client, wrong tokens included, then 429 with Retry-After", statuses.size === 1 && statuses.has(401) && limited.status === 429 && Number(limited.headers.get("retry-after")) > 0 && limited.headers.get("cache-control") === "no-store");
+  const limited = await post(ping, { authorization: `Bearer ${OTHER}`, "x-forwarded-for": "192.0.2.1" });
+  const wait = ((await limited.json()) as { retryAfterSeconds: number }).retryAfterSeconds;
+  check("240 requests a minute per client without a valid token, then 429 with Retry-After", statuses.size === 1 && statuses.has(401) && limited.status === 429 && limited.headers.get("retry-after") === String(wait) && wait > 40 && wait <= 60, `${wait}`);
+  check("whoever has the token is not affected, at the same address too", (await post(ping, { "x-forwarded-for": "192.0.2.1" })).status === 200);
+  // The holder's own limit, and that it leaves the strangers' alone.
+  const holding = await Promise.all(Array.from({ length: 241 }, () => post(ping, { "x-forwarded-for": "192.0.2.2" })));
+  check("240 requests a minute per client with a valid token, then 429", holding.filter((r) => r.status === 200).length === 240 && holding.at(-1)!.status === 429 && (await post(ping, { authorization: undefined, "x-forwarded-for": "192.0.2.2" })).status === 401);
+  // Nothing on a refusal says more than the refusal: not how many tokens there are, nor how much of a limit is left.
+  const names = (r: Response) => [...r.headers.keys()].sort().join();
+  const token = process.env.SYNFORMA_MCP_TOKEN;
+  delete process.env.SYNFORMA_MCP_TOKEN;
+  const missing = await post(ping);
+  process.env.SYNFORMA_MCP_TOKEN = token;
+  const refused = [missing, await post(ping, { origin: "https://evil.example" }), await post(ping, { authorization: undefined }), limited].map((r) => `${r.status} ${names(r)}${r.headers.get("cache-control") === "no-store" ? "" : " stored"}`);
+  check("refusals carry only the headers they need", refused.join("; ") === "404 cache-control,content-type; 403 cache-control,content-type; 401 cache-control,content-type,www-authenticate; 429 cache-control,content-type,retry-after", refused.join("; "));
   check("the Origin is checked before the limit", (await post(ping, { "x-forwarded-for": "192.0.2.1", origin: "https://evil.example" })).status === 403);
   check("another client is not affected", (await post(ping)).status === 200);
+}
+
+/** The windows themselves, with a given clock. */
+function limits() {
+  const from = (address: string) => new Headers({ "x-forwarded-for": address });
+  const stored = (o: unknown): number => (o instanceof Map ? [...o.values()].reduce((n: number, v) => n + stored(v), 0) : Array.isArray(o) ? o.length : o && typeof o === "object" ? Object.values(o).reduce((n: number, v) => n + stored(v), 0) : 0);
+  const limits = new CallerLimits();
+  for (let i = 0; i < 50_000; i++) limits.take(from(`10.${i >> 16}.${(i >> 8) & 255}.${i & 255}`), i % 2 === 0, 1_000_000);
+  const kept = stored(limits);
+  // At most 2,000 addresses are followed on each side, one request each here, and 600 requests in all.
+  check("limits: 50,000 addresses in a minute leave a bounded number of entries", kept > 0 && kept <= 2 * (2_000 + 600), `${kept}`);
+  check("limits: counted again a minute later", limits.take(from("192.0.2.9"), true, 1_000_000) > 0 && limits.take(from("192.0.2.9"), true, 1_060_001) === 0);
+  const source = readFileSync(path.join(__dirname, "..", "app", "api", "mcp", "route.ts"), "utf8");
+  check("limits: the endpoint has no other window", /new CallerLimits\(\)/.test(source) && !/SlidingWindow|RequestLimiter|Infinity/.test(source));
 }
 
 async function officialClient() {
@@ -200,6 +257,7 @@ async function raw2025() {
   const notified = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
   check("2025: notifications/initialized is 202 without a body", notified.status === 202 && (await notified.text()) === "");
   const list = await call2025("tools/list");
+  check("2025: an answer may not be kept by a cache", /\bno-(?:cache|store)\b/.test(list.headers.get("cache-control") ?? ""), list.headers.get("cache-control") ?? "none");
   check("2025: tools/list, as an event stream", list.headers.get("content-type") === "text/event-stream" && (await read(list)).result!.tools!.length === 3);
   const called = await read(await call2025("tools/call", { name: TOOLS[1], arguments: {} }));
   check("2025: tools/call", called.id === 7 && called.result!.isError !== true);
@@ -252,11 +310,36 @@ async function heldOpen() {
   check("a stream that does not end is closed at the deadline and answered 408", cut?.status === 408 && closed);
   // The endpoint itself, with a body that never ends and a clock on which its deadline comes at once.
   const { setTimeout: later } = globalThis;
-  globalThis.setTimeout = ((run: () => void, ms?: number) => later(run, (ms ?? 0) >= 5_000 ? 50 : ms)) as typeof setTimeout;
+  const asked: number[] = [];
+  globalThis.setTimeout = ((run: () => void, ms?: number) => {
+    if ((ms ?? 0) >= 5_000) asked.push(ms!);
+    return later(run, (ms ?? 0) >= 5_000 ? 50 : ms);
+  }) as typeof setTimeout;
   const unfinished = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new TextEncoder().encode("{")) });
   const waited = await within(2_000, send(new Request(URL_, { method: "POST", headers: headers(), body: unfinished, duplex: "half" } as RequestInit)));
   globalThis.setTimeout = later;
   check("the endpoint has that deadline: a body that never ends is answered 408", waited?.status === 408, waited ? `${waited.status}` : "held open");
+  check("that deadline is ten seconds", asked.length > 0 && asked.every((ms) => ms === 10_000), asked.join());
+  let given: AbortSignal | undefined;
+  await completeWithin(20, (signal) => ((given = signal), new Promise(() => {})));
+  check("at the deadline the work itself is told to stop", given?.aborted === true);
+  // The protocol gets that signal with the request it is handed.
+  const signals: unknown[] = [];
+  const Original = globalThis.Request;
+  globalThis.Request = class extends Original {
+    constructor(input: RequestInfo | URL, init?: RequestInit) {
+      super(input, init);
+      signals.push(init?.signal);
+    }
+  };
+  const sent = new Original(URL_, { method: "POST", headers: headers(), body: JSON.stringify(ping) });
+  await send(sent);
+  globalThis.Request = Original;
+  check("the protocol is handed the signal of the deadline", signals.some((s) => s instanceof AbortSignal));
+  let dropped = false;
+  const flood = new ReadableStream<Uint8Array>({ pull: (c) => c.enqueue(new Uint8Array(16 * 1024).fill(32)), cancel: () => void (dropped = true) });
+  const over = await within(2_000, send(new Request(URL_, { method: "POST", headers: headers(), body: flood, duplex: "half" } as RequestInit)));
+  check("a body over the limit is read no further and let go", over?.status === 413 && dropped);
   check("so is a request that is never answered", (await within(2_000, completeWithin(50, () => new Promise(() => {}))))?.status === 408);
 }
 
@@ -312,6 +395,12 @@ async function refusals() {
     ["an empty objective", TOOLS[2], { objective: "" }],
     ["an objective over 8,000 characters", TOOLS[2], { objective: "x".repeat(8_001) }],
   ];
+  // The protocol package drops this key; the endpoint has to see it first.
+  for (const [label, args] of [["at the top", '{"actions":[{"kind":"click","name":"Next"}],"__proto__":"hunter2"}'], ["escaped", '{"actions":[{"kind":"click","name":"Next"}],"\\u005f_proto__":"hunter2"}'], ["in an action", '{"actions":[{"kind":"click","name":"Next","__proto__":{"value":"hunter2"}}]}'], ["in the actor", '{"actions":[{"kind":"click","name":"Next"}],"actor":{"kind":"outside_agent","__proto__":{"approved":true}}}']]) {
+    const r = await post(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"${TOOLS[0]}","arguments":${args}}}`, { "mcp-protocol-version": "2025-11-25" });
+    const said = await read(r);
+    check(`refused: __proto__ ${label}`, r.status === 400 && said.error?.code === -32602 && said.id === 7 && !/hunter2|proto/.test(JSON.stringify(said)));
+  }
   for (const [label, name, args] of bad) {
     const r = await tool(name, args);
     check(`refused: ${label}`, r.isError === true && r.structuredContent === undefined && !/hunter2/.test(JSON.stringify(r)));
@@ -332,6 +421,7 @@ async function tools() {
   const address = JSON.stringify(await tool(TOOLS[0], { actions: [{ kind: "navigate", url: "https://a.example/tok_9f8e/delete?email=ana@b.example", currentUrl: "https://c.example/private" }] }));
   check("classify: a submitted address is not repeated", !/tok_9f8e|ana@|example/.test(address));
 
+  const VERDICTS = ["proceed", "ask_person", "person_only", "stop"];
   interface Rules { rules: unknown; principles: string[]; vocabulary?: { destructive: string[]; languages: string[] } }
   const rules = (await tool(TOOLS[1], {})).structuredContent as Rules;
   check("rules: the default contract and the principles, without the word lists", JSON.stringify(rules.rules) === JSON.stringify(DEFAULT_RULES) && rules.vocabulary === undefined);
@@ -340,15 +430,23 @@ async function tools() {
   const verdict = (a: Partial<ProposedAction>) => gateAction({ kind: "click", role: "button", ...a }, { kind: "outside_agent" }).verdict;
   const claims: [RegExp, boolean][] = [
     [/^Unknown controls ask/, (["click", "check", "expand", "select"] as const).every((kind) => (["button", "link", "tab", "menuitem", undefined] as const).every((role) => ["Frobnicate", "Löschen", "", undefined].every((name) => verdict({ kind, role, name }) === "ask_person")))],
-    [/^A link or a tab also needs a known name/, (["link", "tab"] as const).every((role) => ["Orders", "Payment history"].every((name) => verdict({ role, name }) === "proceed") && verdict({ role, name: "Löschen", url: "https://a.example/orders" }) === "proceed") && verdict({ kind: "type", role: "textbox", name: "Löschen" }) === "proceed"],
+    [/^A link or a tab also needs a known name/, (["link", "tab"] as const).every((role) => ["Orders", "Payment history"].every((name) => verdict({ role, name }) === "proceed") && verdict({ role, name: "Löschen", url: "https://a.example/orders", currentUrl: "https://a.example/" }) === "proceed" && [{ url: "https://a.example/orders" }, { url: "https://b.example/orders", currentUrl: "https://a.example/" }, { url: "/loeschen", currentUrl: "https://a.example/" }, { url: "#x", currentUrl: "https://a.example/" }].every((extra) => verdict({ role, name: "Löschen", ...extra }) === "ask_person"))],
+    [/^Entering text or choosing a value takes a draft/, verdict({ kind: "type", role: "textbox", name: "Delete all" }) === "proceed" && verdict({ kind: "select", role: "combobox", name: "Löschen" }) === "proceed" && (["checkbox", "radio"] as const).every((role) => verdict({ kind: "check", role, name: "Newsletter" }) === "proceed" && verdict({ kind: "check", role, name: "Newsletter", commits: true }) === "ask_person" && verdict({ kind: "check", role, name: "Send invitation now" }) === "person_only")],
+    [/^A switch asks/, (["click", "check", "select", "expand"] as const).every((kind) => ["Dark mode", "Next", "Löschen"].every((name) => verdict({ kind, role: "switch", name }) === "ask_person")) && verdict({ role: "option", name: "Löschen" }) === "ask_person" && verdict({ role: "option", name: "Next" }) === "proceed" && verdict({ kind: "select", role: "option", name: "Löschen" }) === "proceed"],
+    [/^In an address, cancel, close, stop and end count/, ["/things/7/cancel", "/close/7", "/stop/7", "/end/7", "/things/7/complete", "/things/7/update", "/things?action=update"].every((p) => verdict({ kind: "navigate", url: `https://a.example${p}` }) === "ask_person") && verdict({ kind: "navigate", url: "https://a.example/things/update" }) === "proceed"],
     [/^An address is read for the same English and Spanish words/, verdict({ kind: "navigate", url: "https://a.example/supprimer" }) === "proceed" && verdict({ kind: "navigate", url: "https://a.example/eliminar" }) === "ask_person"],
     [/^A name is read as whole words/, verdict({ name: "Save and delete" }) === "person_only" && verdict({ name: "Continue and save" }) === "ask_person" && verdict({ name: "Deleting" }) === "person_only"],
-    [/^A safe word makes a name safe only/, verdict({ name: "Close window" }) === "proceed" && verdict({ name: "Close deal" }) !== "proceed"],
-    [/^Cancelling, closing or ending/, verdict({ name: "Cancel subscription" }) === "person_only" && verdict({ name: "Cancel" }) === "proceed"],
-    [/^A dialog's title counts/, verdict({ name: "Continue", dialogName: "Delete all records?" }) === "person_only" && verdict({ name: "Continue", dialogName: "Filters" }) === "proceed" && verdict({ name: "Continue", dialogName: "Löschen?" }) === "ask_person" && verdict({ name: "Close", dialogName: "Löschen?" }) === "proceed"],
+    [/^A safe word makes a name safe only/, verdict({ name: "Close window" }) === "proceed" && verdict({ name: "Close deal" }) !== "proceed" && ["Continue - $49.99", "Skip PAY-20", "Next 🗑"].every((name) => verdict({ name }) === "ask_person") && ["Next →", "× Close"].every((name) => verdict({ name }) === "proceed")],
+    [/^Cancelling, closing or ending/, verdict({ name: "Cancel subscription" }) === "person_only" && verdict({ name: "Cancel PO-1042" }) === "person_only" && verdict({ name: "Cancel" }) === "proceed"],
+    [/^A dialog's title counts/, verdict({ name: "Continue", dialogName: "Delete all records?" }) === "person_only" && verdict({ name: "Continue", dialogName: "Filters" }) === "proceed" && verdict({ name: "Continue", dialogName: "Löschen?" }) === "ask_person" && verdict({ name: "Close", dialogName: "Löschen?" }) === "proceed" && verdict({ name: "Cancel", dialogName: "Do you want to cancel?" }) === "ask_person" && verdict({ name: "No", dialogName: "Keep your subscription?" }) === "ask_person" && verdict({ name: "No", dialogName: "Delete all records?" }) === "proceed"],
     [/^Submitting a form asks/, verdict({ name: "Next", submitsForm: true }) === "ask_person" && ["Search", "Find", "Filter"].every((name) => verdict({ name, submitsForm: true }) === "proceed")],
-    [/^Secrets and files ask/, verdict({ kind: "type", role: "textbox", name: "Password" }) === "ask_person" && verdict({ kind: "type", role: "textbox", name: "Invoice", inputType: "file" }) === "ask_person"],
+    [/^Secrets and files ask/, verdict({ kind: "type", role: "textbox", name: "Password" }) === "ask_person" && verdict({ kind: "type", role: "textbox", name: "Invoice", inputType: "file" }) === "ask_person" && ["API keys", "Mot de passe", "Clave"].every((name) => verdict({ kind: "type", role: "textbox", name }) === "ask_person") && verdict({ kind: "type", role: "textbox", name: "x", inputType: "password" }) === "ask_person"],
+    // gate.spec.ts holds the flags and the dialog to this over every row it has.
+    [/^The flags commits, judgment, conflicting and submitsForm, and a dialog's title, can only make an answer stricter/, ([{ commits: true }, { judgment: true }, { conflicting: true }, { submitsForm: true }, { dialogName: "Delete all?" }, { dialogName: "Filters" }] as Partial<ProposedAction>[]).every((extra) => ["Next", "Save", "Delete", "Löschen"].every((name) => VERDICTS.indexOf(verdict({ name, ...extra })) >= VERDICTS.indexOf(verdict({ name })))) && verdict({ role: undefined, name: "Löschen" }) === "ask_person" && verdict({ role: "checkbox", name: "Löschen" }) === "proceed"],
   ];
+  // The first four are about how an agent works, not about a control. Each of the others has to be held to the gate here.
+  const unheld = rules.principles.slice(4).filter((x) => claims.filter(([p]) => p.test(x)).length !== 1);
+  check("rules: every principle about a control has a check", unheld.length === 0 && claims.length === rules.principles.length - 4, unheld.join(" | "));
   for (const [principle, holds] of claims) check(`rules: true of the gate: ${principle.source.slice(1)}`, holds && rules.principles.some((x) => principle.test(x)));
   const listing = (await read(await call2025("tools/list"))).result!.tools as unknown as { name: string; description: string }[];
   const says = (name: string, ...parts: string[]) => parts.every((p) => listing.find((t) => t.name === name)?.description.includes(p));
@@ -364,12 +462,14 @@ async function tools() {
   const good = await objective("I want our account executives to create a qualified opportunity in this system from a lead. Every opportunity must have:\n1. A named decision maker\n2. A budget status (Confirmed or Estimated)\n3. A close date within 90 days", "Meridian");
   check("objective: three requirements, no model, no notes", good.planner === "heuristic" && good.modelCalls === 0 && good.objective.requirements.length === 3 && good.notes.length === 0 && good.objective.targetBehavior.includes("in Meridian"));
   check("objective: judgment is marked, and no confidence is claimed", good.objective.requirements[0].judgment && !("confidence" in good.objective));
-  const notes = async (text: string) => (await structureObjective({ objective: text })).notes.join(" ");
+  /** Every note but the one about who and what, which has checks of its own: a short list says neither. */
+  const ABSENT = /^The text does not say /;
+  const notes = async (text: string) => (await structureObjective({ objective: text })).notes.filter((n) => !ABSENT.test(n)).join(" ");
   const missed = await objective("Must have: 1. A budget\n2. An owner");
   check("objective: an item after other text on its line is reported", missed.objective.requirements.length === 1 && /^2 items .* 1 read/.test(missed.notes[0] ?? ""), missed.notes[0]);
   check("objective: two items on one line are reported", /^2 items/.test(await notes("1. A budget 2. An owner")));
   check("objective: inline (1) … (2) is read, so nothing is reported", (await notes("Record (1) a budget, (2) an owner")) === "");
-  check("objective: decimals and dates are not items", (await notes("1. A discount of 2.5 points\n2. An owner by 3.12.2026")) === "");
+  check("objective: decimals and dates are not items", (await notes("1. A discount of 2.5 points\n2. An owner of 3.12 shares")) === "" && !/with a number/.test(await notes("1. A budget\n2. An owner by 3.12.2026")));
   check("objective: a measure of success is named, not counted as missed", /measure of success/.test(await notes("1. A budget\n2. Sustained use by 80 percent")));
   check("objective: sentences without a list are reported", /There is no list/.test(await notes("The owner must be recorded.")));
   // Each of these loses something that the parser does not take for a requirement.
@@ -381,19 +481,76 @@ async function tools() {
     ["dashes on the first line", "Must have: - A budget - An owner\n- A close date"],
     ["a first line that starts at 3", "Must have: 3. A budget 4. An owner\n5. A date"],
     ["a number in bold", "1. A budget\n**2.** An owner"],
+    ["an approval that ends like a numbered item", "1. A budget\n2. An owner\nLegal must approve item 1."],
+    ["an approval that ends like the target behaviour", "I want our team to go.\n1. A budget\nLegal must sign before you go."],
+    ["an approval that ends in a colon", "1. A budget\nLegal must approve before anything is sent:\n2. An owner"],
+    ["dashes inside an item that was read", "- A budget - An owner - Approval by legal\n- A date"],
+    ["one more dash inside an item", "- A budget - An owner\n- A date"],
+    ["a bullet inside an item", "* A budget • An owner"],
     ["an approval that names the population", "Account executives must create an opportunity. Managers must approve it first.\n1. A budget"],
   ]) {
     const note = await notes(text);
     check(`objective: reported: ${label}`, /may have been missed/.test(note) && !/budget|owner|legal|Managers/i.test(note), note);
   }
+  for (const [label, mark] of [["carriage returns", "\r"], ["line separators", "\u2028"], ["paragraph separators", "\u2029"], ["both", "\r\n"]]) {
+    const r = await structureObjective({ objective: ["- A budget", "- An owner", "- A date"].join(mark) });
+    check(`objective: lines that end in ${label} are lines`, r.objective.requirements.map((x) => x.text).join() === "A budget,An owner,A date");
+  }
+  check("objective: a line that only introduces the list is not reported", (await notes("Every order must have:\n1. A budget")) === "" && (await notes("What we need:\n1. A budget")) === "" && (await notes("Requirements:\n1. A budget")) === "");
+
+  // Every field of a requirement, through the tool.
+  const one = async (text: string) => {
+    const r = await structureObjective({ objective: `1. ${text}` });
+    const { judgment, expectation: e } = r.objective.requirements[0];
+    return JSON.stringify([judgment, e?.acceptedValues ?? 0, e?.rejectedValues ?? 0, e?.withinDays ?? 0, e?.atLeastDays ?? 0, e?.atMostDays ?? 0]);
+  };
+  for (const [text, want] of [
+    ["A close date within 90 days", [false, 0, 0, 90, 0, 0]],
+    ["Notice of at least 14 days", [false, 0, 0, 0, 14, 0]],
+    ["Travel of 5 days or less", [false, 0, 0, 0, 0, 5]],
+    ["Travel of at most 7 days", [false, 0, 0, 0, 0, 7]],
+    ["A manager's approval", [true, 0, 0, 0, 0, 0]],
+    ["A review by the sponsor", [true, 0, 0, 0, 0, 0]],
+    ["A stage (not Closed or Lost)", [false, 0, ["Closed", "Lost"], 0, 0, 0]],
+    ["A severity (Major or Minor)", [false, ["Major", "Minor"], 0, 0, 0, 0]],
+    ["A status (In progress, Forwarded, On order)", [false, ["In progress", "Forwarded", "On order"], 0, 0, 0, 0]],
+    ["A country (Norway or Florida)", [false, ["Norway", "Florida"], 0, 0, 0, 0]],
+    ['A type "Normal" or "Urgent"', [false, ["Normal", "Urgent"], 0, 0, 0, 0]],
+    ["A type 'Normal' or “Major”", [false, ["Normal", "Major"], 0, 0, 0, 0]],
+    ["The customer's name and the owner's name", [false, 0, 0, 0, 0, 0]],
+    ["The owners' names and the customers' names", [false, 0, 0, 0, 0, 0]],
+    ["A close date (required, set by the manager)", [false, 0, 0, 0, 0, 0]],
+  ] as [string, unknown[]][]) {
+    const got = await one(text);
+    check(`objective: read: ${text}`, got === JSON.stringify(want), got);
+  }
+  const bracket = await structureObjective({ objective: "1. A close date (required, set by the manager)\n2. A severity (Major or Minor)" });
+  check("objective: an explanation in brackets is reported, not taken for values", bracket.notes.some((n) => /read as an explanation/.test(n)) && bracket.objective.requirements[1].text === "A severity (Major or Minor)" && !/[\uFDD0-\uFDEF]/.test(JSON.stringify(bracket)));
+  for (const text of ["A reply within 2 weeks", "A reply within 5 business days", "A review by 31 March", "A report within thirty days", "A reply within 48 hours", "Notice at least 3 weeks before", "No more than 10 working days", "A date before the end of the quarter", "Una respuesta dentro de 2 semanas", "Within 30 days, and an update after 2 weeks"]) {
+    check(`objective: a deadline that is not in the structure is reported: ${text}`, /^r1: a time or a date/.test(await notes(`1. ${text}`)));
+  }
+  for (const text of ["A close date within 90 days", "At least 3 days", "A delivery address", "A name on the form"]) check(`objective: not reported as a deadline: ${text}`, !/a time or a date/.test(await notes(`1. ${text}`)));
+  for (const text of ["Contract approved by legal", "Sign-off from the finance director", "Authorization by the CFO", "Consent of the patient", "Un presupuesto aprobado por el gerente"]) {
+    check(`objective: an agreement without judgment is reported: ${text}`, /^r1: somebody has to agree/.test(await notes(`1. ${text}`)));
+  }
+  check("objective: an agreement among the accepted values is not", (await notes("1. A status (Approved, Draft)")) === "");
+  // Nothing the parser fills in by itself may look like a reading.
+  const bare = await objective("1. A budget\n2. An owner");
+  check("objective: who, what and a measure of success are left out when the text says none", !("population" in bare.objective) && !("targetBehavior" in bare.objective) && !("successDefinition" in bare.objective) && bare.notes.some((n) => ABSENT.test(n) && /who it applies to or what people should do/.test(n)));
+  const nurses = await objective("Nurses must record a dose.\n1. A dose");
+  check("objective: a population that the rules do not know is not called Employees", !("population" in nurses.objective) && nurses.objective.targetBehavior === "Nurses must record a dose." && nurses.notes.some((n) => /who it applies to in words/.test(n)));
+  const stated = await objective("Employees must submit an expense report. Success is 80% adoption.\n1. A receipt") as unknown as { objective: Record<string, string>; notes: string[] };
+  check("objective: what the text says is kept", stated.objective.population === "Employees" && stated.objective.successDefinition === "Success is 80% adoption." && !stated.notes.some((n) => ABSENT.test(n)));
   check("objective: an item number without a space, or in bold, is counted", /^3 items/.test(await notes("1. A budget\n2.An owner\n3.A close date")) && /^2 items/.test(await notes("1. A budget\n**2.** An owner")));
   check("objective: a policy beside a list is in the result, so nothing is reported", (await notes("1. A budget\nNever share customer data.")) === "");
   const dollars = "Acme $& $' $1 $$ Pro";
   check("objective: an application's name is used as it is written", (await objective("We need to create an order in this system now.", dollars)).objective.targetBehavior === `Create an order in ${dollars} now.`);
   const brackets = await structureObjective({ objective: `1. A (budget “x (and\n2. An owner (Ana or Ben)${" (".repeat(400)}` });
   check("objective: brackets that never close come back as written", brackets.objective.requirements[0].text === "A (budget “x (and" && brackets.objective.requirements[1].text.startsWith("An owner (Ana or Ben) ( (") && brackets.objective.requirements[1].expectation?.acceptedValues?.join() === "Ana,Ben" && !/[\uFDD0-\uFDD2]/.test(JSON.stringify(brackets)));
-  for (const [label, filler] of [["(", "("], ["“", "“"], ["line breaks", "\n"], ["spaces", " "]]) {
-    const text = `1. a${filler.repeat(7_990)}b`;
+  const long = "9".repeat(60);
+  check("objective: a long number comes back as written", (await structureObjective({ objective: `1. An account ${long} (Major or Minor)` })).objective.requirements[0].text === `An account ${long} (Major or Minor)`);
+  for (const [label, filler] of [["(", "("], ["“", "“"], ["line breaks", "\n"], ["spaces", " "], ["0", "0"], ["1 after a bracket", "1", "1. A budget ("], ["' ", "' "], ["o", "o"], ["short items", "\n- a"]]) {
+    const text = `1. a${filler.repeat(Math.floor(7_980 / filler.length))}b`;
     let fastest = Infinity;
     for (let i = 0; i < 4; i++) {
       const start = performance.now();
@@ -417,8 +574,41 @@ async function instanceLimit() {
   check("requests with the token: 600 a minute in all, then 429", last === 429 && served === 600, `${served}`);
 }
 
+/** What cannot be seen from outside: what the endpoint's own files import, and whether one of them keeps something between calls. */
+function sources() {
+  const root = path.join(__dirname, "..");
+  const text = (file: string) => readFileSync(path.join(root, file), "utf8");
+  const own = readdirSync(path.join(root, "lib/synforma/server/mcp")).map((f) => `lib/synforma/server/mcp/${f}`);
+  const imported = [...new Set(own.flatMap((f) => [...text(f).matchAll(/(?:from|import|require)\s*\(?\s*"([^"\n]+)"/g)].map((m) => m[1])))].sort();
+  const allowed = ["../../../../package.json", "../../engine/gate", "../../engine/trust", "../../interaction/vocabulary", "../../planner/heuristic", "../../planner/protocol", "../../types", "../guard/rate-limit", "./schemas", "./tools", "@modelcontextprotocol/server", "node:crypto", "zod"];
+  check("the endpoint imports the rules and nothing that could reach a model, a budget, a store or a network", imported.join() === allowed.join(), imported.filter((i) => !allowed.includes(i)).join());
+
+  const kept: string[] = [];
+  for (const file of [...own, "lib/synforma/engine/gate.ts", "lib/synforma/engine/trust.ts", "lib/synforma/interaction/vocabulary.ts", "lib/synforma/planner/heuristic.ts"]) {
+    const source = ts.createSourceFile(file, text(file), ts.ScriptTarget.Latest, true);
+    const top = new Set<string>();
+    for (const statement of source.statements) if (ts.isVariableStatement(statement)) {
+      if (!(statement.declarationList.flags & ts.NodeFlags.Const)) kept.push(`${file}: ${statement.getText().slice(0, 40)}`);
+      for (const d of statement.declarationList.declarations) if (ts.isIdentifier(d.name)) top.add(d.name.text);
+    }
+    const rootOf = (n: ts.Expression): string => (ts.isIdentifier(n) ? n.text : ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n) ? rootOf(n.expression) : "");
+    const visit = (n: ts.Node, inFunction: boolean) => {
+      const inside = inFunction || ts.isFunctionLike(n);
+      if (inside && ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && /^(push|unshift|splice|set|add|append|fill|assign)$/.test(n.expression.name.text) && top.has(rootOf(n.expression.expression))) kept.push(`${file}: ${n.getText().slice(0, 40)}`);
+      if (inside && ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment && top.has(rootOf(n.left)) && !ts.isIdentifier(n.left)) kept.push(`${file}: ${n.getText().slice(0, 40)}`);
+      ts.forEachChild(n, (c) => visit(c, inside));
+    };
+    visit(source, false);
+  }
+  check("no file a tool runs through keeps anything between two calls", kept.length === 0, kept.join(" | "));
+  const section = text("components/settings/agents-section.tsx");
+  check("Settings asks the same gate as the endpoint, as an outside agent", /import \{ gateAction[^}]*\} from "@\/lib\/synforma\/engine\/gate"/.test(section) && /gateAction\(\{[^}]*\}, \{ kind: "outside_agent" \}\)/.test(section));
+}
+
 async function main() {
   const globals = Object.getOwnPropertyNames(globalThis).length;
+  sources();
+  limits();
   await token();
   await order();
   await officialClient();
