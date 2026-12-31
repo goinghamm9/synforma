@@ -8,9 +8,10 @@ import { CLASS_PROFILE, classifyAction, decideTrust, policyFor } from "./trust";
 /**
  * The action gate: the engine's own rules for an action somebody else is about to perform.
  *
- * The caller describes a control; the gate cannot see the page. So nothing a caller sends can vouch for an action:
- * there is no field for evidence, and every rule here can only make the engine's class stricter. What the caller
- * leaves out counts as not known, and not known asks a person. Pure: no DOM, store, network or environment.
+ * The caller describes a control; the gate cannot see the page. So there is no field for evidence, and every rule here
+ * can only make the engine's class stricter. The flags and the dialog only tighten an answer; a role or an address says
+ * what the control is, and can make an unknown one known. What the caller leaves out counts as not known, and not known
+ * asks a person. Pure: no DOM, store, network or environment.
  */
 
 export type ProposedKind = ActionKind | "script";

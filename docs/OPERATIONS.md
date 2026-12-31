@@ -267,7 +267,7 @@ fixed rules:
 |---|---|
 | `synforma_classify_action` | For the next 1 to 20 actions, in order: the class (A to D), whether the agent may proceed, must ask a person, must leave it to a person or must stop, what decided that, and the first action it may not perform as it is. |
 | `synforma_read_rules` | The default contract, the principles and, on request, the word lists. |
-| `synforma_structure_objective` | A written objective as structured requirements, by the rule-based planner, with notes when something may have been missed. |
+| `synforma_structure_objective` | A written objective as structured requirements, by the rule-based planner. What the text does not say (who, what, a measure of success) is left out. Notes say when something may have been missed: items on one line, a deadline that is not a number of days, an agreement that is not marked as judgment. |
 
 No tool calls a model, uses the daily budget, reads stored data or fetches an address, so a call costs only server time.
 **The gate is advisory in this stage**: it judges what an agent tells it, it cannot see the page, and it does not
@@ -294,10 +294,11 @@ a form to try the gate in the browser.
 |---|---|
 | A token of 32 characters or more is configured | 404 `{ "error": "not found" }` |
 | The `Origin` header, when there is one, is the site's own or in `SYNFORMA_ALLOWED_ORIGINS`. This stops other websites in a browser; a program can send any `Origin`, or none | 403 |
-| At most 240 requests a minute per client. Then, per instance, 600 with a valid token and 600 without one, counted apart | 429 with `Retry-After` |
+| At most 240 requests a minute per client, then 600 per instance. Requests with a valid token and requests without one are counted apart in both | 429 with `Retry-After` |
 | `Authorization: Bearer <token>` matches a configured token, compared in constant time | 401 with `WWW-Authenticate` |
 | The protocol's own: method (`POST` only), content type, size (64 KB), JSON, protocol headers | 405, 415, 413, 400. An unknown method in the 2026 protocol is also a 404, with a JSON-RPC body |
 | One message per request: a JSON-RPC batch is refused, because it would count once against the limits and can hold the answer open | 400 with -32600 |
+| No key named `__proto__`, which the protocol package would drop without a word | 400 with -32602 |
 | The request arrives and is answered within 10 seconds | 408 |
 
 Refusals of the protocol repeat the tool, method or version that the caller sent, to that caller only and never to the
@@ -383,9 +384,9 @@ and the daily budget with a given clock, stores that fail, hang or answer out of
 for its HTTP API, the refusals of the route handlers themselves, and that `build-static.sh` puts back what it moves.
 `gate.spec.ts` covers the action gate: a table of actions with their verdicts, addresses and keys, that it is never looser
 than the engine's own classifier over every kind, role and a set of names and dialogs, nor than a list of names written down
-apart from the vocabulary, and that nothing a caller adds loosens an answer.
+apart from the vocabulary, what the word lists pass over, and exactly which roles and addresses can loosen an answer.
 `mcp.spec.ts` calls the agent endpoint's route handlers through the official MCP client in both protocol versions and by
-hand: the order of the checks, the token, both limits, every refusal, batches and streams that would stay open, the three tools and that
+hand: the order of the checks, the token, the limits and their memory, every refusal and its headers, batches and streams that would stay open, the three tools and that
 the published principles are true of the gate, that no tool opens a connection, writes a file or keeps anything, and what is logged.
 `planner-route.spec.ts` calls the route handler with the vendor's API replaced: reported model, usage and
 latency, the corrective retry, the unchanged retry, what is not retried, the fields the route fills in, and the
@@ -644,8 +645,8 @@ and audit log; the ability to act in target applications; the optional language-
 | Cross-tenant leakage | Single-tenant local store | `org_id` on every row, row-level security, per-user private collections |
 | Compromised extension / supply chain | Not applicable (no extension yet); dependencies pinned in the lockfile | Signed releases, dependency scanning, controlled CI/CD, security review of the extension permission model |
 | Key theft | No durable secrets in the browser; keys are read only inside the server-side provider registry; error messages are redacted; the status endpoint reveals provider and model only | Short-lived OAuth/OIDC tokens, managed secret store |
-| A stolen agent token (`SYNFORMA_MCP_TOKEN`) | It opens three tools that answer from their input: no stored data, no model, no spending, no action in any application. The token is compared in constant time and never logged or returned, guessing is rate limited, and a token can be replaced without an interruption. Whoever holds it can read the rules, which are also in this repository, and use up the holders' rate limit. Requests without a token have a limit of their own and cannot lock the holders out | One token per agent with an owner, an expiry and a record of use; OAuth |
-| An outside agent describes a control wrongly, by mistake or because a page told it to | Nothing a caller sends can make an answer looser: evidence is not accepted, `commits`, `judgment` and `conflicting` only tighten it, tabs and links with consequential or unknown names ask, going ahead in an unknown dialog asks, and a missing name, key or address asks. **Not covered:** a wrong name, role or kind gives the answer for that wrong description, and the gate cannot make an agent follow the answer. It is advisory | A component that reads the live control itself and performs the action, so that the description and the control cannot differ |
+| A stolen agent token (`SYNFORMA_MCP_TOKEN`) | It opens three tools that answer from their input: no stored data, no model, no spending, no action in any application. The token is compared in constant time and never logged or returned, guessing is rate limited, and a token can be replaced without an interruption. Whoever holds it can read the rules, which are also in this repository, and use up the holders' rate limit. Requests without a token have limits of their own, per client and per instance, and cannot lock the holders out, from the same address either | One token per agent with an owner, an expiry and a record of use; OAuth |
+| An outside agent describes a control wrongly, by mistake or because a page told it to | Evidence is not accepted, the flags and a dialog only tighten an answer, tabs and links with consequential or unknown names ask unless their address opens another page of the same site, switches ask, going ahead in an unknown dialog asks, and a missing name, key or address asks. **Not covered:** a wrong name, role, address or kind gives the answer for that wrong description; a checkbox that takes effect at once is taken for a draft unless the caller says `commits`; and the gate cannot make an agent follow the answer. It is advisory | A component that reads the live control itself and performs the action, so that the description and the control cannot differ |
 | Abuse of the model routes (planner, decisions, probe) by anyone who has the URL | Same-origin check, rate limits per client and per instance, a daily budget across instances that fails closed, request schema and body size limits, deadlines; no user content is stored server-side. A script that forges browser headers can still use up the day's budget ("Protecting the model routes") | Authenticated routes, per-tenant quotas, an atomic shared counter; the provider's own spend limit in every deployment |
 | Poisoned workflow learning | Nodes carry provenance and trust state; inferred nodes never overwrite observed facts; claims record contradictions and the runner stops on conflict | Human confirmation edges; drift verification before promotion; owner review of demonstrated workflows (governance lifecycle) |
 | Over-broad autonomy | Autonomy Contract per workflow: consequential writes ask, destructive never; the UI cannot set classes C/D to automatic; the runner abandons a whole-workflow agent run on a class the contract forbids | Approval tokens bound to parameter hashes; permission and authority graph (can technically / is authorized / Synforma may / always ask) |

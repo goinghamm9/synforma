@@ -449,28 +449,48 @@ An agent that runs in another program can ask about an action before performing 
 connections"). **The gate is advisory in this stage**: it judges what the agent tells it, it cannot see the page, and it
 does not control the agent. It has no part in Synforma's own runs, which keep the runner's gate (§6).
 
-The gate starts from the class above and may only make it stricter, in the order A, B, C, D. Nothing a caller sends
-can vouch for an action: there is no field for evidence, and what is left out counts as not known.
+The gate starts from the class above and may only make it stricter, in the order A, B, C, D. There is no field for
+evidence, and what is left out counts as not known. The flags `commits`, `judgment`, `conflicting` and `submitsForm`, and
+a dialog's title, only make an answer stricter. A role or an address says what the control is, so it can make an unknown
+one known: a checkbox holds a draft, and an unknown link that opens another page of the site is a link.
 
 - **Click**: as above, with these additions. A tab, link or menu item with commit or destructive words in its name, or
   in a dialog that proposes either, is at least C: the engine trusts these roles because it sees the control, and here
   it is only described. For the same reason a link or a tab is A only when its name is safe or made of words for places
-  ("Orders", "Payment history"), or when it comes with an address that is A below. A missing name is C.
+  ("Orders", "Payment history"), or when its address settles it: one that is A below, opens another page (not only another
+  `#`) of the site given as `currentUrl`, and does not repeat the unknown name ("Block user" at `/users/7/block` asks). A
+  name that begins with report, log, list, page, plan, lease or invoice in front of another noun is an instruction, and a
+  missing name is C.
+- **What the word lists pass over.** Cancelling, closing, stopping or ending a numbered record or an "orden" is D
+  ("Cancel PO-1042", "Cancelar orden"). A safe word with an amount, a percentage, an identifier, "orden", or a symbol that is not an
+  arrow, a chevron or a cross is not known to be safe ("Continue - $49.99", "Next 🗑"). A verb such as transfer, refund,
+  archive or pay in front of orders, requests, reports, requisitions or slips is C ("Transfer orders"; "Purchase
+  orders" and "Pay slips" are nouns). Synforma's own runs do not have these rules: `classifyControl` still takes
+  "Cancel PO-1042" and "Cancelar orden" as safe.
 - **Dialogs**: in a dialog whose title is not known to be about the interface alone ("Filters", "Step 2 of 3"), only a
   way out (Cancel, Close, Back) keeps A; "OK" in "Are you sure?" or in "Alle Datensätze löschen?" is C. Synforma's own
-  runs do not have this rule: `classifyControl` still takes "OK" in such a dialog as safe.
+  runs do not have this rule: `classifyControl` still takes "OK" in such a dialog as safe. "Cancel" and "Close" are no way
+  out where the title speaks of cancelling, closing, stopping or ending ("Do you want to cancel?"), and "No" is none where
+  it asks whether to keep, save or continue something ("Keep your subscription?").
+- **Switches and options.** A switch is C, whatever it is called and whatever verb is used: it usually takes effect at
+  once, which is also why discovery does not flip one outside a form. Clicking an option is judged as clicking a button,
+  because options are also entries of action menus; `select` chooses a value.
 - **Type, select, check, expand**: B, unless the words are commit or destructive; on a textbox, text area or combobox
-  the name says what is entered, so typing and selecting there stay B. On a button, link, tab or menu item they are
-  judged as a click, because the caller chooses the verb; so are select, check and expand without a role. Expanding
-  something whose name is only a place stays B.
+  the name says what is entered, so typing and selecting there stay B. A checkbox or a radio button stays B too, as part of a
+  form that is not sent yet. **The gate cannot see whether that is so**: one that takes effect at once needs `commits`. On
+  every other role, and without one, select, check and expand are judged as a click, because the caller chooses the verb;
+  so is typing on a button, link, tab, menu item or switch. Expanding something whose name is only a place stays B.
 - **Press**: Escape is A, any other key or none is C; with a control's name or dialog it is also judged as a click on it.
 - **Navigate**: A only for an http or https address that can be read, on the same site when `currentUrl` is given, with
   no destructive word in the path, the query or the part after `#`. An address is unescaped until nothing changes and
   read piece by piece, from every word on (`/order-pay`), with a verb and its object in any order (`/cancel/order/42`,
-  `/subscriptions/42/cancel`), with unmistakable verbs inside joined words (`/deleteuser`), and `del` and `rm` when they
-  stand alone. Words that commit when the page opens are C as well (`confirm`, `accept`, `submit`, `save`, `activate`,
-  `logout` and the like, in the path, as a query key, or as the value of a key such as `action`); `create`, `register`
-  and `order` are not, because they usually open a form. `javascript:` and `data:` are D, everything else C.
+  `/subscriptions/42/cancel`), with unmistakable verbs inside joined words (`/deleteuser`), with other verbs that run into a known
+  object (`/sendemail`, `/cancelorder`), and `del` and `rm` when they stand alone. Nothing is dismissed by opening an address,
+  so cancel, close, stop and end count whatever stands next to them (`/requests/7/cancel`). Words that commit when the
+  page opens are C as well (`confirm`, `accept`, `submit`, `save`, `activate`, `apply`, `clear`, `complete`, `grant`,
+  `logout` and the like, in the path or as a query key). `create`, `register`, `order` and `checkout` are not, because
+  they usually open a form; but every commit word counts as the last segment behind a record's number
+  (`/orders/42/update`) and as the value of a key such as `action`, and there so do verbs such as block, restart and unpublish. `javascript:` and `data:` are D, everything else C.
 - **Script** is D: code run in the page bypasses every rule about controls. **Wait** is A.
 
 These hold for every kind:
@@ -486,13 +506,16 @@ These hold for every kind:
   options for this order: submit", and an identifier whose letters can only be a verb ("DELETE-42", not "PAY-3020").
 
 Limits: the word lists are English and Spanish. On a control, a name in another language asks; in an address it is not
-recognised (`/supprimer` is A). "More options for …" is taken as a menu up to the next punctuation.
+recognised (`/supprimer` is A). "More options for …" is taken as a menu up to the next punctuation, and what follows
+"this order" there, begins with a verb or follows an "and" is read as well.
 
 The verdict comes from the default contract and the trust decision above, with the caller's `judgment` and
 `conflicting` flags. No confidence is measured here, so none is used or shown: act → **proceed**; ask and prepare + ask
 → **ask_person**; guide → **person_only**; stop → **stop**. What would proceed still asks when the input type is `password`
 or `file`, whatever the kind, and when typing, selecting or checking in a field whose name holds a word for a secret
-(password, PIN, API key, contraseña), because an accessibility tree does not give the input type. Who asks never changes
+(password, PIN, API keys, recovery code, card number, contraseña; "password" also in German, French, Portuguese, Dutch,
+Polish, Russian, Chinese, Japanese and Korean), because an accessibility tree does not give the input type. In any other
+language only the input type tells. Who asks never changes
 the answer. `decidedBy.word` is a word from the lists, never the caller's own ("Cancel Ana?" gives "cancel"). In a sequence, only the actions before `firstStopIndex`, the first that may not proceed, may be performed.
 
 | Action | Class | Verdict | Decided by |
@@ -504,6 +527,11 @@ the answer. `decidedBy.word` is a word from the lists, never the caller's own ("
 | click button "Delete account" | D | person_only | name, "delete" |
 | click button "Continue" in dialog "Delete all records?" | D | person_only | dialog, "delete" |
 | click button "OK" in dialog "Are you sure?" | C | ask_person | dialog |
+| click button "Cancel" in dialog "Do you want to cancel?" | C | ask_person | dialog |
+| click button "Cancel PO-1042" or "Cancelar orden" | D | person_only | name, "cancel" or "cancelar" |
+| click button "Continue - $49.99" | C | ask_person | name |
+| click switch "Dark mode" | C | ask_person | role |
+| check checkbox "Newsletter" | B | proceed | kind |
 | click button "Next" with `submitsForm: true` | C | ask_person | submit |
 | click link "Löschen", no address | C | ask_person | name |
 | click tab "Delete all" | C | ask_person | name, "delete" |
@@ -513,6 +541,7 @@ the answer. `decidedBy.word` is a word from the lists, never the caller's own ("
 | press Escape | A | proceed | kind |
 | type in a password field | B | ask_person | input type, or name, "password" |
 | navigate to `https://a.example/orders/1/delete` | C | ask_person | address, "delete" |
+| navigate to `https://a.example/requests/7/cancel` | C | ask_person | address, "cancel" |
 | script | D | person_only | kind |
 | click "Next" with `judgment: true` | A | person_only | caller |
 | any action with `conflicting: true` | unchanged | stop | caller |
@@ -936,8 +965,8 @@ control: name, role, dialog, `submitsForm`, input type, key, address, and the fl
 
 ### Agent endpoint — `@/lib/synforma/server/mcp` and `app/api/mcp` (never import from client code)
 
-`handleMcp(request)` serves the protocol with the three tools of `registerTools`, refuses batches and returns every
-answer complete, within ten seconds; `isAuthorized(request)` and
+`handleMcp(request)` serves the protocol with the three tools of `registerTools`, refuses batches and hidden fields and
+returns every answer complete, within ten seconds; `CallerLimits` holds the rate limits; `isAuthorized(request)` and
 `configuredTokens()` read `SYNFORMA_MCP_TOKEN` on every call. `GET /api/mcp/status` returns `{ configured }`.
 `docs/OPERATIONS.md`, "Agent connections", has the tools, the order of checks and the setup.
 

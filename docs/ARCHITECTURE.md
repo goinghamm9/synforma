@@ -181,7 +181,7 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `planner/index.ts` | `fetchPlannerStatus`, `resolvePlannerKind`, `createPlanner`, `configuredLlmKind`, `plannerLabel`, `plannerVendor` |
 | `planner/server/*` + `app/api/planner` | Provider registry (`getProvider`, `describeProvider`), `AnthropicProvider`, `GeminiProvider`, prompts and response schemas, content checks on model answers, the route handler with validation, retry, rate limit and deadline |
 | `server/guard/*` | What stands in front of the model routes: same-origin check, rate limits per client and per instance, daily budget over a usage store (memory or Netlify Blobs) |
-| `server/mcp/*` + `app/api/mcp` | Agent endpoint (Model Context Protocol): bearer token, tool schemas, the three tools, the protocol handler; the route with its order of checks and the status route |
+| `server/mcp/*` + `app/api/mcp` | Agent endpoint (Model Context Protocol): bearer token, rate limits, tool schemas, the three tools, the protocol handler; the route with its order of checks and the status route |
 | `engine/runner.ts` | Executes a workflow or selected steps under a `RunPolicy` (commits ask/auto, scope all/routine, trust gate) with an approval gate in front of every commit and every click of unknown effect, validation repair, outcome verification and optional ledger entries |
 | `engine/observer.ts` | Watches a human: step inference from anchors, live requirement checklist, struggle signals, friction inference, completion |
 | `engine/friction.ts` | Observable interaction states from semantic context and telemetry windows (rule version `friction-v0.1`) |
