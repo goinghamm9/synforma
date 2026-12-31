@@ -185,6 +185,8 @@ function wording() {
   check("reasons are sentences without the internal numbers", results.every((r) => /^[A-Z].*\.$/.test(r.reason) && !/risk|confidence|\d\.\d/.test(r.reason)));
   const next = new Map(results.map((r) => [r.verdict, r.next]));
   check("one next sentence per verdict", results.every((r) => r.next === next.get(r.verdict)) && next.size === 3 && new Set(next.values()).size === 3);
+  const nameless = (extra: Partial<ProposedAction>) => gateAction({ kind: "click", role: "button", ...extra }, agent).reason;
+  check("a missing name is given as the reason, unless a word says more", /has no name/.test(nameless({})) && /has no name/.test(nameless({ name: " " })) && /"delete" in the dialog/.test(nameless({ dialogName: "Delete all records?" })) && /submits a form/.test(nameless({ submitsForm: true })), nameless({}));
   const secret = gateAction(nav("https://a.example/reset/tok_9f8e7d6c5b4a/delete?email=ana@b.example"), agent);
   check("a submitted address is not repeated", !/tok_|ana@|a\.example/.test(JSON.stringify(secret)), secret.reason);
 }

@@ -78,7 +78,7 @@ obedience to the system; one success is never mastery; typed values never enter 
 
 ## Runtime topology
 
-Everything except the optional language-model call runs **in the browser**. Mission Control (`/demo`)
+Everything except the optional model calls and the optional agent endpoint runs **in the browser**. Mission Control (`/demo`)
 and the employee view (`/employee`) embed the target application in a same-origin `<iframe>`; the
 engine reads and drives it through `IframeDriver`. State persists in `localStorage` via a zustand
 store that mirrors the collections a server deployment would hold.
@@ -91,7 +91,14 @@ browser ──► /demo, /employee, /graph (React client components)
               │
               └─ fetch /api/planner ──► Next.js route (Node runtime) ──► provider registry ──► Claude or Gemini
                                         keys live here only; the browser sees { configured, provider, model }
+
+another program (an agent) ──► POST /api/mcp, with a token ──► the action gate and two more rule-based tools
+                               off by default; stores nothing, calls no model, acts in no application
 ```
+
+The agent endpoint is advisory in this stage. It answers what the engine's rules say about an action an agent
+describes; it cannot see the page and does not control the agent (`docs/ENGINE.md` §11, `docs/OPERATIONS.md`,
+"Agent connections").
 
 The `Planner` interface has two implementations. `HeuristicPlanner` is deterministic and needs no key.
 `RemotePlanner` (`planner/remote.ts`) is the browser-side client for the server route; it wraps the
@@ -174,6 +181,7 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `planner/index.ts` | `fetchPlannerStatus`, `resolvePlannerKind`, `createPlanner`, `configuredLlmKind`, `plannerLabel`, `plannerVendor` |
 | `planner/server/*` + `app/api/planner` | Provider registry (`getProvider`, `describeProvider`), `AnthropicProvider`, `GeminiProvider`, prompts and response schemas, content checks on model answers, the route handler with validation, retry, rate limit and deadline |
 | `server/guard/*` | What stands in front of the model routes: same-origin check, rate limits per client and per instance, daily budget over a usage store (memory or Netlify Blobs) |
+| `server/mcp/*` + `app/api/mcp` | Agent endpoint (Model Context Protocol): bearer token, tool schemas, the three tools, the protocol handler; the route with its order of checks and the status route |
 | `engine/runner.ts` | Executes a workflow or selected steps under a `RunPolicy` (commits ask/auto, scope all/routine, trust gate) with an approval gate in front of every commit and every click of unknown effect, validation repair, outcome verification and optional ledger entries |
 | `engine/observer.ts` | Watches a human: step inference from anchors, live requirement checklist, struggle signals, friction inference, completion |
 | `engine/friction.ts` | Observable interaction states from semantic context and telemetry windows (rule version `friction-v0.1`) |
@@ -184,6 +192,7 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `engine/synthetic.ts` | Synthetic personas: the runner with capabilities switched off |
 | `engine/evidence.ts` | Claims (source, authority, freshness, confidence, scope, validator, contradictions), belief resolution, truth report |
 | `engine/trust.ts` | Action classes, Autonomy Contract, trust decision (act / prepare_ask / guide / ask / stop) |
+| `engine/gate.ts` | The action gate: class, verdict and reason for an action an outside agent describes, from the trust engine's rules and never looser than them; pure, used by the agent endpoint and Settings |
 | `engine/ledger.ts` | Provenance and rollback ledger entries with before/after state; what a run can still undo (`undoScope`) and the undo of its fills |
 | `engine/demonstration.ts` | Demonstration recorder (semantic trace, no typed values) and workflow reconstruction with clarification questions |
 | `science/techniques.ts`, `science/citations.ts` | The only sources of techniques and citations |
@@ -229,7 +238,8 @@ Enforced in code, not policy text.
 - **Conflicting sources stop autonomy.** A contested claim on a step makes the trust decision `stop` and the runner abandons the run.
 - **Everything is audited.** Every executed action, re-grounding, approval, trust decision and run lifecycle event is an event or audit entry; every performed attempt can also be a ledger entry with before and after state and its real result.
 - **Nothing inferred is presented as fact.** Nodes carry `confidence`, `status` (hypothesis / observed / confirmed) and `provenance`; metrics return `null` until `MINIMUM_RUNS`.
-- **Data stays local.** No network calls except the optional planner route; export/import/delete in Settings.
+- **An outside agent gets advice, not control.** The action gate can only be stricter than the engine's own classes, takes no evidence from the caller and stores nothing. It does not stop an agent that does not ask or does not follow the answer.
+- **Data stays local.** No network calls except the optional planner and decision routes; the agent endpoint reads nothing stored; export/import/delete in Settings.
 
 ## Self-healing
 
@@ -439,6 +449,7 @@ components hydrated from localStorage.
 - Single tenant, no backend. All state is in one browser; two people at the same URL each get their own state.
 - The heuristic planner reasons lexically; it is transparent and fast but not general. The language-model
   planner improves understanding but is optional.
+- The action gate for outside agents is advisory: it judges a description, and it neither sees the page nor controls the agent.
 - Struggle detection uses timing and DOM signals. There is no eye tracking, no biometric or affective
   inference, and none is planned.
 - Metrics are descriptive. Lift is reported only when both cohorts reach the minimum sample.

@@ -285,6 +285,9 @@ redeploy or restart. `GET /api/mcp/status` returns `{ configured }` and nothing 
 claude mcp add --transport http synforma https://your-host/api/mcp --header "Authorization: Bearer YOUR_TOKEN"
 ```
 
+Settings → Agent connections shows whether the endpoint is on, gives this command with the site's own address, and has
+a form to try the gate in the browser.
+
 **Order of checks.** Each one answers before the next is reached:
 
 | Check | Answer when it fails |
@@ -477,6 +480,7 @@ CHROMIUM_PATH=/path/to/chrome node verify/employee.spec.js
 CHROMIUM_PATH=/path/to/chrome node verify/employee-guide.spec.js
 CHROMIUM_PATH=/path/to/chrome node verify/stimulus.spec.js
 CHROMIUM_PATH=/path/to/chrome node verify/decider-browser.spec.js
+CHROMIUM_PATH=/path/to/chrome node verify/agent-connections.spec.js
 ```
 
 | Script | What it exercises |
@@ -492,6 +496,7 @@ CHROMIUM_PATH=/path/to/chrome node verify/decider-browser.spec.js
 | `sandbox-billing.spec.js`, `sandbox-data.spec.js`, `sandbox-erp.spec.js`, `sandbox-assistant.spec.js` | Each replica application by hand: its workflow on both UI versions, validation, the two small workflows, reset, mobile |
 | `targets.spec.js [ids]` | The engine on every target application: discover → plan → Act on v1 → vendor update → Act on v2 (self-healing); prints a summary row per app and exits non-zero unless every app completes both runs with all requirements verified. `DECIDER_MOCK=1` serves a stand-in decision model from the browser (`verify/fixtures/jev-mock.js`) so the runs also show how often the rules were unsure and what a "none" answer does |
 | `decider-browser.spec.js` | The decision model end to end with the real routes unconfigured (the origin check on both model routes, status, 503, 400, the Settings section) and with a stand-in served from the browser: the Settings section and its probe, the harness acting on a confident choice for a control renamed beyond the rules' reach, and the Lumen Workspace demo on both UI versions with the decision counters in the result card and the audit |
+| `agent-connections.spec.js` | Settings → Agent connections on a server without `SYNFORMA_MCP_TOKEN`: the endpoint is off and the section says so, the command to copy, the gate's verdicts for a list of controls, nothing entered is sent or stored; the status served by the browser as on and as missing (static export); mobile width |
 | `stimulus.spec.js` | The Science page's stimulus-analysis section: disclaimer wording, import of `verify/fixtures/stimulus-analysis.example.json` (synthetic values), list entry, small multiples, per-step table, persistence across a reload, removal, an invalid file rejected; then the advanced Act panel's Record screen button, present and either enabled or disabled with a stated reason (headless Chromium has no screen to share) |
 
 The advanced-view scripts seed `settings.demoView = "advanced"` in `localStorage` before loading, because

@@ -80,7 +80,11 @@ function judgeClick(a: ProposedAction): Judged {
     const words = judgeWords(button.class === "destructive" ? button : classifyName(name));
     if (words) judged = stricter(judged, { ...words, cls: C, why: `${words.why}, although a ${a.role ?? "control"} normally only navigates` });
   }
-  if (!name.trim()) judged = stricter(judged, { cls: C, by: { from: "name" }, why: "the control has no name, so nothing says what it does" });
+  if (!name.trim()) {
+    const nameless: Judged = { cls: C, by: { from: "name" }, why: "the control has no name, so nothing says what it does" };
+    // On a tie a word that decided (the dialog's, or a submit) says more than the missing name.
+    judged = judged.by.word ? stricter(judged, nameless) : stricter(nameless, judged);
+  }
   // An address given for a click is judged like any other address; one that leads nowhere is a button, judged above.
   if (hasDestination(a.url)) judged = stricter(judged, judgeAddress(a));
   return judged;
