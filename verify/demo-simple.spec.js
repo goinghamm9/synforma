@@ -237,8 +237,8 @@ async function approveAll(page, done) {
 
     // 11. A slow language model: the wait is shown next to the progress text, in both views, and the rules take over
     const slowContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    const asked = [];
-    await mockSlowPlanner(slowContext, 4000, asked);
+    const plannerTasks = [];
+    await mockSlowPlanner(slowContext, 4000, plannerTasks);
     const slow = await slowContext.newPage();
     await slow.goto(`${BASE}/demo`, { waitUntil: "networkidle", timeout: 120000 });
     await slow.getByTestId("simple-connect-status").filter({ hasText: "Connected" }).waitFor({ timeout: 60000 });
@@ -259,7 +259,7 @@ async function approveAll(page, done) {
     await slow.locator('[data-testid="simple-progress"][data-stage="planned"]').waitFor({ timeout: 30000 });
     const s7 = await store(slow);
     const calls = Object.values(s7.programs || {})[0]?.plannerCalls ?? [];
-    record("the rules planned it, the line is gone and both calls are recorded as fallbacks", (await wait.count()) === 0 && (await slow.locator('[data-testid="simple-steps"] > li').count()) > 0 && asked.join() === "parseObjective,mapFields" && calls.length === 2 && calls.every((c) => c.fallbackReason === "Planner API 504: planner timed out"), JSON.stringify(calls.map((c) => c.fallbackReason)));
+    record("the rules planned it, the line is gone and both calls are recorded as fallbacks", (await wait.count()) === 0 && (await slow.locator('[data-testid="simple-steps"] > li').count()) > 0 && plannerTasks.join() === "parseObjective,mapFields" && calls.length === 2 && calls.every((c) => c.fallbackReason === "Planner API 504: planner timed out"), JSON.stringify(calls.map((c) => c.fallbackReason)));
     await slowContext.close();
   } catch (e) {
     record("script", false, e.stack || String(e));
