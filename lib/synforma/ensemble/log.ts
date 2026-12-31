@@ -155,5 +155,5 @@ export function reportOf(events: readonly LoggedEvent[], roster: readonly Omit<M
     return [{ itemId: item.id, requirementId: item.subject, options, ...(e.inForce !== undefined ? { inForce: e.inForce } : {}) }];
   });
   const rulings = (type: "ruling applied" | "ruling ignored") => [...new Set(current.flatMap((e) => (e.type === type ? [e.itemId] : [])))];
-  return { members, items, disputes, rulingsApplied: rulings("ruling applied"), rulingsIgnored: rulings("ruling ignored"), budget: { limit: { ...limit }, ...spent(events) } };
+  return { members, items, disputes, rulingsApplied: rulings("ruling applied"), rulingsIgnored: rulings("ruling ignored"), budget: { limit, ...spent(events) } };
 }

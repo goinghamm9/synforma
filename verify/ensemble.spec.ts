@@ -192,6 +192,8 @@ async function membersAndPositions() {
   check("rows of one field share the position of the one without a marker", pos[1] === pos[0] && pos[2] === pos[0], text(pos));
   check("rows that all have a marker share the position of the lowest number", pos[3] === "/i::p2" && pos[4] === "/i::p2");
   check("two unmarked fields of one name are not rows of each other", pos[6] !== pos[7]);
+  const mixed = stateOf("mixed", "Mixed", "/m", [el("a", "Notes", "textbox"), el("b", "Notes", "textbox"), el("c", "Notes (line 2)", "textbox")], [], 1);
+  check("… also beside a row, which belongs to the first of them", same(mixed.page.fields.map((f) => positionOf(mixed, f)), ["/m::a", "/m::b", "/m::a"]));
   const other = { ...rows, id: "other", label: "Elsewhere" };
   check("the same key on another state of the route is the same position, on another route it is not", positionOf(other, other.page.fields[0]) === pos[0] && positionOf({ ...rows, route: "/j" }, rows.page.fields[0]) !== pos[0]);
   check("a label is the name without marker, then the state's label", positionLabel(pos[0], [rows]) === "Quantity on Items" && positionLabel(pos[3], [rows]) === "Price on Items", positionLabel(pos[3], [rows]));
@@ -436,6 +438,12 @@ async function budgets() {
   };
   check("tokens are the two reported counts", (await tokensOf(ok(answer, { usage: { inputTokens: 7, outputTokens: 5 } }))) === 12);
   check("one count alone, an odd one or none: a quarter of the characters", (await tokensOf(ok(answer, { usage: { inputTokens: 7 } }))) === estimate && (await tokensOf(ok(answer, { usage: { inputTokens: 7, outputTokens: -5 } }))) === estimate && (await tokensOf(ok(answer))) === estimate);
+  const rounded = await Promise.all(["", "1", "12", "123"].map(async (tail) => {
+    const p = planner({ models: [model("a")], call: async () => ok(answer) });
+    await parseWith(p, OBJECTIVE + tail);
+    return p.takeEnsemble().budget.tokens === Math.ceil(text({ ...request, objectiveText: OBJECTIVE + tail }).length / 4) + Math.ceil(text(answer).length / 4);
+  }));
+  check("each part of the estimate is rounded up", rounded.every(Boolean));
   check("a failed call used its request", (await tokensOf({ ok: false, error: "x" })) === Math.ceil(text(request).length / 4) + 1);
 
   const left = await both({ jobs: { mapFields: { configured: false, provider: "none" } } });
@@ -464,6 +472,10 @@ async function objective() {
   check("a list of another length is aligned by text; what aligns with nothing does not count", flags(byText.parsed) === "JJ-J" && byText.parsed.requirements.length === 4, flags(byText.parsed));
   const twice = await withModels([reading({ requirements: [req("Territory noted code list", { judgment: true }), req("Territory code noted", { judgment: false })] })]);
   check("alignment is one to one, best pair first", similarity("Territory code noted", "Territory noted code list") >= 0.6 && flags(twice.parsed) === own, flags(twice.parsed));
+  const once = await withModels([reading({ requirements: [req("Territory code noted, an amount recorded", { judgment: true })] })]);
+  check("one requirement of a model stands for one of the list, not for two", ["An amount recorded", "Territory code noted"].every((t) => similarity(t, "Territory code noted, an amount recorded") >= 0.6) && flags(once.parsed) === "JJ-J", flags(once.parsed));
+  const near = await withModels([reading({ requirements: [req("Territory code zone", { judgment: true })] })]);
+  check("a text less than 0.6 alike does not align", similarity("Territory code zone", "Territory code noted") > 0.5 && similarity("Territory code zone", "Territory code noted") < 0.6 && flags(near.parsed) === own);
   const agreed = await withModels([reading({ requirements: base.requirements.map((r) => ({ ...r, judgment: true })) }), reading({ requirements: base.requirements.map((r) => ({ ...r, judgment: false })) })]);
   check("two flags agree, one is enough, and a member that does not flag removes nothing", item(agreed.report, "judgment:r1")?.outcome === "agreed" && flags(agreed.parsed) === "JJJJ");
 
@@ -491,6 +503,10 @@ async function objective() {
   check("the result holds exactly the constraints that are in force", same(constrained.parsed.policyConstraints, constrained.report.items.filter((i) => i.kind === "constraint" && i.applied).map((i) => i.applied)));
   const wordless = await withModels([reading({ policyConstraints: ["???"] })]);
   check("a constraint without a word is not stated", item(wordless.report, "constraint:2")?.outcome === "rejected");
+  const repeats = await withModels([reading({ policyConstraints: ["Request equipment only", "Only request equipment"] })]);
+  check("a member that says one constraint twice does not agree with itself", item(repeats.report, "constraint:2")?.outcome === "single" && item(repeats.report, "constraint:2")?.answers.length === 1 && repeats.parsed.policyConstraints.length === 2, brief(item(repeats.report, "constraint:2")));
+  const terse = "File a request. You must not. Record an amount.";
+  check("what the rules listed counts as stated, whatever its words", (await rulesParse(terse)).policyConstraints.includes("You must not.") === (await withModels([reading({ title: "T" })], terse)).parsed.policyConstraints.includes("You must not."));
   const twins = "File it. Never share prices with staff. Never share prices with suppliers or staff.";
   const twinBase = await rulesParse(twins);
   const twinParsed = await withModels([reading({ title: "T" })], twins);
@@ -586,6 +602,11 @@ async function table() {
   const mixed = await mapped([mapping([["r4", "basics", "f:zone"]]), mapping()], {}, { parsed: { ...(await rulesParse()), requirements: [...(await rulesParse()).requirements, req("Ledger page known", { id: "r5" })] } });
   check("one requirement's hint does not depend on another's silence", whereIs(mixed.wf, "r4") === zone && item(mixed.report, "mapping:r5")?.outcome === "silent");
 
+  const policy = await rulesParse();
+  policy.requirements[3] = { ...policy.requirements[3], kind: "policy" };
+  const unmapped = await mapped([mapping([["r4", "basics", "f:zone"]])], {}, { parsed: policy });
+  check("only field requirements are mapped", item(unmapped.report, "mapping:r4") === undefined && same(unmapped.wf.steps, unmapped.rules.steps));
+
   await guard();
 }
 
@@ -608,6 +629,10 @@ async function guard() {
   check("nor the control the run ends with", all.rules.steps.at(-1)?.actions.at(-1)?.targetName === "Create left" && same(all.wf.steps, all.rules.steps) && item(all.report, "mapping:r1")?.note === "given up: it would change the commit step", brief(item(all.report, "mapping:r1")));
   const nothing = await mapped([mapping([["r2", "right", "r:a"]])], {}, { states: states(), parsed: parsedOf(need("r2", "zzqx")) });
   check("where the rules have no plan at all, an answer can make one", nothing.rules.steps.length === 0 && whereIs(nothing.wf, "r2") === "/right::r:a", brief(item(nothing.report, "mapping:r2")));
+
+  const along = { ...parsedOf(need("r2", "zzqx"), need("r3", "Kilo paper")), objectHints: ["left"] };
+  const opened = await mapped([mapping([["r2", "right", "r:b"]])], {}, { states: states(), parsed: along });
+  check("… and what the rules can place on that form comes along", opened.rules.steps.length === 0 && whereIs(opened.wf, "r2") === "/right::r:b" && whereIs(opened.wf, "r3") === "/right::r:a", `${opened.rules.steps.length} ${brief(item(opened.report, "mapping:r2"))}`);
 
   // One hint that cannot be placed must not cost the one that can.
   const one = await mapped([mapping([["r2", "left", "l:a"], ["r3", "right", "r:b"]])], {}, { states: states(), parsed: parsedOf(need("r1", "Signatory person", true), need("r2", "zzqx"), need("r3", "wwqy")) });
@@ -654,8 +679,9 @@ async function decisions() {
   }
   const scribbles = await rulesParse();
   const before = text(scribbles);
-  await mapped([], { decider: fakeDecider({ chooseMapping: async ({ requirement }) => ((requirement.text = "changed"), (requirement.expectation = undefined), null) }) }, { parsed: scribbles });
-  check("the decision model works on a copy of the input", text(scribbles) === before);
+  const states = form();
+  await mapped([], { decider: fakeDecider({ chooseMapping: async ({ requirement, candidates }) => ((requirement.expectation!.fieldHint = "changed"), (candidates[0].field.name = "changed"), null) }) }, { parsed: scribbles, states });
+  check("the decision model works on a copy of the input", text(scribbles) === before && same(states, form()));
   const broke = await mapped([], { decider: fakeDecider({ chooseMapping: choosing("f:zone", 1) }), budget: { maxWallClockMs: 0 } });
   check("with no time left the decision model is not asked either", jobOf(broke.report, "decision", "mapFields")?.reason === "budget: time");
 }
