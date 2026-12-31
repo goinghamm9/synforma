@@ -394,6 +394,8 @@ export interface Program {
   workflow?: Workflow;
   /** Work context Synforma may use when acting (entry record URL, amounts, defaults). */
   context?: Record<string, string>;
+  /** The keys of `context` a person edited; only those can answer a judgment field. Absent, as in a program stored before this record existed: nobody wrote anything. */
+  personKeys?: string[];
   graphId: string;
   status: ProgramStatus;
   planner: PlannerKind;

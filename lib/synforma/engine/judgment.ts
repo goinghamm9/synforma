@@ -1,4 +1,4 @@
-import type { ApprovalRequest, Requirement, SemanticElement } from "../types";
+import type { ApprovalRequest, LedgerEntry, Program, Requirement, SemanticElement } from "../types";
 
 /**
  * Judgment fields: what counts as a person's answer, whether a field or a review screen holds that answer, which
@@ -28,6 +28,12 @@ export const statementText = (id: string, text: string) => `Requirement ${requir
 export function submittedText(done: { name: string; keptFormOpen: boolean }[]): string {
   if (!done.length) return "Nothing was submitted.";
   return done.map((c) => (c.keptFormOpen ? `"${c.name}" was clicked and the application kept the form open.` : `"${c.name}" was already performed in this run.`)).join(" ");
+}
+
+/** How a run ended, in one sentence about why and one about what `done`, the ledger of everything before, says it did. */
+export function endText(result: { outcome: string; error?: string; consequential: { name: string; keptFormOpen: boolean }[] }, done = result.consequential): string {
+  const why = (result.error ?? `The run ${result.outcome === "completed" ? "went through its actions" : result.outcome}`).replace(submittedText(result.consequential), "").trim();
+  return `${why}${/[.!?]$/.test(why) ? "" : "."} ${submittedText(done)}`;
 }
 
 const fieldHintOf = (r: Requirement) => r.expectation?.fieldHint ?? r.text;
@@ -111,6 +117,11 @@ export function namesField(key: string, name: string): boolean {
   return words.length > 0 && words.join(" ") === wordsOf(name).join(" ");
 }
 
+/** The keys of a program's own work context a person wrote. A record that does not fit the context says nothing. */
+export function personKeysOf(program: Pick<Program, "context" | "personKeys">): string[] {
+  return Array.isArray(program.personKeys) ? program.personKeys.filter((k) => program.context?.[k] !== undefined) : [];
+}
+
 /** The entries of the work context that a person wrote. Without a record of who wrote what, that is none. */
 export function personEntries(context: Record<string, string>, personKeys: readonly string[] | undefined): Record<string, string> {
   return Object.fromEntries(Object.entries(context).filter(([k, v]) => personKeys?.includes(k) && k !== "entryUrl" && v.trim()));
@@ -185,9 +196,18 @@ export class PersonValues {
   }
 }
 
-/** What is kept of an approval request: for a field a person decided, that a person decided it and not the value. */
-export function storedApproval<T extends Omit<ApprovalRequest, "id" | "runId" | "requestedAt">>(request: T): T {
+/** The values a person decided, read from the ledger, the one place that keeps them. */
+export function decidedValues(entries: LedgerEntry[]): PersonValues {
   const values = new PersonValues();
+  for (const e of entries) if (e.decidedBy === "person" && e.action.kind !== "check" && e.after) values.add(e.action.liveName ?? e.action.targetName ?? "judgment field", e.after.value);
+  return values;
+}
+
+/**
+ * What is kept of an approval request: for a field a person decided, that a person decided it and not the value. `values`
+ * are those the run already knows from forms this request no longer lists.
+ */
+export function storedApproval<T extends Omit<ApprovalRequest, "id" | "runId" | "requestedAt">>(request: T, values = new PersonValues()): T {
   const decided = (request.fields ?? []).filter((f) => f.source === "person");
   for (const f of decided) values.add(f.label, f.value);
   const { payload, fields, ...rest } = request;
