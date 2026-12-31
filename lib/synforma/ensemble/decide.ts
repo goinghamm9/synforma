@@ -49,12 +49,16 @@ export function decideMapping(r: Requirement, answers: ItemAnswer[], inForce: st
   return { item: { ...item, outcome: "disputed" }, dispute: { itemId: id, requirementId: r.id, options, ...(inForce !== undefined && { inForce }) } };
 }
 
-/** Item ids of the rulings that settled an item, and of those that no longer answer an open question. An older ruling that a newer one replaced is in neither. */
-export function sortRulings(rulings: Ruling[], decisions: MappingDecision[]): { applied: string[]; ignored: string[] } {
+/**
+ * Item ids of the rulings that are in force, and of those that no longer answer an open question. In neither: an older
+ * ruling that a newer one replaced, and one that settled its item but that the plan could not follow (`takenBack`); the
+ * item says why.
+ */
+export function sortRulings(rulings: Ruling[], decisions: MappingDecision[], takenBack: { has(requirementId: string): boolean }): { applied: string[]; ignored: string[] } {
   const ruled = decisions.filter((d) => d.item.outcome === "ruled").map((d) => d.item);
   const ignored = rulings.filter((r) => {
     const item = ruled.find((x) => x.id === r?.itemId);
     return !item || !fits(r, item.id, [...new Set(item.answers.filter((a) => a.counted).map((a) => a.answer))]);
   });
-  return { applied: ruled.map((x) => x.id), ignored: [...new Set(ignored.map((r) => String(r?.itemId)))] };
+  return { applied: ruled.filter((x) => !takenBack.has(x.subject)).map((x) => x.id), ignored: [...new Set(ignored.map((r) => String(r?.itemId)))] };
 }

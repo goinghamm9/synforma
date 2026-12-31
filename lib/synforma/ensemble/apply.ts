@@ -3,7 +3,6 @@ import type { ExecutionMode, Requirement, Workflow, WorkflowStep } from "../type
 import type { Placements, FieldMapping } from "./readers";
 import type { MappingDecision } from "./decide";
 import type { Positions } from "./positions";
-import { clip } from "./replies";
 import type { EnsembleItem, ItemAnswer } from "./types";
 
 /** Putting decisions into a plan: hints for the rules, the guards that take hints back, and step modes. Pure, but for `setModes`. */
@@ -23,6 +22,7 @@ const NOT_PLACED = "the plan could not place it there";
 const MOVES_JUDGMENT = "given up: it would move a judgment requirement";
 const MOVES_ANOTHER = "given up: it would move a requirement that nobody asked to move";
 const CHANGES_COMMIT = "given up: it would change the commit step";
+const JUDGMENT_ON_COMMIT = "the commit step takes no judgment requirement without a person";
 
 /** The control that ends a plan's form. */
 function commitOf(plan: Workflow): { route?: string; control?: string } {
@@ -60,7 +60,15 @@ export function hintsToDrop(
     const members = [...hints].filter(([, h]) => h.by === "members");
     return new Map((members.length ? members : [...hints]).map(([id]) => [id, note]));
   }
-  return new Map([...hints].filter(([id, h]) => after.placed.get(id)?.position !== h.position).map(([id]) => [id, NOT_PLACED]));
+  // The commit step has no judgment flag, so nothing would stop for the person there.
+  const judgments = new Set(requirements.filter((r) => r.judgment).map((r) => r.id));
+  return new Map(
+    [...hints].flatMap(([id, h]): [string, string][] => {
+      const place = after.placed.get(id);
+      if (place?.position !== h.position) return [[id, NOT_PLACED]];
+      return h.by === "members" && place.commit && judgments.has(id) ? [[id, JUDGMENT_ON_COMMIT]] : [];
+    }),
+  );
 }
 
 /** An item whose hint was taken back: its answer is not in force. */
@@ -69,6 +77,9 @@ export function withoutHint(item: EnsembleItem, note: string): EnsembleItem {
   delete without.applied;
   return without;
 }
+
+/** Longest rationale shown with a step; a reply can be of any size. */
+const MAX_RATIONALE = 1_000;
 
 /** How much each mode automates. */
 const AUTOMATION: Record<ExecutionMode, number> = { guide: 0, assist: 1, act: 2 };
@@ -118,7 +129,7 @@ export function setModes(steps: WorkflowStep[], rules: WorkflowStep[], proposals
     if (AUTOMATION[lowest.mode] < AUTOMATION[step.mode]) {
       step.mode = lowest.mode;
       // The first member that proposed the mode now in force: its words explain that mode.
-      step.modeRationale = `${clip(lowest.rationale).trim() || "A more careful mode was proposed"} (language model)`;
+      step.modeRationale = `${lowest.rationale.slice(0, MAX_RATIONALE).trim() || "A more careful mode was proposed"} (language model)`;
     }
     return [{ id: `mode:${step.id}`, kind: "mode", job: "mapFields", subject: step.id, answers, outcome, applied: step.mode }];
   });

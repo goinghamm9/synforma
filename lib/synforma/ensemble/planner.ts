@@ -4,7 +4,7 @@ import { annotateNode, createGraph, nodeId } from "../graph/work-graph";
 import type { PlannerTask } from "../models/jobs";
 import { REMOTE_DEADLINE_MS } from "../planner/deadlines";
 import { HeuristicPlanner } from "../planner/heuristic";
-import { FieldMappingSchema, ParsedObjectiveSchema, type PlannerRequest } from "../planner/protocol";
+import { FieldMappingSchema, type PlannerRequest } from "../planner/protocol";
 import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, DiagnoseOutput, InferWorkflowInput, ParseObjectiveInput, Planner, PlannerWait } from "../planner/types";
 import type { ParsedObjective, PlannerCallRecord, PlannerKind, Workflow } from "../types";
 import type { ZodType } from "zod";
@@ -14,8 +14,8 @@ import { decideMapping, sortRulings } from "./decide";
 import { gather } from "./gather";
 import { readObjective } from "./objective";
 import { Positions } from "./positions";
-import { decisionAnswers, modelAnswers, namesAnswers, optionsAnswers, placementsIn, rulesAnswers, type Answers } from "./readers";
-import { boundedObjective, callRecord, heard, readReply, type HeardModel } from "./replies";
+import { decisionAnswers, isProbability, modelAnswers, namesAnswers, optionsAnswers, placementsIn, rulesAnswers, type Answers } from "./readers";
+import { callRecord, heard, ObjectiveAnswerSchema, readReply, type HeardModel } from "./replies";
 import { composeReport, flagItems, modelEntries, type JobEntry, type JobResult } from "./report";
 import type { EnsembleBudget, EnsembleJob, EnsembleOptions, EnsembleReport } from "./types";
 
@@ -128,20 +128,24 @@ export class EnsemblePlanner implements Planner {
     if (settled.state === "late") return nothing({ status: "failed", reason: "no answer in time", latencyMs }, waitedMs);
     const silent = settled.state === "done" && settled.value.unavailable !== null && !settled.value.mappings.length && !settled.value.judgment.length;
     if (settled.state === "threw" || silent) return nothing({ status: "failed", reason: "call failed", latencyMs }, waitedMs);
+    if (!settled.value.asked) return nothing({ status: "not_asked" }, waitedMs);
     return { decisions: settled.value, entries: new Map([["decision", { status: "answered", latencyMs }]]), waitedMs };
   }
 
   async parseObjective(input: ParseObjectiveInput): Promise<ParsedObjective> {
     this.objective = { ...input };
     const base = await this.rules.parseObjective(input);
-    const { roll, answers, waitedMs } = await this.askModels({ task: "parseObjective", ...input }, ParsedObjectiveSchema, jobDeadline(this.callDeadlineMs, this.limit, this.used));
+    const { roll, answers, waitedMs } = await this.askModels({ task: "parseObjective", ...input }, ObjectiveAnswerSchema, jobDeadline(this.callDeadlineMs, this.limit, this.used));
     this.used.waitedMs += waitedMs;
 
-    const readings = answers.flatMap((a) => (a.answer ? [{ member: a.member.id, parsed: boundedObjective(a.answer) }] : []));
+    const readings = answers.flatMap((a) => (a.answer ? [{ member: a.member.id, parsed: a.answer }] : []));
     const { parsed, items } = readObjective(base, readings, input.objectiveText);
 
     const members = new Map<string, JobEntry>([["rules", { status: "answered" }], ...modelEntries(roll, answers)]);
     this.jobs.parseObjective = { members, items, disputes: [], rulings: { applied: [], ignored: [] } };
+    // A mapping table made for another objective is about other requirements, though their ids may be the same.
+    delete this.jobs.mapFields;
+    this.did.delete("mapFields");
     this.did.set("parseObjective", JSON.stringify(parsed) === JSON.stringify(base) ? "heuristic" : "ensemble");
     return parsed;
   }
@@ -172,7 +176,7 @@ export class EnsemblePlanner implements Planner {
     const rulesPlan = await dryRun(input.parsed);
 
     // Normalise. The decision model's flags count from here on: they can only make a requirement more careful.
-    const flags = new Map(decision.decisions.judgment.filter((j) => j.probability >= JUDGMENT_PROBABILITY).map((j) => [j.requirementId, j.probability]));
+    const flags = new Map(decision.decisions.judgment.filter((j) => isProbability(j.probability) && j.probability >= JUDGMENT_PROBABILITY).map((j) => [j.requirementId, j.probability]));
     const requirements = input.parsed.requirements.map((r) => ({ ...r, judgment: r.judgment || flags.has(r.id) }));
     const fields = requirements.filter((r) => r.kind === "field");
     const placed = placementsIn(rulesPlan, fields, positions);
@@ -212,7 +216,7 @@ export class EnsemblePlanner implements Planner {
     const disputes = decisions.flatMap((d) => (d.dispute ? [d.dispute] : []));
     const readers = ["rules", "rules:names", "rules:options"].map((id) => [id, { status: "answered" }] as [string, JobEntry]);
     const members = new Map([...readers, ...modelEntries(models.roll, models.answers), ...decision.entries]);
-    this.jobs.mapFields = { members, items: [...flagItems(flags, input.parsed), ...mappingItems, ...modeItems], disputes, rulings: sortRulings(rulings, decisions) };
+    this.jobs.mapFields = { members, items: [...flagItems(flags, input.parsed), ...mappingItems, ...modeItems], disputes, rulings: sortRulings(rulings, decisions, notes) };
     const changed = JSON.stringify(wf.steps) !== JSON.stringify(rulesPlan.steps) || mappingItems.some((x) => x.outcome === "disputed" || x.outcome === "ruled");
     this.did.set("mapFields", changed ? "ensemble" : "heuristic");
     return wf;

@@ -23,9 +23,11 @@ const NAME_LEAD = 0.1;
 /** Differences of similarities are rarely exact: 0.8 - 0.7 is a little more than 0.1. */
 const ROUNDING = 1e-9;
 
-const probability = (p: number) => (Number.isFinite(p) ? { confidence: p } : {});
+/** The decision model is a guest too: what it calls a probability may be none. */
+export const isProbability = (p: number): boolean => p >= 0 && p <= 1;
 
-export type Placements = Map<string, { position: string; field: SemanticElement }>;
+/** `commit`: the field is on the step that commits. */
+export type Placements = Map<string, { position: string; field: SemanticElement; commit: boolean }>;
 
 /** Requirement id → where a plan fills it, for the requirements it places. */
 export function placementsIn(plan: Workflow, requirements: Requirement[], positions: Positions): Placements {
@@ -35,7 +37,7 @@ export function placementsIn(plan: Workflow, requirements: Requirement[], positi
     for (const action of step.actions) {
       const id = wanted.get(action.value ?? "");
       const hit = positions.at(step.route, action.target);
-      if (id !== undefined && hit && !placed.has(id)) placed.set(id, hit);
+      if (id !== undefined && hit && !placed.has(id)) placed.set(id, { ...hit, commit: step.commit });
     }
   }
   return placed;
@@ -101,7 +103,7 @@ export function decisionAnswers(decisions: PlanDecisions, states: DiscoveredStat
   const answers: Answers = new Map();
   for (const m of decisions.mappings) {
     const hit = positions.at(states.find((s) => s.id === m.stateId)?.route, m.fieldKey ?? undefined);
-    if (hit) answers.set(m.requirementId, [{ member: "decision", answer: hit.position, ...probability(m.probability), counted: m.accepted }]);
+    if (hit && isProbability(m.probability)) answers.set(m.requirementId, [{ member: "decision", answer: hit.position, confidence: m.probability, counted: m.accepted }]);
   }
   return answers;
 }

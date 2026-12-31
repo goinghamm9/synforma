@@ -1,18 +1,34 @@
 import type { z, ZodType } from "zod";
-import { PlannerCallMetaSchema, type PlannerRequest } from "../planner/protocol";
+import { ParsedObjectiveSchema, PlannerCallMetaSchema, type PlannerRequest } from "../planner/protocol";
 import { ROUTE_ERRORS } from "../planner/remote";
-import type { ParsedObjective, PlannerCallRecord } from "../types";
+import type { PlannerCallRecord } from "../types";
 import type { ModelMember } from "./budget";
 import type { Settled } from "./gather";
 import type { MemberReason } from "./types";
 
 /** Reading a reply. It may be anything, so every look at it is guarded, and nothing of it is kept but what is returned here. */
 
-/** Longest text taken from a reply, and most entries of a list. Comparing texts costs time, and a reply can be of any size. */
-export const MAX_TEXT = 1_000;
-export const MAX_ENTRIES = 40;
+/** The protocol takes an objective of up to this many characters, so nothing stated in one is longer. */
+const MAX_TEXT = 8_000;
+/** Lists are compared entry by entry; these keep an endless one from holding the page up. */
+const MAX_ENTRIES = 100;
+const MAX_LIST_TEXT = 3 * MAX_TEXT;
 
-export const clip = (text: string): string => text.slice(0, MAX_TEXT);
+function plausibleList(texts: string[]): boolean {
+  return texts.length <= MAX_ENTRIES && texts.reduce((n, t) => n + t.length, 0) <= MAX_LIST_TEXT;
+}
+
+/**
+ * The protocol's schema, and no larger than a reading of an objective can be. A larger one is refused as a whole: cut
+ * short, it could lose a judgment flag or turn a constraint around, and nobody would see it.
+ */
+export const ObjectiveAnswerSchema = ParsedObjectiveSchema.refine(
+  (p) =>
+    [p.title, p.population, p.targetBehavior, p.successDefinition, ...p.policyConstraints, ...p.requirements.map((r) => r.text)].every((t) => t.length <= MAX_TEXT) &&
+    [p.policyConstraints, p.objectHints, p.entryHints].every(plausibleList) &&
+    plausibleList(p.requirements.map(({ text, expectation: e }) => [text, e?.fieldHint, ...(e?.acceptedValues ?? []), ...(e?.rejectedValues ?? [])].join(" "))),
+  "larger than a reading of an objective",
+);
 
 type CallMeta = z.infer<typeof PlannerCallMetaSchema>;
 
@@ -76,25 +92,5 @@ export function callRecord(task: PlannerCallRecord["task"], at: number, { member
     outputTokens: meta?.usage?.outputTokens,
     attempts: meta?.attempts,
     fallbackReason: reason,
-  };
-}
-
-/** A model's reading of the objective with every text and list held to a size. The requirement list keeps its length, which says whether it is the rules' list. */
-export function boundedObjective(p: ParsedObjective): ParsedObjective {
-  const texts = (list: string[]) => list.slice(0, MAX_ENTRIES).map(clip).filter((t) => t.trim());
-  return {
-    ...p,
-    title: clip(p.title),
-    population: clip(p.population),
-    targetBehavior: clip(p.targetBehavior),
-    successDefinition: clip(p.successDefinition),
-    policyConstraints: texts(p.policyConstraints),
-    objectHints: texts(p.objectHints),
-    entryHints: texts(p.entryHints),
-    requirements: p.requirements.map((r) => {
-      const { expectation: e, ...rest } = r;
-      const values = (list: string[] | undefined) => list && texts(list);
-      return { ...rest, text: clip(r.text), ...(e && { expectation: { ...e, fieldHint: clip(e.fieldHint), acceptedValues: values(e.acceptedValues), rejectedValues: values(e.rejectedValues) } }) };
-    }),
   };
 }
