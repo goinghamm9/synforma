@@ -20,7 +20,7 @@ import { plannerBudget, refuseForeignOrigin, RequestLimiter, tokensSpent, type R
  *   429    { error, retryAfterSeconds }  rate limit (per client, and per process), or the daily budget is used up
  *   502    { error, issues? }            provider failed ("planner provider rate limited" when the vendor answered 429),
  *                                        or its output failed validation twice (schema or content)
- *   503    { error }                     no provider configured, or the daily budget could not be read or stored
+ *   503    { error }                     no model for this task, or the daily budget could not be read or stored
  *                                        (client falls back to the heuristic planner)
  *   504    { error }                     deadline passed (PLANNER_TIMEOUT_MS, for all attempts together)
  *   502, 504 and a 503 after a call also carry provider, model, attempts, latencyMs and usage?, so that a failed
@@ -81,7 +81,7 @@ export async function POST(request: Request) {
   const parsed = PlannerRequestSchema.safeParse(body);
   if (!parsed.success) return reply(400, { error: "invalid planner request", issues: summarizeIssues(parsed.error) });
 
-  const provider = getProvider();
+  const provider = getProvider(parsed.data.task);
   if (!provider) return reply(503, { error: "planner not configured" });
 
   // One deadline for everything up to the last answer: the budget read, the first attempt and the corrective retry, which

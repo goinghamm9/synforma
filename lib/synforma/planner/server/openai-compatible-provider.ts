@@ -2,8 +2,9 @@ import { ProviderError, redact, tokenUsage, type GenerateJSONInput, type Generat
 import { toOutputSchema } from "./anthropic-provider";
 
 /**
- * OpenAI-compatible chat-completions provider, used for OpenAI itself and for
- * Grok (xAI serves the same wire format at api.x.ai). Plain fetch, no SDK.
+ * OpenAI-compatible chat-completions provider, used for OpenAI itself, for
+ * Grok (xAI serves the same wire format at api.x.ai) and for the named
+ * endpoints of models/server/registry.ts. Plain fetch, no SDK.
  *
  * Structured output: `response_format: { type: "json_schema" }` with the
  * task's JSON Schema (structure only, as for Claude; Zod enforces the value
@@ -11,6 +12,11 @@ import { toOutputSchema } from "./anthropic-provider";
  * instruction). Reasoning models (gpt-5 family, o-series) take a low
  * reasoning effort so a call stays inside the route's deadline; other models
  * take a low temperature.
+ *
+ * An endpoint is a server somebody runs, often on a private address, and an
+ * error message reaches the browser. So its errors name the endpoint and the
+ * status only, never what it answered or where it is, and a redirect is
+ * refused rather than followed to an address nobody configured.
  *
  * Server only. The key never leaves this process and never appears in errors.
  */
@@ -26,14 +32,22 @@ const MAX_OUTPUT_TOKENS = 8192;
 /** Models whose API takes a reasoning effort instead of a temperature. */
 const REASONING_MODEL_RE = /^(gpt-5|o[1-9]|grok-[0-9.]+(-fast)?-reasoning)/i;
 
+/** How a server is asked for JSON: constrained to the schema, or any JSON object with the schema in the instructions. */
+export type StructuredOutput = "json_schema" | "json_object";
+
 export interface OpenAICompatibleOptions {
-  /** Vendor id shown in the UI ("openai", "grok"). */
+  /** Vendor id shown in the UI ("openai", "grok", an endpoint's name). */
   name: string;
   /** Vendor name for error messages ("OpenAI", "xAI"). */
   vendor: string;
-  apiKey: string;
+  /** Without one no authorization header is sent. */
+  apiKey?: string;
   model: string;
   baseUrl: string;
+  /** Default json_schema. */
+  structuredOutput?: StructuredOutput;
+  /** A named endpoint rather than a vendor: no guess from the model id, no redirects, and errors without upstream text. */
+  isEndpoint?: boolean;
   fetchImpl?: typeof fetch;
 }
 
@@ -41,8 +55,10 @@ export class OpenAICompatibleProvider implements LLMProvider {
   readonly name: string;
   readonly model: string;
   private readonly vendor: string;
-  private readonly apiKey: string;
+  private readonly apiKey: string | undefined;
   private readonly baseUrl: string;
+  private readonly structuredOutput: StructuredOutput;
+  private readonly isEndpoint: boolean;
   private readonly fetchImpl: typeof fetch;
 
   constructor(o: OpenAICompatibleOptions) {
@@ -51,42 +67,51 @@ export class OpenAICompatibleProvider implements LLMProvider {
     this.apiKey = o.apiKey;
     this.model = o.model;
     this.baseUrl = o.baseUrl.replace(/\/+$/, "");
+    this.structuredOutput = o.structuredOutput ?? "json_schema";
+    this.isEndpoint = o.isEndpoint ?? false;
     this.fetchImpl = o.fetchImpl ?? fetch;
   }
 
   async generateJSON({ system, user, schema, signal }: GenerateJSONInput): Promise<GenerateJSONResult> {
-    const reasoning = REASONING_MODEL_RE.test(this.model);
+    const reasoning = !this.isEndpoint && REASONING_MODEL_RE.test(this.model);
+    const outputSchema = toOutputSchema(schema);
+    const jsonObject = this.structuredOutput === "json_object";
     const body: Record<string, unknown> = {
       model: this.model,
       messages: [
-        { role: "system", content: system },
+        { role: "system", content: jsonObject ? `${system}\n\nReturn one JSON object that matches this JSON Schema:\n${JSON.stringify(outputSchema)}` : system },
         { role: "user", content: user },
       ],
-      response_format: { type: "json_schema", json_schema: { name: "planner_result", schema: toOutputSchema(schema) } },
+      response_format: jsonObject ? { type: "json_object" } : { type: "json_schema", json_schema: { name: "planner_result", schema: outputSchema } },
       ...(reasoning ? { reasoning_effort: "low", max_completion_tokens: MAX_OUTPUT_TOKENS } : { temperature: 0.2, max_tokens: MAX_OUTPUT_TOKENS }),
     };
     let res: Response;
+    let text: string;
     try {
       res = await this.fetchImpl(`${this.baseUrl}/chat/completions`, {
         method: "POST",
-        headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json", accept: "application/json" },
+        headers: { ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), "content-type": "application/json", accept: "application/json" },
         body: JSON.stringify(body),
         signal,
+        ...(this.isEndpoint ? { redirect: "error" as const } : {}),
       });
+      text = await res.text();
     } catch (e) {
       if (signal?.aborted) throw new ProviderError("planner timed out", "aborted");
+      if (this.isEndpoint) throw new ProviderError(`${this.vendor} unreachable`, "transport");
       throw new ProviderError(redact(`${this.vendor} unreachable: ${e instanceof Error ? e.message : String(e)}`, this.apiKey), "transport");
     }
-    const text = await res.text();
     let json: unknown = null;
     try {
       json = JSON.parse(text);
     } catch {
       json = null;
     }
-    const detail = redact(errorMessage(json) || text.slice(0, 200), this.apiKey);
     if (res.status === 401 || res.status === 403) throw new ProviderError(`${this.vendor} rejected the API key (${res.status})`, "auth", { status: res.status });
-    if (!res.ok) throw new ProviderError(`${this.vendor} API ${res.status}: ${detail}`, "transport", { status: res.status });
+    if (!res.ok) {
+      const message = this.isEndpoint ? `${this.vendor} answered HTTP ${res.status}` : `${this.vendor} API ${res.status}: ${redact(errorMessage(json) || text.slice(0, 200), this.apiKey)}`;
+      throw new ProviderError(message, "transport", { status: res.status });
+    }
     const envelope = json as { model?: unknown; usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } | null } | null;
     const usage = tokenUsage(envelope?.usage?.prompt_tokens, envelope?.usage?.completion_tokens);
     const choice = (json as { choices?: { message?: { content?: unknown; refusal?: unknown }; finish_reason?: string }[] } | null)?.choices?.[0];

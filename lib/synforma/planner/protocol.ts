@@ -126,9 +126,15 @@ export const PlannerCallMetaSchema = z.object({
   usage: z.object({ inputTokens: count, outputTokens: count }).optional().catch(undefined),
 });
 
-export const PlannerStatusSchema = z.object({
-  configured: z.boolean(),
-  provider: z.string(),
-  model: z.string().optional(),
+/** All the browser learns about a model. */
+export const ModelStatusSchema = z.object({ configured: z.boolean(), provider: z.string(), model: z.string().optional() });
+export type ModelStatus = z.infer<typeof ModelStatusSchema>;
+
+const jobStatus = ModelStatusSchema.optional();
+
+/** `jobs` and `models` are absent from an older server: every task then uses the overall provider. */
+export const PlannerStatusSchema = ModelStatusSchema.extend({
+  jobs: z.object({ parseObjective: jobStatus, mapFields: jobStatus, diagnose: jobStatus, composeAssistance: jobStatus }).optional(),
+  models: z.array(ModelStatusSchema).optional(),
 });
 export type PlannerStatus = z.infer<typeof PlannerStatusSchema>;

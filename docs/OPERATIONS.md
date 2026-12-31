@@ -4,6 +4,7 @@ Deploy, environment, verification, and the privacy, threat and event contracts t
 reviewers need. The product itself is described in `docs/ARCHITECTURE.md` and `docs/ENGINE.md`.
 
 Contents: [Deploy](#deploy) · [Environment variables](#environment-variables) ·
+[Models per job and named endpoints](#models-per-job-and-named-endpoints) ·
 [Protecting the model routes](#protecting-the-model-routes) · [Pipeline](#pipeline) ·
 [Verification](#verification) · [Privacy model](#privacy-model) · [Threat model](#threat-model) ·
 [Event schema](#event-schema)
@@ -116,7 +117,9 @@ lists them; copy it to `.env.local` for local development and restart the dev se
 | `XAI_API_KEY` | Enables the Grok provider through xAI's OpenAI-compatible API (`GROK_API_KEY` is accepted too). |
 | `XAI_MODEL` | Grok model id; default `grok-4-fast-non-reasoning` (`GROK_MODEL` is accepted too). |
 | `XAI_BASE_URL` | API root; default `https://api.x.ai/v1`. |
-| `PLANNER_PROVIDER` | `claude`, `openai`, `gemini` or `grok`: pin one vendor when several keys are present; otherwise the first configured in that order. |
+| `MODEL_ENDPOINTS`, `MODEL_ENDPOINT_<NAME>_BASE_URL`, `_MODEL`, `_API_KEY`, `_STRUCTURED_OUTPUT` | Servers with an OpenAI-compatible API, for open-weight models: "Models per job and named endpoints" below. |
+| `PLANNER_PROVIDER` | `claude`, `openai`, `gemini`, `grok` or an endpoint's name: pin the default provider when several are configured; otherwise the first configured in that order, endpoints last. A pin that names nothing configured means no default provider. |
+| `PLANNER_ROUTE_PARSE_OBJECTIVE`, `PLANNER_ROUTE_MAP_FIELDS`, `PLANNER_ROUTE_DIAGNOSE`, `PLANNER_ROUTE_COMPOSE_ASSISTANCE` | The model for one planner job, before `PLANNER_PROVIDER`: same section. |
 | `PLANNER_TIMEOUT_MS` | Deadline of one planner request in milliseconds, all attempts together; default `20000`. A whole number is clamped to 5000 to 25000, anything else means the default: "Time limits of a planner call" below. |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Enable Jev (TypeSafe's System One decision model) through Cloudflare Workers AI, model `typesafe/jev`. The token needs Workers AI read + edit and nothing else. |
 | `TYPESAFE_API_KEY` | Enable Jev through TypeSafe's API, model `jev-latest`; preferred when both routes are set. `TYPESAFE_BASE_URL` overrides the API root. |
@@ -126,14 +129,16 @@ lists them; copy it to `.env.local` for local development and restart the dev se
 | `SYNFORMA_STATIC` | `1` builds a static export without API routes (set by `npm run build:static`). |
 | `NEXT_PUBLIC_BASE_PATH` | Sub-path for a static deployment (e.g. `/synforma`); public by design, contains no secret. |
 
-`GET /api/planner/status` returns `{ configured, provider, model }` and nothing else. `POST
+`GET /api/planner/status` returns `{ configured, provider, model, jobs, models }`: the default provider (or, without
+one, that of the first job that has a model), which model does each job, and the models there are. Each entry of `jobs`
+and `models` is again `{ configured, provider, model }`, and nothing else is in the answer. `POST
 /api/planner` validates the request and the model's reply against fixed Zod schemas, then checks the
 reply's content (`planner/server/content-checks.ts`): bounded sizes, the known marks of garbled text, only identifiers
 the request contains, no empty answer, and at least half of the requirements the rule-based planner finds in the same
 objective. They catch what looks broken, not what is wrong (`docs/ENGINE.md`, "What the checks cannot catch"). A reply that fails either is asked for once more with a corrective instruction; one the vendor
 itself discarded for never matching the schema is asked for once more unchanged. The route answers 502
 when the provider fails, refuses, or the output fails validation twice (at once, as `planner provider rate limited`,
-when the provider answers 429); 503 when no provider is configured; 504 when its deadline passes
+when the provider answers 429); 503 when no model does the task; 504 when its deadline passes
 ("Time limits of a planner call"); 403, 429 and a second kind of 503 come from the checks in "Protecting
 the model routes". On any non-200 answer,
 or when no answer arrives within 28 s, the browser client uses the heuristic planner and labels the run
@@ -178,7 +183,7 @@ show a line such as "Waiting for Claude to read the objective · 7 s. Without an
 after 28 s at the latest." The browser does not know the server's setting, so the line names the browser's own
 deadline; with the default the rules usually take over after about 20 s. The time is per call. Planning makes two calls,
 one after the other, and so can a decision about help, so a model that never answers costs two waits. Without a
-language model there is no such line.
+language model, and for a job that has none ("Models per job and named endpoints"), there is no such line.
 
 `GET /api/decide/status` returns `{ configured, provider, model, via }`; with `?probe=1` it also asks the
 model one fixed question and adds `probe: { ok, latencyMs, route, model, detail }`. `POST /api/decide`
@@ -194,6 +199,54 @@ event in the run's trail. Four questions exist: which field or control on the sc
 knew (runs), which items of a menu would commit data (discovery, marked at 0.95 and above), where a
 requirement goes when no field matches its words (planning, 0.8) and whether it needs a person's judgment
 (planning, flag added at 0.9, never removed).
+
+## Models per job and named endpoints
+
+The planner has four jobs, and each can have its own model. A route is set with one variable per job:
+
+| Variable | Job |
+|---|---|
+| `PLANNER_ROUTE_PARSE_OBJECTIVE` | Read an objective |
+| `PLANNER_ROUTE_MAP_FIELDS` | Map requirements to fields |
+| `PLANNER_ROUTE_DIAGNOSE` | Name a barrier |
+| `PLANNER_ROUTE_COMPOSE_ASSISTANCE` | Phrase assistance |
+
+| Value | Meaning |
+|---|---|
+| empty | The default provider: the one `PLANNER_PROVIDER` pins, else the first configured. |
+| `rules` | No model. The rule-based planner does this job. |
+| `provider` | That provider with its configured model: `claude`, `openai`, `gemini`, `grok` or an endpoint's name. Upper and lower case are the same; `anthropic` and `xai` are accepted. |
+| `provider/model` | That provider with another model. The value is split at the first slash, because ids of open-weight models contain slashes: `local/meta-llama/Llama-3.3-70B-Instruct`. The id is passed on as written, case included. |
+
+**A job whose route is wrong uses the rules and never another vendor.** That covers a value that cannot be read (a list
+with commas among them), an unknown name, and a provider that is not configured. The other jobs are not affected. The
+server log has one line per process that names the variable, not its value. Whether a model id exists is
+known only to the provider: a wrong one fails at the first call, and the rules answer.
+
+**Named endpoints** are servers that speak OpenAI's chat completions, such as Ollama, vLLM or a gateway.
+`MODEL_ENDPOINTS` lists their names, separated by commas. A name is a lower-case letter and up to 23 more lower-case
+letters, digits or hyphens; the vendors' names and `jev`, `heuristic`, `rules`, `none` and `open` are taken. Each one is described
+by variables that contain its name in upper case, with `_` for `-`. For `MODEL_ENDPOINTS=local`:
+
+| Variable | Effect |
+|---|---|
+| `MODEL_ENDPOINT_LOCAL_BASE_URL` | Required. The API root, to which `/chat/completions` is added: `http://localhost:11434/v1`. http or https, without user name, password, query or fragment. With an API key it must be https, except on `localhost`, `127.0.0.1` and `[::1]`. |
+| `MODEL_ENDPOINT_LOCAL_MODEL` | Required. The model id, at most 120 characters without spaces. It is shown in the browser. |
+| `MODEL_ENDPOINT_LOCAL_API_KEY` | Optional. Without it no authorization header is sent. |
+| `MODEL_ENDPOINT_LOCAL_STRUCTURED_OUTPUT` | `json_schema` (default): the server constrains the answer to the task's schema. `json_object`: for a server that cannot; the schema then goes into the instructions. |
+
+An entry that breaks a rule is left out with one line in the server log, and the others keep working. An endpoint
+is treated like a vendor: the same checks of its answers, one corrective retry, the same daily budget, and the same deadline
+for the whole request ("Time limits of a planner call"). A model that needs longer, for instance on a machine without a GPU or while it is being loaded, times
+out and the rules answer. Redirects are refused. Its error messages name the endpoint and the HTTP status only, because
+they reach the browser; to see what it said, read its own log.
+
+**What goes to an endpoint** is what goes to a vendor for the jobs routed to it: the objective text, and the names,
+labels, roles, options and routes read from the application (`mapFields`); the step, its requirements and the observed
+signals (`diagnose`); the step, its requirements, the named barrier and the technique chosen for it (`composeAssistance`).
+With http this travels unencrypted, so use it only on a network you trust.
+If data may not leave your own server, route every job to it or to `rules`: a job without a route goes to the
+default provider.
 
 ## Protecting the model routes
 
