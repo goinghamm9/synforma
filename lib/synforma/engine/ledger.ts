@@ -1,5 +1,5 @@
 import type { IframeDriver } from "../interaction/driver";
-import type { Action, ActionClass, LedgerEntry, PageModel, RunActor, PlannerKind, SemanticElement, WorkflowStep } from "../types";
+import type { Action, ActionClass, LedgerEntry, PageModel, RunActor, SemanticElement, WorkflowStep } from "../types";
 import { shortId } from "@/lib/utils";
 import { classifyControl } from "../interaction/vocabulary";
 import { classifyAction } from "./trust";
@@ -19,7 +19,7 @@ export interface LedgerDraft {
   requestedBy: RunActor;
   intent: string;
   reliedOn: string[];
-  decidedBy: PlannerKind | "rule";
+  decidedBy: LedgerEntry["decidedBy"];
   actionClass: ActionClass;
   action: Action;
   before?: { key: string; value: string };
@@ -87,7 +87,7 @@ const DONE_RE = /\b(created|issued|submitted|saved|sent|approved|completed|updat
 const NOT_DONE_RE = /\b(not|cannot|could not|can't|couldn't|wasn't|unable|failed|must|before|no se|no pudo|debe)\b/i;
 
 /** A message that says the application did what was asked ("Settings saved"), not "Not saved" or "Must be approved". */
-function saysDone(alert: string): boolean {
+export function saysDone(alert: string): boolean {
   const text = alert.normalize("NFD").replace(/\p{M}+/gu, "").replace(/’/g, "'");
   return DONE_RE.test(text) && !NOT_DONE_RE.test(text);
 }

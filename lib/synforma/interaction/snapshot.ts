@@ -217,6 +217,17 @@ function classifyCommit(role: ElementRole, name: string, el: Element, dialogName
   return { class: verdict.class, why: explainVerdict(verdict) };
 }
 
+/** An option nobody can choose: disabled itself or with its group. */
+export function optionDisabled(o: HTMLOptionElement): boolean {
+  return o.disabled || (o.parentElement?.tagName.toLowerCase() === "optgroup" && (o.parentElement as HTMLOptGroupElement).disabled);
+}
+
+/** Lists the choices the application has disabled. Grounding still reads all of them. */
+function noteDisabled(model: SemanticElement, options: { text: string; disabled: boolean }[]): void {
+  const off = options.filter((o) => o.disabled && !options.some((x) => x.text === o.text && !x.disabled)).map((o) => o.text);
+  if (off.length) model.disabledOptions = off;
+}
+
 export function snapshotDocument(doc: Document, url: string): Snapshot {
   const elements = new Map<string, Element>();
   const models: SemanticElement[] = [];
@@ -248,6 +259,7 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
         options,
         value: checked ? accessibleName(checked, doc) : "",
       });
+      noteDisabled(model, group.map((r) => ({ text: accessibleName(r, doc), disabled: (r as HTMLInputElement).disabled })));
       register(model, el);
       continue;
     }
@@ -329,6 +341,7 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
         const select = el as HTMLSelectElement;
         model.options = Array.from(select.options).map((o) => o.text.trim());
         model.value = select.selectedOptions[0]?.text.trim() ?? "";
+        noteDisabled(model, Array.from(select.options).map((o) => ({ text: o.text.trim(), disabled: optionDisabled(o) })));
       } else if (role === "checkbox") {
         model.checked = input.checked;
         const g = groupName(el, d);

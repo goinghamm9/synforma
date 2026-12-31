@@ -57,9 +57,9 @@ export function fakeApp(first: PageModel, onClick: (name: string, app: FakeApp) 
         const live = resolve(action);
         if (!live) return fail(`Could not find an element for "${action.targetName}"`);
         const { model } = live;
+        const refusal = check?.(live);
+        if (refusal) return fail(refusal, { refused: true });
         if (action.kind === "click" || action.kind === "expand") {
-          const refusal = check?.(live);
-          if (refusal) return fail(refusal, { refused: true });
           app.clicked.push(model.dialogName ? `${model.name} [in "${model.dialogName}"]` : model.name);
           const error = onClick(model.name, app);
           if (error) return fail(error);
