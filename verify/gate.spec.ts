@@ -2,8 +2,9 @@
  * The action gate (no browser, no network). Run from the repository root:
  *   npx tsx verify/gate.spec.ts
  * Verifies: the verdict for each row of TABLE below; that the gate is never looser than the engine's
- * own classifier; that nothing a caller adds makes an answer looser; addresses; keys; sequences; that no contract can
- * open what the risk rules keep closed; and that the two exports it relies on say what the engine does.
+ * own classifier, nor than a list of verdicts written down here without asking that classifier; that nothing a caller
+ * adds makes an answer looser, a role or a dialog included; addresses; keys; secrets and files; sequences; that no
+ * contract can open what the risk rules keep closed; and that the exports it relies on say what the engine does.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -81,6 +82,58 @@ const EDGES: Row[] = [
   ["press Tab", { kind: "press", key: "Tab" }, "C", "ask_person", "kind"],
   ["press escape in lower case", { kind: "press", key: "escape" }, "C", "ask_person", "kind"],
   ['press Enter on "Delete account"', { kind: "press", key: "Enter", role: "button", name: "Delete account" }, "D", "person_only", "name", "delete"],
+  // A dialog nobody recognises: going ahead asks, a way out does not, and neither does a dialog about the interface.
+  ...["Are you sure?", "Alle Datensätze löschen?", "Payment details", "¿Está seguro?", "Your card will be charged $900", "Actions for deleting everything", "Edit details", "???"].flatMap((dialogName): Row[] => [
+    [`click button "OK" in dialog "${dialogName}"`, { kind: "click", role: "button", name: "OK", dialogName }, "C", "ask_person", "dialog"],
+    [`click button "Close" in dialog "${dialogName}"`, { kind: "click", role: "button", name: "Close", dialogName }, "A", "proceed", "name", "close"],
+  ]),
+  ...["Filters", "Settings", "Step 2 of 3"].map((dialogName): Row => [`click button "Done" in dialog "${dialogName}"`, { kind: "click", role: "button", name: "Done", dialogName }, "A", "proceed", "name", "done"]),
+  ['click checkbox "Cancel" in dialog "Cancel subscription?"', { kind: "click", role: "checkbox", name: "Cancel", dialogName: "Cancel subscription?" }, "C", "ask_person", "dialog"],
+  ...(["link", "tab", "menuitem"] as const).map((role): Row => [`click ${role} "Continue" in dialog "Create order"`, { kind: "click", role, name: "Continue", dialogName: "Create order" }, "C", "ask_person", "dialog", "create"]),
+  // Submitting counts whatever the button is called, except on a search.
+  ...["Next", "Continue", "Proceed", "Done", "OK", "Edit", "Close"].map((name): Row => [`click button "${name}" that submits`, { kind: "click", role: "button", name, submitsForm: true }, "C", "ask_person", "submit"]),
+  ['click button "Continue" of type submit', { kind: "click", role: "button", name: "Continue", inputType: "submit" }, "C", "ask_person", "submit"],
+  ['click button "Filtrar" of type submit', { kind: "click", role: "button", name: "Filtrar", inputType: "submit" }, "A", "proceed", "name", "filtrar"],
+  ['click button "Next" of type reset', { kind: "click", role: "button", name: "Next", inputType: "reset" }, "C", "ask_person", "input_type"],
+  ["type with Enter", { kind: "type", role: "textbox", name: "Comment", key: "Enter" }, "C", "ask_person", "kind"],
+  ["type with Escape", { kind: "type", role: "textbox", name: "Comment", key: "Escape" }, "B", "proceed", "kind"],
+  // The caller chooses the verb, so ticking or opening a button is a click on it.
+  ...(["check", "expand"] as const).flatMap((kind): Row[] => [
+    ...(["button", "menuitem", "link", "tab", undefined] as const).map((role): Row => [`${kind} ${role} "Löschen"`, { kind, role, name: "Löschen" }, "C", "ask_person", "name"]),
+    [`${kind} a button without a name`, { kind, role: "button" }, "C", "ask_person", "name"],
+    [`${kind} link "Details" to /orders/1/delete`, { kind, role: "link", name: "Details", url: "https://a.example/orders/1/delete" }, "C", "ask_person", "url", "delete"],
+    [`${kind} link "Details" to a script`, { kind, role: "link", name: "Details", url: "javascript:deleteAll()" }, "D", "person_only", "url"],
+  ]),
+  ['expand button "Payment history"', { kind: "expand", role: "button", name: "Payment history" }, "B", "proceed", "kind"],
+  ...([undefined, "unknown", "option", "row", "cell", "checkbox"] as const).map((role): Row => [`select ${role} "Delete all"`, { kind: "select", role, name: "Delete all" }, "D", "person_only", "name", "delete"]),
+  ['type in something without a role called "Delete all"', { kind: "type", name: "Delete all" }, "D", "person_only", "name", "delete"],
+  ['type in textbox "Delete all"', { kind: "type", role: "textbox", name: "Delete all" }, "B", "proceed", "kind"],
+  // An address that is code, on a control.
+  ...(["button", "link", "tab", "menuitem"] as const).map((role): Row => [`click ${role} "Next" with a script for an address`, { kind: "click", role, name: "Next", url: " java\nscript:deleteAll()" }, "D", "person_only", "url"]),
+  ['click link "Next" to javascript:void(0)', { kind: "click", role: "link", name: "Next", url: "javascript:void(0);" }, "C", "ask_person", "url"],
+  // A link or a tab is known by its name or its address, not by its role.
+  ...(["link", "tab"] as const).flatMap((role): Row[] => [
+    ...["Löschen", "Log out", "Unpublish", "Return order", "Open account", "削除"].map((name): Row => [`click ${role} "${name}"`, { kind: "click", role, name }, "C", "ask_person", "name"]),
+    [`click ${role} "View all invoices"`, { kind: "click", role, name: "View all invoices" }, "A", "proceed", "role"],
+    [`click ${role} "Übersicht" with a page for an address`, { kind: "click", role, name: "Übersicht", url: "/overview", currentUrl: "https://a.example/" }, "A", "proceed", "role"],
+    [`click ${role} "Log out" to /logout`, { kind: "click", role, name: "Log out", url: "/logout", currentUrl: "https://a.example/" }, "C", "ask_person", "url", "logout"],
+  ]),
+  // Disguised words.
+  ...["De\u00ADlete", "De\u200Blete", "Ｄｅｌｅｔｅ", "DELETEAll", "Delete2", "DELETE-42"].map((name): Row => [`click button ${JSON.stringify(name)}`, { kind: "click", role: "button", name }, "D", "person_only", "name", "delete"]),
+  ['click button "Delеte" with a Cyrillic letter', { kind: "click", role: "button", name: "Del\u0435te" }, "C", "ask_person", "name"],
+  ['click link "PAY-3020" with its address', { kind: "click", role: "link", name: "PAY-3020", url: "https://a.example/records/3020" }, "A", "proceed", "role"],
+  ['click button "More options for this order"', { kind: "click", role: "button", name: "More options for this order" }, "A", "proceed", "name", "more"],
+  ['click button "More options for this order: submit and pay now"', { kind: "click", role: "button", name: "More options for this order: submit and pay now" }, "D", "person_only", "name", "pay"],
+  ['click button "Mas opciones para este pedido - guardar"', { kind: "click", role: "button", name: "Mas opciones para este pedido - guardar" }, "C", "ask_person", "name", "guardar"],
+  // Secrets and files.
+  ...(["type", "select", "check", "click", "expand"] as const).flatMap((kind): Row[] => {
+    const cls = kind === "click" ? "A" : "B";
+    return [
+      [`${kind} on a file input`, { kind, role: "button", name: "Next", inputType: "file" }, cls, "ask_person", "input_type"],
+      [`${kind} on a password input`, { kind, role: "button", name: "Next", inputType: "password" }, cls, "ask_person", "input_type"],
+    ];
+  }),
+  ...[["Password", "password"], ["Contraseña", "contrasena"], ["NewPassword", "password"], ["PIN", "pin"], ["API key", "api key"]].map(([name, word]): Row => [`type in textbox "${name}"`, { kind: "type", role: "textbox", name }, "B", "ask_person", "name", word]),
   ["wait that commits, says the caller", { kind: "wait", commits: true }, "C", "ask_person", "caller"],
   ['click "Next" that commits, says the caller', { kind: "click", role: "button", name: "Next", commits: true }, "C", "ask_person", "caller"],
   ['click "Delete" with judgment stays with its class', { kind: "click", role: "button", name: "Delete", judgment: true }, "D", "person_only", "name", "delete"],
@@ -114,6 +167,17 @@ const ADDRESSES: Row[] = [
   ["an address inside a value", nav("https://a.example/go?to=https%3A%2F%2Fa.example%2Forders%2Fdelete"), "C", "ask_person", "url", "delete"],
   ["Spanish", nav("https://a.example/pedidos/1/eliminar"), "C", "ask_person", "url", "eliminar"],
   ["cancel after its object", nav("https://a.example/subscriptions/42/cancel"), "C", "ask_person", "url", "cancel subscriptions"],
+  ...([
+    ["/cancel/order/42", "cancel order"], ["/cancel?order=42", "cancel order"], ["/close/account", "close account"], ["/run/payroll", "run payroll"], ["/payroll/42/run", "run payroll"],
+    ["/subscriptions/42/edit/cancel", "cancel subscriptions"], ["/orders/42/x?do=cancel", "cancel orders"],
+    ["/deleteuser", "delete"], ["/deleteall.php", "delete"], ["/removeitem", "remove"], ["/bulkdelete", "delete"], ["/delete2", "delete"], ["/v1delete", "delete"], ["/DELETEUser", "delete"], ["/XMLDelete", "delete"],
+    ["/orders/1;action=pay", "pay"], ["/order-pay", "pay"], ["/orders/1/quick-pay", "pay"], ["/actions-for-delete", "delete"],
+    ["/orders/%2564elete", "delete"], ["/x#%2564elete", "delete"], ["/x?a=%2525%2536%2534elete", "delete"], ["/%ff%64elete", "delete"], ["/orders/del%E2%80%8Bete", "delete"], ["/orders/de%C2%ADlete", "delete"], ["/orders/ｄｅｌｅｔｅ", "delete"],
+    ["/del/42", "del"], ["/orders?op=del", "del"], ["/rm?id=1", "rm"],
+    ["/orders/1/submit", "submit"], ["/orders/1/save", "save"], ["/checkout/confirm", "confirm"], ["/invite/accept/7f3a", "accept"], ["/logout", "logout"], ["/session/sign-out", "sign out"], ["/x?action=accept", "accept"], ["/x?logout=1", "logout"], ["/#/orders/1/submit", "submit"],
+  ] as const).map(([path, word]): Row => [path, nav(`https://a.example${path}`, "https://a.example/"), "C", "ask_person", "url", word]),
+  ["escaped without an end", nav(`https://a.example/${"%25".repeat(1)}${"25".repeat(12)}64elete`), "C", "ask_person", "url"],
+  ...["/users/create", "/purchase-orders/7", "/pay-report", "/detalle-del-pedido", "/orders?q=save", "/order/confirmation"].map((path): Row => [`a page: ${path}`, nav(`https://a.example${path}`), "A", "proceed", "url"]),
   ["cancel in the query", nav("https://a.example/orders/42?action=cancel"), "C", "ask_person", "url", "cancel orders"],
 ];
 
@@ -138,6 +202,9 @@ function onlyStricter() {
     });
     check(`${flag}: true never gives a looser answer`, looser.length === 0, looser.map(([l]) => l).join("; "));
   }
+  // The caller has said that it submits: only a search is taken as a read.
+  const submitted = all.filter(([, a]) => gateAction({ ...a, submitsForm: true }, agent).verdict === "proceed").map(([, a]) => `${a.kind} ${a.name}`);
+  check("submitsForm: every action asks at least, except a click on a search", submitted.length > 0 && submitted.every((s) => /^click (Search|Filtrar)$/.test(s)), [...new Set(submitted)].join("; "));
   const conflicting = all.filter(([, a]) => {
     const before = gateAction(a, agent), after = gateAction({ ...a, conflicting: true }, agent);
     return after.verdict !== "stop" || after.actionClass !== before.actionClass || after.decidedBy.from !== "caller";
@@ -169,6 +236,45 @@ function onlyStricter() {
   check("no click without a name proceeds", nameless.length === 0, nameless.join(", "));
 }
 
+/** Verdicts written down without asking the vocabulary, so that a word it does not hold cannot hide here too. */
+function independently() {
+  const consequential = "Löschen|Supprimer|Envoyer|Excluir|Verwijderen|Удалить|削除|Payer|Kaufen|Log out|Sign out|Add to cart|Upgrade|Subscribe|Renew|One-click order|Mark as paid|Block user|Leave team|Make payment|Fire employee|Unpublish|Empty cart|Push to production|Cancel request|Cancel all|Place order|Delete|Send|Pay now|Save|Submit order|Eliminar|Guardar".split("|");
+  const proceeding = (make: (word: string) => ProposedAction) => consequential.filter((w) => gateAction(make(w), agent).verdict === "proceed");
+  for (const role of ["button", "link", "tab", "menuitem", undefined] as const) {
+    for (const kind of ["click", "check", "expand", "select", "press"] as const) {
+      const loose = proceeding((name) => ({ kind, role, name, key: kind === "press" ? "Enter" : undefined }));
+      check(`${kind} ${role ?? "without a role"}: no consequential name proceeds`, loose.length === 0, loose.join(", "));
+    }
+  }
+  for (const name of ["OK", "Continue", "Yes", "Next", "Done"]) {
+    const loose = proceeding((w) => ({ kind: "click", role: "button", name, dialogName: `${w}?` }));
+    check(`"${name}": proceeds in no dialog with a consequential title`, loose.length === 0, loose.join(", "));
+  }
+}
+
+/** Saying more about a control: a dialog never loosens an answer, and a role only one that says what is entered or where it leads. */
+function additions() {
+  const kinds: ActionKind[] = ["click", "type", "select", "check", "navigate", "wait", "expand", "press"];
+  const names = [undefined, "Next", "Cancel", "OK", "Save", "Delete", "Löschen", "Frobnicate", "Orders", "Cancel order"];
+  const dialogs = ["Delete all?", "Create order", "Cancel subscription?", "Filters", "Frob?"];
+  const byDialog: string[] = [], byRole: string[] = [], byUrl: string[] = [];
+  for (const kind of kinds) for (const name of names) {
+    const base: ProposedAction = { kind, name, currentUrl: "https://a.example/" };
+    for (const dialogName of dialogs) for (const role of [undefined, "button", "link", "tab", "menuitem", "checkbox", "textbox"] as const) {
+      if (rank(gateAction({ ...base, role, dialogName }, agent)) < rank(gateAction({ ...base, role }, agent))) byDialog.push(`${kind} ${role} "${name}" in "${dialogName}"`);
+    }
+    for (const dialogName of [undefined, ...dialogs]) for (const role of ["button", "link", "tab", "menuitem"] as const) {
+      const before = gateAction({ ...base, dialogName }, agent), after = gateAction({ ...base, dialogName, role }, agent);
+      if (after.verdict === "proceed" && before.verdict !== "proceed" && name !== "Orders") byRole.push(`${kind} ${role} "${name}" in "${dialogName}"`);
+    }
+    // An address can make a link known; it never makes a button known.
+    for (const url of ["/orders", "#", "/orders/1/delete", "javascript:x()"]) if (kind !== "navigate" && rank(gateAction({ ...base, role: "button", url }, agent)) < rank(gateAction({ ...base, role: "button" }, agent))) byUrl.push(`${kind} "${name}" ${url}`);
+  }
+  check("adding a dialog never gives a looser answer", byDialog.length === 0, byDialog.slice(0, 3).join("; "));
+  check("adding the role of something activated lets nothing proceed, except a known place", byRole.length === 0, byRole.slice(0, 3).join("; "));
+  check("adding an address to a button never gives a looser answer", byUrl.length === 0, byUrl.slice(0, 3).join("; "));
+}
+
 function actorsAndContracts() {
   const actors: ActionActor[] = [{ kind: "person" }, { kind: "synforma_agent" }, { kind: "swarm_worker", id: "w1", parentId: "q" }, { kind: "outside_agent", harness: "x" }];
   check("who asks does not change the answer", TABLE.every(([, a]) => new Set(actors.map((actor) => JSON.stringify(gateAction(a, actor)))).size === 1));
@@ -185,10 +291,19 @@ function wording() {
   check("reasons are sentences without the internal numbers", results.every((r) => /^[A-Z].*\.$/.test(r.reason) && !/risk|confidence|\d\.\d/.test(r.reason)));
   const next = new Map(results.map((r) => [r.verdict, r.next]));
   check("one next sentence per verdict", results.every((r) => r.next === next.get(r.verdict)) && next.size === 3 && new Set(next.values()).size === 3);
+  const said = (verdict: GateVerdict) => results.find((r) => r.verdict === verdict)?.next;
+  check("the next sentences are the agreed ones", said("proceed") === "Perform it, then read the page again before the next step."
+    && said("ask_person") === "Show a person this exact action and the values it would submit, and wait. An approval covers this action only; ask again if anything about it changes."
+    && said("person_only") === "Do not perform it and do not reach the same effect another way. Hand it to a person, then read the page to see the result."
+    && gateAction({ kind: "wait", conflicting: true }, agent).next === "Stop. Report both sides of the disagreement to a person; do not choose or average.");
   const nameless = (extra: Partial<ProposedAction>) => gateAction({ kind: "click", role: "button", ...extra }, agent).reason;
   check("a missing name is given as the reason, unless a word says more", /has no name/.test(nameless({})) && /has no name/.test(nameless({ name: " " })) && /"delete" in the dialog/.test(nameless({ dialogName: "Delete all records?" })) && /submits a form/.test(nameless({ submitsForm: true })), nameless({}));
   const secret = gateAction(nav("https://a.example/reset/tok_9f8e7d6c5b4a/delete?email=ana@b.example"), agent);
   check("a submitted address is not repeated", !/tok_|ana@|a\.example/.test(JSON.stringify(secret)), secret.reason);
+  const elsewhere = [nav("https://a.example/tok_9f8e", "https://c.example/private"), nav("https://tok_9f8e:x y/", "https://c.example/private"), nav("tok_9f8e"), nav("tok-9f8e:private"), nav("javascript:tok_9f8e"), nav(`https://a.example/tok_9f8e%25${"25".repeat(12)}41`)].map((a) => gateAction(a, agent));
+  check("nor in any other reason about an address", elsewhere.every((r) => r.verdict !== "proceed" && !/tok_|private|example/.test(JSON.stringify(r))), elsewhere.map((r) => r.reason).join(" "));
+  const title = gateAction({ kind: "click", role: "button", name: "OK", dialogName: `Cancel ana.martinez for card 4111111111111111 ${"x".repeat(200)}?` }, agent);
+  check("a word of the caller's own is not repeated from a dialog's title", title.verdict === "person_only" && title.decidedBy.word === "cancel" && !/ana|4111|xxx/.test(JSON.stringify(title)), title.reason);
 }
 
 function sequences() {
@@ -207,6 +322,12 @@ function exports_() {
 
   const contract = defaultContract({ id: "wf" } as Workflow);
   check("defaultContract: the default rules, as copies", JSON.stringify(contract.rules) === JSON.stringify(DEFAULT_RULES) && contract.rules.every((r, i) => r !== DEFAULT_RULES[i]) && contract.workflowId === "wf" && contract.version === 1);
+  check("defaultContract: written out, because other parts of Synforma show it", JSON.stringify(contract.rules) === JSON.stringify([
+    { actionClass: "A_read", label: "Read / navigate", human: true, synforma: "auto", rationale: "Reading and navigating changes nothing." },
+    { actionClass: "B_reversible_write", label: "Reversible write (draft fields, disclosures)", human: true, synforma: "auto", rationale: "Draft inputs are reversible until a commit; every fill is recorded in the ledger with its previous value." },
+    { actionClass: "C_consequential_write", label: "Consequential write (create / submit a record)", human: true, synforma: "ask", rationale: "Creating or submitting a record is consequential: preview and approval every time." },
+    { actionClass: "D_external_or_destructive", label: "External or destructive (send, delete, pay, approve)", human: true, synforma: "never", rationale: "Sending, deleting, paying or approving is never automated in this workflow." },
+  ]));
   check("DEFAULT_RULES: auto, auto, ask, never", DEFAULT_RULES.map((r) => `${r.actionClass[0]} ${r.synforma}`).join() === "A auto,B auto,C ask,D never");
 
   const v = describeVocabulary();
@@ -218,6 +339,8 @@ function exports_() {
 
 rows();
 onlyStricter();
+independently();
+additions();
 actorsAndContracts();
 wording();
 sequences();

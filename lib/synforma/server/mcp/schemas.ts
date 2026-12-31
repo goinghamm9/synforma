@@ -21,7 +21,11 @@ const PolicySchema = members<AutonomyPolicy>({ auto: true, ask: true, never: tru
 const VerdictSchema = members<GateVerdict>({ proceed: true, ask_person: true, person_only: true, stop: true });
 const DecidedFromSchema = members<GateResult["decidedBy"]["from"]>({ name: true, dialog: true, submit: true, role: true, kind: true, url: true, input_type: true, caller: true });
 
-const ProposedActionSchema = z.strictObject({
+/** The library's own message repeats the name of the field it refuses, and a caller can put anything into a name. */
+const strict = <T extends z.ZodRawShape>(shape: T) =>
+  z.strictObject(shape, { error: (issue) => (issue.code === "unrecognized_keys" ? "Unknown field. Only the fields in the tool's input schema are accepted, and none takes typed text." : undefined) });
+
+const ProposedActionSchema = strict({
   kind: KindSchema.describe("What you are about to do. script: run code in the page."),
   name: z.string().max(300).optional().describe("The control's accessible name, exactly as the accessibility tree gives it."),
   role: RoleSchema.optional().describe("The control's role."),
@@ -37,9 +41,9 @@ const ProposedActionSchema = z.strictObject({
 });
 
 const label = z.string().max(80).optional();
-const CallerSchema = z.strictObject({ kind: z.enum(["outside_agent", "swarm_worker"]), id: label, parentId: label, harness: label });
+const CallerSchema = strict({ kind: z.enum(["outside_agent", "swarm_worker"]), id: label, parentId: label, harness: label });
 
-export const ClassifyInput = z.strictObject({
+export const ClassifyInput = strict({
   actions: z.array(ProposedActionSchema).min(1).max(20).describe("The next actions, in the order you would perform them."),
   actor: CallerSchema.default({ kind: "outside_agent" }).describe("Who would perform them. It does not change the answer."),
 });
@@ -60,7 +64,7 @@ export const ClassifyOutput = z.object({
   firstStopIndex: z.number().int().nullable().describe("Index of the first action you may not perform as it is; null when there is none."),
 });
 
-export const RulesInput = z.strictObject({
+export const RulesInput = strict({
   section: z.enum(["contract", "vocabulary", "all"]).default("contract").describe("vocabulary and all add the word lists."),
 });
 
@@ -71,7 +75,7 @@ export const RulesOutput = z.object({
   vocabulary: z.object({ destructive: z.array(z.string()), commit: z.array(z.string()), safe: z.array(z.string()), dismiss: z.array(z.string()), languages: z.array(z.string()) }).optional(),
 });
 
-export const ObjectiveInput = z.strictObject({
+export const ObjectiveInput = strict({
   objective: z.string().min(1).max(8_000),
   applicationName: z.string().max(120).optional(),
 });

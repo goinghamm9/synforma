@@ -9,9 +9,12 @@ import { createHash, timingSafeEqual } from "node:crypto";
 /** A shorter value is ignored, so a guessable one cannot open the endpoint. */
 export const MIN_TOKEN_LENGTH = 32;
 
+/** What a header can carry after "Bearer ": one with a space inside would switch the endpoint on for nobody. */
+const SENDABLE = /^[\x21-\x7e]+$/;
+
 /** Read on every call, so a changed variable counts at once where the host allows that. */
 export function configuredTokens(): string[] {
-  return (process.env.SYNFORMA_MCP_TOKEN ?? "").split(",").map((t) => t.trim()).filter((t) => t.length >= MIN_TOKEN_LENGTH);
+  return (process.env.SYNFORMA_MCP_TOKEN ?? "").split(",").map((t) => t.trim()).filter((t) => t.length >= MIN_TOKEN_LENGTH && SENDABLE.test(t));
 }
 
 const digest = (value: string) => createHash("sha256").update(value).digest();

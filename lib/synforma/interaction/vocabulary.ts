@@ -472,3 +472,44 @@ export function describeVocabulary(): { destructive: string[]; commit: string[];
     languages: ["English", "Spanish"],
   };
 }
+
+// ── For a reader that is only told about a control (engine/gate.ts) ──
+
+/** Places an application's links and tabs lead to. Plurals only where the singular is also a verb ("Contact", "Record"). */
+const PLACES = words(`
+  dashboard inbox activity timeline history notes comments files documents attachments customers customer contacts leads
+  products reports report people team teams users members profile calendar messages notifications tasks items records
+  general billing about contents catalog data analytics insights
+  clientes cliente contactos productos informes usuarios equipo calendario mensajes notificaciones tareas documentos notas
+  actividad perfil resumen historial
+`);
+const SHOWING = words(`view see show ver mostrar`);
+/** In a dialog's title these say that something is being changed: "Done" in "Edit details" may store it. */
+const CHANGING = words(`edit edits editing changes edicion cambios`);
+
+const plainWords = (s: string): string[] => s.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/['’]/g, "").match(/[\p{L}\p{N}]+/gu) ?? [];
+const small = (w: string) => SMALL_WORDS.has(w) || /^\d{1,2}$/.test(w);
+
+/** Whether a name is only words for places in an application: "Orders", "Payment history", "View all invoices". */
+export function namesAPlace(name: string): boolean {
+  const all = plainWords(name);
+  const rest = SHOWING.has(all[0]) ? all.slice(1) : all;
+  return rest.some((w) => !small(w)) && rest.every((w) => small(w) || PLACES.has(w) || BUSINESS_OBJECTS.has(w) || INTERFACE_WORDS.has(w) || NOUN_HEADS.has(w));
+}
+
+/** Whether a dialog's title speaks of the interface and of nothing else: "Filters", "Step 2 of 3". Every word counts. */
+export function isInterfaceTitle(title: string): boolean {
+  const all = plainWords(title);
+  return all.some((w) => INTERFACE_WORDS.has(w)) && all.every((w) => small(w) || SHOWING.has(w) || (INTERFACE_WORDS.has(w) && !CHANGING.has(w)));
+}
+
+/** The verb and what it ends or pays when both are among these words, in any order: an address says "cancel/order" and "order/cancel". */
+export function endingAmong(all: string[]): string | undefined {
+  const object = all.find((w) => BUSINESS_OBJECTS.has(w));
+  const money = all.find((w) => MONEY_RUNS.has(w));
+  for (const w of all) {
+    if (object && (CANCEL_OR_CLOSE.has(w) || END_OR_STOP.has(w))) return `${w} ${object}`;
+    if (money && RUN_VERBS.has(w)) return `${w} ${money}`;
+  }
+  return undefined;
+}
