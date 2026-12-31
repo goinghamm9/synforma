@@ -5,6 +5,8 @@
  * own classifier; that nothing a caller adds makes an answer looser; addresses; keys; sequences; that no contract can
  * open what the risk rules keep closed; and that the two exports it relies on say what the engine does.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { gateAction, gateSequence, type GateResult, type GateVerdict, type ProposedAction } from "../lib/synforma/engine/gate";
 import { classifyAction, DEFAULT_RULES, defaultContract } from "../lib/synforma/engine/trust";
 import { classifyName, describeVocabulary } from "../lib/synforma/interaction/vocabulary";
@@ -68,6 +70,9 @@ const EDGES: Row[] = [
   ['select in combobox "Stage"', { kind: "select", role: "combobox", name: "Stage" }, "B", "proceed", "kind"],
   ['"select" the menu item "Delete"', { kind: "select", role: "menuitem", name: "Delete" }, "D", "person_only", "name", "delete"],
   ['"select" the button "Frobnicate"', { kind: "select", role: "button", name: "Frobnicate" }, "C", "ask_person", "name"],
+  // The vocabulary knows this name, also on a form's own button; typing and submitting does not say what the form is.
+  ['click button "Search" that submits', { kind: "click", role: "button", name: "Search", submitsForm: true }, "A", "proceed", "name", "search"],
+  ['click button "Frobnicate" that submits', { kind: "click", role: "button", name: "Frobnicate", submitsForm: true }, "C", "ask_person", "submit", "submit"],
   ["type and submit", { kind: "type", role: "textbox", name: "Search", submitsForm: true }, "C", "ask_person", "submit"],
   ["type a password and submit", { kind: "type", name: "Password", inputType: "password", submitsForm: true }, "C", "ask_person", "submit"],
   ["type in a PASSWORD field", { kind: "type", name: "Secret", inputType: " Password " }, "B", "ask_person", "input_type"],
@@ -194,6 +199,10 @@ function sequences() {
 }
 
 function exports_() {
+  const source = readFileSync(path.join(__dirname, "..", "lib", "synforma", "engine", "gate.ts"), "utf8");
+  const imports = [...source.matchAll(/from "([^"]+)"/g)].map((m) => m[1]).sort().join();
+  check("the gate is pure: types, vocabulary and trust, no page, store, network, environment or sandbox", imports === "../interaction/vocabulary,../types,./trust" && !/process\.|\bwindow\b|\bdocument\.|fetch\(|localStorage|sandbox/.test(source), imports);
+
   const contract = defaultContract({ id: "wf" } as Workflow);
   check("defaultContract: the default rules, as copies", JSON.stringify(contract.rules) === JSON.stringify(DEFAULT_RULES) && contract.rules.every((r, i) => r !== DEFAULT_RULES[i]) && contract.workflowId === "wf" && contract.version === 1);
   check("DEFAULT_RULES: auto, auto, ask, never", DEFAULT_RULES.map((r) => `${r.actionClass[0]} ${r.synforma}`).join() === "A auto,B auto,C ask,D never");
