@@ -56,6 +56,8 @@ export interface SemanticElement {
   value?: string;
   /** Available options for selects / radio groups. */
   options?: string[];
+  /** Those of them the application has disabled. */
+  disabledOptions?: string[];
   inputType?: string;
   href?: string;
   required?: boolean;
@@ -778,7 +780,8 @@ export interface LedgerEntry {
   intent: string;
   /** Claim ids or requirement ids the action relied on. */
   reliedOn: string[];
-  decidedBy: PlannerKind | "rule";
+  /** "person": the value of a judgment field, given by a person for this run. */
+  decidedBy: PlannerKind | "rule" | "person";
   actionClass: ActionClass;
   /** What was planned. `liveName` is what the control was called when it was activated, when that differs. */
   action: { kind: ActionKind; label: string; targetName?: string; targetRole?: ElementRole; liveName?: string };
@@ -828,6 +831,57 @@ export interface ControlIdentity {
   actionClass: ActionClass;
 }
 
+/**
+ * Where a value in an approval request comes from: a person decided it; the work context; Synforma's rules chose it; the
+ * application already held it; or it is a box that states something in the person's name, which approving states.
+ */
+export type ValueSource = "person" | "context" | "rule" | "application" | "statement";
+
+export interface ApprovalField {
+  /** The live field's key. */
+  key: string;
+  name: string;
+  /** The name, with the section when two fields share one. */
+  label: string;
+  section?: string;
+  value: string;
+  source: ValueSource;
+}
+
+/** A judgment field put to a person, as the application shows it now. */
+export interface JudgmentField {
+  /** Under which the answer is returned. */
+  key: string;
+  name: string;
+  section?: string;
+  /** What the plan calls it, when it has another name now. */
+  plannedName?: string;
+  role: ElementRole;
+  description?: string;
+  inputType?: string;
+  /** The choices the field offers now, in its own order, without a placeholder and without disabled ones. Absent for free text and for a box ("true" or "false"). */
+  options?: string[];
+  /** What the field holds now: a fact to show, never a preselection. */
+  current?: string;
+  requirements: Pick<Requirement, "id" | "text" | "expectation">[];
+}
+
+/** One question for every judgment field that is open at that moment. */
+export interface JudgmentRequest {
+  stepId: string;
+  fields: JudgmentField[];
+}
+
+/** Value per `JudgmentField.key`; a field without one, or null as a whole, means "I will enter it myself". */
+export type JudgmentAnswer = Record<string, string> | null;
+
+/** A judgment field that ended a run, or was left in it, and why in plain words. */
+export interface LeftJudgment {
+  name: string;
+  why: string;
+  requirementIds: string[];
+}
+
 export interface ApprovalRequest {
   id: string;
   runId: string;
@@ -836,6 +890,10 @@ export interface ApprovalRequest {
   summary: string;
   /** Field → value about to be committed. */
   payload: Record<string, string>;
+  /** The same fields with where each value comes from. `label` is the key in `payload`. */
+  fields?: ApprovalField[];
+  /** Judgment requirements no field answers: approving is the person's statement that they have judged them. */
+  statements?: { requirementId: string; text: string }[];
   /** The live control the decision is about; the approval counts for this one only. */
   control?: ControlIdentity;
   /** What the plan calls that control, when it has another name now. */

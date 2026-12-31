@@ -102,7 +102,8 @@ export function useGetItDone({
         context,
         actor: "human",
         // The person approved one live control a moment ago. If another one is there by now, the runner asks about that one.
-        policy: { commits: "ask", scope: "all", steps: [step.id], approved },
+        // What was left is the person's: nothing is entered there, not even to repair the form.
+        policy: { commits: "ask", scope: "all", steps: [step.id], approved, leave: g.left.map((l) => l.fieldName) },
         decider: decider ?? undefined,
         hooks: {
           onEvent: (type, data, sid, message) => {

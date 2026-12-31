@@ -2,7 +2,7 @@ import type { IframeDriver } from "../interaction/driver";
 import { generalizeRoute, pageStateLabel } from "../interaction/snapshot";
 import type { ElementRole, PageModel, ParsedObjective, PlannerKind, SemanticAnchor, Workflow, WorkflowStep } from "../types";
 import type { DiscoveredState } from "./explorer";
-import { requirementFieldScore } from "../planner/heuristic";
+import { judgmentAnsweredBy, requirementFieldScore } from "../planner/heuristic";
 import { sameControlName } from "./trust";
 
 /**
@@ -219,12 +219,15 @@ export function reconstructWorkflow(trace: TraceEvent[], opts: { objective?: Par
     const reveals: string[] = [];
     for (const e of g.events) {
       if (e.kind === "change" && e.key) {
-        const field = opts.states?.flatMap((s) => s.page.fields).find((f) => f.key === e.key);
+        // Demonstrated on an interface discovery never saw, the field is still known by what the person saw: its name and role.
+        const field = opts.states?.flatMap((s) => s.page.fields).find((f) => f.key === e.key) ?? { key: e.key, name: e.name ?? "", role: e.role ?? "textbox", region: e.region, visible: true, path: [] };
         let value = `{{field:${e.key}}}`;
         let req: string | undefined;
-        if (field && requirements.length) {
-          const best = requirements.map((r) => ({ r, s: requirementFieldScore(r, field) })).sort((a, b) => b.s - a.s)[0];
-          if (best && best.s >= 0.3) {
+        if (requirements.length) {
+          // A field that answers a judgment requirement is bound to it, whichever other requirement fits as well.
+          const judged = judgmentAnsweredBy(requirements, field);
+          const best = (judged.length ? judged : requirements).map((r) => ({ r, s: requirementFieldScore(r, field) })).sort((a, b) => b.s - a.s)[0];
+          if (judged.length || (best && best.s >= 0.3)) {
             req = best.r.id;
             value = `{{req:${best.r.id}}}`;
             if (!requirementIds.includes(req)) requirementIds.push(req);
