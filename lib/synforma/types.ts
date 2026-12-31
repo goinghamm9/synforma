@@ -335,6 +335,27 @@ export interface ParsedObjective {
 /** Which reasoning engine produced a plan or a piece of assistance. "claude", "openai", "gemini" and "grok" are the server-side language models behind /api/planner; "heuristic" is the deterministic planner. */
 export type PlannerKind = "heuristic" | "claude" | "openai" | "gemini" | "grok";
 
+/**
+ * One call to the server-side planner: which model answered, what it used, or why the heuristic planner answered
+ * instead. Counts and labels only: never the objective, a prompt, an answer or anything a person typed.
+ */
+export interface PlannerCallRecord {
+  at: number;
+  task: "parseObjective" | "mapFields" | "diagnose" | "composeAssistance";
+  provider: string;
+  /** The model asked for; absent when the route never got as far as naming one. */
+  model?: string;
+  /** The model the vendor says answered. */
+  modelReported?: string;
+  /** As measured by the route; by the browser when the route reported none. */
+  latencyMs: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  attempts?: number;
+  /** Set when the heuristic planner's result was used instead. */
+  fallbackReason?: string;
+}
+
 export type ProgramStatus = "draft" | "discovering" | "understood" | "active" | "paused";
 
 export interface Program {
@@ -349,6 +370,8 @@ export interface Program {
   graphId: string;
   status: ProgramStatus;
   planner: PlannerKind;
+  /** Calls to the server-side planner made while planning this program (most recent last). */
+  plannerCalls?: PlannerCallRecord[];
   createdAt: number;
   updatedAt: number;
   /** Discovery statistics, from actual crawl. */
@@ -402,6 +425,7 @@ export type RunEventType =
   | "demonstration_recorded"
   | "claim_contested"
   | "decision"
+  | "planner_call"
   | "note";
 
 export interface RunEvent {

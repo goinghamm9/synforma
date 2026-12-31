@@ -3,6 +3,7 @@ import type {
   Hypothesis,
   InterventionTechnique,
   ParsedObjective,
+  PlannerCallRecord,
   PlannerKind,
   Requirement,
   SemanticAnchor,
@@ -69,6 +70,8 @@ export interface Planner {
   inferWorkflow(input: InferWorkflowInput): Promise<Workflow>;
   diagnose(input: DiagnoseInput): Promise<DiagnoseOutput>;
   composeAssistance(input: ComposeAssistanceInput): Promise<AssistanceContent>;
+  /** Records of the server calls made since the last time this was asked, for whoever persists them. Absent on planners that make none. */
+  takeCalls?(): PlannerCallRecord[];
 }
 
 /** Capabilities that can be switched off to simulate less capable (synthetic) users. */

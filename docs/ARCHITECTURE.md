@@ -169,7 +169,7 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `planner/heuristic.ts` | Objective parsing, form-chain selection, requirement→field mapping, Guide/Assist/Act policy, diagnosis rules, assistance templates, value resolution |
 | `planner/remote.ts` + `planner/protocol.ts` | Browser client for the server planner, and the Zod wire contract (requests, responses, status) |
 | `planner/index.ts` | `fetchPlannerStatus`, `resolvePlannerKind`, `createPlanner`, `configuredLlmKind`, `plannerLabel`, `plannerVendor` |
-| `planner/server/*` + `app/api/planner` | Provider registry (`getProvider`, `describeProvider`), `AnthropicProvider`, `GeminiProvider`, prompts and response schemas, the route handler with validation, retry, rate limit and deadline |
+| `planner/server/*` + `app/api/planner` | Provider registry (`getProvider`, `describeProvider`), `AnthropicProvider`, `GeminiProvider`, prompts and response schemas, content checks on model answers, the route handler with validation, retry, rate limit and deadline |
 | `engine/runner.ts` | Executes a workflow or selected steps under a `RunPolicy` (commits ask/auto, scope all/routine, trust gate) with approval gates, validation repair, outcome verification and optional ledger entries |
 | `engine/observer.ts` | Watches a human: step inference from anchors, live requirement checklist, struggle signals, friction inference, completion |
 | `engine/friction.ts` | Observable interaction states from semantic context and telemetry windows (rule version `friction-v0.1`) |
@@ -195,7 +195,7 @@ and row-level security added):
 
 | Collection | Table (future) | Notes |
 |---|---|---|
-| `programs` | `programs` | objective, parsed program, workflow, planner kind, discovery stats |
+| `programs` | `programs` | objective, parsed program, workflow, planner kind, planner call records, discovery stats |
 | `graphs` | `work_graph_nodes`, `work_graph_edges` | typed nodes with confidence, status and provenance |
 | `discoveries` | `application_states` | serialized PageModels + replay paths |
 | `runs` | `runs` | actor (agent / human / synthetic), mode, cohort, uiVariant, requirementsMet, regroundings, preference, getItDone |

@@ -466,7 +466,7 @@ const kind = resolvePlannerKind(settings.plannerPreference, status); // "heurist
 const planner = createPlanner(kind);                     // HeuristicPlanner, or RemotePlanner(kind)
 configuredLlmKind(status);                               // "claude" | "gemini" | null
 plannerVendor(kind);                                     // "Claude" | "OpenAI" | "Gemini" | "Grok" | "Heuristic"
-plannerLabel(kind, status);                              // "Claude planner · claude-opus-5", "Heuristic planner"
+plannerLabel(kind, status);                              // "Claude planner · claude-opus-5-6", "Heuristic planner"
 
 const parsed = await planner.parseObjective({ objectiveText, appName });
 const workflow = await planner.inferWorkflow({ parsed, states, graph, startUrl }); // also adds requirement/workflow/step nodes to graph
@@ -483,7 +483,9 @@ executable contract (ids, wording, expectations) and the model contributes title
 constraints and judgment flags, or the whole list only when the heuristic found none; a model field
 mapping is used only for a real field, at confidence ≥ 0.5, and never over a heuristic mapping that
 scores ≥ 0.5 on its own. `verify/remote-planner.spec.ts` covers these rules with a mocked API. Its
-`kind` is only used for labels and provenance. Templated action values `{{req:r1}}`, `{{req:r5:date}}`,
+`kind` is only used for labels and provenance. Every call leaves a `PlannerCallRecord` (model, tokens,
+latency, attempts, fallback reason; no text), handed over once by `planner.takeCalls?.()`: planning stores
+them on `program.plannerCalls`, a run stores them as `planner_call` events. Templated action values `{{req:r1}}`, `{{req:r5:date}}`,
 `{{field:key}}` are resolved at run time by `resolveValue(action, requirements, context, field)` from
 `@/lib/synforma/planner/heuristic`.
 
@@ -491,22 +493,39 @@ scores ≥ 0.5 on its own. `verify/remote-planner.spec.ts` covers these rules wi
 
 `getProvider()` reads `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` / `XAI_API_KEY` (and the
 `*_MODEL` overrides, `OPENAI_BASE_URL`, `XAI_BASE_URL`, `PLANNER_PROVIDER`) and returns an `LLMProvider {
-name, model, generateJSON({ system, user, schema, signal }) }` or null; the first of Claude, OpenAI, Gemini,
+name, model, generateJSON({ system, user, schema, signal }) → { value, modelReported?, usage? } }` or null; the first of Claude, OpenAI, Gemini,
 Grok when several keys are set. `OpenAICompatibleProvider` serves OpenAI and Grok alike (chat completions,
 `response_format: json_schema` with the structure-only schema, low reasoning effort on gpt-5 / o-series /
 reasoning Grok models, temperature 0.2 otherwise). `describeProvider()` → `{ configured,
 provider, model? }`, the only thing `/api/planner/status` reveals. `ProviderError(kind: transport | auth
-| output | aborted)`; messages never contain the key (`redact`). `AnthropicProvider` sends the task's
+| output | aborted, { retryable?, usage? })`; messages never contain the key (`redact`), and `retryable`
+means the same request can succeed when sent again. `AnthropicProvider` sends the task's
 JSON Schema through `output_config.format` (structure-only copy from `toOutputSchema`; Zod enforces value
 constraints afterwards); `GeminiProvider` converts it to `responseSchema` (`toGeminiSchema`).
 
-Route contract for `POST /api/planner`: 200 `{ result, provider, model, task, attempts }` · 400 malformed
+Route contract for `POST /api/planner`: 200 `{ result, provider, model, modelReported?,
+usage?, latencyMs, task, attempts }` · 400 malformed
 request · 413 body too large (512 KB) · 429 rate limit (30/min per process) · 502 provider failed,
 refused, or output failed validation twice · 503 no provider configured · 504 deadline (8 s, under the
-10 s function limit of serverless hosts such as Netlify's free tier). Output is validated with Zod and
-retried once with a corrective instruction while the deadline allows. `AnthropicProvider` runs
-`claude-opus-5` at `effort: "low"`: the tasks are extraction and mapping, and low effort keeps a call
-inside the deadline. On anything but 200 the client uses the heuristic result.
+10 s function limit of serverless hosts such as Netlify's free tier). 502 and 504 also carry
+provider, model, attempts, latencyMs and usage. Output is validated with Zod, then with
+`checkContent(request, answer)` (`planner/server/content-checks.ts`), and retried once with a corrective
+instruction while the deadline allows.
+
+`checkContent` is pure and returns issue strings that name a place and a rule and never quote the text:
+sizes within `CONTENT_BOUNDS`; no control characters, no unit of 1 to 4 characters repeated 8 or more
+times, no leftovers of a broken decode (text the request itself contains is exempt); identifiers only from
+the request (requirement, state and field ids, the step id, the anchor name); and, when
+`parseRequirements` finds two or more requirements in the objective, at least half of them covered, where
+covered means that half of a requirement's words of four or more letters appear in one model requirement's
+text or keywords.
+
+`AnthropicProvider` runs `claude-opus-5-6` at `effort: "low"`: the tasks are extraction and mapping, and
+low effort keeps a call short. The stop reason is read before the content: a refusal or a cut-off output is
+an error, and `schema_enforcement_failed` (the output never matched the schema) is a retryable one. With
+`fallbacks: "default"` the API answers a declined request with the model Anthropic recommends;
+`ANTHROPIC_FALLBACKS=off` turns that off. The default model requires 30-day data retention at Anthropic, so
+an organisation on zero data retention sets `ANTHROPIC_MODEL=claude-opus-5-5`. On anything but 200 the client uses the heuristic result.
 
 ## Decisions — `@/lib/synforma/decisions`
 

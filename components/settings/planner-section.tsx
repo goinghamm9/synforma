@@ -92,7 +92,7 @@ export function PlannerSection() {
               </span>
             </div>
             <StatusLine>
-              Optional: <code className="mono-data text-[12px]">ANTHROPIC_MODEL</code>, <code className="mono-data text-[12px]">OPENAI_MODEL</code>, <code className="mono-data text-[12px]">GEMINI_MODEL</code> and <code className="mono-data text-[12px]">XAI_MODEL</code> select the model (defaults claude-opus-5, gpt-5-mini, gemini-2.5-flash and grok-4-fast-non-reasoning);{" "}
+              Optional: <code className="mono-data text-[12px]">ANTHROPIC_MODEL</code>, <code className="mono-data text-[12px]">OPENAI_MODEL</code>, <code className="mono-data text-[12px]">GEMINI_MODEL</code> and <code className="mono-data text-[12px]">XAI_MODEL</code> select the model (defaults claude-opus-5-6, gpt-5-mini, gemini-2.5-flash and grok-4-fast-non-reasoning);{" "}
               <code className="mono-data text-[12px]">PLANNER_PROVIDER</code> pins a vendor when several keys are set. Restart the server after changing the environment.
             </StatusLine>
           </div>

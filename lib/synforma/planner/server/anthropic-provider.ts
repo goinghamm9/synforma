@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { ProviderError, redact, type GenerateJSONInput, type LLMProvider } from "./provider";
+import { ProviderError, redact, tokenUsage, type GenerateJSONInput, type GenerateJSONResult, type LLMProvider } from "./provider";
 
 /**
  * Claude provider (Anthropic API) using @anthropic-ai/sdk.
@@ -10,31 +10,51 @@ import { ProviderError, redact, type GenerateJSONInput, type LLMProvider } from 
  * why this provider strips the value constraints (lengths, ranges, patterns)
  * that the grammar cannot express: Zod enforces them afterwards.
  *
+ * Thinking is always on for this model family and is controlled by effort
+ * alone, so no thinking, sampling, prefill or tool_choice field is sent.
+ *
+ * Refusal fallback: a safety classifier can decline a harmless request. With
+ * `fallbacks: "default"` the API then runs the same request on the model
+ * Anthropic recommends for that category, inside the same call. "default"
+ * rather than a named model, because a list is a 400 on models without
+ * fallbacks, which ANTHROPIC_MODEL may select. ANTHROPIC_FALLBACKS=off
+ * removes the parameter and its beta header.
+ *
  * Server only. The key never leaves this process and never appears in errors.
  */
 
-export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5";
+export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-6";
 
-/** Output tokens are the planner's JSON only; the largest task (field mapping) stays well under this. */
+/** Thinking counts toward this limit as well as the JSON; at low effort the largest task (field mapping) stays well under it. */
 const MAX_OUTPUT_TOKENS = 8192;
+
+const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+
+export interface AnthropicProviderOptions {
+  /** Let the API answer a declined request with the recommended fallback model. Default true. */
+  fallbacks?: boolean;
+  fetchImpl?: typeof fetch;
+}
 
 export class AnthropicProvider implements LLMProvider {
   readonly name = "claude";
   readonly model: string;
   private readonly client: Anthropic;
   private readonly apiKey: string;
+  private readonly fallbacks: boolean;
 
-  constructor(apiKey: string, model: string = DEFAULT_ANTHROPIC_MODEL) {
+  constructor(apiKey: string, model: string = DEFAULT_ANTHROPIC_MODEL, options: AnthropicProviderOptions = {}) {
     this.apiKey = apiKey;
     this.model = model;
+    this.fallbacks = options.fallbacks ?? true;
     // One retry: the route has its own deadline and its own corrective retry.
-    this.client = new Anthropic({ apiKey, maxRetries: 1 });
+    this.client = new Anthropic({ apiKey, maxRetries: 1, fetch: options.fetchImpl });
   }
 
-  async generateJSON({ system, user, schema, signal }: GenerateJSONInput): Promise<unknown> {
-    let text = "";
+  async generateJSON({ system, user, schema, signal }: GenerateJSONInput): Promise<GenerateJSONResult> {
+    let response: Anthropic.Beta.BetaMessage;
     try {
-      const response = await this.client.messages.create(
+      response = await this.client.beta.messages.create(
         {
           model: this.model,
           max_tokens: MAX_OUTPUT_TOKENS,
@@ -43,26 +63,27 @@ export class AnthropicProvider implements LLMProvider {
           // Planning tasks are extraction and mapping, not open-ended reasoning. Low effort keeps a call inside the
           // route's deadline, which on serverless hosts sits under the platform's function limit (10 s on Netlify's free tier).
           output_config: { effort: "low", format: { type: "json_schema", schema: toOutputSchema(schema) } },
+          ...(this.fallbacks ? { betas: [FALLBACK_BETA], fallbacks: "default" as const } : {}),
         },
         { signal },
       );
-      if (response.stop_reason === "refusal") throw new ProviderError("the model declined this request", "output");
-      if (response.stop_reason === "max_tokens") throw new ProviderError("the model's output was cut off", "output");
-      text = response.content
-        .filter((block): block is Anthropic.TextBlock => block.type === "text")
-        .map((block) => block.text)
-        .join("");
     } catch (e) {
-      if (e instanceof ProviderError) throw e;
       if (signal?.aborted) throw new ProviderError("planner timed out", "aborted");
       if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new ProviderError("Anthropic rejected the API key", "auth");
       if (e instanceof Anthropic.APIError) throw new ProviderError(redact(`Anthropic API ${e.status ?? ""}: ${e.message}`, this.apiKey), "transport");
       throw new ProviderError(redact(e instanceof Error ? e.message : String(e), this.apiKey), "transport");
     }
+    const usage = tokenUsage(response.usage?.input_tokens, response.usage?.output_tokens);
+    // The stop reason decides whether the content means anything, so it is read first.
+    if (response.stop_reason === "refusal") throw new ProviderError("the model declined this request", "output", { usage });
+    if (response.stop_reason === "max_tokens" || response.stop_reason === "model_context_window_exceeded") throw new ProviderError("the model's output was cut off", "output", { usage });
+    if (response.stop_reason === "schema_enforcement_failed") throw new ProviderError("the model's output never matched the schema", "output", { retryable: true, usage });
+    // The answer is the last text block: thinking and fallback blocks can come before it.
+    const text = response.content.filter((block): block is Anthropic.Beta.BetaTextBlock => block.type === "text").at(-1)?.text ?? "";
     try {
-      return JSON.parse(text) as unknown;
+      return { value: JSON.parse(text) as unknown, modelReported: response.model, usage };
     } catch {
-      throw new ProviderError("the model returned output that is not JSON", "output");
+      throw new ProviderError("the model returned output that is not JSON", "output", { usage });
     }
   }
 }

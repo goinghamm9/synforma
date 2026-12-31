@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { decide } from "@/lib/synforma/engine/adoption";
 import { DO_NOTHING_ID } from "@/lib/synforma/science/techniques";
-import { createPlanner, type Planner } from "@/lib/synforma/planner";
+import { createPlanner, plannerCallSummary, type Planner } from "@/lib/synforma/planner";
 import { useSynforma } from "@/lib/synforma/store";
 import type { AssistancePreference, Intervention, KeyboardWindow, PlannerKind, PointerWindow, Program, StruggleSignal } from "@/lib/synforma/types";
 import type { CurrentRun, GuideRefs, RecordEvent } from "./shared";
@@ -147,6 +147,7 @@ export function useInterventions({
       } catch (e) {
         toast.error("Synforma could not compose assistance", { description: e instanceof Error ? e.message : String(e) });
       } finally {
+        for (const call of plannerRef.current?.takeCalls?.() ?? []) useSynforma.getState().addEvent({ runId: id, type: "planner_call", stepId: signal.stepId, data: { ...call }, message: plannerCallSummary(call) });
         reactingRef.current = false;
       }
     },

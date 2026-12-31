@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { PlannerRequestSchema } from "@/lib/synforma/planner/protocol";
-import { getProvider, ProviderError } from "@/lib/synforma/planner/server";
+import { getProvider, ProviderError, type GenerateJSONResult, type TokenUsage } from "@/lib/synforma/planner/server";
+import { checkContent } from "@/lib/synforma/planner/server/content-checks";
 import { buildTaskPrompt, correctiveInstruction, summarizeIssues } from "@/lib/synforma/planner/server/prompts";
 
 /**
@@ -8,13 +9,16 @@ import { buildTaskPrompt, correctiveInstruction, summarizeIssues } from "@/lib/s
  *
  * Contract (see lib/synforma/planner/protocol.ts):
  *   body   PlannerRequest (discriminated on `task`)
- *   200    { result, provider, model }   result validates against the task's response schema
+ *   200    { result, provider, model, modelReported?, usage?, latencyMs, task, attempts }
+ *                                        result validates against the task's response schema and passes the
+ *                                        content checks; usage covers every attempt of this request
  *   400    { error, issues? }            malformed JSON or request
  *   413    { error }                     body too large
  *   429    { error, retryAfterSeconds }  rate limit (per process)
- *   502    { error, issues? }            provider failed, or its output failed validation twice
+ *   502    { error, issues? }            provider failed, or its output failed validation twice (schema or content)
  *   503    { error }                     no provider configured (client falls back to the heuristic planner)
  *   504    { error }                     deadline passed
+ *   502 and 504 also carry provider, model, attempts, latencyMs and usage?, so that a failed call can be accounted for.
  */
 
 export const runtime = "nodejs";
@@ -54,6 +58,13 @@ function withDeadline<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
+/** Tokens over all attempts; a count nobody reported stays absent. */
+function addUsage(a: TokenUsage | undefined, b: TokenUsage | undefined): TokenUsage | undefined {
+  if (!a || !b) return a ?? b;
+  const sum = (x?: number, y?: number) => (x === undefined && y === undefined ? undefined : (x ?? 0) + (y ?? 0));
+  return { inputTokens: sum(a.inputTokens, b.inputTokens), outputTokens: sum(a.outputTokens, b.outputTokens) };
+}
+
 export async function POST(request: Request) {
   const retryAfter = checkRateLimit(Date.now());
   if (retryAfter) return reply(429, { error: "rate limit exceeded", retryAfterSeconds: retryAfter }, { "Retry-After": String(retryAfter) });
@@ -77,23 +88,32 @@ export async function POST(request: Request) {
 
   const prompt = buildTaskPrompt(parsed.data);
   const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const startedAt = Date.now();
   let issues: string[] = [];
+  let usage: TokenUsage | undefined;
+  let attempts = 0;
+  const account = () => ({ provider: provider.name, model: provider.model, attempts, latencyMs: Date.now() - startedAt, usage });
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const user = attempt === 0 ? prompt.user : prompt.user + correctiveInstruction(issues);
-    let output: unknown;
+  while (attempts < 2) {
+    attempts += 1;
+    // Without issues to correct (first attempt, or an answer the vendor discarded) the request goes out unchanged.
+    const user = issues.length ? prompt.user + correctiveInstruction(issues) : prompt.user;
+    let output: GenerateJSONResult;
     try {
       output = await withDeadline(provider.generateJSON({ system: prompt.system, user, schema: prompt.schema, signal }), signal);
     } catch (e) {
-      if (signal.aborted || (e instanceof ProviderError && e.kind === "aborted")) return reply(504, { error: "planner timed out" });
+      if (e instanceof ProviderError) usage = addUsage(usage, e.usage);
+      if (signal.aborted || (e instanceof ProviderError && e.kind === "aborted")) return reply(504, { error: "planner timed out", ...account() });
       const detail = e instanceof Error ? e.message : String(e);
-      return reply(502, { error: "planner provider error", detail });
+      if (e instanceof ProviderError && e.retryable && attempts < 2) continue;
+      return reply(502, { error: "planner provider error", detail, ...account() });
     }
-    const validated = prompt.validator.safeParse(output);
-    if (validated.success) {
-      return reply(200, { result: validated.data, provider: provider.name, model: provider.model, task: prompt.task, attempts: attempt + 1 });
+    usage = addUsage(usage, output.usage);
+    const validated = prompt.validator.safeParse(output.value);
+    issues = validated.success ? checkContent(parsed.data, validated.data) : summarizeIssues(validated.error);
+    if (validated.success && !issues.length) {
+      return reply(200, { result: validated.data, ...account(), modelReported: output.modelReported, task: prompt.task });
     }
-    issues = summarizeIssues(validated.error);
   }
-  return reply(502, { error: "planner output failed validation", issues });
+  return reply(502, { error: "planner output failed validation", issues, ...account() });
 }

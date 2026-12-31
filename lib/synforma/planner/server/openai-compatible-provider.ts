@@ -1,4 +1,4 @@
-import { ProviderError, redact, type GenerateJSONInput, type LLMProvider } from "./provider";
+import { ProviderError, redact, tokenUsage, type GenerateJSONInput, type GenerateJSONResult, type LLMProvider } from "./provider";
 import { toOutputSchema } from "./anthropic-provider";
 
 /**
@@ -54,7 +54,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
     this.fetchImpl = o.fetchImpl ?? fetch;
   }
 
-  async generateJSON({ system, user, schema, signal }: GenerateJSONInput): Promise<unknown> {
+  async generateJSON({ system, user, schema, signal }: GenerateJSONInput): Promise<GenerateJSONResult> {
     const reasoning = REASONING_MODEL_RE.test(this.model);
     const body: Record<string, unknown> = {
       model: this.model,
@@ -87,17 +87,19 @@ export class OpenAICompatibleProvider implements LLMProvider {
     const detail = redact(errorMessage(json) || text.slice(0, 200), this.apiKey);
     if (res.status === 401 || res.status === 403) throw new ProviderError(`${this.vendor} rejected the API key (${res.status})`, "auth");
     if (!res.ok) throw new ProviderError(`${this.vendor} API ${res.status}: ${detail}`, "transport");
+    const envelope = json as { model?: unknown; usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } | null } | null;
+    const usage = tokenUsage(envelope?.usage?.prompt_tokens, envelope?.usage?.completion_tokens);
     const choice = (json as { choices?: { message?: { content?: unknown; refusal?: unknown }; finish_reason?: string }[] } | null)?.choices?.[0];
-    if (!choice) throw new ProviderError(`${this.vendor} returned no choices`, "output");
-    if (choice.message?.refusal) throw new ProviderError("the model declined this request", "output");
-    if (choice.finish_reason === "length") throw new ProviderError("the model's output was cut off", "output");
+    if (!choice) throw new ProviderError(`${this.vendor} returned no choices`, "output", { usage });
+    if (choice.message?.refusal) throw new ProviderError("the model declined this request", "output", { usage });
+    if (choice.finish_reason === "length") throw new ProviderError("the model's output was cut off", "output", { usage });
     const content = choice.message?.content;
     const output = typeof content === "string" ? content : Array.isArray(content) ? content.map((part) => (typeof part === "object" && part && "text" in part ? String((part as { text: unknown }).text) : "")).join("") : "";
-    if (!output.trim()) throw new ProviderError(`${this.vendor} returned an empty response`, "output");
+    if (!output.trim()) throw new ProviderError(`${this.vendor} returned an empty response`, "output", { usage });
     try {
-      return JSON.parse(stripFences(output)) as unknown;
+      return { value: JSON.parse(stripFences(output)) as unknown, modelReported: typeof envelope?.model === "string" ? envelope.model : undefined, usage };
     } catch {
-      throw new ProviderError("the model returned output that is not JSON", "output");
+      throw new ProviderError("the model returned output that is not JSON", "output", { usage });
     }
   }
 }

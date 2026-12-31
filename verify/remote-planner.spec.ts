@@ -4,7 +4,8 @@
  * Verifies, with a mocked planner API: a call that does not answer within the deadline falls back to the
  * heuristic result and records why; the model's objective reading is merged additively (heuristic requirement
  * list kept, titles and judgment taken, model requirements used only when the heuristic found none); a model
- * field mapping fills a gap but never overrides a confident heuristic mapping.
+ * field mapping fills a gap but never overrides a confident heuristic mapping; every call leaves one record with
+ * its model, tokens and latency, or the reason for the fallback, and never any text of the objective.
  */
 import type { DiscoveredState } from "../lib/synforma/engine/explorer";
 import { createGraph } from "../lib/synforma/graph/work-graph";
@@ -133,6 +134,31 @@ function mockFetch(answer: (req: PlannerRequest) => { result: unknown; delayMs?:
   const none = new RemotePlanner("claude", "/api/planner", 2_000);
   const parsed503 = await none.parseObjective({ objectiveText: objective, appName: "Test CRM" });
   check("a 503 falls back to the heuristic and records the status", parsed503.title === base.title && none.lastError === "Planner API 503", none.lastError ?? "null");
+
+  // 6. Records: one per call, taken once, no text.
+  const respond = (status: number, body: string) => {
+    (globalThis as { fetch: unknown }).fetch = async () => new Response(body, { status, headers: { "content-type": "application/json" } });
+  };
+  const meta = { provider: "claude", model: "claude-opus-5-6", modelReported: "claude-opus-5-5", latencyMs: 812, attempts: 2, usage: { inputTokens: 900, outputTokens: 120 } };
+  const recorder = new RemotePlanner("claude", "/api/planner", 2_000);
+  const recordOf = async (status: number, body: string) => {
+    respond(status, body);
+    await recorder.parseObjective({ objectiveText: objective, appName: "Test CRM" });
+    const calls = recorder.takeCalls();
+    return { count: calls.length, record: calls[0], text: JSON.stringify(calls) };
+  };
+  const good = await recordOf(200, JSON.stringify({ result: llmParsed({ requirements: base.requirements }), ...meta }));
+  check("a call that succeeds is recorded with model, reported model, latency, tokens and attempts", good.count === 1 && good.record.task === "parseObjective" && good.record.provider === "claude" && good.record.model === "claude-opus-5-6" && good.record.modelReported === "claude-opus-5-5" && good.record.latencyMs === 812 && good.record.inputTokens === 900 && good.record.outputTokens === 120 && good.record.attempts === 2 && good.record.fallbackReason === undefined, good.text);
+  check("records are handed over once", recorder.takeCalls().length === 0);
+  const rejected = await recordOf(502, JSON.stringify({ error: "planner output failed validation", issues: ["title: x"], ...meta }));
+  check("a rejected answer is recorded with its reason and its tokens", rejected.record.fallbackReason === "Planner API 502: planner output failed validation" && rejected.record.outputTokens === 120, rejected.text);
+  const foreign = await recordOf(500, JSON.stringify({ error: "decision-maker contact leaked" }));
+  check("an error text the route does not use is not copied", foreign.record.fallbackReason === "Planner API 500", foreign.text);
+  const notJson = await recordOf(200, "named decision-maker contact");
+  check("a body that is not JSON is described, not quoted", notJson.record.fallbackReason === "the answer was not JSON" && recorder.lastError === "the answer was not JSON", notJson.text);
+  const misfit = await recordOf(200, JSON.stringify({ result: { title: "named decision-maker contact" }, ...meta }));
+  check("a misfit answer is a recorded fallback", misfit.record.fallbackReason === "the answer did not match the schema", misfit.text);
+  check("no record holds text of the objective or the answer", [good, rejected, foreign, notJson, misfit].every((r) => !/decision-maker|opportunity/i.test(r.text)));
 
   console.log(failed ? `\n${failed} check(s) failed` : "\nAll checks passed");
   process.exit(failed ? 1 : 0);

@@ -1,4 +1,4 @@
-import type { PlannerKind, SynformaSettings } from "../types";
+import type { PlannerCallRecord, PlannerKind, SynformaSettings } from "../types";
 import { RemotePlanner } from "./remote";
 import { HeuristicPlanner } from "./heuristic";
 import { PlannerStatusSchema, type PlannerStatus } from "./protocol";
@@ -43,7 +43,13 @@ export function plannerVendor(kind: PlannerKind | null | undefined): "Claude" | 
   return kind === "claude" ? "Claude" : kind === "openai" ? "OpenAI" : kind === "gemini" ? "Gemini" : kind === "grok" ? "Grok" : "Heuristic";
 }
 
-/** Honest planner label ("Claude planner · claude-opus-5", "Heuristic planner"). The model is shown only when the status matches the kind. */
+/** One readable line about a server planner call, for the event timeline. */
+export function plannerCallSummary(c: PlannerCallRecord): string {
+  const who = c.modelReported ?? c.model ?? c.provider;
+  return c.fallbackReason ? `Planner ${c.task}: heuristic result used (${c.fallbackReason})` : `Planner ${c.task}: ${who} answered in ${Math.round(c.latencyMs)} ms`;
+}
+
+/** Honest planner label ("Claude planner · claude-opus-5-6", "Heuristic planner"). The model is shown only when the status matches the kind. */
 export function plannerLabel(kind: PlannerKind | null | undefined, status?: PlannerStatus | null): string {
   if (!kind || kind === "heuristic") return "Heuristic planner";
   const model = status?.provider === kind && status.model ? ` · ${status.model}` : "";

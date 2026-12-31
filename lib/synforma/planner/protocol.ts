@@ -113,6 +113,19 @@ export const PlannerRequestSchema = z.discriminatedUnion("task", [
 
 export type PlannerRequest = z.infer<typeof PlannerRequestSchema>;
 
+const labelText = z.string().max(120).optional().catch(undefined);
+const count = z.number().int().nonnegative().optional().catch(undefined);
+
+/** What the route says about how an answer was made, on 200 and on 502 / 504. Lenient: a missing or odd field is absent, never an error. */
+export const PlannerCallMetaSchema = z.object({
+  provider: labelText,
+  model: labelText,
+  modelReported: labelText,
+  latencyMs: z.number().nonnegative().optional().catch(undefined),
+  attempts: count,
+  usage: z.object({ inputTokens: count, outputTokens: count }).optional().catch(undefined),
+});
+
 export const PlannerStatusSchema = z.object({
   configured: z.boolean(),
   provider: z.string(),

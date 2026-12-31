@@ -16,6 +16,9 @@ import type { DiscoveryState } from "../phases/discover-panel";
 import type { ConnectionApi } from "./use-connection";
 import { EMPTY_COUNTERS, INITIAL_DISCOVERY, appendLog, errorMessage, mkLine, patchProgram, stripPlan, versionWorkflow } from "./helpers";
 
+/** Planning makes two calls each time; this keeps the last twenty plans of a program. */
+const MAX_PLANNER_CALLS = 40;
+
 export interface DiscoveryApi {
   state: DiscoveryState;
   /** The Work Graph as the explorer builds it (throttled); null when nothing is being discovered. */
@@ -78,7 +81,9 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
         s.saveGraph(graph);
         const fieldReqs = parsed.requirements.filter((r) => r.kind === "field");
         const mapped = new Set(workflow.steps.flatMap((st) => st.requirementIds)).size;
-        patchProgram(prog.id, { parsed, workflow, title: parsed.title, status: "understood", planner: effectiveKind });
+        // Planning has no run: its planner calls are kept with the program they produced.
+        const plannerCalls = [...(s.programs[prog.id]?.plannerCalls ?? []), ...(planner.takeCalls?.() ?? [])].slice(-MAX_PLANNER_CALLS);
+        patchProgram(prog.id, { parsed, workflow, title: parsed.title, status: "understood", planner: effectiveKind, ...(plannerCalls.length ? { plannerCalls } : {}) });
         s.addAudit({
           actor: "synforma",
           action: "Program understood",

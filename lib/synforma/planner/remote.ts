@@ -1,8 +1,9 @@
+import { ZodError } from "zod";
 import type { DiscoveredState } from "../engine/explorer";
 import { keywordsOf } from "../interaction/grounding";
-import type { ParsedObjective, PlannerKind, Requirement, Workflow } from "../types";
+import type { ParsedObjective, PlannerCallRecord, PlannerKind, Requirement, Workflow } from "../types";
 import { HeuristicPlanner, requirementFieldScore } from "./heuristic";
-import { AssistanceSchema, DiagnosisSchema, FieldMappingSchema, ParsedObjectiveSchema, type PlannerRequest } from "./protocol";
+import { AssistanceSchema, DiagnosisSchema, FieldMappingSchema, ParsedObjectiveSchema, PlannerCallMetaSchema, type PlannerRequest } from "./protocol";
 import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, DiagnoseOutput, InferWorkflowInput, ParseObjectiveInput, Planner } from "./types";
 
 /**
@@ -22,6 +23,9 @@ import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, Diagnose
  *    executable contract (ids, wording, expectations); the model contributes
  *    titles, population, constraints, judgment flags and fills mapping gaps,
  *    but never overrides a mapping the heuristic is confident about.
+ *
+ * Every call leaves a PlannerCallRecord (`takeCalls`): the caller stores it with
+ * the program or the run it belongs to.
  */
 
 /** Longest wait for one planner call. The route's own deadline is shorter, so a slow host answers 504 before this fires. */
@@ -29,6 +33,16 @@ export const REMOTE_DEADLINE_MS = 10_000;
 
 /** A heuristic mapping at or above this score is kept even when the model prefers another field. */
 const CONFIDENT_HEURISTIC = 0.5;
+
+/** The route's own error texts; only these are copied into a record, so no foreign text can reach it. */
+const ROUTE_ERRORS = ["planner timed out", "planner provider error", "planner output failed validation", "planner not configured", "rate limit exceeded", "request body too large", "invalid planner request"];
+
+/** Failures described in fixed words: a parser's own message can quote the text it failed on. */
+function describeFailure(e: unknown): string {
+  if (e instanceof SyntaxError) return "the answer was not JSON";
+  if (e instanceof ZodError) return "the answer did not match the schema";
+  return "planner API unreachable";
+}
 
 type Mapping = { requirementId: string; fieldKey: string; stateId: string; confidence: number };
 
@@ -92,6 +106,7 @@ export function applyMappings(parsed: ParsedObjective, mappings: Mapping[], stat
 export class RemotePlanner implements Planner {
   private readonly heuristic = new HeuristicPlanner();
   lastError: string | null = null;
+  private calls: PlannerCallRecord[] = [];
 
   constructor(
     /** The vendor the server reported as configured; only used for labels and provenance. */
@@ -100,22 +115,52 @@ export class RemotePlanner implements Planner {
     private readonly deadlineMs = REMOTE_DEADLINE_MS,
   ) {}
 
+  takeCalls(): PlannerCallRecord[] {
+    const taken = this.calls;
+    this.calls = [];
+    return taken;
+  }
+
+  private record(task: PlannerRequest["task"], at: number, body: unknown, fallbackReason?: string) {
+    const meta = PlannerCallMetaSchema.safeParse(body).data;
+    this.calls.push({
+      at,
+      task,
+      provider: meta?.provider ?? this.kind,
+      model: meta?.model,
+      modelReported: meta?.modelReported,
+      latencyMs: meta?.latencyMs ?? Date.now() - at,
+      inputTokens: meta?.usage?.inputTokens,
+      outputTokens: meta?.usage?.outputTokens,
+      attempts: meta?.attempts,
+      fallbackReason,
+    });
+  }
+
   private async call<T>(req: PlannerRequest, parse: (raw: unknown) => T): Promise<T | null> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.deadlineMs);
+    const at = Date.now();
+    let body: unknown;
     try {
       const res = await fetch(this.endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req), signal: controller.signal });
       if (!res.ok) {
         this.lastError = `Planner API ${res.status}`;
+        body = await res.json().catch(() => undefined);
+        const cause = ROUTE_ERRORS.find((known) => known === (body as { error?: unknown } | undefined)?.error);
+        this.record(req.task, at, body, cause ? `${this.lastError}: ${cause}` : this.lastError);
         return null;
       }
       const json = await res.json();
+      body = json;
       const parsed = parse(json.result ?? json);
       this.lastError = null;
+      this.record(req.task, at, body);
       return parsed;
     } catch (e) {
       const seconds = this.deadlineMs < 1000 ? (this.deadlineMs / 1000).toFixed(1) : String(Math.round(this.deadlineMs / 1000));
-      this.lastError = controller.signal.aborted ? `no answer within ${seconds} s` : e instanceof Error ? e.message : String(e);
+      this.lastError = controller.signal.aborted ? `no answer within ${seconds} s` : describeFailure(e);
+      this.record(req.task, at, body, this.lastError);
       return null;
     } finally {
       clearTimeout(timer);

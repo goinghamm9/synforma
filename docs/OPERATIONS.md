@@ -102,7 +102,8 @@ lists them; copy it to `.env.local` for local development and restart the dev se
 | Variable | Effect |
 |---|---|
 | `ANTHROPIC_API_KEY` | Enables the Claude provider. Preferred when both keys are set. |
-| `ANTHROPIC_MODEL` | Claude model id; default `claude-opus-5`, run at low effort (extraction and mapping tasks). |
+| `ANTHROPIC_MODEL` | Claude model id; default `claude-opus-5-6`, run at low effort (extraction and mapping tasks). The default model requires 30-day data retention at Anthropic, so an organisation on zero data retention sets `ANTHROPIC_MODEL=claude-opus-5-5`. |
+| `ANTHROPIC_FALLBACKS` | On unless set to `off`: a request that Claude's safety classifiers decline is run again, inside the same call, on the fallback model Anthropic recommends (a beta of the Claude API). |
 | `OPENAI_API_KEY` | Enables the OpenAI provider (chat completions with a JSON-schema response format). |
 | `OPENAI_MODEL` | OpenAI model id; default `gpt-5-mini`. A gpt-5 or o-series model runs at low reasoning effort; others at temperature 0.2. |
 | `OPENAI_BASE_URL` | API root for an OpenAI-compatible gateway; default `https://api.openai.com/v1`. |
@@ -120,12 +121,22 @@ lists them; copy it to `.env.local` for local development and restart the dev se
 | `NEXT_PUBLIC_BASE_PATH` | Sub-path for a static deployment (e.g. `/synforma`); public by design, contains no secret. |
 
 `GET /api/planner/status` returns `{ configured, provider, model }` and nothing else. `POST
-/api/planner` validates the request and the model's reply against fixed Zod schemas, retries once with a
-corrective instruction, and answers 502 when the provider fails, refuses, or the output fails validation
-twice; 503 when no provider is configured; 504 after 8 s (under the 10 s function limit of serverless
+/api/planner` validates the request and the model's reply against fixed Zod schemas, then checks the
+reply's content (`planner/server/content-checks.ts`): bounded sizes, no garbled text, only identifiers
+the request contains, and at least half of the requirements the rule-based planner finds in the same
+objective. A reply that fails either is asked for once more with a corrective instruction; one the vendor
+itself discarded for never matching the schema is asked for once more unchanged. The route answers 502
+when the provider fails, refuses, or the output fails validation twice; 503 when no provider is configured; 504 after 8 s (under the 10 s function limit of serverless
 hosts such as Netlify's free tier); 429 above 30 requests per minute per process. On any non-200 answer,
 or when no answer arrives within 10 s, the browser client uses the heuristic planner and labels the run
 as a fallback.
+
+A 200 also carries `modelReported` (the model the vendor says answered), `usage { inputTokens,
+outputTokens }` over all attempts, when the vendor reports them, and `latencyMs`; 502 and 504 carry the
+same accounting without `modelReported`. The browser keeps one record per call (`PlannerCallRecord`):
+task, provider, model, reported model, latency, tokens, attempts and, for a fallback, its reason. Calls
+made while planning are stored on the program (`plannerCalls`, the last 40), calls made during a run are
+`planner_call` events of that run. A record never contains the objective or any other text.
 
 `GET /api/decide/status` returns `{ configured, provider, model, via }`; with `?probe=1` it also asks the
 model one fixed question and adds `probe: { ok, latencyMs, route, model, detail }`. `POST /api/decide`
@@ -200,7 +211,11 @@ node scripts/ci/run-unit-specs.mjs decider   # one of them
 `remote-planner.spec.ts` mocks the planner API and verifies the client's deadline (a slow call falls back
 to the heuristic result at the deadline, with the reason in `lastError`) and its additive merging (the
 heuristic requirement list stays; the model adds title, constraints and judgment; a model mapping fills a
-gap but never overrides a confident heuristic mapping). `text.spec.ts` covers acronym-aware matching and
+gap but never overrides a confident heuristic mapping), and the record each call leaves.
+`planner-content.spec.ts` runs the content checks on two garbled answers recorded from the live route, on
+the rule-based reading of every sandbox objective, and on one failing example per rule.
+`planner-route.spec.ts` calls the route handler with the vendor's API replaced: reported model, usage and
+latency, the corrective retry, the unchanged retry, and what is not retried. `text.spec.ts` covers acronym-aware matching and
 requirement kinds. `decider.spec.ts` covers the decision model without credentials: reply normalisation
 across the shapes the two hosts return, the Cloudflare transport's two request forms and its auth and
 billing errors (never the token), the registry and the probe, the browser decider's deadline and
@@ -213,7 +228,22 @@ judgment only ever added).
 Verifies that every planner task schema survives the structure-only conversion used for Claude's
 structured outputs, that a bad Anthropic key maps to a `ProviderError` of kind `"auth"` without leaking
 the key, and that the provider registry prefers Claude, honours `PLANNER_PROVIDER`, and reports
-`"heuristic"` when no key is set.
+`"heuristic"` when no key is set; also which fields the Claude request carries, how its stop reasons are
+handled, and that each provider reports the model and tokens from its vendor's own fields.
+
+### Planner reliability against a live model (by hand)
+
+```bash
+npm run eval:planner -- --base https://host [--runs 5]
+```
+
+Every request makes the deployment call a live model, so this costs money and never runs in CI. The
+script (`scripts/eval/planner-reliability.ts`) sends eight fixed objectives (the default objective of each
+sandbox application and three single sentences) `--runs` times each, one at a time and spaced to stay
+under the route's rate limit, and says beforehand how many model calls that is. It checks every answer
+with the route's own schema and content checks, prints passes, latency and failure kinds per objective,
+writes `.verify/planner-reliability.json`, and exits non-zero when any run failed. It holds no keys and
+talks only to the URL it is given.
 
 ### Browser specs, all at once
 
@@ -465,6 +495,7 @@ windows also carry their own duration. A production stream adds `orgId`, `sessio
 | `outcome_verified` | runner, observer | url, onOutcomeScreen, requirementsMet[], labels[] |
 | `run_completed` / `run_abandoned` / `run_failed` | runner, observer, UI | requirementsMet, reason (approval denied · validation · conflicting sources · contract forbids autonomy · outcome screen not reached) |
 | `proficiency_updated` | UI | stepId, level, unassistedSuccesses, faded |
+| `planner_call` | UI | task, provider, model, modelReported, latencyMs, inputTokens, outputTokens, attempts; fallbackReason when the heuristic result was used. No text |
 | `note` | any | free-form, always human-readable; the runner uses it for `skippedJudgment`, `stoppedBeforeCommit`, `skipped` |
 
 `ledger_rollback`, `demonstration_recorded` and `claim_contested` are declared in `RunEventType`; in

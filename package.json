@@ -11,10 +11,11 @@
     "test:unit": "node scripts/ci/run-unit-specs.mjs",
     "test:e2e": "node scripts/ci/run-e2e.mjs",
     "verify": "npm run typecheck && npm run lint && npm run test:unit && npm run build && npm run test:e2e",
+    "eval:planner": "tsx scripts/eval/planner-reliability.ts",
     "build:static": "bash scripts/build-static.sh"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.127.0",
+    "@anthropic-ai/sdk": "^1.25.0",
     "@dagrejs/dagre": "^3.1.1",
     "@google/genai": "^2.21.0",
     "@netlify/plugin-nextjs": "^5.16.0",
