@@ -193,6 +193,7 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
                 if (message) pushActLog("info", message);
             }
           },
+          requestJudgment: async (q) => Object.fromEntries(q.fields.map((f) => [f.key, f.options?.find((o) => /Helen Marsh|^Approved$/.test(o)) ?? ""])),
           requestApproval: (req) =>
             new Promise<"granted" | "denied">((resolve) => {
               const request: ApprovalRequest = { id: shortId("apr"), runId, requestedAt: Date.now(), ...req };
