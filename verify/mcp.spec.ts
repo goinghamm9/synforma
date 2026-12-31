@@ -2,27 +2,37 @@
  * The MCP endpoint, POST /api/mcp (no browser, no key, no network). Run from the repository root:
  *   npx tsx verify/mcp.spec.ts
  * Calls the route handlers with Request objects: through the official client in both protocol generations, and by hand
- * for what a client hides. Verifies the order of the checks in front of the protocol, the token, the refusals, the
- * three tools, that no tool leaves the process, and that nothing sent is logged.
+ * for what a client hides. Verifies the order of the checks in front of the protocol, the token, the limits, the refusals,
+ * that no request holds a stream open, the three tools and what they publish about themselves, that no tool leaves the
+ * process or keeps anything, and that nothing sent is logged or repeated in a header.
  */
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { readFileSync } from "node:fs";
+import fs, { readFileSync } from "node:fs";
+import http from "node:http";
+import https from "node:https";
+import net from "node:net";
 import path from "node:path";
-import { DELETE, GET, POST } from "../app/api/mcp/route";
+import { DELETE, GET, OPTIONS, PATCH, POST, PUT } from "../app/api/mcp/route";
 import { GET as getStatus } from "../app/api/mcp/status/route";
-import { gateAction } from "../lib/synforma/engine/gate";
+import { gateAction, type ProposedAction } from "../lib/synforma/engine/gate";
 import { DEFAULT_RULES } from "../lib/synforma/engine/trust";
 import { configuredTokens, isAuthorized } from "../lib/synforma/server/mcp/auth";
+import { completeWithin } from "../lib/synforma/server/mcp/handler";
 import { structureObjective } from "../lib/synforma/server/mcp/tools";
+
+// This spec's own lines go through the original stream; everything else that is written counts as logged.
+const stdout = process.stdout.write.bind(process.stdout);
+const print = (line: string) => void stdout(`${line}\n`);
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = "") {
-  console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
+  print(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
   if (!ok) failed += 1;
 }
 
 const logged: string[] = [];
-for (const method of ["error", "warn", "info", "debug"] as const) console[method] = (...args: unknown[]) => void logged.push(args.map(String).join(" "));
+for (const method of ["log", "error", "warn", "info", "debug", "trace"] as const) console[method] = (...args: unknown[]) => void logged.push(args.map(String).join(" "));
+for (const stream of [process.stdout, process.stderr]) stream.write = ((chunk: unknown) => logged.push(String(chunk)) > 0) as typeof stream.write;
 
 // No tool may need a key, a store or the network.
 for (const name of Object.keys(process.env)) if (/_API_KEY$|_API_TOKEN$|^(ANTHROPIC|OPENAI|GEMINI|XAI|GROK|TYPESAFE|CLOUDFLARE|PLANNER|DECIDE|DECISION|JEV|NETLIFY|SYNFORMA)_/.test(name)) delete process.env[name];
@@ -31,6 +41,24 @@ globalThis.fetch = (() => {
   fetched += 1;
   throw new Error("this spec allows no network");
 }) as typeof fetch;
+
+/** Whatever a tool could do beyond answering: write a file, open a connection. */
+const effects: string[] = [];
+function spy(owner: object, names: string[]) {
+  const o = owner as Record<string, (...args: unknown[]) => unknown>;
+  for (const name of names) {
+    const original = o[name];
+    o[name] = function (this: unknown, ...args: unknown[]) {
+      effects.push(name);
+      return original.apply(this, args);
+    };
+  }
+}
+spy(fs, ["writeFile", "writeFileSync", "appendFile", "appendFileSync", "write", "writeSync", "open", "openSync", "createWriteStream", "mkdir", "mkdirSync", "rename", "renameSync", "rm", "rmSync", "unlink", "unlinkSync"].filter((n) => n in fs));
+spy(fs.promises, ["writeFile", "appendFile", "open", "mkdir", "rename", "rm", "unlink"]);
+spy(net.Socket.prototype, ["connect"]);
+spy(http, ["request", "get"]);
+spy(https, ["request", "get"]);
 
 const URL_ = "https://synforma.example/api/mcp";
 const TOKEN = "first-token-0123456789-abcdefghijklmnop";
@@ -43,7 +71,18 @@ const headers = (extra: Record<string, string | undefined> = {}) => {
   const all: Record<string, string | undefined> = { authorization: `Bearer ${TOKEN}`, "content-type": "application/json", accept: "application/json, text/event-stream", "x-forwarded-for": `10.0.0.${++clients}`, ...extra };
   return Object.fromEntries(Object.entries(all).filter((e): e is [string, string] => e[1] !== undefined));
 };
-const post = (body: unknown, extra?: Record<string, string | undefined>) => POST(new Request(URL_, { method: "POST", headers: headers(extra), body: typeof body === "string" ? body : JSON.stringify(body) }));
+type Handler = (request: Request) => Promise<Response>;
+const HANDLERS: Record<string, Handler> = { GET, POST, DELETE, OPTIONS, PUT, PATCH };
+/** Header lines of every answer, and how many requests with the token got as far as the protocol. */
+const answered: string[] = [];
+let served = 0;
+async function send(request: Request): Promise<Response> {
+  const response = await HANDLERS[request.method](request);
+  answered.push(...[...response.headers].map(([k, v]) => `${response.status} ${k}: ${v}`));
+  if (configuredTokens().length && ![401, 403, 429].includes(response.status)) served += 1;
+  return response;
+}
+const post = (body: unknown, extra?: Record<string, string | undefined>) => send(new Request(URL_, { method: "POST", headers: headers(extra), body: typeof body === "string" ? body : JSON.stringify(body) }));
 
 interface Rpc { id?: unknown; result?: Record<string, unknown> & { isError?: boolean; structuredContent?: unknown; content?: { type: string; text: string }[]; tools?: { name: string }[] }; error?: { code: number; message: string } }
 /** The one JSON-RPC message in a reply, from a JSON body or an event stream. */
@@ -70,16 +109,18 @@ const DEMO = [
 
 async function token() {
   const status = async () => ({ response: await getStatus(), configured: configuredTokens().length });
-  for (const [label, value] of [["no token", undefined], ["an empty token", ""], ["a token of 31 characters", "x".repeat(31)], ["only short tokens", `${"x".repeat(31)}, ${"y".repeat(20)}`]] as const) {
+  for (const [label, value] of [["no token", undefined], ["an empty token", ""], ["a token of 31 characters", "x".repeat(31)], ["only short tokens", `${"x".repeat(31)}, ${"y".repeat(20)}`], ["a phrase with spaces", "correct horse battery staple is my long pass phrase"], ["a token pasted with its scheme", `Bearer ${TOKEN}`], ["a token no header can carry", "\u{1F511}".repeat(20)]] as const) {
     if (value === undefined) delete process.env.SYNFORMA_MCP_TOKEN;
     else process.env.SYNFORMA_MCP_TOKEN = value;
-    const r = await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { authorization: `Bearer ${value}` });
-    const others = [await GET(new Request(URL_)), await DELETE(new Request(URL_, { method: "DELETE" })), await post("{", { origin: "https://evil.example", authorization: undefined })];
+    const r = await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { authorization: /^[\x20-\x7e]*$/.test(value ?? "") ? `Bearer ${value}` : undefined });
+    const others = [...(await Promise.all(["GET", "DELETE", "OPTIONS", "PUT", "PATCH"].map((method) => send(new Request(URL_, { method }))))), await post("{", { origin: "https://evil.example", authorization: undefined })];
     check(`${label}: 404, whatever is asked`, r.status === 404 && others.every((o) => o.status === 404) && JSON.stringify(await r.json()) === '{"error":"not found"}' && r.headers.get("cache-control") === "no-store");
     const s = await status();
     check(`${label}: status says not configured`, JSON.stringify(await s.response.json()) === '{"configured":false}' && s.response.headers.get("cache-control") === "no-store");
   }
 
+  process.env.SYNFORMA_MCP_TOKEN = "x".repeat(32);
+  check("a token of exactly 32 characters opens it", (await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { authorization: `Bearer ${"x".repeat(32)}` })).status === 200);
   process.env.SYNFORMA_MCP_TOKEN = ` ${TOKEN} , short,${OTHER}`;
   check("several tokens: read, trimmed, short ones dropped", configuredTokens().join() === `${TOKEN},${OTHER}`);
   check("status says configured and nothing else", JSON.stringify(await (await getStatus()).json()) === '{"configured":true}');
@@ -93,8 +134,10 @@ async function token() {
     const r = await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { authorization });
     check(`${label} bearer: 401`, r.status === 401 && r.headers.get("www-authenticate") === 'Bearer realm="synforma"' && r.headers.get("cache-control") === "no-store" && JSON.stringify(await r.json()) === '{"jsonrpc":"2.0","id":null,"error":{"code":-32000,"message":"unauthorized"}}');
   }
-  const get = await GET(new Request(URL_));
-  check("GET without a token: 401, not the protocol's answer", get.status === 401);
+  for (const method of ["GET", "DELETE", "OPTIONS", "PUT", "PATCH"]) check(`${method} without a token: 401, not the protocol's answer`, (await send(new Request(URL_, { method }))).status === 401);
+  // How long a comparison takes cannot be tested reliably, so this reads the source.
+  const source = readFileSync(path.join(__dirname, "..", "lib", "synforma", "server", "mcp", "auth.ts"), "utf8");
+  check("tokens are compared as digests with timingSafeEqual, and in no other way", /timingSafeEqual\(sentDigest, digest\(token\)\)/.test(source) && !/sent\w*\s*[!=]==|\.includes\(sent|===?\s*token\b/.test(source));
 }
 
 async function order() {
@@ -103,14 +146,15 @@ async function order() {
   check("a foreign Origin: 403, with a valid token too", foreign.status === 403 && JSON.stringify(await foreign.json()) === '{"error":"request origin not allowed"}');
   check("a foreign Origin without a token: 403, before the token is looked at", (await post(ping, { origin: "https://evil.example", authorization: undefined })).status === 403);
   check("Origin null: 403", (await post(ping, { origin: "null" })).status === 403);
+  check("a foreign Origin: 403, whatever Sec-Fetch-Site says", (await Promise.all(["same-origin", "same-site", "none"].map((site) => post(ping, { origin: "https://evil.example", "sec-fetch-site": site })))).every((r) => r.status === 403));
+  check("a foreign Origin: 403 for every method", (await Promise.all(["GET", "OPTIONS", "PUT"].map((method) => send(new Request(URL_, { method, headers: headers({ origin: "https://evil.example" }) }))))).every((r) => r.status === 403));
   const own = await post(ping, { origin: "https://synforma.example" });
   check("the site's own Origin and none at all are allowed", own.status === 200 && (await post(ping)).status === 200);
-  check("no answer carries a CORS header", [foreign, own].every((r) => ![...r.headers.keys()].some((h) => h.startsWith("access-control-"))));
-
   const guessing = Array.from({ length: 240 }, () => post(ping, { authorization: undefined, "x-forwarded-for": "192.0.2.1" }));
   const statuses = new Set((await Promise.all(guessing)).map((r) => r.status));
   const limited = await post(ping, { "x-forwarded-for": "192.0.2.1" });
   check("240 requests a minute per client, wrong tokens included, then 429 with Retry-After", statuses.size === 1 && statuses.has(401) && limited.status === 429 && Number(limited.headers.get("retry-after")) > 0 && limited.headers.get("cache-control") === "no-store");
+  check("the Origin is checked before the limit", (await post(ping, { "x-forwarded-for": "192.0.2.1", origin: "https://evil.example" })).status === 403);
   check("another client is not affected", (await post(ping)).status === 200);
 }
 
@@ -125,7 +169,7 @@ async function officialClient() {
         const request = new Request(url, init);
         request.headers.set("x-forwarded-for", `10.1.0.${++clients}`);
         versions.add(request.headers.get("mcp-protocol-version"));
-        const response = await (request.method === "GET" ? GET : request.method === "DELETE" ? DELETE : POST)(request);
+        const response = await send(request);
         if (response.status === 200) types.add(response.headers.get("content-type")?.split(";")[0]);
         return response;
       },
@@ -160,6 +204,8 @@ async function raw2025() {
   const called = await read(await call2025("tools/call", { name: TOOLS[1], arguments: {} }));
   check("2025: tools/call", called.id === 7 && called.result!.isError !== true);
   check("2025: ping", JSON.stringify((await read(await call2025("ping"))).result) === "{}");
+  check("2025: a version nobody knows in the header is 400", (await call2025("ping", undefined, { "mcp-protocol-version": "2099-01-01" })).status === 400);
+  check("2025: an answer nobody accepts is 406", (await call2025("ping", undefined, { accept: undefined })).status === 406);
   check("2025: unknown method -32601", (await read(await call2025("nope"))).error?.code === -32601);
   check("2025: unknown tool -32602", (await read(await call2025("tools/call", { name: "nope", arguments: {} }))).error?.code === -32602);
 }
@@ -177,9 +223,41 @@ async function raw2026() {
     const r = await call2026("tools/call", { name: TOOLS[1], arguments: {} }, { [missing]: undefined });
     check(`2026: without ${missing} 400 and -32020`, r.status === 400 && (await read(r)).error?.code === -32020);
   }
+  const refusedWith = async (response: Response, status: number, code: number) => response.status === status && (await read(response)).error?.code === code;
+  const unsupported = { "io.modelcontextprotocol/protocolVersion": "2099-01-01", "io.modelcontextprotocol/clientCapabilities": {} };
+  check("2026: a version nobody supports is refused with -32022", await refusedWith(await post({ jsonrpc: "2.0", id: 7, method: "tools/list", params: { _meta: unsupported } }, { "mcp-protocol-version": "2099-01-01", "mcp-method": "tools/list" }), 400, -32022));
+  for (const [what, extra] of [["version", { "mcp-protocol-version": "2025-11-25" }], ["method", { "mcp-method": "tools/list" }], ["tool", { "mcp-name": TOOLS[2] }]] as const) {
+    check(`2026: a header that names another ${what} than the body is refused with -32020`, await refusedWith(await call2026("tools/call", { name: TOOLS[1], arguments: {} }, extra), 400, -32020));
+  }
   const listen = await call2026("subscriptions/listen", { notifications: { toolsListChanged: true } });
   const ended = await Promise.race([read(listen), new Promise<undefined>((done) => setTimeout(() => done(undefined), 2_000))]);
   check("2026: subscriptions/listen is refused and holds no stream open", ended?.error?.code === -32603 && listen.headers.get("content-type") === "application/json");
+}
+
+/** What a caller can do to keep an answer from ending. */
+async function heldOpen() {
+  const within = (ms: number, response: Promise<Response>) => Promise.race([response.then(async (r) => ({ status: r.status, message: await read(r) })), new Promise<undefined>((done) => setTimeout(() => done(undefined), ms))]);
+  const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
+  const cancelled = { jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 1 } };
+  const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: TOOLS[1], arguments: {} } };
+  for (const [label, body] of [["a request with its own cancellation", [ping, cancelled]], ["a call with its own cancellation", [call, cancelled]], ["100 calls", Array.from({ length: 100 }, (_, id) => ({ ...call, id }))], ["one message", [ping]], ["none", []], ["one after white space and a byte order mark", `\uFEFF \n${JSON.stringify([ping, cancelled])}`]] as [string, unknown][]) {
+    const r = await within(2_000, post(body));
+    check(`a batch, ${label}: 400 and -32600 at once`, r?.status === 400 && r.message.error?.code === -32600, r ? `${r.status}` : "held open");
+  }
+  check("a batch in the 2026 protocol is refused too", (await within(2_000, post([call, cancelled], { "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": TOOLS[1] })))?.status === 400);
+
+  let closed = false;
+  const endless = () => new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new TextEncoder().encode(": keepalive\n\n")), cancel: () => void (closed = true) });
+  const cut = await within(2_000, completeWithin(50, async () => new Response(endless())));
+  check("a stream that does not end is closed at the deadline and answered 408", cut?.status === 408 && closed);
+  // The endpoint itself, with a body that never ends and a clock on which its deadline comes at once.
+  const { setTimeout: later } = globalThis;
+  globalThis.setTimeout = ((run: () => void, ms?: number) => later(run, (ms ?? 0) >= 5_000 ? 50 : ms)) as typeof setTimeout;
+  const unfinished = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new TextEncoder().encode("{")) });
+  const waited = await within(2_000, send(new Request(URL_, { method: "POST", headers: headers(), body: unfinished, duplex: "half" } as RequestInit)));
+  globalThis.setTimeout = later;
+  check("the endpoint has that deadline: a body that never ends is answered 408", waited?.status === 408, waited ? `${waited.status}` : "held open");
+  check("so is a request that is never answered", (await within(2_000, completeWithin(50, () => new Promise(() => {}))))?.status === 408);
 }
 
 async function refusals() {
@@ -187,8 +265,23 @@ async function refusals() {
   check("invalid JSON: 400 and -32700", broken.status === 400 && (await read(broken)).error?.code === -32700);
   check("another content type: 415", (await post("{}", { "content-type": "text/plain" })).status === 415);
   check("a body over 64 KB: 413", (await post({ jsonrpc: "2.0", id: 1, method: "ping", params: { x: "x".repeat(64 * 1024) } })).status === 413);
-  for (const [method, handler] of [["GET", GET], ["DELETE", DELETE]] as const) {
-    const r = await handler(new Request(URL_, { method, headers: headers() }));
+  const sized = (bytes: number) => {
+    const empty = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping", params: { x: "" } });
+    return empty.replace('""', `"${"x".repeat(bytes - empty.length)}"`);
+  };
+  check("a body of exactly 64 KB is read, one byte more is not", (await post(sized(64 * 1024))).status === 200 && (await post(sized(64 * 1024 + 1))).status === 413);
+  const streamed = (bytes: number) => {
+    const text = new TextEncoder().encode(sized(bytes));
+    let at = 0;
+    const body = new ReadableStream<Uint8Array>({ pull: (c) => (at < text.length ? c.enqueue(text.slice(at, (at += 4_096))) : c.close()) });
+    return send(new Request(URL_, { method: "POST", headers: headers(), body, duplex: "half" } as RequestInit));
+  };
+  check("the same for a body that does not say how long it is", (await streamed(64 * 1024)).status === 200 && (await streamed(64 * 1024 + 1)).status === 413 && (await streamed(256 * 1024)).status === 413);
+  const never = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new TextEncoder().encode("{")) });
+  const declared = await Promise.race([send(new Request(URL_, { method: "POST", headers: headers({ "content-length": "1000000000" }), body: never, duplex: "half" } as RequestInit)), new Promise<undefined>((done) => setTimeout(() => done(undefined), 2_000))]);
+  check("a body declared as too large is refused without waiting for it", declared?.status === 413);
+  for (const method of ["GET", "DELETE", "OPTIONS", "PUT", "PATCH"]) {
+    const r = await send(new Request(URL_, { method, headers: headers() }));
     check(`${method}: 405 with Allow: POST`, r.status === 405 && r.headers.get("allow") === "POST");
   }
 
@@ -203,6 +296,15 @@ async function refusals() {
     ["an unknown role", TOOLS[0], { actions: [{ ...action, role: "slider" }] }],
     ["a name over 300 characters", TOOLS[0], { actions: [{ ...action, name: "x".repeat(301) }] }],
     ["an address over 2,000 characters", TOOLS[0], { actions: [{ kind: "navigate", url: `https://a.example/${"x".repeat(2_000)}` }] }],
+    ["a dialog's title over 300 characters", TOOLS[0], { actions: [{ ...action, dialogName: "x".repeat(301) }] }],
+    ["a key over 40 characters", TOOLS[0], { actions: [{ ...action, key: "x".repeat(41) }] }],
+    ["an input type over 40 characters", TOOLS[0], { actions: [{ ...action, inputType: "x".repeat(41) }] }],
+    ["a current address over 2,000 characters", TOOLS[0], { actions: [{ ...action, currentUrl: `https://a.example/${"x".repeat(2_000)}` }] }],
+    ...["id", "parentId", "harness"].map((field): [string, string, unknown] => [`an actor's ${field} over 80 characters`, TOOLS[0], { actions: [action], actor: { kind: "outside_agent", [field]: "x".repeat(81) } }]),
+    ["a field whose name is private", TOOLS[0], { actions: [{ ...action, "hunter2 my password": 1 }] }],
+    ["an unknown field for the rules", TOOLS[1], { section: "all", hunter2: 1 }],
+    ["an unknown field for an objective", TOOLS[2], { objective: "1. A budget", hunter2: 1 }],
+    ["an application's name over 120 characters", TOOLS[2], { objective: "1. A budget", applicationName: "x".repeat(121) }],
     ["commits as text", TOOLS[0], { actions: [{ ...action, commits: "false" }] }],
     ["an actor that claims to be a person", TOOLS[0], { actions: [action], actor: { kind: "person" } }],
     ["an unknown actor field", TOOLS[0], { actions: [action], actor: { kind: "outside_agent", approved: true } }],
@@ -214,6 +316,10 @@ async function refusals() {
     const r = await tool(name, args);
     check(`refused: ${label}`, r.isError === true && r.structuredContent === undefined && !/hunter2/.test(JSON.stringify(r)));
   }
+  const longest = await tool(TOOLS[0], { actions: Array(20).fill({ ...action, name: "x".repeat(300), dialogName: "x".repeat(300), key: "x".repeat(40), inputType: "x".repeat(40) }), actor: { kind: "swarm_worker", id: "x".repeat(80), parentId: "x".repeat(80), harness: "x".repeat(80) } });
+  const addresses = await tool(TOOLS[0], { actions: [{ kind: "navigate", url: "https://a.example/".padEnd(2_000, "x"), currentUrl: "https://a.example/".padEnd(2_000, "y") }] });
+  const objective = await tool(TOOLS[2], { objective: "1. ".padEnd(8_000, "x"), applicationName: "x".repeat(120) });
+  check("accepted: every field at its limit", [longest, addresses, objective].every((r) => r.isError !== true));
 }
 
 async function tools() {
@@ -230,6 +336,24 @@ async function tools() {
   const rules = (await tool(TOOLS[1], {})).structuredContent as Rules;
   check("rules: the default contract and the principles, without the word lists", JSON.stringify(rules.rules) === JSON.stringify(DEFAULT_RULES) && rules.vocabulary === undefined);
   check("rules: the five principles", [/^Discovery never commits/, /^Commits need approval/, /^Judgment is left to people/, /^Disagreement stops work/, /^Unknown controls ask/].every((p) => rules.principles.some((x) => p.test(x))));
+  // What the principles say about particular controls has to be what the gate does.
+  const verdict = (a: Partial<ProposedAction>) => gateAction({ kind: "click", role: "button", ...a }, { kind: "outside_agent" }).verdict;
+  const claims: [RegExp, boolean][] = [
+    [/^Unknown controls ask/, (["click", "check", "expand", "select"] as const).every((kind) => (["button", "link", "tab", "menuitem", undefined] as const).every((role) => ["Frobnicate", "Löschen", "", undefined].every((name) => verdict({ kind, role, name }) === "ask_person")))],
+    [/^A link or a tab also needs a known name/, (["link", "tab"] as const).every((role) => ["Orders", "Payment history"].every((name) => verdict({ role, name }) === "proceed") && verdict({ role, name: "Löschen", url: "https://a.example/orders" }) === "proceed") && verdict({ kind: "type", role: "textbox", name: "Löschen" }) === "proceed"],
+    [/^An address is read for the same English and Spanish words/, verdict({ kind: "navigate", url: "https://a.example/supprimer" }) === "proceed" && verdict({ kind: "navigate", url: "https://a.example/eliminar" }) === "ask_person"],
+    [/^A name is read as whole words/, verdict({ name: "Save and delete" }) === "person_only" && verdict({ name: "Continue and save" }) === "ask_person" && verdict({ name: "Deleting" }) === "person_only"],
+    [/^A safe word makes a name safe only/, verdict({ name: "Close window" }) === "proceed" && verdict({ name: "Close deal" }) !== "proceed"],
+    [/^Cancelling, closing or ending/, verdict({ name: "Cancel subscription" }) === "person_only" && verdict({ name: "Cancel" }) === "proceed"],
+    [/^A dialog's title counts/, verdict({ name: "Continue", dialogName: "Delete all records?" }) === "person_only" && verdict({ name: "Continue", dialogName: "Filters" }) === "proceed" && verdict({ name: "Continue", dialogName: "Löschen?" }) === "ask_person" && verdict({ name: "Close", dialogName: "Löschen?" }) === "proceed"],
+    [/^Submitting a form asks/, verdict({ name: "Next", submitsForm: true }) === "ask_person" && ["Search", "Find", "Filter"].every((name) => verdict({ name, submitsForm: true }) === "proceed")],
+    [/^Secrets and files ask/, verdict({ kind: "type", role: "textbox", name: "Password" }) === "ask_person" && verdict({ kind: "type", role: "textbox", name: "Invoice", inputType: "file" }) === "ask_person"],
+  ];
+  for (const [principle, holds] of claims) check(`rules: true of the gate: ${principle.source.slice(1)}`, holds && rules.principles.some((x) => principle.test(x)));
+  const listing = (await read(await call2025("tools/list"))).result!.tools as unknown as { name: string; description: string }[];
+  const says = (name: string, ...parts: string[]) => parts.every((p) => listing.find((t) => t.name === name)?.description.includes(p));
+  check("descriptions: check before acting, no typed text or passwords, only a description is judged", says(TOOLS[0], "BEFORE performing them", "Perform only the actions before firstStopIndex.", "Do not send typed text, passwords or personal data.", "it cannot see the page"));
+  check("descriptions: the objective tool points to its notes", says(TOOLS[2], "Uses fixed rules, not a language model.", "Check the notes: they say when something may have been missed."));
   for (const section of ["vocabulary", "all"]) {
     const v = ((await tool(TOOLS[1], { section })).structuredContent as Rules).vocabulary;
     check(`rules: ${section} adds the word lists`, !!v && v.destructive.includes("delete") && v.languages.join() === "English,Spanish");
@@ -248,27 +372,73 @@ async function tools() {
   check("objective: decimals and dates are not items", (await notes("1. A discount of 2.5 points\n2. An owner by 3.12.2026")) === "");
   check("objective: a measure of success is named, not counted as missed", /measure of success/.test(await notes("1. A budget\n2. Sustained use by 80 percent")));
   check("objective: sentences without a list are reported", /There is no list/.test(await notes("The owner must be recorded.")));
+  // Each of these loses something that the parser does not take for a requirement.
+  for (const [label, text] of [
+    ["an approval in a sentence after the list", "1. A budget\n2. An owner\nThe legal team must approve the contract before it is signed."],
+    ["accepted values on a line of their own", "1. A budget status\n   (Confirmed or Estimated)\n2. An owner"],
+    ["numbers without a space", "1. A budget\n2.An owner\n3.A close date"],
+    ["letters for numbers", "1. A budget\na) An owner\nb) A close date"],
+    ["dashes on the first line", "Must have: - A budget - An owner\n- A close date"],
+    ["a first line that starts at 3", "Must have: 3. A budget 4. An owner\n5. A date"],
+    ["a number in bold", "1. A budget\n**2.** An owner"],
+    ["an approval that names the population", "Account executives must create an opportunity. Managers must approve it first.\n1. A budget"],
+  ]) {
+    const note = await notes(text);
+    check(`objective: reported: ${label}`, /may have been missed/.test(note) && !/budget|owner|legal|Managers/i.test(note), note);
+  }
+  check("objective: an item number without a space, or in bold, is counted", /^3 items/.test(await notes("1. A budget\n2.An owner\n3.A close date")) && /^2 items/.test(await notes("1. A budget\n**2.** An owner")));
+  check("objective: a policy beside a list is in the result, so nothing is reported", (await notes("1. A budget\nNever share customer data.")) === "");
+  const dollars = "Acme $& $' $1 $$ Pro";
+  check("objective: an application's name is used as it is written", (await objective("We need to create an order in this system now.", dollars)).objective.targetBehavior === `Create an order in ${dollars} now.`);
+  const brackets = await structureObjective({ objective: `1. A (budget “x (and\n2. An owner (Ana or Ben)${" (".repeat(400)}` });
+  check("objective: brackets that never close come back as written", brackets.objective.requirements[0].text === "A (budget “x (and" && brackets.objective.requirements[1].text.startsWith("An owner (Ana or Ben) ( (") && brackets.objective.requirements[1].expectation?.acceptedValues?.join() === "Ana,Ben" && !/[\uFDD0-\uFDD2]/.test(JSON.stringify(brackets)));
+  for (const [label, filler] of [["(", "("], ["“", "“"], ["line breaks", "\n"], ["spaces", " "]]) {
+    const text = `1. a${filler.repeat(7_990)}b`;
+    let fastest = Infinity;
+    for (let i = 0; i < 4; i++) {
+      const start = performance.now();
+      await structureObjective({ objective: text });
+      fastest = Math.min(fastest, performance.now() - start);
+    }
+    check(`objective: 8,000 characters of ${label} take no quadratic time`, fastest < 60, `${fastest.toFixed(0)} ms`);
+  }
   check("objective: nothing found is said", /No requirement was found/.test(await notes("Hello there.")));
 }
 
+/** Last, because it uses up the windows of the whole process. */
+async function instanceLimit() {
+  const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
+  const strangers: number[] = [];
+  for (let i = 0; i < 601; i++) strangers.push((await post(ping, { authorization: undefined })).status);
+  check("requests without a token: at most 600 a minute in all, then 429", strangers.includes(401) && strangers.at(-1) === 429 && !strangers.some((s) => s !== 401 && s !== 429));
+  check("strangers cannot lock out who has the token", (await post(ping)).status === 200);
+  let last = 200;
+  while (last === 200 && served <= 600) last = (await post(ping)).status;
+  check("requests with the token: 600 a minute in all, then 429", last === 429 && served === 600, `${served}`);
+}
+
 async function main() {
+  const globals = Object.getOwnPropertyNames(globalThis).length;
   await token();
   await order();
   await officialClient();
   await raw2025();
   await raw2026();
+  await heldOpen();
   await refusals();
   await tools();
-  check("no tool used the network", fetched === 0);
+  check("the checks stayed under the limit per instance", served < 600, `${served}`);
+  await instanceLimit();
+  check("no tool used the network, opened a connection or wrote a file", fetched === 0 && effects.length === 0, [...new Set(effects)].join(", "));
+  check("no tool counted against a budget or kept anything in memory", !("__synformaUsageMemory" in globalThis) && Object.getOwnPropertyNames(globalThis).length === globals);
+  check("no answer has a CORS header or repeats the token in a header", answered.length > 0 && !answered.some((h) => /^\d+ access-control-/i.test(h) || h.includes(TOKEN)));
   const text = logged.join("\n");
   check("what is logged names an error and nothing that was sent", logged.length > 0 && logged.every((l) => /^\[synforma\] mcp request failed: \w+$/.test(l)) && !text.includes(TOKEN), logged.find((l) => !/^\[synforma\] mcp request failed: \w+$/.test(l))?.slice(0, 200));
-  // Past the instance's 600 requests a minute every check would only see 429.
-  check("the checks stayed under the limit per instance", clients < 600, `${clients}`);
-  console.log(failed ? `${failed} FAILED` : "ALL PASS");
+  print(failed ? `${failed} FAILED` : "ALL PASS");
   process.exit(failed ? 1 : 0);
 }
 
 main().catch((e) => {
-  console.log("FAIL", e instanceof Error ? e.stack : e);
+  print(`FAIL ${e instanceof Error ? e.stack : String(e)}`);
   process.exit(1);
 });

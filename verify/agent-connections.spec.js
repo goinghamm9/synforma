@@ -45,7 +45,7 @@ const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} 
   // ── The gate ──
   const requests = [];
   page.on("request", (r) => requests.push(r.url()));
-  const stored = () => page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+  const stored = () => page.evaluate(async () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, (await indexedDB.databases()).map((d) => d.name), await caches.keys()]));
   const before = await stored();
   const tryGate = async ({ name = "", role = "button", dialog = "", kind = "click" }) => {
     await page.getByTestId("gate-kind").selectOption(kind);
@@ -62,6 +62,10 @@ const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} 
     ["Frobnicate, a name nothing recognises", { name: "Frobnicate" }, "ask_person", /nothing in its name says what it does/i],
     ["no name", { name: "" }, "ask_person", /has no name/],
     ["Continue in \"Delete all records?\"", { name: "Continue", dialog: "Delete all records?" }, "person_only", /The dialog's name, the word “delete”/],
+    ["OK in \"Are you sure?\"", { name: "OK", dialog: "Are you sure?" }, "ask_person", /nothing in the dialog's name says what going ahead does/i],
+    ["link Löschen", { name: "Löschen", role: "link" }, "ask_person", /nothing in its name says where it leads/i],
+    ["expand a button Löschen", { name: "Löschen", kind: "expand" }, "ask_person", /nothing in its name says what it does/i],
+    ["type in Password", { name: "Password", role: "textbox", kind: "type" }, "ask_person", /a person decides whether a secret is entered/i],
     ["tab Delete all", { name: "Delete all", role: "tab" }, "ask_person", /C: /],
     ["Create order with no known role", { name: "Create order", role: "" }, "ask_person", /C: /],
     ["type in Amount", { name: "Amount", role: "textbox", kind: "type" }, "proceed", /B: Reversible write/],
@@ -92,6 +96,19 @@ const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} 
   await section.scrollIntoViewIfNeeded();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("390 px: no sideways scrolling", overflow <= 0, `${overflow} px`);
+  // Whatever is entered, and whatever the answer repeats: one word without a place to break must not widen the page.
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const [label, action] of [["a dialog's title", { name: "OK", dialog: `Cancel ${"x".repeat(293)}` }], ["a name", { name: "x".repeat(300) }], ["a hash in a title", { name: "OK", dialog: "Cancel 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b?" }]]) {
+      await tryGate(action);
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      check(`${width} px: no sideways scrolling with ${label} in one long word`, wide <= 0, `${wide} px`);
+    }
+    // The answer's own layout, with a word longer than the gate repeats today.
+    const inner = await result.evaluate((box) => { box.querySelector("p").textContent = "x".repeat(300); box.querySelectorAll("dd").forEach((dd) => { dd.textContent = "x".repeat(300); }); return document.documentElement.scrollWidth - document.documentElement.clientWidth; });
+    check(`${width} px: the answer breaks a long word`, inner <= 0, `${inner} px`);
+    await open();
+  }
   check("no page errors", errors.length === 0, errors.join(" | "));
 
   console.log(failed ? `\nFAIL ${failed}` : "\nALL PASS");
