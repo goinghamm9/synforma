@@ -658,7 +658,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     m.shownBefore = page.definitions;
     const choice = live.role === "combobox" || live.role === "radio";
     const box = live.role === "checkbox" || live.role === "switch";
-    const action: Action = { kind: choice ? "select" : box ? "check" : "type", target: live.key, targetName: live.name, targetRole: live.role, targetRegion: live.region, value, label: `${live.name} ← ${m.requirements.length ? `requirement ${m.requirements.map((r) => r.id.replace("r", "")).join(", ")}, ` : ""}a person's decision` };
+    const action: Action = { kind: choice ? "select" : box ? "check" : "type", target: live.key, targetName: live.name, targetRole: live.role, targetRegion: live.region, value, label: `${live.name} ← ${m.requirements.length ? `requirement ${m.requirements.map((r) => requirementNumber(r.id)).join(", ")}, ` : ""}a person's decision` };
     const ctx: ClickContext = { planned: m.planned ?? action, commit: false, approvals: [], alertsBefore: page.alerts, decided: false, person: { field: m, value } };
     let r = await perform(action, step, ctx);
     if (!r.ok && !r.refused) {
@@ -1041,8 +1041,10 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
         await planJudgment(raw, needed, step, ctx);
         continue;
       }
-      // The screen is filled as far as the plan goes: now the person is asked, before the run moves on.
-      if (action.kind === "click" || action.kind === "navigate" || action.kind === "press") await askJudgment(step);
+      // The screen is filled as far as the plan goes: now the person is asked, before the run moves on. A run that opens
+      // its start leaves the screen it found, which can be the form of an earlier run: nothing on that one is asked about.
+      const opensStart = action.kind === "navigate" && !attempts.length;
+      if ((action.kind === "click" || action.kind === "navigate" || action.kind === "press") && !opensStart) await askJudgment(step);
       if (routineOnly && step.commit && isCommitAction(action, step)) {
         hooks.onEvent("note", { stoppedBeforeCommit: action.label }, step.id, `Stopped before "${action.targetName}" — your approval is needed to commit`);
         hooks.onStep?.(step, "completed");

@@ -118,13 +118,16 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
       await page.getByRole("button", { name: label }).click();
       const questions = [];
       const approval = await untilApproval(page, { answers: ASSISTANT_PERSON, questions });
+      const statement = (await approval.locator('[data-testid="approval-field"][data-source="statement"]').allInnerTexts()).join(" | ").replace(/\s+/g, " ");
       await approval.getByRole("button", { name: "Approve", exact: true }).click();
       await page.locator('[data-testid="simple-result"][data-outcome]').waitFor({ timeout: 180000 });
       const card = page.locator('[data-testid="simple-result"]');
       const dec = card.locator('[data-testid="simple-decisions"]');
-      return { outcome: await card.getAttribute("data-outcome"), text: (await card.innerText()).replace(/\s+/g, " "), asked: (await dec.count()) ? Number(await dec.getAttribute("data-asked")) : 0, accepted: (await dec.count()) ? Number(await dec.getAttribute("data-accepted")) : 0 };
+      return { questions, statement, outcome: await card.getAttribute("data-outcome"), text: (await card.innerText()).replace(/\s+/g, " "), asked: (await dec.count()) ? Number(await dec.getAttribute("data-asked")) : 0, accepted: (await dec.count()) ? Number(await dec.getAttribute("data-accepted")) : 0 };
     };
     const v1 = await runAndRead(/^Run it/i);
+    check("B demo v1: the requirement the stand-in flagged is put to the person once, nothing selected", v1.questions.length === 1 && v1.questions[0].fields.every((f) => f.requirement === "r2" && f.checked === 0), JSON.stringify(v1.questions.map((q) => q.text)));
+    check("B demo v1: the approval says that the ticked confirmation is a statement the person makes", /You make this statement by approving/.test(v1.statement), v1.statement);
     check("B demo v1: completed 5/5", v1.outcome === "completed" && /5\/5/.test(v1.text), v1.text.slice(0, 100));
     await page.getByRole("button", { name: /Vendor update/i }).click();
     await page.getByTestId("simple-ui-variant").waitFor({ timeout: 15000 });

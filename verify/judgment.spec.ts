@@ -216,6 +216,17 @@ async function questionCases() {
   const kept = await run(savingApp([DM, NEXT, CREATE]), twice, { requirements: [R1], ask: answers({ "Decision-maker": TOM }) });
   check("a field that was answered is not asked about again either", kept.questions.length === 1 && kept.outcome === "completed" && kept.ledger.filter((e) => e.action.targetName === "Decision-maker").length === 1, kept.shown);
 
+  // An earlier run can have left its form open; this run opens its start first, and asks about the form it fills.
+  const inForm = people("Decision-maker", { inForm: true });
+  const leftOpen = savingApp([inForm, CREATE]);
+  const { perform } = leftOpen.driver;
+  leftOpen.driver.perform = async (action, now) => {
+    if (action.kind === "navigate") leftOpen.show([inForm, CREATE], FORM); // the application opens an empty form
+    return perform(action, now);
+  };
+  const again = await run(leftOpen, flow(step("s1", [{ kind: "navigate", url: FORM.url, label: "Open" }], { commit: false }), step("s2", [fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: answers({ "Decision-maker": TOM }) });
+  check("the form an earlier run left open is not asked about; the one this run opens is", again.questions.length === 1 && again.questions[0].stepId === "s2" && again.outcome === "completed" && again.app.saved[0]?.["Decision-maker"] === TOM, again.shown);
+
   // Every field that answers a requirement
   const second = people("Second decision-maker", { required: true });
   const twoFields = await run(savingApp([DM, second, CREATE]), flow(step("s1", [fill(second, `{{field:${second.key}}}`), fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: answers({ "Decision-maker": TOM }) });

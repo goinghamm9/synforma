@@ -72,8 +72,8 @@ async function endInFront(page, version, before, names, label) {
   // On the updated interface the approved menu item carries commit wording and was performed.
   check(`${label}: the note says what was submitted, from the run's result`, version === "v1" ? /Nothing was submitted\./.test(text) : /"Create opportunity from lead" was already performed in this run\./.test(text) && !/Nothing was submitted/.test(text), text);
   const log = words(await page.locator(".act-log li").last().innerText());
-  const toast = words((await page.locator("[data-sonner-toast]").allInnerTexts()).join(" "));
-  check(`${label}: the log line and the toast name the fields too`, names.every((n) => log.includes(n) && toast.includes(n)) && /Left for you/.test(log) && /Left for you/.test(toast), `${log} || ${toast}`);
+  const toast = words(await page.locator('[data-sonner-toast][data-front="true"]').innerText().catch(() => ""));
+  check(`${label}: the log line and the toast name the fields too`, toast === log.replace(/^\S+ /, "") && names.every((n) => log.includes(n)) && /Left for you/.test(log), `${log} || ${toast}`);
   check(`${label}: no record was created`, (await opportunities(page)).length === before);
 }
 
@@ -148,6 +148,7 @@ async function endInFront(page, version, before, names, label) {
       await page.evaluate(() => document.querySelector('[data-testid="simple-stop"]').click());
       await question(page).waitFor({ state: "hidden", timeout: 5000 });
       await page.getByText(/Run stopped by the operator before completion/).waitFor({ timeout: 10000 });
+      // The next run starts on the form that this one left open, and asks about its own.
       check("v1 Stop while the question is open: the question goes away, the run ends, no record", (await opportunities(page)).length === start && (await result(page).count()) === 0);
 
       const eventsText = async () => JSON.stringify((await store(page)).events);
