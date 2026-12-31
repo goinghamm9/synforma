@@ -117,7 +117,8 @@ function readConstraints(own: string[], readings: Reading[], objectiveText: stri
     const wording = ownedByRules ? text : answers.map((a) => a.answer).find(isStated);
     if (wording !== undefined && !ownedByRules) constraints.push(wording);
     const item = { id: `constraint:${i + 1}`, kind: "constraint" as const, job: "parseObjective" as const, subject: wording ?? text, answers };
-    if (wording === undefined) return { ...item, outcome: "rejected", note: "not stated in the objective" };
+    // Listed with who proposed it, and like every answer that decides nothing not counted.
+    if (wording === undefined) return { ...item, answers: answers.map((a) => ({ ...a, counted: false })), outcome: "rejected", note: "not stated in the objective" };
     return { ...item, outcome: answers.length > 1 ? "agreed" : "single", applied: wording };
   });
   return { constraints, items };

@@ -8,27 +8,21 @@ import type { MemberReason } from "./types";
 
 /** Reading a reply. It may be anything, so every look at it is guarded, and nothing of it is kept but what is returned here. */
 
-/** The protocol takes an objective of up to this many characters, so nothing stated in one is longer. */
+/** The protocol takes an objective of up to this many characters, so what is stated in one is no longer than that. */
 const MAX_TEXT = 8_000;
-/** Lists are compared entry by entry; these keep an endless one from holding the page up. */
-const MAX_ENTRIES = 100;
-const MAX_LIST_TEXT = 3 * MAX_TEXT;
+/** Lists are compared entry by entry: five models with lists of this length take two to three seconds, and it grows with the square. */
+const MAX_ENTRIES = 60;
 
-function plausibleList(texts: string[]): boolean {
-  return texts.length <= MAX_ENTRIES && texts.reduce((n, t) => n + t.length, 0) <= MAX_LIST_TEXT;
-}
+const plausibleList = (texts: string[]): boolean => texts.length <= MAX_ENTRIES && texts.reduce((n, t) => n + t.length, 0) <= MAX_TEXT;
 
 /**
  * The protocol's schema, and no larger than a reading of an objective can be. A larger one is refused as a whole: cut
  * short, it could lose a judgment flag or turn a constraint around, and nobody would see it.
  */
-export const ObjectiveAnswerSchema = ParsedObjectiveSchema.refine(
-  (p) =>
-    [p.title, p.population, p.targetBehavior, p.successDefinition, ...p.policyConstraints, ...p.requirements.map((r) => r.text)].every((t) => t.length <= MAX_TEXT) &&
-    [p.policyConstraints, p.objectHints, p.entryHints].every(plausibleList) &&
-    plausibleList(p.requirements.map(({ text, expectation: e }) => [text, e?.fieldHint, ...(e?.acceptedValues ?? []), ...(e?.rejectedValues ?? [])].join(" "))),
-  "larger than a reading of an objective",
-);
+export const ObjectiveAnswerSchema = ParsedObjectiveSchema.refine((p) => {
+  const expected = p.requirements.map(({ expectation: e }) => [e?.fieldHint, ...(e?.acceptedValues ?? []), ...(e?.rejectedValues ?? [])].join(" "));
+  return [[p.title], [p.population], [p.targetBehavior], [p.successDefinition], p.policyConstraints, p.requirements.map((r) => r.text), expected, p.objectHints, p.entryHints].every(plausibleList);
+}, "larger than a reading of an objective");
 
 type CallMeta = z.infer<typeof PlannerCallMetaSchema>;
 
