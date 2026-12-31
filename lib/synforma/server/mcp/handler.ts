@@ -30,7 +30,7 @@ const protocol = createMcpHandler(createServer, {
   onerror: (error) => console.error(`[synforma] mcp request failed: ${error.name}`),
 });
 
-const rpcError = (status: number, code: number, message: string) => Response.json({ jsonrpc: "2.0", id: null, error: { code, message } }, { status });
+const rpcError = (status: number, code: number, message: string, id: string | number | null = null) => Response.json({ jsonrpc: "2.0", id, error: { code, message } }, { status });
 
 /** The body, read no further than one byte past the limit: enough for the protocol to refuse it as too large. */
 async function readBody(request: Request): Promise<Uint8Array<ArrayBuffer>> {
@@ -53,12 +53,23 @@ async function readBody(request: Request): Promise<Uint8Array<ArrayBuffer>> {
   return body;
 }
 
-function isBatch(body: Uint8Array): boolean {
+/** What the protocol package lets through and this endpoint does not. */
+function refusedMessage(body: Uint8Array): Response | undefined {
+  let hidden = false;
+  let message: unknown;
   try {
-    return Array.isArray(JSON.parse(new TextDecoder().decode(body)));
+    message = JSON.parse(new TextDecoder().decode(body), (key, value: unknown) => {
+      hidden ||= key === "__proto__";
+      return value;
+    });
   } catch {
-    return false; // Not JSON: the protocol says so itself.
+    return undefined; // Not JSON: the protocol says so itself.
   }
+  if (Array.isArray(message)) return rpcError(400, -32600, "batches are not supported; send one message per request");
+  if (!hidden) return undefined;
+  // The package drops this key without a word, and an unknown field has to be refused, not ignored.
+  const id = (message as { id?: unknown } | null)?.id;
+  return rpcError(400, -32602, "unknown field; only the fields in the tool's input schema are accepted", typeof id === "string" || typeof id === "number" ? id : null);
 }
 
 /** Every tool answers at once. What takes longer than this is a caller holding the request or the answer open. */
@@ -99,7 +110,8 @@ export const handleMcp = (request: Request): Promise<Response> =>
     // Other methods, and a body declared as too large, are refused without reading it.
     if (request.method !== "POST" || Number(request.headers.get("content-length")) > MAX_BODY) return protocol.fetch(request);
     const body = await readBody(request);
-    if (isBatch(body)) return rpcError(400, -32600, "batches are not supported; send one message per request");
+    const refused = refusedMessage(body);
+    if (refused) return refused;
     // The declared length belongs to the body as it was sent, not to what was read of it.
     const headers = new Headers(request.headers);
     headers.delete("content-length");

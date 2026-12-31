@@ -8,9 +8,10 @@ import { CLASS_PROFILE, classifyAction, decideTrust, policyFor } from "./trust";
 /**
  * The action gate: the engine's own rules for an action somebody else is about to perform.
  *
- * The caller describes a control; the gate cannot see the page. So nothing a caller sends can vouch for an action:
- * there is no field for evidence, and every rule here can only make the engine's class stricter. What the caller
- * leaves out counts as not known, and not known asks a person. Pure: no DOM, store, network or environment.
+ * The caller describes a control; the gate cannot see the page. So there is no field for evidence, and every rule here
+ * can only make the engine's class stricter. The flags and the dialog only tighten an answer; a role or an address says
+ * what the control is, and can make an unknown one known. What the caller leaves out counts as not known, and not known
+ * asks a person. Pure: no DOM, store, network or environment.
  */
 
 export type ProposedKind = ActionKind | "script";
@@ -158,10 +159,10 @@ function judgeClick(a: ProposedAction, opens = false): Judged {
     const words = judgeWords(readAsButton(a)) ?? judgeWords(classifyName(name));
     if (words) judged = stricter(judged, { ...words, cls: C, why: `${words.why}, although a ${a.role ?? "control"} normally only navigates` });
     // An address is judged with every address; without one the name has to say where it leads.
-    else if (!known && !namesAPlace(name) && !leadsElsewhere(a)) judged = { cls: C, by: { from: "name" }, why: saysMore(name) ? "its name holds more than words about the interface, such as an amount, an identifier or a symbol" : "nothing in its name says where it leads" };
+    else if (!known && !((opens || role === "link" || role === "tab") && namesAPlace(name)) && !leadsElsewhere(a)) judged = { cls: C, by: { from: "name" }, why: saysMore(name) ? "its name holds more than words about the interface, such as an amount, an identifier or a symbol" : "nothing in its name says where it leads" };
   }
   const words = passedOver(name);
-  if (words) judged = stricter(judged, words);
+  if (words) judged = judged.by.word ? stricter(judged, words) : stricter(words, judged);
   if (a.role === "switch") judged = stricter(judged, { cls: C, by: { from: "role" }, why: "a switch usually takes effect at once, and nothing says that this one waits for a form to be sent" });
   if (a.dialogName?.trim()) {
     const leaves = isDismissal(name, a.dialogName) && !saysMore(name);
@@ -289,21 +290,22 @@ function destructivePiece(piece: string[]): string | undefined {
 /** "/requests/7/cancel", "/stop/9", "/bulk-close": nothing is dismissed by opening an address, so it ends something. */
 function endingPiece(piece: string[], isKey = false): string | undefined {
   if (piece.length > 1 && isProofOfNoun(piece[piece.length - 1])) return undefined;
-  const alone = !isKey && !(piece.length > 1 && /^(date|dates|time|day|user|users|words)$/.test(piece[1]));
+  const alone = !isKey && !(piece[0] === "end" && /^(date|dates|time|day|user|users)$/.test(piece[1] ?? ""));
   return piece.find((w, i) => endsWhateverFollows(w, i === 0 && alone));
 }
 
 const committingWord = (piece: string[]) => piece.flatMap((w, i) => [w, `${w} ${piece[i + 1] ?? ""}`]).find((w) => ADDRESS_COMMITS.has(w) || LEAVING.test(w));
-/** Any commit word of the vocabulary, for a place in an address where only an instruction can stand. */
 /** What an application does to one record without a word from the vocabulary: "/users/7/block", "?action=restart". */
 const DONE_TO_RECORD = set(`
   unpublish block unblock lock unlock mute restart reboot start pause resume run execute process trigger launch release ship
-  upgrade downgrade renew subscribe follow unfollow deny decline escalate reopen retry sync mark unlink unassign leave kick
+  upgrade downgrade renew subscribe follow unfollow deny decline escalate reopen retry sync mark unlink unassign leave kick clone duplicate convert
   bloquear desbloquear pausar reiniciar iniciar ejecutar procesar renovar rechazar marcar
 `);
+/** Any commit word of the vocabulary, for a place in an address where only an instruction can stand. */
 const instructionIn = (piece: string[]) => {
-  const all = [classifyName(piece.join(" ")), ...piece.map((w) => classifyName(w))];
-  return all.find((v) => v.class === "commit")?.word ?? endingPiece(piece) ?? piece.find((w, i) => i === 0 && DONE_TO_RECORD.has(w)) ?? (piece.length === 1 && /^(put|patch)$/.test(piece[0]) ? piece[0] : undefined);
+  const noun = piece.length > 1 && isProofOfNoun(piece[piece.length - 1]); // "/orders/42/order-history"
+  const all = [classifyName(piece.join(" ")), ...(noun ? [] : piece.map((w) => classifyName(w)))];
+  return all.find((v) => v.class === "commit")?.word ?? endingPiece(piece) ?? (DONE_TO_RECORD.has(piece[0]) ? piece[0] : undefined) ?? (piece.length === 1 && /^(put|patch)$/.test(piece[0]) ? piece[0] : undefined);
 };
 
 interface Address {
@@ -334,7 +336,7 @@ function actingWord({ path, onRecord, query }: Address): string | undefined {
   const pieces = [...path, ...query.flatMap((q) => [...q.key, ...q.value])];
   // "/subscriptions/42/cancel", "/cancel/order/42" and "/orders/42?action=cancel" all cancel something.
   return first(pieces, destructivePiece) ?? endingAmong(pieces.flat())
-    ?? first(path, (p) => endingPiece(p)) ?? first(keys, (p) => endingPiece(p, true)) ?? first(query.filter((q) => q.switchedOn).flatMap((q) => q.key), (p) => endingPiece(p))
+    ?? first(path, (p) => endingPiece(p)) ?? first(keys, (p) => endingPiece(p, true)) ?? first(query.filter((q) => q.switchedOn).flatMap((q) => q.key), (p) => endingPiece(p) ?? (DONE_TO_RECORD.has(p[0]) ? p[0] : undefined))
     ?? first([...path, ...keys], committingWord) ?? keys.flat().find((w) => COMMITTING_KEYS.has(w))
     ?? first(onRecord, instructionIn) ?? first(query.filter((q) => q.key.flat().some((w) => INSTRUCTING_KEYS.has(w))).flatMap((q) => q.value), instructionIn);
 }
