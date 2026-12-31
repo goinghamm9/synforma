@@ -475,7 +475,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       return (p.action.target === f.key || sameControlName(p.action.targetName, f.name)) && (!p.action.targetRegion || p.action.targetRegion === f.region);
     });
 
-  const known = new WeakMap<PageModel, Map<string, Requirement[] | null>>();
+  let known = new WeakMap<PageModel, Map<string, Requirement[] | null>>();
   /**
    * The judgment requirements a live field answers (an empty list when only an earlier run knows it), or null when it is
    * not a judgment field. The live field decides, however the run got there: this run met it, the plan leads to it, an
@@ -1034,6 +1034,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
 
     stepActions = [...carriedHere, ...step.actions];
     queue = [...stepActions];
+    known = new WeakMap();
     while (queue.length) {
       const raw = queue.shift()!;
       let action: Action = { ...raw };
