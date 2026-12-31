@@ -124,7 +124,7 @@ lists them; copy it to `.env.local` for local development and restart the dev se
 | `JEV_MODEL` | Model id override on either route. |
 | `DECISION_PROVIDER` | `cloudflare` or `typesafe`: pin one route when both are configured. |
 | `SYNFORMA_ALLOWED_ORIGINS`, `SYNFORMA_CLIENT_IP_HEADER`, `SYNFORMA_USAGE_STORE`, `PLANNER_DAILY_TOKEN_LIMIT`, `PLANNER_DAILY_CALL_LIMIT`, `DECIDE_DAILY_CALL_LIMIT` | Who may call the model routes and how much a day may use: "Protecting the model routes" below. |
-| `SYNFORMA_MCP_TOKEN` | Turns on `POST /api/mcp` for agents that run elsewhere: a random value of 32 characters or more, or several separated by commas. "Agent connections" below. |
+| `SYNFORMA_MCP_TOKEN` | Turns on `POST /api/mcp` for agents that run elsewhere: a random value of 32 characters or more without spaces, or several separated by commas. "Agent connections" below. |
 | `SYNFORMA_STATIC` | `1` builds a static export without API routes (set by `npm run build:static`). |
 | `NEXT_PUBLIC_BASE_PATH` | Sub-path for a static deployment (e.g. `/synforma`); public by design, contains no secret. |
 
@@ -274,8 +274,8 @@ No tool calls a model, uses the daily budget, reads stored data or fetches an ad
 control the agent. An agent that does not ask, or does not follow the answer, is not stopped.
 
 **Turn it on.** Set `SYNFORMA_MCP_TOKEN` to a random value of 32 characters or more (`openssl rand -hex 32`), with the
-Functions and Runtime scopes on Netlify like every key. Without such a value the endpoint answers 404; a shorter value is
-ignored. Several values separated by commas are all accepted: to replace a token, add the new one, change the clients,
+Functions and Runtime scopes on Netlify like every key. Without such a value the endpoint answers 404; a value that is
+shorter, or that holds a space or anything else outside visible ASCII, is ignored, also when `Bearer` was pasted with it. Several values separated by commas are all accepted: to replace a token, add the new one, change the clients,
 then remove the old one. A removed token stops working once the server runs with the new value, on most hosts after a
 redeploy or restart. `GET /api/mcp/status` returns `{ configured }` and nothing else, and needs no token.
 
@@ -293,14 +293,20 @@ a form to try the gate in the browser.
 | Check | Answer when it fails |
 |---|---|
 | A token of 32 characters or more is configured | 404 `{ "error": "not found" }` |
-| The `Origin` header, when there is one, is the site's own or in `SYNFORMA_ALLOWED_ORIGINS` | 403 |
-| At most 240 requests a minute per client and 600 per instance | 429 with `Retry-After` |
+| The `Origin` header, when there is one, is the site's own or in `SYNFORMA_ALLOWED_ORIGINS`. This stops other websites in a browser; a program can send any `Origin`, or none | 403 |
+| At most 240 requests a minute per client. Then, per instance, 600 with a valid token and 600 without one, counted apart | 429 with `Retry-After` |
 | `Authorization: Bearer <token>` matches a configured token, compared in constant time | 401 with `WWW-Authenticate` |
-| The protocol's own: method, content type, size (64 KB), JSON, protocol headers | 405, 415, 413, 400. An unknown method in the 2026 protocol is also a 404, with a JSON-RPC body |
+| The protocol's own: method (`POST` only), content type, size (64 KB), JSON, protocol headers | 405, 415, 413, 400. An unknown method in the 2026 protocol is also a 404, with a JSON-RPC body |
+| One message per request: a JSON-RPC batch is refused, because it would count once against the limits and can hold the answer open | 400 with -32600 |
+| The request arrives and is answered within 10 seconds | 408 |
+
+Refusals of the protocol repeat the tool, method or version that the caller sent, to that caller only and never to the
+log. The name of an unknown field, and every value of a field, are not repeated.
 
 **How this differs from the model routes.** Those are for this site's own pages: they refuse a request without
 browser headers, and have no notion of who calls. This endpoint is for programs, which send no `Origin`, so a missing one
-is normal here and the token decides. An `Origin` that is present comes from a browser and must be allowed. The rate
+is normal here and the token decides. An `Origin` that is present
+must be allowed, whatever `Sec-Fetch-Site` says. The rate
 limit is counted the same way, in each process's memory, and comes before the token so that guessing is limited as
 well. There is no daily budget because there is nothing to pay for.
 
@@ -376,9 +382,11 @@ must pass, and on one failing example per rule; it also covers the expectations 
 and the daily budget with a given clock, stores that fail, hang or answer out of order, the Netlify Blobs store against a stand-in
 for its HTTP API, the refusals of the route handlers themselves, and that `build-static.sh` puts back what it moves.
 `gate.spec.ts` covers the action gate: a table of actions with their verdicts, addresses and keys, that it is never looser
-than the engine's own classifier over every kind, role and a set of names and dialogs, and that nothing a caller adds loosens an answer.
+than the engine's own classifier over every kind, role and a set of names and dialogs, nor than a list of names written down
+apart from the vocabulary, and that nothing a caller adds loosens an answer.
 `mcp.spec.ts` calls the agent endpoint's route handlers through the official MCP client in both protocol versions and by
-hand: the order of the checks, the token, every refusal, the three tools, with the network replaced by a function that throws, and what is logged.
+hand: the order of the checks, the token, both limits, every refusal, batches and streams that would stay open, the three tools and that
+the published principles are true of the gate, that no tool opens a connection, writes a file or keeps anything, and what is logged.
 `planner-route.spec.ts` calls the route handler with the vendor's API replaced: reported model, usage and
 latency, the corrective retry, the unchanged retry, what is not retried, the fields the route fills in, and the
 deadlines. `prompts.spec.ts` covers the planner prompts: poisoned names, options, labels and objectives stay inside their
@@ -496,7 +504,7 @@ CHROMIUM_PATH=/path/to/chrome node verify/agent-connections.spec.js
 | `sandbox-billing.spec.js`, `sandbox-data.spec.js`, `sandbox-erp.spec.js`, `sandbox-assistant.spec.js` | Each replica application by hand: its workflow on both UI versions, validation, the two small workflows, reset, mobile |
 | `targets.spec.js [ids]` | The engine on every target application: discover → plan → Act on v1 → vendor update → Act on v2 (self-healing); prints a summary row per app and exits non-zero unless every app completes both runs with all requirements verified. `DECIDER_MOCK=1` serves a stand-in decision model from the browser (`verify/fixtures/jev-mock.js`) so the runs also show how often the rules were unsure and what a "none" answer does |
 | `decider-browser.spec.js` | The decision model end to end with the real routes unconfigured (the origin check on both model routes, status, 503, 400, the Settings section) and with a stand-in served from the browser: the Settings section and its probe, the harness acting on a confident choice for a control renamed beyond the rules' reach, and the Lumen Workspace demo on both UI versions with the decision counters in the result card and the audit |
-| `agent-connections.spec.js` | Settings → Agent connections on a server without `SYNFORMA_MCP_TOKEN`: the endpoint is off and the section says so, the command to copy, the gate's verdicts for a list of controls, nothing entered is sent or stored; the status served by the browser as on and as missing (static export); mobile width |
+| `agent-connections.spec.js` | Settings → Agent connections on a server without `SYNFORMA_MCP_TOKEN`: the endpoint is off and the section says so, the command to copy, the gate's verdicts for a list of controls, nothing entered is sent or stored; the status served by the browser as on and as missing (static export); mobile width, with long words too |
 | `stimulus.spec.js` | The Science page's stimulus-analysis section: disclaimer wording, import of `verify/fixtures/stimulus-analysis.example.json` (synthetic values), list entry, small multiples, per-step table, persistence across a reload, removal, an invalid file rejected; then the advanced Act panel's Record screen button, present and either enabled or disabled with a stated reason (headless Chromium has no screen to share) |
 
 The advanced-view scripts seed `settings.demoView = "advanced"` in `localStorage` before loading, because
@@ -636,8 +644,8 @@ and audit log; the ability to act in target applications; the optional language-
 | Cross-tenant leakage | Single-tenant local store | `org_id` on every row, row-level security, per-user private collections |
 | Compromised extension / supply chain | Not applicable (no extension yet); dependencies pinned in the lockfile | Signed releases, dependency scanning, controlled CI/CD, security review of the extension permission model |
 | Key theft | No durable secrets in the browser; keys are read only inside the server-side provider registry; error messages are redacted; the status endpoint reveals provider and model only | Short-lived OAuth/OIDC tokens, managed secret store |
-| A stolen agent token (`SYNFORMA_MCP_TOKEN`) | It opens three tools that answer from their input: no stored data, no model, no spending, no action in any application. The token is compared in constant time and never logged or returned, guessing is rate limited, and a token can be replaced without an interruption. Whoever holds it can read the rules, which are also in this repository, and use up the rate limit | One token per agent with an owner, an expiry and a record of use; OAuth |
-| An outside agent describes a control wrongly, by mistake or because a page told it to | Nothing a caller sends can make an answer looser: evidence is not accepted, `commits`, `judgment` and `conflicting` only tighten it, tabs and links with consequential words ask, and a missing name, key or address asks. **Not covered:** a wrong name, role or kind gives the answer for that wrong description, and the gate cannot make an agent follow the answer. It is advisory | A component that reads the live control itself and performs the action, so that the description and the control cannot differ |
+| A stolen agent token (`SYNFORMA_MCP_TOKEN`) | It opens three tools that answer from their input: no stored data, no model, no spending, no action in any application. The token is compared in constant time and never logged or returned, guessing is rate limited, and a token can be replaced without an interruption. Whoever holds it can read the rules, which are also in this repository, and use up the holders' rate limit. Requests without a token have a limit of their own and cannot lock the holders out | One token per agent with an owner, an expiry and a record of use; OAuth |
+| An outside agent describes a control wrongly, by mistake or because a page told it to | Nothing a caller sends can make an answer looser: evidence is not accepted, `commits`, `judgment` and `conflicting` only tighten it, tabs and links with consequential or unknown names ask, going ahead in an unknown dialog asks, and a missing name, key or address asks. **Not covered:** a wrong name, role or kind gives the answer for that wrong description, and the gate cannot make an agent follow the answer. It is advisory | A component that reads the live control itself and performs the action, so that the description and the control cannot differ |
 | Abuse of the model routes (planner, decisions, probe) by anyone who has the URL | Same-origin check, rate limits per client and per instance, a daily budget across instances that fails closed, request schema and body size limits, deadlines; no user content is stored server-side. A script that forges browser headers can still use up the day's budget ("Protecting the model routes") | Authenticated routes, per-tenant quotas, an atomic shared counter; the provider's own spend limit in every deployment |
 | Poisoned workflow learning | Nodes carry provenance and trust state; inferred nodes never overwrite observed facts; claims record contradictions and the runner stops on conflict | Human confirmation edges; drift verification before promotion; owner review of demonstrated workflows (governance lifecycle) |
 | Over-broad autonomy | Autonomy Contract per workflow: consequential writes ask, destructive never; the UI cannot set classes C/D to automatic; the runner abandons a whole-workflow agent run on a class the contract forbids | Approval tokens bound to parameter hashes; permission and authority graph (can technically / is authorized / Synforma may / always ask) |
