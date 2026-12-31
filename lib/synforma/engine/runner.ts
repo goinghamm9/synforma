@@ -141,7 +141,7 @@ const NOT_FOUND_RE = /could not find an element/i;
 const isActivation = (a: Action) => a.kind === "click" || a.kind === "expand";
 const isFill = (a: Action) => a.kind === "type" || a.kind === "select" || a.kind === "check";
 const FIELD_ROLES = new Set(["textbox", "textarea", "combobox", "checkbox", "radio", "switch"]);
-const isEmpty = (f: SemanticElement) => !f.value && !f.checked;
+const isEmpty = (f: SemanticElement) => (f.options ? !offeredOptions(f)!.includes(f.value ?? "") : !f.value && !f.checked);
 /** A box or a field that looks through records holds nothing that is submitted. */
 const isSearch = (f: SemanticElement) => f.inputType === "search" || /^(search|filter)\b/i.test(f.name);
 const isGated = (cls: ActionClass) => cls === "C_consequential_write" || cls === "D_external_or_destructive";
@@ -433,7 +433,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   // ── Judgment fields ──
 
   let page: PageModel = driver.snapshot().page;
-  /** The actions of the current step that are still to come. */
+  /** The actions of the current step, and those of them that are still to come. */
+  let stepActions: Action[] = [];
   let queue: Action[] = [];
   const met: MetField[] = [];
   const written = personEntries(context, opts.personKeys);
@@ -462,8 +463,17 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
 
   const metField = (f: SemanticElement, on: PageModel) => met.find((m) => m.key === f.key && m.name === f.name && m.section === f.region && m.route === generalizeRoute(on.url));
 
-  /** The fills of the plan that lead to this live field and answer a judgment requirement. */
-  const plannedFor = (f: SemanticElement, on: PageModel) => plannedJudgment.filter((p) => (!p.route || p.route === generalizeRoute(on.url)) && findField(on, p.action, FULL_CAPABILITIES, requirements)?.key === f.key);
+  /**
+   * The fills of the plan that lead to this live field and answer a judgment requirement. On the fill's own step that is
+   * whatever the rules ground it on; on another screen of the form the same field only, because there "Stage" is not a
+   * renamed "Funding stage", nor is the "Contact" of another section the planned one.
+   */
+  const plannedFor = (f: SemanticElement, on: PageModel) =>
+    plannedJudgment.filter((p) => {
+      if (p.route && p.route !== generalizeRoute(on.url)) return false;
+      if (stepActions.includes(p.action)) return findField(on, p.action, FULL_CAPABILITIES, requirements)?.key === f.key;
+      return (p.action.target === f.key || sameControlName(p.action.targetName, f.name)) && (!p.action.targetRegion || p.action.targetRegion === f.region);
+    });
 
   const known = new WeakMap<PageModel, Map<string, Requirement[] | null>>();
   /**
@@ -626,12 +636,14 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
 
   const isOn = (m: MetField, on: PageModel) => on.fields.find((f) => !f.disabled && metField(f, on) === m);
 
+  /** The closed tabs and sections of the screen. */
+  const closedOpeners = () => page.actions.filter((a) => !a.disabled && !a.commit && !a.popup && ((a.role === "tab" && a.expanded !== true) || (a.role === "button" && a.expanded === false))).slice(0, 5);
+
   /** Brings a field that was seen before back on the screen: another tab or a closed section may cover it. */
   const reach = async (m: MetField, step: WorkflowStep): Promise<SemanticElement | undefined> => {
     page = driver.snapshot().page;
     if (m.route !== generalizeRoute(page.url)) return undefined;
-    const closed = page.actions.filter((a) => !a.disabled && !a.commit && !a.popup && ((a.role === "tab" && a.expanded !== true) || (a.role === "button" && a.expanded === false))).slice(0, 5);
-    for (const opener of closed) {
+    for (const opener of closedOpeners()) {
       if (isOn(m, page)) break;
       await open(opener, step);
     }
@@ -751,16 +763,28 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     })?.name;
   };
 
-  /** Why an answer does not stand, read from the live field, or from the screen that repeats it when the field is gone; null when it does. */
-  const answerGone = async (m: MetField, step: WorkflowStep): Promise<string | null> => {
-    const read = (f: SemanticElement) => (holds(f, m.answer!) ? null : CHANGED);
+  /**
+   * The answers that do not stand, and why. An answer is read from the live field, or from the screen that repeats it when
+   * the field is gone; what the screen does not show is looked for behind its tabs and closed sections.
+   */
+  const brokenAnswers = async (step: WorkflowStep): Promise<Map<MetField, string>> => {
+    const broken = new Map(met.filter((m) => m.state === "answered" && !m.over).map((m) => [m, UNCONFIRMED]));
+    const read = () => {
+      for (const [m, why] of broken) {
+        if (why === CHANGED) continue;
+        const field = isOn(m, page);
+        const group = m.live?.description?.split(" · ")[0];
+        if (field && !holds(field, m.answer!)) broken.set(m, CHANGED);
+        else if (field || repeatsAnswer({ name: m.name, role: m.live!.role, group }, m.answer!, page.definitions, m.shownBefore)) broken.delete(m);
+      }
+      return [...broken.values()].some((why) => why === UNCONFIRMED);
+    };
     page = driver.snapshot().page;
-    const field = isOn(m, page);
-    if (field) return read(field);
-    const group = m.live?.description?.split(" · ")[0];
-    if (repeatsAnswer({ name: m.name, role: m.live!.role, group }, m.answer!, page.definitions, m.shownBefore)) return null;
-    const back = await reach(m, step);
-    return back ? read(back) : UNCONFIRMED;
+    if (!read()) return broken;
+    const shown = page.actions.find((a) => a.role === "tab" && a.expanded === true);
+    for (const opener of closedOpeners()) if ((await open(opener, step)) && !read()) break;
+    if (shown && !page.actions.some((a) => a.key === shown.key && a.expanded === true)) await open(shown, step);
+    return broken;
   };
 
   /**
@@ -770,8 +794,9 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   const openJudgment = async (step: WorkflowStep): Promise<LeftJudgment[]> => {
     lookAround(step);
     const open: LeftJudgment[] = [];
+    const broken = await brokenAnswers(step);
     for (const m of met.filter((x) => !x.over)) {
-      const why = m.state === "answered" ? await answerGone(m, step) : m.why;
+      const why = m.state === "answered" ? broken.get(m) : m.why;
       if (why) open.push({ ...leftJudgment(m), why });
     }
     for (const action of queue) {
@@ -788,10 +813,10 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
 
   /** Ends the run where only a person can go on, and says what the run did until then. */
   const stopForJudgment = (open: LeftJudgment[], step: WorkflowStep, control?: string): RunnerResult => {
-    const names = open.map((l) => (l.why === LEFT ? l.name : `${l.name} (${l.why})`));
+    const names = Array.from(new Set(open.map((l) => l.why))).map((why) => open.filter((l) => l.why === why).map((l) => l.name).join(", ") + (why === LEFT ? "" : ` (${why})`));
     const done = consequential();
     const said = done.length ? done.map((c) => (c.keptFormOpen ? `"${c.name}" was clicked and the application kept the form open.` : `"${c.name}" was already performed in this run.`)).join(" ") : "Nothing was submitted.";
-    const error = `Left for you: ${names.join(", ")}. Synforma does not choose ${open.length === 1 ? "this" : "these"}. ${said}`;
+    const error = `Left for you: ${names.join("; ")}. Synforma does not choose ${open.length === 1 ? "this" : "these"}. ${said}`;
     hooks.onEvent("run_abandoned", { reason: "judgment left to a person", fields: open, ...(control ? { control } : {}) }, step.id, error);
     hooks.onStep?.(step, "failed");
     return { outcome: "abandoned", requirementsMet: [], ...ending(), failedStepId: step.id, error, leftForYou: open };
@@ -1008,7 +1033,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       }
     }
 
-    queue = [...carriedHere, ...step.actions];
+    stepActions = [...carriedHere, ...step.actions];
+    queue = [...stepActions];
     while (queue.length) {
       const raw = queue.shift()!;
       let action: Action = { ...raw };
@@ -1202,7 +1228,9 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       }
       await sleep(40);
     }
-    if (!submitted) await askJudgment(step);
+    // A step that ends with a fill has asked nothing about its last fields yet; one that moved on is on the next step's screen.
+    const lastAction = stepActions[stepActions.length - 1];
+    if (!submitted && ((lastAction && isFill(lastAction)) || met.some((m) => m.state === "open" && !m.over))) await askJudgment(step);
     // A form that jumped back to an earlier screen (a late validation) leaves the next step on the wrong screen: move forward until the step's own screen is back.
     // Only a screen that belongs to a known step before the target (a jump back, or a step the policy skipped) is moved through; a screen that matches no known step is a renamed heading and is left alone.
     if (!step.commit && step.anchor?.heading) {

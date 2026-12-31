@@ -30,8 +30,12 @@ export interface FakeApp {
   driver: IframeDriver;
 }
 
-/** `onClick` changes the app after a click (a returned string is the driver's error); `beforeClick` runs while the cursor travels, after the first look and before the second. */
-export function fakeApp(first: PageModel, onClick: (name: string, app: FakeApp) => string | void = () => {}, beforeClick: (app: FakeApp) => void = () => {}): FakeApp {
+/**
+ * `onClick` changes the app after a click (a returned string is the driver's error); `beforeClick` runs while the cursor
+ * travels, after the first look and before the second; `onEntry` is the application's reaction to a filled field (a
+ * returned string: the field did not take it).
+ */
+export function fakeApp(first: PageModel, onClick: (name: string, app: FakeApp) => string | void = () => {}, beforeClick: (app: FakeApp) => void = () => {}, onEntry: (name: string, app: FakeApp) => string | void = () => {}): FakeApp {
   const resolve = (a: Action) => {
     const exact = app.page.elements.find((e) => e.key === a.target && !e.disabled);
     if (exact) return { model: exact, regrounded: false, reasons: ["exact semantic key"], url: app.page.url };
@@ -66,7 +70,13 @@ export function fakeApp(first: PageModel, onClick: (name: string, app: FakeApp) 
         } else {
           const set = action.kind === "check" ? { checked: action.value !== "false", invalid: false } : { value: action.value, invalid: false };
           const next = pageWith(app.page.elements.map((e) => (e.key === model.key ? { ...e, ...set } : e)));
+          const was = app.page;
           app.page = { ...app.page, elements: next.elements, fields: next.fields, actions: next.actions };
+          const error = onEntry(model.name, app);
+          if (error) {
+            app.page = was;
+            return fail(error);
+          }
         }
         return { ok: true, action, page: app.page, durationMs: 1, regrounded: live.regrounded, regroundedTo: live.regrounded ? model.key : undefined, regroundedToName: live.regrounded ? model.name : undefined };
       },

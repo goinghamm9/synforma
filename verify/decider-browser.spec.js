@@ -6,6 +6,7 @@
 // demo on both UI versions with the decision counters in the result card and the audit.
 const { chromium } = require("playwright");
 const { mockJev } = require("./fixtures/jev-mock");
+const { CRM_PERSON } = require("./fixtures/judgment");
 const BASE = process.env.BASE_URL || "http://localhost:3000";
 let failed = 0;
 const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`); if (!ok) failed += 1; };
@@ -78,17 +79,17 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
     const plan = await page.evaluate(() => window.__synforma.plan());
     const renamedAction = plan.workflow.steps.flatMap((s) => s.actions).find((a) => a.targetName === "Expected close date");
     check("B harness: the CRM plan fills 'Expected close date'", Boolean(renamedAction));
-    const harness = await page.evaluate(async () => {
+    const harness = await page.evaluate(async (answers) => {
       const wf = JSON.parse(JSON.stringify(window.__synforma.workflow));
       for (const s of wf.steps) for (const a of s.actions) if (a.targetName === "Expected close date") { a.targetName = "Deal deadline"; a.target = "textbox:deal-deadline-gone"; }
-      const r = await window.__synforma.act(window.__synforma.defaultContext(), true, { workflowOverride: wf });
+      const r = await window.__synforma.act(window.__synforma.defaultContext(), true, { workflowOverride: wf, answers });
       return {
         outcome: r.result.outcome, met: r.result.requirementsMet.length, decisions: r.result.decisions, regroundings: r.result.regroundings,
         decision: r.events.filter((e) => e.type === "decision").map((e) => e.message),
         regrounded: r.events.filter((e) => e.type === "action_regrounded" && e.data && e.data.decidedBy).map((e) => e.message),
         ledger: r.ledger.filter((e) => e.action && e.action.targetName === "Deal deadline").map((e) => ({ regrounded: e.regrounded, key: e.after && e.after.key, value: e.after && e.after.value })),
       };
-    });
+    }, CRM_PERSON);
     check("B harness: the run completes with every requirement", harness.outcome === "completed" && harness.met === 5, JSON.stringify({ outcome: harness.outcome, met: harness.met }));
     check("B harness: the stand-in placed 'Deal deadline' on 'Expected close date' and the runner used it", harness.decisions.asked >= 1 && harness.decisions.accepted >= 1 && harness.regrounded.some((m) => /"Deal deadline" → "Expected close date" \(decided by Jev, p 0\.92\)/.test(m)), harness.regrounded.join(" | "));
     check("B harness: the ledger entry is flagged re-grounded and the date landed in the placed field", harness.ledger.length === 1 && harness.ledger[0].regrounded === true && /close/i.test(harness.ledger[0].key || "") && /^\d{4}-\d{2}-\d{2}$/.test(harness.ledger[0].value || ""), JSON.stringify(harness.ledger));
@@ -187,15 +188,15 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
     check("C planning: every field requirement got a judgment probability; the flag was only ever added", judgmentRows.length === 5 && plan.requirements.filter((q) => q.decided && typeof q.decided.judgmentProbability === "number").length === 5 && plan.decisions.judgment.every((j) => !j.applied || plan.requirements.find((q) => q.id === j.requirementId).judgment === true), JSON.stringify(plan.decisions.judgment));
     console.log(`  plan: ${plan.decisions.judgment.map((j) => `${j.requirementId} judgment p ${j.probability}${j.applied ? " (flagged)" : ""}`).join(", ")}`);
 
-    const nav = await page.evaluate(async () => {
+    const nav = await page.evaluate(async (answers) => {
       const wf = JSON.parse(JSON.stringify(window.__synforma.workflow));
       for (const s of wf.steps) for (const a of s.actions) {
         if (a.targetName === "Actions" && a.kind === "click") { a.targetName = "Lead tools"; a.target = "button:lead-tools-gone"; }
         if (a.targetName === "Convert to opportunity" && a.kind === "click") { a.targetName = "Promote"; a.target = "menuitem:promote-gone"; }
       }
-      const r = await window.__synforma.act(window.__synforma.defaultContext(), true, { workflowOverride: wf });
+      const r = await window.__synforma.act(window.__synforma.defaultContext(), true, { workflowOverride: wf, answers });
       return { outcome: r.result.outcome, met: r.result.requirementsMet.length, decisions: r.result.decisions, regrounded: r.events.filter((e) => e.type === "action_regrounded" && e.data && e.data.decidedBy).map((e) => e.message), decision: r.events.filter((e) => e.type === "decision").map((e) => e.message), planActions: wf.steps.flatMap((s) => s.actions.map((a) => `${a.kind}:${a.targetName ?? a.url ?? ""}`)), tail: r.events.slice(-10).map((e) => `${e.type}${e.stepId ? `@${e.stepId}` : ""}: ${e.message ?? ""}`) };
-    });
+    }, CRM_PERSON);
     console.log("  navigation plan actions: " + nav.planActions.join(" | "));
     if (nav.outcome !== "completed") console.log("  navigation trail:\n   " + nav.tail.join("\n   "));
     const controlRows = log.filter((l) => l.question === "control");
