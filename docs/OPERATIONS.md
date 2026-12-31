@@ -380,6 +380,8 @@ to the heuristic result at the deadline, with the reason in `lastError`) and its
 heuristic requirement list stays; the model adds title, constraints and judgment; a model mapping fills a
 gap but never overrides a confident heuristic mapping or moves a judgment requirement; neither a step mode nor
 a mapping raises a step's automation), and the record each call leaves.
+`discovered.spec.ts` checks the recorded discovery states of the five practice applications
+(`verify/fixtures/discovered`): each loads, and the rules plan a workflow with a commit step from it.
 `planner-content.spec.ts` runs the content checks on two garbled answers recorded from the live route, on
 close variants of them, on the rule-based reading of every sandbox objective, on a table of ordinary texts that
 must pass, and on one failing example per rule; it also covers the expectations of the reliability script.

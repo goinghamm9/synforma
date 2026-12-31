@@ -1,0 +1,4620 @@
+{
+ "target": "assistant",
+ "appName": "Lumen Workspace",
+ "startUrl": "/sandbox/assistant",
+ "objective": "I want team leads to create a new assistant project in this workspace with approved instructions from the start.\n\nA correctly created project must have:\n1. A project name\n2. Instructions from an approved template\n3. At least one connected knowledge source\n4. Data retention of 30 days or less\n5. A reviewer assigned\n\nTeam leads must not share projects outside the organization. Success is every new project meeting all five requirements.",
+ "states": [
+  {
+   "id": "6mguyf",
+   "label": "Welcome back, Maya",
+   "route": "/sandbox/assistant",
+   "url": "/sandbox/assistant",
+   "page": {
+    "url": "/sandbox/assistant",
+    "title": "Home · Lumen Workspace",
+    "heading": "Welcome back, Maya",
+    "headings": [
+     "Welcome back, Maya",
+     "Workspace overview",
+     "Recent projects"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "link:view-all-projects",
+      "role": "link",
+      "name": "View all projects",
+      "visible": true,
+      "path": [
+       "Welcome back, Maya"
+      ],
+      "region": "Welcome back, Maya",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:release-notes-summarizer",
+      "role": "link",
+      "name": "Release notes summarizer",
+      "visible": true,
+      "path": [
+       "Workspace overview",
+       "Recent projects"
+      ],
+      "region": "Recent projects",
+      "inDialog": false,
+      "description": "PRJ-1006",
+      "href": "/sandbox/assistant/projects/PRJ-1006"
+     },
+     {
+      "key": "link:support-reply-drafts",
+      "role": "link",
+      "name": "Support reply drafts",
+      "visible": true,
+      "path": [
+       "Workspace overview",
+       "Recent projects"
+      ],
+      "region": "Recent projects",
+      "inDialog": false,
+      "description": "PRJ-1001",
+      "href": "/sandbox/assistant/projects/PRJ-1001"
+     },
+     {
+      "key": "link:onboarding-buddy",
+      "role": "link",
+      "name": "Onboarding buddy",
+      "visible": true,
+      "path": [
+       "Workspace overview",
+       "Recent projects"
+      ],
+      "region": "Recent projects",
+      "inDialog": false,
+      "description": "PRJ-1005",
+      "href": "/sandbox/assistant/projects/PRJ-1005"
+     },
+     {
+      "key": "link:sales-account-research",
+      "role": "link",
+      "name": "Sales account research",
+      "visible": true,
+      "path": [
+       "Workspace overview",
+       "Recent projects"
+      ],
+      "region": "Recent projects",
+      "inDialog": false,
+      "description": "PRJ-1002",
+      "href": "/sandbox/assistant/projects/PRJ-1002"
+     },
+     {
+      "key": "link:it-helpdesk-triage",
+      "role": "link",
+      "name": "IT helpdesk triage",
+      "visible": true,
+      "path": [
+       "Workspace overview",
+       "Recent projects"
+      ],
+      "region": "Recent projects",
+      "inDialog": false,
+      "description": "PRJ-1003",
+      "href": "/sandbox/assistant/projects/PRJ-1003"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "link:view-all-projects",
+      "role": "link",
+      "name": "View all projects",
+      "visible": true,
+      "path": [
+       "Welcome back, Maya"
+      ],
+      "region": "Welcome back, Maya",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:release-notes-summarizer",
+      "role": "link",
+      "name": "Release notes summarizer",
+      "visible": true,
+      "path": [
+       "Workspace overview",
+       "Recent projects"
+      ],
+      "region": "Recent projects",
+      "inDialog": false,
+      "description": "PRJ-1006",
+      "href": "/sandbox/assistant/projects/PRJ-1006"
+     },
+     {
+      "key": "link:support-reply-drafts",
+      "role": "link",
+      "name": "Support reply drafts",
+      "visible": true,
+      "path": [
+       "Workspace overview",
+       "Recent projects"
+      ],
+      "region": "Recent projects",
+      "inDialog": false,
+      "description": "PRJ-1001",
+      "href": "/sandbox/assistant/projects/PRJ-1001"
+     },
+     {
+      "key": "link:onboarding-buddy",
+      "role": "link",
+      "name": "Onboarding buddy",
+      "visible": true,
+      "path": [
+       "Workspace overview",
+       "Recent projects"
+      ],
+      "region": "Recent projects",
+      "inDialog": false,
+      "description": "PRJ-1005",
+      "href": "/sandbox/assistant/projects/PRJ-1005"
+     },
+     {
+      "key": "link:sales-account-research",
+      "role": "link",
+      "name": "Sales account research",
+      "visible": true,
+      "path": [
+       "Workspace overview",
+       "Recent projects"
+      ],
+      "region": "Recent projects",
+      "inDialog": false,
+      "description": "PRJ-1002",
+      "href": "/sandbox/assistant/projects/PRJ-1002"
+     },
+     {
+      "key": "link:it-helpdesk-triage",
+      "role": "link",
+      "name": "IT helpdesk triage",
+      "visible": true,
+      "path": [
+       "Workspace overview",
+       "Recent projects"
+      ],
+      "region": "Recent projects",
+      "inDialog": false,
+      "description": "PRJ-1003",
+      "href": "/sandbox/assistant/projects/PRJ-1003"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Recent projects",
+      "headers": [
+       "Name",
+       "Model",
+       "Instruction template",
+       "Data retention",
+       "Status",
+       "Updated"
+      ],
+      "rows": 5
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "6mguyf",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/assistant",
+     "label": "Open Lumen Workspace"
+    }
+   ],
+   "depth": 0,
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-assistant/x/x"
+  },
+  {
+   "id": "15nsfyi",
+   "label": "Projects",
+   "route": "/sandbox/assistant/projects",
+   "url": "/sandbox/assistant/projects",
+   "page": {
+    "url": "/sandbox/assistant/projects",
+    "title": "Projects · Lumen Workspace",
+    "heading": "Projects",
+    "headings": [
+     "Projects"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "link:new-project",
+      "role": "link",
+      "name": "New project",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects/new"
+     },
+     {
+      "key": "textbox:search-projects",
+      "role": "textbox",
+      "name": "Search projects",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     },
+     {
+      "key": "link:support-reply-drafts",
+      "role": "link",
+      "name": "Support reply drafts",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "description": "PRJ-1001",
+      "href": "/sandbox/assistant/projects/PRJ-1001"
+     },
+     {
+      "key": "button:actions-for-support-reply-drafts",
+      "role": "button",
+      "name": "Actions for Support reply drafts",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:sales-account-research",
+      "role": "link",
+      "name": "Sales account research",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "description": "PRJ-1002",
+      "href": "/sandbox/assistant/projects/PRJ-1002"
+     },
+     {
+      "key": "button:actions-for-sales-account-research",
+      "role": "button",
+      "name": "Actions for Sales account research",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:it-helpdesk-triage",
+      "role": "link",
+      "name": "IT helpdesk triage",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "description": "PRJ-1003",
+      "href": "/sandbox/assistant/projects/PRJ-1003"
+     },
+     {
+      "key": "button:actions-for-it-helpdesk-triage",
+      "role": "button",
+      "name": "Actions for IT helpdesk triage",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:policy-q-a-pilot",
+      "role": "link",
+      "name": "Policy Q&A pilot",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "description": "PRJ-1004",
+      "href": "/sandbox/assistant/projects/PRJ-1004"
+     },
+     {
+      "key": "button:actions-for-policy-q-a-pilot",
+      "role": "button",
+      "name": "Actions for Policy Q&A pilot",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:onboarding-buddy",
+      "role": "link",
+      "name": "Onboarding buddy",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "description": "PRJ-1005",
+      "href": "/sandbox/assistant/projects/PRJ-1005"
+     },
+     {
+      "key": "button:actions-for-onboarding-buddy",
+      "role": "button",
+      "name": "Actions for Onboarding buddy",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:release-notes-summarizer",
+      "role": "link",
+      "name": "Release notes summarizer",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "description": "PRJ-1006",
+      "href": "/sandbox/assistant/projects/PRJ-1006"
+     },
+     {
+      "key": "button:actions-for-release-notes-summarizer",
+      "role": "button",
+      "name": "Actions for Release notes summarizer",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:search-projects",
+      "role": "textbox",
+      "name": "Search projects",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "link:new-project",
+      "role": "link",
+      "name": "New project",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects/new"
+     },
+     {
+      "key": "link:support-reply-drafts",
+      "role": "link",
+      "name": "Support reply drafts",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "description": "PRJ-1001",
+      "href": "/sandbox/assistant/projects/PRJ-1001"
+     },
+     {
+      "key": "button:actions-for-support-reply-drafts",
+      "role": "button",
+      "name": "Actions for Support reply drafts",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:sales-account-research",
+      "role": "link",
+      "name": "Sales account research",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "description": "PRJ-1002",
+      "href": "/sandbox/assistant/projects/PRJ-1002"
+     },
+     {
+      "key": "button:actions-for-sales-account-research",
+      "role": "button",
+      "name": "Actions for Sales account research",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:it-helpdesk-triage",
+      "role": "link",
+      "name": "IT helpdesk triage",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "description": "PRJ-1003",
+      "href": "/sandbox/assistant/projects/PRJ-1003"
+     },
+     {
+      "key": "button:actions-for-it-helpdesk-triage",
+      "role": "button",
+      "name": "Actions for IT helpdesk triage",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:policy-q-a-pilot",
+      "role": "link",
+      "name": "Policy Q&A pilot",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "description": "PRJ-1004",
+      "href": "/sandbox/assistant/projects/PRJ-1004"
+     },
+     {
+      "key": "button:actions-for-policy-q-a-pilot",
+      "role": "button",
+      "name": "Actions for Policy Q&A pilot",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:onboarding-buddy",
+      "role": "link",
+      "name": "Onboarding buddy",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "description": "PRJ-1005",
+      "href": "/sandbox/assistant/projects/PRJ-1005"
+     },
+     {
+      "key": "button:actions-for-onboarding-buddy",
+      "role": "button",
+      "name": "Actions for Onboarding buddy",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:release-notes-summarizer",
+      "role": "link",
+      "name": "Release notes summarizer",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "description": "PRJ-1006",
+      "href": "/sandbox/assistant/projects/PRJ-1006"
+     },
+     {
+      "key": "button:actions-for-release-notes-summarizer",
+      "role": "button",
+      "name": "Actions for Release notes summarizer",
+      "visible": true,
+      "path": [
+       "Projects"
+      ],
+      "region": "Projects",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Projects",
+      "headers": [
+       "Name",
+       "Model",
+       "Instruction template",
+       "Knowledge sources",
+       "Data retention",
+       "Reviewer",
+       "Status",
+       "Updated",
+       "Actions"
+      ],
+      "rows": 6
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "15nsfyi",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/assistant",
+     "label": "Open Lumen Workspace"
+    },
+    {
+     "kind": "click",
+     "target": "link:projects",
+     "targetName": "Projects",
+     "targetRole": "link",
+     "label": "Open Projects"
+    }
+   ],
+   "depth": 1,
+   "parentId": "6mguyf",
+   "via": {
+    "kind": "click",
+    "target": "link:projects",
+    "targetName": "Projects",
+    "targetRole": "link",
+    "label": "Open Projects"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-assistant-projects/x/x"
+  },
+  {
+   "id": "1a7gw43",
+   "label": "Projects · Duplicate project",
+   "route": "/sandbox/assistant/projects",
+   "url": "/sandbox/assistant/projects",
+   "page": {
+    "url": "/sandbox/assistant/projects",
+    "title": "Projects · Lumen Workspace",
+    "heading": "Projects",
+    "headings": [
+     "Projects",
+     "Duplicate project"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Duplicate project"
+    ],
+    "elements": [
+     {
+      "key": "textbox:project-name",
+      "role": "textbox",
+      "name": "Project name",
+      "visible": true,
+      "path": [
+       "Duplicate project"
+      ],
+      "region": "Duplicate project",
+      "inDialog": true,
+      "dialogName": "Duplicate project",
+      "inForm": true,
+      "required": true,
+      "inputType": "text",
+      "value": "Support reply drafts copy"
+     },
+     {
+      "key": "button:cancel",
+      "role": "button",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Duplicate project"
+      ],
+      "region": "Duplicate project",
+      "inDialog": true,
+      "dialogName": "Duplicate project",
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:duplicate-project",
+      "role": "button",
+      "name": "Duplicate project",
+      "visible": true,
+      "path": [
+       "Duplicate project"
+      ],
+      "region": "Duplicate project",
+      "inDialog": true,
+      "dialogName": "Duplicate project",
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: it submits a form"
+      }
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:project-name",
+      "role": "textbox",
+      "name": "Project name",
+      "visible": true,
+      "path": [
+       "Duplicate project"
+      ],
+      "region": "Duplicate project",
+      "inDialog": true,
+      "dialogName": "Duplicate project",
+      "inForm": true,
+      "required": true,
+      "inputType": "text",
+      "value": "Support reply drafts copy"
+     }
+    ],
+    "actions": [
+     {
+      "key": "button:cancel",
+      "role": "button",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Duplicate project"
+      ],
+      "region": "Duplicate project",
+      "inDialog": true,
+      "dialogName": "Duplicate project",
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:duplicate-project",
+      "role": "button",
+      "name": "Duplicate project",
+      "visible": true,
+      "path": [
+       "Duplicate project"
+      ],
+      "region": "Duplicate project",
+      "inDialog": true,
+      "dialogName": "Duplicate project",
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: it submits a form"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [
+     "Duplicate project"
+    ],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "1a7gw43",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/assistant",
+     "label": "Open Lumen Workspace"
+    },
+    {
+     "kind": "click",
+     "target": "link:projects",
+     "targetName": "Projects",
+     "targetRole": "link",
+     "label": "Open Projects"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions-for-support-reply-drafts",
+     "targetName": "Actions for Support reply drafts",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/assistant/projects",
+     "label": "Open menu Actions for Support reply drafts"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:duplicate-project",
+     "targetName": "Duplicate project",
+     "targetRole": "menuitem",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/assistant/projects",
+     "label": "Actions for Support reply drafts → Duplicate project"
+    }
+   ],
+   "depth": 2,
+   "parentId": "15nsfyi",
+   "via": {
+    "kind": "click",
+    "target": "menuitem:duplicate-project",
+    "targetName": "Duplicate project",
+    "targetRole": "menuitem",
+    "evidence": "discloses",
+    "evidenceRoute": "/sandbox/assistant/projects",
+    "label": "Actions for Support reply drafts → Duplicate project"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-assistant-projects/duplicate-project/x"
+  },
+  {
+   "id": "13saklb",
+   "label": "Knowledge",
+   "route": "/sandbox/assistant/knowledge",
+   "url": "/sandbox/assistant/knowledge",
+   "page": {
+    "url": "/sandbox/assistant/knowledge",
+    "title": "Knowledge · Lumen Workspace",
+    "heading": "Knowledge",
+    "headings": [
+     "Knowledge"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Knowledge",
+      "headers": [
+       "Name",
+       "Type",
+       "Documents",
+       "Status",
+       "Last synced",
+       "Used by"
+      ],
+      "rows": 4
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "13saklb",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/assistant",
+     "label": "Open Lumen Workspace"
+    },
+    {
+     "kind": "click",
+     "target": "link:knowledge",
+     "targetName": "Knowledge",
+     "targetRole": "link",
+     "label": "Open Knowledge"
+    }
+   ],
+   "depth": 1,
+   "parentId": "6mguyf",
+   "via": {
+    "kind": "click",
+    "target": "link:knowledge",
+    "targetName": "Knowledge",
+    "targetRole": "link",
+    "label": "Open Knowledge"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-assistant-knowledge/x/x"
+  },
+  {
+   "id": "11v98tk",
+   "label": "Usage",
+   "route": "/sandbox/assistant/usage",
+   "url": "/sandbox/assistant/usage",
+   "page": {
+    "url": "/sandbox/assistant/usage",
+    "title": "Usage · Lumen Workspace",
+    "heading": "Usage",
+    "headings": [
+     "Usage"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "link:support-reply-drafts",
+      "role": "link",
+      "name": "Support reply drafts",
+      "visible": true,
+      "path": [
+       "Usage"
+      ],
+      "region": "Usage",
+      "inDialog": false,
+      "description": "PRJ-1001",
+      "href": "/sandbox/assistant/projects/PRJ-1001"
+     },
+     {
+      "key": "link:sales-account-research",
+      "role": "link",
+      "name": "Sales account research",
+      "visible": true,
+      "path": [
+       "Usage"
+      ],
+      "region": "Usage",
+      "inDialog": false,
+      "description": "PRJ-1002",
+      "href": "/sandbox/assistant/projects/PRJ-1002"
+     },
+     {
+      "key": "link:it-helpdesk-triage",
+      "role": "link",
+      "name": "IT helpdesk triage",
+      "visible": true,
+      "path": [
+       "Usage"
+      ],
+      "region": "Usage",
+      "inDialog": false,
+      "description": "PRJ-1003",
+      "href": "/sandbox/assistant/projects/PRJ-1003"
+     },
+     {
+      "key": "link:policy-q-a-pilot",
+      "role": "link",
+      "name": "Policy Q&A pilot",
+      "visible": true,
+      "path": [
+       "Usage"
+      ],
+      "region": "Usage",
+      "inDialog": false,
+      "description": "PRJ-1004",
+      "href": "/sandbox/assistant/projects/PRJ-1004"
+     },
+     {
+      "key": "link:onboarding-buddy",
+      "role": "link",
+      "name": "Onboarding buddy",
+      "visible": true,
+      "path": [
+       "Usage"
+      ],
+      "region": "Usage",
+      "inDialog": false,
+      "description": "PRJ-1005",
+      "href": "/sandbox/assistant/projects/PRJ-1005"
+     },
+     {
+      "key": "link:release-notes-summarizer",
+      "role": "link",
+      "name": "Release notes summarizer",
+      "visible": true,
+      "path": [
+       "Usage"
+      ],
+      "region": "Usage",
+      "inDialog": false,
+      "description": "PRJ-1006",
+      "href": "/sandbox/assistant/projects/PRJ-1006"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "link:support-reply-drafts",
+      "role": "link",
+      "name": "Support reply drafts",
+      "visible": true,
+      "path": [
+       "Usage"
+      ],
+      "region": "Usage",
+      "inDialog": false,
+      "description": "PRJ-1001",
+      "href": "/sandbox/assistant/projects/PRJ-1001"
+     },
+     {
+      "key": "link:sales-account-research",
+      "role": "link",
+      "name": "Sales account research",
+      "visible": true,
+      "path": [
+       "Usage"
+      ],
+      "region": "Usage",
+      "inDialog": false,
+      "description": "PRJ-1002",
+      "href": "/sandbox/assistant/projects/PRJ-1002"
+     },
+     {
+      "key": "link:it-helpdesk-triage",
+      "role": "link",
+      "name": "IT helpdesk triage",
+      "visible": true,
+      "path": [
+       "Usage"
+      ],
+      "region": "Usage",
+      "inDialog": false,
+      "description": "PRJ-1003",
+      "href": "/sandbox/assistant/projects/PRJ-1003"
+     },
+     {
+      "key": "link:policy-q-a-pilot",
+      "role": "link",
+      "name": "Policy Q&A pilot",
+      "visible": true,
+      "path": [
+       "Usage"
+      ],
+      "region": "Usage",
+      "inDialog": false,
+      "description": "PRJ-1004",
+      "href": "/sandbox/assistant/projects/PRJ-1004"
+     },
+     {
+      "key": "link:onboarding-buddy",
+      "role": "link",
+      "name": "Onboarding buddy",
+      "visible": true,
+      "path": [
+       "Usage"
+      ],
+      "region": "Usage",
+      "inDialog": false,
+      "description": "PRJ-1005",
+      "href": "/sandbox/assistant/projects/PRJ-1005"
+     },
+     {
+      "key": "link:release-notes-summarizer",
+      "role": "link",
+      "name": "Release notes summarizer",
+      "visible": true,
+      "path": [
+       "Usage"
+      ],
+      "region": "Usage",
+      "inDialog": false,
+      "description": "PRJ-1006",
+      "href": "/sandbox/assistant/projects/PRJ-1006"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Usage by project",
+      "headers": [
+       "Project",
+       "Conversations",
+       "Messages",
+       "Active members",
+       "Last active"
+      ],
+      "rows": 6
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "11v98tk",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/assistant",
+     "label": "Open Lumen Workspace"
+    },
+    {
+     "kind": "click",
+     "target": "link:usage",
+     "targetName": "Usage",
+     "targetRole": "link",
+     "label": "Open Usage"
+    }
+   ],
+   "depth": 1,
+   "parentId": "6mguyf",
+   "via": {
+    "kind": "click",
+    "target": "link:usage",
+    "targetName": "Usage",
+    "targetRole": "link",
+    "label": "Open Usage"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-assistant-usage/x/x"
+  },
+  {
+   "id": "1nm0zd8",
+   "label": "Members",
+   "route": "/sandbox/assistant/members",
+   "url": "/sandbox/assistant/members",
+   "page": {
+    "url": "/sandbox/assistant/members",
+    "title": "Members · Lumen Workspace",
+    "heading": "Members",
+    "headings": [
+     "Members"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Members",
+      "headers": [
+       "Name",
+       "Email",
+       "Role",
+       "Status",
+       "Joined"
+      ],
+      "rows": 5
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "1nm0zd8",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/assistant",
+     "label": "Open Lumen Workspace"
+    },
+    {
+     "kind": "click",
+     "target": "link:members",
+     "targetName": "Members",
+     "targetRole": "link",
+     "label": "Open Members"
+    }
+   ],
+   "depth": 1,
+   "parentId": "6mguyf",
+   "via": {
+    "kind": "click",
+    "target": "link:members",
+    "targetName": "Members",
+    "targetRole": "link",
+    "label": "Open Members"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-assistant-members/x/x"
+  },
+  {
+   "id": "gw3hu9",
+   "label": "Settings",
+   "route": "/sandbox/assistant/settings",
+   "url": "/sandbox/assistant/settings",
+   "page": {
+    "url": "/sandbox/assistant/settings",
+    "title": "Settings · Lumen Workspace",
+    "heading": "Settings",
+    "headings": [
+     "Settings",
+     "Interface",
+     "Demo data",
+     "About Lumen Workspace 2.3"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "switch:simulate-vendor-ui-update-v2",
+      "role": "switch",
+      "name": "Simulate vendor UI update (v2)",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Interface"
+      ],
+      "region": "Interface",
+      "inDialog": false,
+      "description": "Previews the 2.4 preview release: projects become \"Assistants\", knowledge becomes \"Data sources\" and moves in the sidebar, the wizard buttons are renamed and data retention moves to a Governance tab on the review step. Currently showing the current release (2.3).",
+      "checked": false
+     },
+     {
+      "key": "button:reset-demo-data",
+      "role": "button",
+      "name": "Reset demo data",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Interface",
+       "Demo data"
+      ],
+      "region": "Demo data",
+      "inDialog": false,
+      "commit": true,
+      "commitReason": {
+       "class": "destructive",
+       "why": "external or destructive: \"reset\" in its name"
+      }
+     }
+    ],
+    "fields": [
+     {
+      "key": "switch:simulate-vendor-ui-update-v2",
+      "role": "switch",
+      "name": "Simulate vendor UI update (v2)",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Interface"
+      ],
+      "region": "Interface",
+      "inDialog": false,
+      "description": "Previews the 2.4 preview release: projects become \"Assistants\", knowledge becomes \"Data sources\" and moves in the sidebar, the wizard buttons are renamed and data retention moves to a Governance tab on the review step. Currently showing the current release (2.3).",
+      "checked": false
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "button:reset-demo-data",
+      "role": "button",
+      "name": "Reset demo data",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Interface",
+       "Demo data"
+      ],
+      "region": "Demo data",
+      "inDialog": false,
+      "commit": true,
+      "commitReason": {
+       "class": "destructive",
+       "why": "external or destructive: \"reset\" in its name"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [
+     {
+      "label": "Product",
+      "value": "Lumen Workspace"
+     },
+     {
+      "label": "Version",
+      "value": "2.3 (sandbox edition)"
+     },
+     {
+      "label": "Storage",
+      "value": "Records are kept in this browser's local storage. Nothing is sent to a server."
+     },
+     {
+      "label": "Purpose",
+      "value": "Fictional replica of an enterprise AI-assistant workspace pattern, built for this demonstration; not affiliated with any vendor."
+     }
+    ],
+    "fingerprint": "gw3hu9",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/assistant",
+     "label": "Open Lumen Workspace"
+    },
+    {
+     "kind": "click",
+     "target": "link:settings",
+     "targetName": "Settings",
+     "targetRole": "link",
+     "label": "Open Settings"
+    }
+   ],
+   "depth": 1,
+   "parentId": "6mguyf",
+   "via": {
+    "kind": "click",
+    "target": "link:settings",
+    "targetName": "Settings",
+    "targetRole": "link",
+    "label": "Open Settings"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-assistant-settings/x/x"
+  },
+  {
+   "id": "9bgghv",
+   "label": "Release notes summarizer",
+   "route": "/sandbox/assistant/projects/:id",
+   "url": "/sandbox/assistant/projects/PRJ-1006",
+   "page": {
+    "url": "/sandbox/assistant/projects/PRJ-1006",
+    "title": "Release notes summarizer · Lumen Workspace",
+    "heading": "Release notes summarizer",
+    "headings": [
+     "Release notes summarizer",
+     "Details",
+     "Usage (30 days)"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "link:projects@breadcrumb",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "button:actions",
+      "role": "button",
+      "name": "Actions",
+      "visible": true,
+      "path": [
+       "Release notes summarizer"
+      ],
+      "region": "Release notes summarizer",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "link:projects@breadcrumb",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "button:actions",
+      "role": "button",
+      "name": "Actions",
+      "visible": true,
+      "path": [
+       "Release notes summarizer"
+      ],
+      "region": "Release notes summarizer",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [
+     {
+      "label": "Project ID",
+      "value": "PRJ-1006"
+     },
+     {
+      "label": "Project name",
+      "value": "Release notes summarizer"
+     },
+     {
+      "label": "Purpose",
+      "value": "Turns engineering change logs into customer-facing release notes"
+     },
+     {
+      "label": "Model",
+      "value": "Lumen Fast"
+     },
+     {
+      "label": "Instruction template",
+      "value": "Approved: Support assistant"
+     },
+     {
+      "label": "Instructions",
+      "value": "You help support agents draft replies to customer tickets. Answer only from the connected knowledge. If the knowledge does not cover the question, say so and suggest escalating to a person. Keep replies short, polite and free of promises about timelines or refunds."
+     },
+     {
+      "label": "Knowledge sources",
+      "value": "Product documentation, Engineering wiki"
+     },
+     {
+      "label": "Data retention",
+      "value": "7 days"
+     },
+     {
+      "label": "Reviewer",
+      "value": "Priya Natarajan — Head of Support"
+     },
+     {
+      "label": "Visibility",
+      "value": "Organization only"
+     },
+     {
+      "label": "Created",
+      "value": "2026-09-04 · Tomás Ferreira"
+     }
+    ],
+    "fingerprint": "9bgghv",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/assistant",
+     "label": "Open Lumen Workspace"
+    },
+    {
+     "kind": "click",
+     "target": "link:release-notes-summarizer",
+     "targetName": "Release notes summarizer",
+     "targetRole": "link",
+     "label": "Open Release notes summarizer"
+    }
+   ],
+   "depth": 1,
+   "parentId": "6mguyf",
+   "via": {
+    "kind": "click",
+    "target": "link:release-notes-summarizer",
+    "targetName": "Release notes summarizer",
+    "targetRole": "link",
+    "label": "Open Release notes summarizer"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-assistant-projects-id/x/x"
+  },
+  {
+   "id": "1a0t5an",
+   "label": "Release notes summarizer · Duplicate project",
+   "route": "/sandbox/assistant/projects/:id",
+   "url": "/sandbox/assistant/projects/PRJ-1006",
+   "page": {
+    "url": "/sandbox/assistant/projects/PRJ-1006",
+    "title": "Release notes summarizer · Lumen Workspace",
+    "heading": "Release notes summarizer",
+    "headings": [
+     "Release notes summarizer",
+     "Details",
+     "Usage (30 days)",
+     "Duplicate project"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb",
+     "Duplicate project"
+    ],
+    "elements": [
+     {
+      "key": "textbox:project-name",
+      "role": "textbox",
+      "name": "Project name",
+      "visible": true,
+      "path": [
+       "Duplicate project"
+      ],
+      "region": "Duplicate project",
+      "inDialog": true,
+      "dialogName": "Duplicate project",
+      "inForm": true,
+      "required": true,
+      "inputType": "text",
+      "value": "Release notes summarizer copy"
+     },
+     {
+      "key": "button:cancel",
+      "role": "button",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Duplicate project"
+      ],
+      "region": "Duplicate project",
+      "inDialog": true,
+      "dialogName": "Duplicate project",
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:duplicate-project",
+      "role": "button",
+      "name": "Duplicate project",
+      "visible": true,
+      "path": [
+       "Duplicate project"
+      ],
+      "region": "Duplicate project",
+      "inDialog": true,
+      "dialogName": "Duplicate project",
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: it submits a form"
+      }
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:project-name",
+      "role": "textbox",
+      "name": "Project name",
+      "visible": true,
+      "path": [
+       "Duplicate project"
+      ],
+      "region": "Duplicate project",
+      "inDialog": true,
+      "dialogName": "Duplicate project",
+      "inForm": true,
+      "required": true,
+      "inputType": "text",
+      "value": "Release notes summarizer copy"
+     }
+    ],
+    "actions": [
+     {
+      "key": "button:cancel",
+      "role": "button",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Duplicate project"
+      ],
+      "region": "Duplicate project",
+      "inDialog": true,
+      "dialogName": "Duplicate project",
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:duplicate-project",
+      "role": "button",
+      "name": "Duplicate project",
+      "visible": true,
+      "path": [
+       "Duplicate project"
+      ],
+      "region": "Duplicate project",
+      "inDialog": true,
+      "dialogName": "Duplicate project",
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: it submits a form"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [
+     "Duplicate project"
+    ],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "1a0t5an",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/assistant",
+     "label": "Open Lumen Workspace"
+    },
+    {
+     "kind": "click",
+     "target": "link:release-notes-summarizer",
+     "targetName": "Release notes summarizer",
+     "targetRole": "link",
+     "label": "Open Release notes summarizer"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions",
+     "targetName": "Actions",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/assistant/projects/:id",
+     "label": "Open menu Actions"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:duplicate-project",
+     "targetName": "Duplicate project",
+     "targetRole": "menuitem",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/assistant/projects/:id",
+     "label": "Actions → Duplicate project"
+    }
+   ],
+   "depth": 2,
+   "parentId": "9bgghv",
+   "via": {
+    "kind": "click",
+    "target": "menuitem:duplicate-project",
+    "targetName": "Duplicate project",
+    "targetRole": "menuitem",
+    "evidence": "discloses",
+    "evidenceRoute": "/sandbox/assistant/projects/:id",
+    "label": "Actions → Duplicate project"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-assistant-projects-id/duplicate-project/x"
+  },
+  {
+   "id": "1g24xzi",
+   "label": "New project",
+   "route": "/sandbox/assistant/projects/new",
+   "url": "/sandbox/assistant/projects/new",
+   "page": {
+    "url": "/sandbox/assistant/projects/new",
+    "title": "New project · Lumen Workspace",
+    "heading": "New project",
+    "headings": [
+     "New project",
+     "Basics"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "link:projects@breadcrumb",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "textbox:project-name",
+      "role": "textbox",
+      "name": "Project name",
+      "visible": true,
+      "path": [
+       "New project",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Letters, digits, spaces and hyphens.",
+      "required": true,
+      "inputType": "text",
+      "value": ""
+     },
+     {
+      "key": "textarea:purpose",
+      "role": "textarea",
+      "name": "Purpose",
+      "visible": true,
+      "path": [
+       "New project",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "description": "One or two sentences on what this project is for.",
+      "value": ""
+     },
+     {
+      "key": "combobox:model",
+      "role": "combobox",
+      "name": "Model",
+      "visible": true,
+      "path": [
+       "New project",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Standard for everyday work, Pro for longer reasoning, Fast for high volume.",
+      "options": [
+       "Lumen Standard",
+       "Lumen Pro",
+       "Lumen Fast"
+      ],
+      "value": "Lumen Standard"
+     },
+     {
+      "key": "link:cancel",
+      "role": "link",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "New project",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "New project",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:project-name",
+      "role": "textbox",
+      "name": "Project name",
+      "visible": true,
+      "path": [
+       "New project",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Letters, digits, spaces and hyphens.",
+      "required": true,
+      "inputType": "text",
+      "value": ""
+     },
+     {
+      "key": "textarea:purpose",
+      "role": "textarea",
+      "name": "Purpose",
+      "visible": true,
+      "path": [
+       "New project",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "description": "One or two sentences on what this project is for.",
+      "value": ""
+     },
+     {
+      "key": "combobox:model",
+      "role": "combobox",
+      "name": "Model",
+      "visible": true,
+      "path": [
+       "New project",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Standard for everyday work, Pro for longer reasoning, Fast for high volume.",
+      "options": [
+       "Lumen Standard",
+       "Lumen Pro",
+       "Lumen Fast"
+      ],
+      "value": "Lumen Standard"
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "link:projects@breadcrumb",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:cancel",
+      "role": "link",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "New project",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "New project",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "1g24xzi",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/assistant",
+     "label": "Open Lumen Workspace"
+    },
+    {
+     "kind": "click",
+     "target": "link:projects",
+     "targetName": "Projects",
+     "targetRole": "link",
+     "label": "Open Projects"
+    },
+    {
+     "kind": "click",
+     "target": "link:new-project",
+     "targetName": "New project",
+     "targetRole": "link",
+     "label": "Open New project"
+    }
+   ],
+   "depth": 2,
+   "parentId": "15nsfyi",
+   "via": {
+    "kind": "click",
+    "target": "link:new-project",
+    "targetName": "New project",
+    "targetRole": "link",
+    "label": "Open New project"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-assistant-projects-new/x/x"
+  },
+  {
+   "id": "1b5kxdr",
+   "label": "New project",
+   "route": "/sandbox/assistant/projects/new",
+   "url": "/sandbox/assistant/projects/new",
+   "page": {
+    "url": "/sandbox/assistant/projects/new",
+    "title": "New project · Lumen Workspace",
+    "heading": "New project",
+    "headings": [
+     "New project",
+     "Instructions"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "link:projects@breadcrumb",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "combobox:instruction-template",
+      "role": "combobox",
+      "name": "Instruction template",
+      "visible": true,
+      "path": [
+       "New project",
+       "Instructions"
+      ],
+      "region": "Instructions",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Approved templates are maintained by the AI governance team.",
+      "required": true,
+      "options": [
+       "Select a template",
+       "Approved: Support assistant",
+       "Approved: Sales research",
+       "Approved: Internal helpdesk",
+       "Custom instructions"
+      ],
+      "value": "Select a template"
+     },
+     {
+      "key": "textarea:instructions",
+      "role": "textarea",
+      "name": "Instructions",
+      "visible": true,
+      "path": [
+       "New project",
+       "Instructions"
+      ],
+      "region": "Instructions",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Edit the wording if needed.",
+      "value": ""
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "New project",
+       "Instructions"
+      ],
+      "region": "Instructions",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "New project",
+       "Instructions"
+      ],
+      "region": "Instructions",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "combobox:instruction-template",
+      "role": "combobox",
+      "name": "Instruction template",
+      "visible": true,
+      "path": [
+       "New project",
+       "Instructions"
+      ],
+      "region": "Instructions",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Approved templates are maintained by the AI governance team.",
+      "required": true,
+      "options": [
+       "Select a template",
+       "Approved: Support assistant",
+       "Approved: Sales research",
+       "Approved: Internal helpdesk",
+       "Custom instructions"
+      ],
+      "value": "Select a template"
+     },
+     {
+      "key": "textarea:instructions",
+      "role": "textarea",
+      "name": "Instructions",
+      "visible": true,
+      "path": [
+       "New project",
+       "Instructions"
+      ],
+      "region": "Instructions",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Edit the wording if needed.",
+      "value": ""
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "link:projects@breadcrumb",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "New project",
+       "Instructions"
+      ],
+      "region": "Instructions",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "New project",
+       "Instructions"
+      ],
+      "region": "Instructions",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "1b5kxdr",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/assistant",
+     "label": "Open Lumen Workspace"
+    },
+    {
+     "kind": "click",
+     "target": "link:projects",
+     "targetName": "Projects",
+     "targetRole": "link",
+     "label": "Open Projects"
+    },
+    {
+     "kind": "click",
+     "target": "link:new-project",
+     "targetName": "New project",
+     "targetRole": "link",
+     "label": "Open New project"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:project-name",
+     "targetName": "Project name",
+     "targetRole": "textbox",
+     "value": "Synforma discovery",
+     "label": "Fill Project name (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/assistant/projects/new"
+    }
+   ],
+   "depth": 3,
+   "parentId": "1g24xzi",
+   "via": {
+    "kind": "click",
+    "target": "button:next",
+    "targetName": "Next",
+    "targetRole": "button",
+    "label": "Click Next",
+    "evidence": "navigates",
+    "evidenceRoute": "/sandbox/assistant/projects/new"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-assistant-projects-new/x/x"
+  },
+  {
+   "id": "8a9aha",
+   "label": "New project",
+   "route": "/sandbox/assistant/projects/new",
+   "url": "/sandbox/assistant/projects/new",
+   "page": {
+    "url": "/sandbox/assistant/projects/new",
+    "title": "New project · Lumen Workspace",
+    "heading": "New project",
+    "headings": [
+     "New project",
+     "Knowledge",
+     "Connected knowledge",
+     "Retention"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "link:projects@breadcrumb",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "combobox:knowledge-source",
+      "role": "combobox",
+      "name": "Knowledge source",
+      "visible": true,
+      "path": [
+       "New project",
+       "Knowledge",
+       "Connected knowledge"
+      ],
+      "region": "Connected knowledge",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Connected knowledge the project answers from.",
+      "required": true,
+      "options": [
+       "Select a source",
+       "Support knowledge base",
+       "Product documentation",
+       "HR policies",
+       "Engineering wiki"
+      ],
+      "value": "Select a source"
+     },
+     {
+      "key": "switch:restrict-answers-to-connected-knowledge",
+      "role": "switch",
+      "name": "Restrict answers to connected knowledge",
+      "visible": true,
+      "path": [
+       "New project",
+       "Knowledge",
+       "Connected knowledge"
+      ],
+      "region": "Connected knowledge",
+      "inDialog": false,
+      "inForm": true,
+      "description": "When off, the project may also answer from general knowledge.",
+      "checked": true
+     },
+     {
+      "key": "combobox:data-retention",
+      "role": "combobox",
+      "name": "Data retention",
+      "visible": true,
+      "path": [
+       "New project",
+       "Connected knowledge",
+       "Retention"
+      ],
+      "region": "Retention",
+      "inDialog": false,
+      "inForm": true,
+      "description": "How long conversations with this project are kept.",
+      "options": [
+       "7 days",
+       "30 days",
+       "90 days",
+       "Indefinite"
+      ],
+      "value": "90 days"
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "New project",
+       "Retention"
+      ],
+      "region": "Retention",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "New project",
+       "Retention"
+      ],
+      "region": "Retention",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "combobox:knowledge-source",
+      "role": "combobox",
+      "name": "Knowledge source",
+      "visible": true,
+      "path": [
+       "New project",
+       "Knowledge",
+       "Connected knowledge"
+      ],
+      "region": "Connected knowledge",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Connected knowledge the project answers from.",
+      "required": true,
+      "options": [
+       "Select a source",
+       "Support knowledge base",
+       "Product documentation",
+       "HR policies",
+       "Engineering wiki"
+      ],
+      "value": "Select a source"
+     },
+     {
+      "key": "switch:restrict-answers-to-connected-knowledge",
+      "role": "switch",
+      "name": "Restrict answers to connected knowledge",
+      "visible": true,
+      "path": [
+       "New project",
+       "Knowledge",
+       "Connected knowledge"
+      ],
+      "region": "Connected knowledge",
+      "inDialog": false,
+      "inForm": true,
+      "description": "When off, the project may also answer from general knowledge.",
+      "checked": true
+     },
+     {
+      "key": "combobox:data-retention",
+      "role": "combobox",
+      "name": "Data retention",
+      "visible": true,
+      "path": [
+       "New project",
+       "Connected knowledge",
+       "Retention"
+      ],
+      "region": "Retention",
+      "inDialog": false,
+      "inForm": true,
+      "description": "How long conversations with this project are kept.",
+      "options": [
+       "7 days",
+       "30 days",
+       "90 days",
+       "Indefinite"
+      ],
+      "value": "90 days"
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "link:projects@breadcrumb",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "New project",
+       "Retention"
+      ],
+      "region": "Retention",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "New project",
+       "Retention"
+      ],
+      "region": "Retention",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "8a9aha",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/assistant",
+     "label": "Open Lumen Workspace"
+    },
+    {
+     "kind": "click",
+     "target": "link:projects",
+     "targetName": "Projects",
+     "targetRole": "link",
+     "label": "Open Projects"
+    },
+    {
+     "kind": "click",
+     "target": "link:new-project",
+     "targetName": "New project",
+     "targetRole": "link",
+     "label": "Open New project"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:project-name",
+     "targetName": "Project name",
+     "targetRole": "textbox",
+     "value": "Synforma discovery",
+     "label": "Fill Project name (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/assistant/projects/new"
+    },
+    {
+     "kind": "select",
+     "target": "combobox:instruction-template",
+     "targetName": "Instruction template",
+     "targetRole": "combobox",
+     "value": "Approved: Support assistant",
+     "label": "Fill Instruction template (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/assistant/projects/new"
+    }
+   ],
+   "depth": 4,
+   "parentId": "1b5kxdr",
+   "via": {
+    "kind": "click",
+    "target": "button:next",
+    "targetName": "Next",
+    "targetRole": "button",
+    "label": "Click Next",
+    "evidence": "navigates",
+    "evidenceRoute": "/sandbox/assistant/projects/new"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-assistant-projects-new/x/x"
+  },
+  {
+   "id": "2hzaqa",
+   "label": "New project",
+   "route": "/sandbox/assistant/projects/new",
+   "url": "/sandbox/assistant/projects/new",
+   "page": {
+    "url": "/sandbox/assistant/projects/new",
+    "title": "New project · Lumen Workspace",
+    "heading": "New project",
+    "headings": [
+     "New project",
+     "Review"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "link:projects@breadcrumb",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "combobox:reviewer",
+      "role": "combobox",
+      "name": "Reviewer",
+      "visible": true,
+      "path": [
+       "New project",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Reviews the instructions before the project goes live.",
+      "required": true,
+      "options": [
+       "Select a reviewer",
+       "Priya Natarajan — Head of Support",
+       "Daniel Okafor — Security lead",
+       "Sofia Marin — Legal counsel"
+      ],
+      "value": "Select a reviewer"
+     },
+     {
+      "key": "radio:visibility",
+      "role": "radio",
+      "name": "Visibility",
+      "visible": true,
+      "path": [
+       "New project",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "radio",
+      "options": [
+       "Organization only",
+       "Anyone with the link"
+      ],
+      "value": "Organization only"
+     },
+     {
+      "key": "checkbox:i-confirm-this-project-follows-the-ai-use-policy",
+      "role": "checkbox",
+      "name": "I confirm this project follows the AI use policy",
+      "visible": true,
+      "path": [
+       "New project",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "checkbox",
+      "checked": false
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "New project",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:create-project",
+      "role": "button",
+      "name": "Create project",
+      "visible": true,
+      "path": [
+       "New project",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"create\" in its name"
+      }
+     }
+    ],
+    "fields": [
+     {
+      "key": "combobox:reviewer",
+      "role": "combobox",
+      "name": "Reviewer",
+      "visible": true,
+      "path": [
+       "New project",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Reviews the instructions before the project goes live.",
+      "required": true,
+      "options": [
+       "Select a reviewer",
+       "Priya Natarajan — Head of Support",
+       "Daniel Okafor — Security lead",
+       "Sofia Marin — Legal counsel"
+      ],
+      "value": "Select a reviewer"
+     },
+     {
+      "key": "radio:visibility",
+      "role": "radio",
+      "name": "Visibility",
+      "visible": true,
+      "path": [
+       "New project",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "radio",
+      "options": [
+       "Organization only",
+       "Anyone with the link"
+      ],
+      "value": "Organization only"
+     },
+     {
+      "key": "checkbox:i-confirm-this-project-follows-the-ai-use-policy",
+      "role": "checkbox",
+      "name": "I confirm this project follows the AI use policy",
+      "visible": true,
+      "path": [
+       "New project",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "checkbox",
+      "checked": false
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:lumenworkspace",
+      "role": "link",
+      "name": "LumenWorkspace",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant"
+     },
+     {
+      "key": "link:projects",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "link:knowledge",
+      "role": "link",
+      "name": "Knowledge",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/knowledge"
+     },
+     {
+      "key": "link:usage",
+      "role": "link",
+      "name": "Usage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/usage"
+     },
+     {
+      "key": "link:members",
+      "role": "link",
+      "name": "Members",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/members"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/assistant/settings"
+     },
+     {
+      "key": "link:projects@breadcrumb",
+      "role": "link",
+      "name": "Projects",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/assistant/projects"
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "New project",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:create-project",
+      "role": "button",
+      "name": "Create project",
+      "visible": true,
+      "path": [
+       "New project",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"create\" in its name"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [
+     {
+      "label": "Project name",
+      "value": "Synforma discovery"
+     },
+     {
+      "label": "Purpose",
+      "value": "—"
+     },
+     {
+      "label": "Model",
+      "value": "Lumen Standard"
+     },
+     {
+      "label": "Instruction template",
+      "value": "Approved: Support assistant"
+     },
+     {
+      "label": "Knowledge source",
+      "value": "Support knowledge base"
+     },
+     {
+      "label": "Data retention",
+      "value": "90 days"
+     },
+     {
+      "label": "Reviewer",
+      "value": "—"
+     },
+     {
+      "label": "Visibility",
+      "value": "Organization only"
+     }
+    ],
+    "fingerprint": "2hzaqa",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/assistant",
+     "label": "Open Lumen Workspace"
+    },
+    {
+     "kind": "click",
+     "target": "link:projects",
+     "targetName": "Projects",
+     "targetRole": "link",
+     "label": "Open Projects"
+    },
+    {
+     "kind": "click",
+     "target": "link:new-project",
+     "targetName": "New project",
+     "targetRole": "link",
+     "label": "Open New project"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:project-name",
+     "targetName": "Project name",
+     "targetRole": "textbox",
+     "value": "Synforma discovery",
+     "label": "Fill Project name (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/assistant/projects/new"
+    },
+    {
+     "kind": "select",
+     "target": "combobox:instruction-template",
+     "targetName": "Instruction template",
+     "targetRole": "combobox",
+     "value": "Approved: Support assistant",
+     "label": "Fill Instruction template (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/assistant/projects/new"
+    },
+    {
+     "kind": "select",
+     "target": "combobox:knowledge-source",
+     "targetName": "Knowledge source",
+     "targetRole": "combobox",
+     "value": "Support knowledge base",
+     "label": "Fill Knowledge source (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/assistant/projects/new"
+    }
+   ],
+   "depth": 5,
+   "parentId": "8a9aha",
+   "via": {
+    "kind": "click",
+    "target": "button:next",
+    "targetName": "Next",
+    "targetRole": "button",
+    "label": "Click Next",
+    "evidence": "navigates",
+    "evidenceRoute": "/sandbox/assistant/projects/new"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-assistant-projects-new/x/x"
+  }
+ ]
+}

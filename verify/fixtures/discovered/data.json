@@ -1,0 +1,7757 @@
+{
+ "target": "data",
+ "appName": "Nimbus Data Console",
+ "startUrl": "/sandbox/data",
+ "objective": "I want developers to create a new table in this project with row level security switched on from the start.\n\nA correctly created table must have:\n1. A table name in snake_case\n2. A primary key column named id\n3. Row level security enabled\n4. A policy that allows authenticated users to read their own rows\n5. A description recorded for the table\n\nDevelopers must not disable row level security on existing tables. Success is every new table meeting all five requirements.",
+ "states": [
+  {
+   "id": "tzw3m5",
+   "label": "Acme Ops",
+   "route": "/sandbox/data",
+   "url": "/sandbox/data",
+   "page": {
+    "url": "/sandbox/data",
+    "title": "Acme Ops · Nimbus Data Console",
+    "heading": "Acme Ops",
+    "headings": [
+     "Acme Ops",
+     "Project overview",
+     "Recent activity",
+     "Project health",
+     "Quick links"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Quick links"
+    ],
+    "elements": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:new-table",
+      "role": "link",
+      "name": "New table",
+      "visible": true,
+      "path": [
+       "Acme Ops"
+      ],
+      "region": "Acme Ops",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables/new"
+     },
+     {
+      "key": "link:tbl-4006",
+      "role": "link",
+      "name": "TBL-4006",
+      "visible": true,
+      "path": [
+       "Project overview",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables/TBL-4006"
+     },
+     {
+      "key": "link:tbl-4004",
+      "role": "link",
+      "name": "TBL-4004",
+      "visible": true,
+      "path": [
+       "Project overview",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables/TBL-4004"
+     },
+     {
+      "key": "link:table-editor@quick-links",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Project overview",
+       "Recent activity",
+       "Project health",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor@quick-links",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Project overview",
+       "Recent activity",
+       "Project health",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication@quick-links",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Project overview",
+       "Recent activity",
+       "Project health",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage@quick-links",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Project overview",
+       "Recent activity",
+       "Project health",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys@quick-links",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Project overview",
+       "Recent activity",
+       "Project health",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team@quick-links",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Project overview",
+       "Recent activity",
+       "Project health",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:new-table",
+      "role": "link",
+      "name": "New table",
+      "visible": true,
+      "path": [
+       "Acme Ops"
+      ],
+      "region": "Acme Ops",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables/new"
+     },
+     {
+      "key": "link:tbl-4006",
+      "role": "link",
+      "name": "TBL-4006",
+      "visible": true,
+      "path": [
+       "Project overview",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables/TBL-4006"
+     },
+     {
+      "key": "link:tbl-4004",
+      "role": "link",
+      "name": "TBL-4004",
+      "visible": true,
+      "path": [
+       "Project overview",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables/TBL-4004"
+     },
+     {
+      "key": "link:table-editor@quick-links",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Project overview",
+       "Recent activity",
+       "Project health",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor@quick-links",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Project overview",
+       "Recent activity",
+       "Project health",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication@quick-links",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Project overview",
+       "Recent activity",
+       "Project health",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage@quick-links",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Project overview",
+       "Recent activity",
+       "Project health",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys@quick-links",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Project overview",
+       "Recent activity",
+       "Project health",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team@quick-links",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Project overview",
+       "Recent activity",
+       "Project health",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "tzw3m5",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    }
+   ],
+   "depth": 0,
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data/x/x"
+  },
+  {
+   "id": "69gpjg",
+   "label": "Table editor",
+   "route": "/sandbox/data/projects/:id/tables",
+   "url": "/sandbox/data/projects/PRJ-2001/tables",
+   "page": {
+    "url": "/sandbox/data/projects/PRJ-2001/tables",
+    "title": "Table editor · Nimbus Data Console",
+    "heading": "Table editor",
+    "headings": [
+     "Table editor"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:new-table",
+      "role": "link",
+      "name": "New table",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables/new"
+     },
+     {
+      "key": "textbox:search-tables",
+      "role": "textbox",
+      "name": "Search tables",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     },
+     {
+      "key": "link:audit-log",
+      "role": "link",
+      "name": "audit_log",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "description": "TBL-4005",
+      "href": "/sandbox/data/projects/PRJ-2001/tables/TBL-4005"
+     },
+     {
+      "key": "button:actions-for-audit-log",
+      "role": "button",
+      "name": "Actions for audit_log",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "customers",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "description": "TBL-4001",
+      "href": "/sandbox/data/projects/PRJ-2001/tables/TBL-4001"
+     },
+     {
+      "key": "button:actions-for-customers",
+      "role": "button",
+      "name": "Actions for customers",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "invoices",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "description": "TBL-4006",
+      "href": "/sandbox/data/projects/PRJ-2001/tables/TBL-4006"
+     },
+     {
+      "key": "button:actions-for-invoices",
+      "role": "button",
+      "name": "Actions for invoices",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:order-items",
+      "role": "link",
+      "name": "order_items",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "description": "TBL-4003",
+      "href": "/sandbox/data/projects/PRJ-2001/tables/TBL-4003"
+     },
+     {
+      "key": "button:actions-for-order-items",
+      "role": "button",
+      "name": "Actions for order_items",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:orders",
+      "role": "link",
+      "name": "orders",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "description": "TBL-4002",
+      "href": "/sandbox/data/projects/PRJ-2001/tables/TBL-4002"
+     },
+     {
+      "key": "button:actions-for-orders",
+      "role": "button",
+      "name": "Actions for orders",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:products",
+      "role": "link",
+      "name": "products",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "description": "TBL-4004",
+      "href": "/sandbox/data/projects/PRJ-2001/tables/TBL-4004"
+     },
+     {
+      "key": "button:actions-for-products",
+      "role": "button",
+      "name": "Actions for products",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:search-tables",
+      "role": "textbox",
+      "name": "Search tables",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:new-table",
+      "role": "link",
+      "name": "New table",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables/new"
+     },
+     {
+      "key": "link:audit-log",
+      "role": "link",
+      "name": "audit_log",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "description": "TBL-4005",
+      "href": "/sandbox/data/projects/PRJ-2001/tables/TBL-4005"
+     },
+     {
+      "key": "button:actions-for-audit-log",
+      "role": "button",
+      "name": "Actions for audit_log",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "customers",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "description": "TBL-4001",
+      "href": "/sandbox/data/projects/PRJ-2001/tables/TBL-4001"
+     },
+     {
+      "key": "button:actions-for-customers",
+      "role": "button",
+      "name": "Actions for customers",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "invoices",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "description": "TBL-4006",
+      "href": "/sandbox/data/projects/PRJ-2001/tables/TBL-4006"
+     },
+     {
+      "key": "button:actions-for-invoices",
+      "role": "button",
+      "name": "Actions for invoices",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:order-items",
+      "role": "link",
+      "name": "order_items",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "description": "TBL-4003",
+      "href": "/sandbox/data/projects/PRJ-2001/tables/TBL-4003"
+     },
+     {
+      "key": "button:actions-for-order-items",
+      "role": "button",
+      "name": "Actions for order_items",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:orders",
+      "role": "link",
+      "name": "orders",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "description": "TBL-4002",
+      "href": "/sandbox/data/projects/PRJ-2001/tables/TBL-4002"
+     },
+     {
+      "key": "button:actions-for-orders",
+      "role": "button",
+      "name": "Actions for orders",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:products",
+      "role": "link",
+      "name": "products",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "description": "TBL-4004",
+      "href": "/sandbox/data/projects/PRJ-2001/tables/TBL-4004"
+     },
+     {
+      "key": "button:actions-for-products",
+      "role": "button",
+      "name": "Actions for products",
+      "visible": true,
+      "path": [
+       "Table editor"
+      ],
+      "region": "Table editor",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Tables in schema public",
+      "headers": [
+       "Name",
+       "Description",
+       "Primary key",
+       "Columns",
+       "Row level security",
+       "Rows",
+       "Created",
+       "Actions"
+      ],
+      "rows": 6
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "69gpjg",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "button:acme-ops-prj-2001",
+     "targetName": "Acme Ops (PRJ-2001)",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data",
+     "label": "Open menu Acme Ops (PRJ-2001)"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:acme-ops-prj-2001",
+     "targetName": "Acme Ops (PRJ-2001)",
+     "targetRole": "menuitem",
+     "label": "Acme Ops (PRJ-2001) → Acme Ops (PRJ-2001)"
+    }
+   ],
+   "depth": 1,
+   "parentId": "tzw3m5",
+   "via": {
+    "kind": "click",
+    "target": "menuitem:acme-ops-prj-2001",
+    "targetName": "Acme Ops (PRJ-2001)",
+    "targetRole": "menuitem",
+    "label": "Acme Ops (PRJ-2001) → Acme Ops (PRJ-2001)"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data-projects-id-tables/x/x"
+  },
+  {
+   "id": "yvvkzt",
+   "label": "audit_log",
+   "route": "/sandbox/data/projects/:id/tables/:id",
+   "url": "/sandbox/data/projects/PRJ-2001/tables/TBL-4005",
+   "page": {
+    "url": "/sandbox/data/projects/PRJ-2001/tables/TBL-4005",
+    "title": "audit_log · Nimbus Data Console",
+    "heading": "audit_log",
+    "headings": [
+     "audit_log",
+     "Details"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:table-editor@breadcrumb",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "switch:row-level-security",
+      "role": "switch",
+      "name": "Row level security",
+      "visible": true,
+      "path": [
+       "audit_log"
+      ],
+      "region": "audit_log",
+      "inDialog": false,
+      "checked": false
+     },
+     {
+      "key": "button:actions",
+      "role": "button",
+      "name": "Actions",
+      "visible": true,
+      "path": [
+       "audit_log"
+      ],
+      "region": "audit_log",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "tab:columns",
+      "role": "tab",
+      "name": "Columns",
+      "visible": true,
+      "path": [
+       "audit_log",
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "expanded": true
+     },
+     {
+      "key": "tab:policies",
+      "role": "tab",
+      "name": "Policies",
+      "visible": true,
+      "path": [
+       "audit_log",
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "tab:data-preview",
+      "role": "tab",
+      "name": "Data preview",
+      "visible": true,
+      "path": [
+       "audit_log",
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "button:add-policy",
+      "role": "button",
+      "name": "Add policy",
+      "visible": true,
+      "path": [
+       "audit_log",
+       "Details",
+       "Policies"
+      ],
+      "region": "Policies",
+      "inDialog": false,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "switch:row-level-security",
+      "role": "switch",
+      "name": "Row level security",
+      "visible": true,
+      "path": [
+       "audit_log"
+      ],
+      "region": "audit_log",
+      "inDialog": false,
+      "checked": false
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:table-editor@breadcrumb",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "button:actions",
+      "role": "button",
+      "name": "Actions",
+      "visible": true,
+      "path": [
+       "audit_log"
+      ],
+      "region": "audit_log",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "tab:columns",
+      "role": "tab",
+      "name": "Columns",
+      "visible": true,
+      "path": [
+       "audit_log",
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "expanded": true
+     },
+     {
+      "key": "tab:policies",
+      "role": "tab",
+      "name": "Policies",
+      "visible": true,
+      "path": [
+       "audit_log",
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "tab:data-preview",
+      "role": "tab",
+      "name": "Data preview",
+      "visible": true,
+      "path": [
+       "audit_log",
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "button:add-policy",
+      "role": "button",
+      "name": "Add policy",
+      "visible": true,
+      "path": [
+       "audit_log",
+       "Details",
+       "Policies"
+      ],
+      "region": "Policies",
+      "inDialog": false,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Columns",
+      "headers": [
+       "Name",
+       "Type",
+       "Nullable",
+       "Primary key",
+       "Default"
+      ],
+      "rows": 5
+     },
+     {
+      "name": "Data preview",
+      "headers": [
+       "id",
+       "actor",
+       "action",
+       "payload",
+       "created_at"
+      ],
+      "rows": 5
+     }
+    ],
+    "definitions": [
+     {
+      "label": "Table ID",
+      "value": "TBL-4005"
+     },
+     {
+      "label": "Table name",
+      "value": "audit_log"
+     },
+     {
+      "label": "Description",
+      "value": "Append-only record of administrative actions"
+     },
+     {
+      "label": "Schema",
+      "value": "public"
+     },
+     {
+      "label": "Primary key",
+      "value": "id"
+     },
+     {
+      "label": "Row level security",
+      "value": "Disabled"
+     },
+     {
+      "label": "Policies",
+      "value": "None"
+     },
+     {
+      "label": "Columns",
+      "value": "5"
+     },
+     {
+      "label": "Rows",
+      "value": "901,337"
+     },
+     {
+      "label": "Created",
+      "value": "2025-12-02 · Dana Whitfield"
+     }
+    ],
+    "fingerprint": "yvvkzt",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "button:acme-ops-prj-2001",
+     "targetName": "Acme Ops (PRJ-2001)",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data",
+     "label": "Open menu Acme Ops (PRJ-2001)"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:acme-ops-prj-2001",
+     "targetName": "Acme Ops (PRJ-2001)",
+     "targetRole": "menuitem",
+     "label": "Acme Ops (PRJ-2001) → Acme Ops (PRJ-2001)"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions-for-audit-log",
+     "targetName": "Actions for audit_log",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data/projects/:id/tables",
+     "label": "Open menu Actions for audit_log"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:open-table",
+     "targetName": "Open table",
+     "targetRole": "menuitem",
+     "label": "Actions for audit_log → Open table"
+    }
+   ],
+   "depth": 2,
+   "parentId": "69gpjg",
+   "via": {
+    "kind": "click",
+    "target": "menuitem:open-table",
+    "targetName": "Open table",
+    "targetRole": "menuitem",
+    "label": "Actions for audit_log → Open table"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data-projects-id-tables-id/x/x"
+  },
+  {
+   "id": "pp6jlh",
+   "label": "audit_log · Add policy",
+   "route": "/sandbox/data/projects/:id/tables/:id",
+   "url": "/sandbox/data/projects/PRJ-2001/tables/TBL-4005",
+   "page": {
+    "url": "/sandbox/data/projects/PRJ-2001/tables/TBL-4005",
+    "title": "audit_log · Nimbus Data Console",
+    "heading": "audit_log",
+    "headings": [
+     "audit_log",
+     "Details",
+     "Add policy"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb",
+     "Add policy"
+    ],
+    "elements": [
+     {
+      "key": "textbox:policy-name",
+      "role": "textbox",
+      "name": "Policy name",
+      "visible": true,
+      "path": [
+       "Add policy"
+      ],
+      "region": "Add policy",
+      "inDialog": true,
+      "dialogName": "Add policy",
+      "inForm": true,
+      "inputType": "text",
+      "value": ""
+     },
+     {
+      "key": "combobox:role",
+      "role": "combobox",
+      "name": "Role",
+      "visible": true,
+      "path": [
+       "Add policy"
+      ],
+      "region": "Add policy",
+      "inDialog": true,
+      "dialogName": "Add policy",
+      "inForm": true,
+      "options": [
+       "anon",
+       "authenticated",
+       "service_role"
+      ],
+      "value": "anon"
+     },
+     {
+      "key": "combobox:command",
+      "role": "combobox",
+      "name": "Command",
+      "visible": true,
+      "path": [
+       "Add policy"
+      ],
+      "region": "Add policy",
+      "inDialog": true,
+      "dialogName": "Add policy",
+      "inForm": true,
+      "options": [
+       "SELECT",
+       "INSERT",
+       "UPDATE",
+       "DELETE"
+      ],
+      "value": "SELECT"
+     },
+     {
+      "key": "textbox:using-expression",
+      "role": "textbox",
+      "name": "Using expression",
+      "visible": true,
+      "path": [
+       "Add policy"
+      ],
+      "region": "Add policy",
+      "inDialog": true,
+      "dialogName": "Add policy",
+      "inForm": true,
+      "description": "SQL boolean expression evaluated per row. auth.uid() is the signed-in user.",
+      "inputType": "text",
+      "value": "auth.uid() = user_id"
+     },
+     {
+      "key": "button:cancel",
+      "role": "button",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Add policy"
+      ],
+      "region": "Add policy",
+      "inDialog": true,
+      "dialogName": "Add policy",
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:add-policy",
+      "role": "button",
+      "name": "Add policy",
+      "visible": true,
+      "path": [
+       "Add policy"
+      ],
+      "region": "Add policy",
+      "inDialog": true,
+      "dialogName": "Add policy",
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: it submits a form"
+      }
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:policy-name",
+      "role": "textbox",
+      "name": "Policy name",
+      "visible": true,
+      "path": [
+       "Add policy"
+      ],
+      "region": "Add policy",
+      "inDialog": true,
+      "dialogName": "Add policy",
+      "inForm": true,
+      "inputType": "text",
+      "value": ""
+     },
+     {
+      "key": "combobox:role",
+      "role": "combobox",
+      "name": "Role",
+      "visible": true,
+      "path": [
+       "Add policy"
+      ],
+      "region": "Add policy",
+      "inDialog": true,
+      "dialogName": "Add policy",
+      "inForm": true,
+      "options": [
+       "anon",
+       "authenticated",
+       "service_role"
+      ],
+      "value": "anon"
+     },
+     {
+      "key": "combobox:command",
+      "role": "combobox",
+      "name": "Command",
+      "visible": true,
+      "path": [
+       "Add policy"
+      ],
+      "region": "Add policy",
+      "inDialog": true,
+      "dialogName": "Add policy",
+      "inForm": true,
+      "options": [
+       "SELECT",
+       "INSERT",
+       "UPDATE",
+       "DELETE"
+      ],
+      "value": "SELECT"
+     },
+     {
+      "key": "textbox:using-expression",
+      "role": "textbox",
+      "name": "Using expression",
+      "visible": true,
+      "path": [
+       "Add policy"
+      ],
+      "region": "Add policy",
+      "inDialog": true,
+      "dialogName": "Add policy",
+      "inForm": true,
+      "description": "SQL boolean expression evaluated per row. auth.uid() is the signed-in user.",
+      "inputType": "text",
+      "value": "auth.uid() = user_id"
+     }
+    ],
+    "actions": [
+     {
+      "key": "button:cancel",
+      "role": "button",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Add policy"
+      ],
+      "region": "Add policy",
+      "inDialog": true,
+      "dialogName": "Add policy",
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:add-policy",
+      "role": "button",
+      "name": "Add policy",
+      "visible": true,
+      "path": [
+       "Add policy"
+      ],
+      "region": "Add policy",
+      "inDialog": true,
+      "dialogName": "Add policy",
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: it submits a form"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [
+     "Add policy"
+    ],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "pp6jlh",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "button:acme-ops-prj-2001",
+     "targetName": "Acme Ops (PRJ-2001)",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data",
+     "label": "Open menu Acme Ops (PRJ-2001)"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:acme-ops-prj-2001",
+     "targetName": "Acme Ops (PRJ-2001)",
+     "targetRole": "menuitem",
+     "label": "Acme Ops (PRJ-2001) → Acme Ops (PRJ-2001)"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions-for-audit-log",
+     "targetName": "Actions for audit_log",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data/projects/:id/tables",
+     "label": "Open menu Actions for audit_log"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:open-table",
+     "targetName": "Open table",
+     "targetRole": "menuitem",
+     "label": "Actions for audit_log → Open table"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions",
+     "targetName": "Actions",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data/projects/:id/tables/:id",
+     "label": "Open menu Actions"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:add-policy",
+     "targetName": "Add policy",
+     "targetRole": "menuitem",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data/projects/:id/tables/:id",
+     "label": "Actions → Add policy"
+    }
+   ],
+   "depth": 3,
+   "parentId": "yvvkzt",
+   "via": {
+    "kind": "click",
+    "target": "menuitem:add-policy",
+    "targetName": "Add policy",
+    "targetRole": "menuitem",
+    "evidence": "discloses",
+    "evidenceRoute": "/sandbox/data/projects/:id/tables/:id",
+    "label": "Actions → Add policy"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data-projects-id-tables-id/add-policy/x"
+  },
+  {
+   "id": "1nczehd",
+   "label": "audit_log · Edit description",
+   "route": "/sandbox/data/projects/:id/tables/:id",
+   "url": "/sandbox/data/projects/PRJ-2001/tables/TBL-4005",
+   "page": {
+    "url": "/sandbox/data/projects/PRJ-2001/tables/TBL-4005",
+    "title": "audit_log · Nimbus Data Console",
+    "heading": "audit_log",
+    "headings": [
+     "audit_log",
+     "Details",
+     "Edit description"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb",
+     "Edit description"
+    ],
+    "elements": [
+     {
+      "key": "textarea:description",
+      "role": "textarea",
+      "name": "Description",
+      "visible": true,
+      "path": [
+       "Edit description"
+      ],
+      "region": "Edit description",
+      "inDialog": true,
+      "dialogName": "Edit description",
+      "value": "Append-only record of administrative actions"
+     },
+     {
+      "key": "button:cancel",
+      "role": "button",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Edit description"
+      ],
+      "region": "Edit description",
+      "inDialog": true,
+      "dialogName": "Edit description",
+      "commit": false
+     },
+     {
+      "key": "button:save-description",
+      "role": "button",
+      "name": "Save description",
+      "visible": true,
+      "path": [
+       "Edit description"
+      ],
+      "region": "Edit description",
+      "inDialog": true,
+      "dialogName": "Edit description",
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"save\" in its name"
+      }
+     }
+    ],
+    "fields": [
+     {
+      "key": "textarea:description",
+      "role": "textarea",
+      "name": "Description",
+      "visible": true,
+      "path": [
+       "Edit description"
+      ],
+      "region": "Edit description",
+      "inDialog": true,
+      "dialogName": "Edit description",
+      "value": "Append-only record of administrative actions"
+     }
+    ],
+    "actions": [
+     {
+      "key": "button:cancel",
+      "role": "button",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Edit description"
+      ],
+      "region": "Edit description",
+      "inDialog": true,
+      "dialogName": "Edit description",
+      "commit": false
+     },
+     {
+      "key": "button:save-description",
+      "role": "button",
+      "name": "Save description",
+      "visible": true,
+      "path": [
+       "Edit description"
+      ],
+      "region": "Edit description",
+      "inDialog": true,
+      "dialogName": "Edit description",
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"save\" in its name"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [
+     "Edit description"
+    ],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "1nczehd",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "button:acme-ops-prj-2001",
+     "targetName": "Acme Ops (PRJ-2001)",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data",
+     "label": "Open menu Acme Ops (PRJ-2001)"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:acme-ops-prj-2001",
+     "targetName": "Acme Ops (PRJ-2001)",
+     "targetRole": "menuitem",
+     "label": "Acme Ops (PRJ-2001) → Acme Ops (PRJ-2001)"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions-for-audit-log",
+     "targetName": "Actions for audit_log",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data/projects/:id/tables",
+     "label": "Open menu Actions for audit_log"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:open-table",
+     "targetName": "Open table",
+     "targetRole": "menuitem",
+     "label": "Actions for audit_log → Open table"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions",
+     "targetName": "Actions",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data/projects/:id/tables/:id",
+     "label": "Open menu Actions"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:edit-description",
+     "targetName": "Edit description",
+     "targetRole": "menuitem",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data/projects/:id/tables/:id",
+     "label": "Actions → Edit description"
+    }
+   ],
+   "depth": 3,
+   "parentId": "yvvkzt",
+   "via": {
+    "kind": "click",
+    "target": "menuitem:edit-description",
+    "targetName": "Edit description",
+    "targetRole": "menuitem",
+    "evidence": "discloses",
+    "evidenceRoute": "/sandbox/data/projects/:id/tables/:id",
+    "label": "Actions → Edit description"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data-projects-id-tables-id/edit-description/x"
+  },
+  {
+   "id": "1c833an",
+   "label": "SQL editor",
+   "route": "/sandbox/data/projects/:id/sql?table=:v",
+   "url": "/sandbox/data/projects/PRJ-2001/sql?table=audit_log",
+   "page": {
+    "url": "/sandbox/data/projects/PRJ-2001/sql?table=audit_log",
+    "title": "SQL editor · Nimbus Data Console",
+    "heading": "SQL editor",
+    "headings": [
+     "SQL editor",
+     "Results",
+     "Saved queries"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Query results"
+    ],
+    "elements": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "textarea:query",
+      "role": "textarea",
+      "name": "Query",
+      "visible": true,
+      "path": [
+       "SQL editor"
+      ],
+      "region": "SQL editor",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Statements run with the signed-in user's privileges.",
+      "value": "select * from audit_log limit 5;"
+     },
+     {
+      "key": "button:run",
+      "role": "button",
+      "name": "Run",
+      "visible": true,
+      "path": [
+       "SQL editor"
+      ],
+      "region": "SQL editor",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: it submits a form"
+      }
+     },
+     {
+      "key": "button:clear",
+      "role": "button",
+      "name": "Clear",
+      "visible": true,
+      "path": [
+       "SQL editor"
+      ],
+      "region": "SQL editor",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"clear\" in its name"
+      }
+     },
+     {
+      "key": "button:recent-orders",
+      "role": "button",
+      "name": "Recent orders",
+      "visible": true,
+      "path": [
+       "SQL editor",
+       "Results",
+       "Saved queries"
+      ],
+      "region": "Saved queries",
+      "inDialog": false,
+      "commit": false
+     },
+     {
+      "key": "button:unpaid-invoices",
+      "role": "button",
+      "name": "Unpaid invoices",
+      "visible": true,
+      "path": [
+       "SQL editor",
+       "Results",
+       "Saved queries"
+      ],
+      "region": "Saved queries",
+      "inDialog": false,
+      "commit": false
+     },
+     {
+      "key": "button:active-products",
+      "role": "button",
+      "name": "Active products",
+      "visible": true,
+      "path": [
+       "SQL editor",
+       "Results",
+       "Saved queries"
+      ],
+      "region": "Saved queries",
+      "inDialog": false,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "textarea:query",
+      "role": "textarea",
+      "name": "Query",
+      "visible": true,
+      "path": [
+       "SQL editor"
+      ],
+      "region": "SQL editor",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Statements run with the signed-in user's privileges.",
+      "value": "select * from audit_log limit 5;"
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:run",
+      "role": "button",
+      "name": "Run",
+      "visible": true,
+      "path": [
+       "SQL editor"
+      ],
+      "region": "SQL editor",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: it submits a form"
+      }
+     },
+     {
+      "key": "button:clear",
+      "role": "button",
+      "name": "Clear",
+      "visible": true,
+      "path": [
+       "SQL editor"
+      ],
+      "region": "SQL editor",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"clear\" in its name"
+      }
+     },
+     {
+      "key": "button:recent-orders",
+      "role": "button",
+      "name": "Recent orders",
+      "visible": true,
+      "path": [
+       "SQL editor",
+       "Results",
+       "Saved queries"
+      ],
+      "region": "Saved queries",
+      "inDialog": false,
+      "commit": false
+     },
+     {
+      "key": "button:unpaid-invoices",
+      "role": "button",
+      "name": "Unpaid invoices",
+      "visible": true,
+      "path": [
+       "SQL editor",
+       "Results",
+       "Saved queries"
+      ],
+      "region": "Saved queries",
+      "inDialog": false,
+      "commit": false
+     },
+     {
+      "key": "button:active-products",
+      "role": "button",
+      "name": "Active products",
+      "visible": true,
+      "path": [
+       "SQL editor",
+       "Results",
+       "Saved queries"
+      ],
+      "region": "Saved queries",
+      "inDialog": false,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [
+     "Run a query to see results here."
+    ],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "1c833an",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "button:acme-ops-prj-2001",
+     "targetName": "Acme Ops (PRJ-2001)",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data",
+     "label": "Open menu Acme Ops (PRJ-2001)"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:acme-ops-prj-2001",
+     "targetName": "Acme Ops (PRJ-2001)",
+     "targetRole": "menuitem",
+     "label": "Acme Ops (PRJ-2001) → Acme Ops (PRJ-2001)"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions-for-audit-log",
+     "targetName": "Actions for audit_log",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data/projects/:id/tables",
+     "label": "Open menu Actions for audit_log"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:open-table",
+     "targetName": "Open table",
+     "targetRole": "menuitem",
+     "label": "Actions for audit_log → Open table"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions",
+     "targetName": "Actions",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data/projects/:id/tables/:id",
+     "label": "Open menu Actions"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:query-in-sql-editor",
+     "targetName": "Query in SQL editor",
+     "targetRole": "menuitem",
+     "label": "Actions → Query in SQL editor"
+    }
+   ],
+   "depth": 3,
+   "parentId": "yvvkzt",
+   "via": {
+    "kind": "click",
+    "target": "menuitem:query-in-sql-editor",
+    "targetName": "Query in SQL editor",
+    "targetRole": "menuitem",
+    "label": "Actions → Query in SQL editor"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data-projects-id-sql-table-v/x/x"
+  },
+  {
+   "id": "56aekp",
+   "label": "SQL editor",
+   "route": "/sandbox/data/projects/:id/sql",
+   "url": "/sandbox/data/projects/PRJ-2001/sql",
+   "page": {
+    "url": "/sandbox/data/projects/PRJ-2001/sql",
+    "title": "SQL editor · Nimbus Data Console",
+    "heading": "SQL editor",
+    "headings": [
+     "SQL editor",
+     "Results",
+     "Saved queries"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Query results"
+    ],
+    "elements": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "textarea:query",
+      "role": "textarea",
+      "name": "Query",
+      "visible": true,
+      "path": [
+       "SQL editor"
+      ],
+      "region": "SQL editor",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Statements run with the signed-in user's privileges.",
+      "value": "select * from customers limit 5;"
+     },
+     {
+      "key": "button:run",
+      "role": "button",
+      "name": "Run",
+      "visible": true,
+      "path": [
+       "SQL editor"
+      ],
+      "region": "SQL editor",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: it submits a form"
+      }
+     },
+     {
+      "key": "button:clear",
+      "role": "button",
+      "name": "Clear",
+      "visible": true,
+      "path": [
+       "SQL editor"
+      ],
+      "region": "SQL editor",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"clear\" in its name"
+      }
+     },
+     {
+      "key": "button:recent-orders",
+      "role": "button",
+      "name": "Recent orders",
+      "visible": true,
+      "path": [
+       "SQL editor",
+       "Results",
+       "Saved queries"
+      ],
+      "region": "Saved queries",
+      "inDialog": false,
+      "commit": false
+     },
+     {
+      "key": "button:unpaid-invoices",
+      "role": "button",
+      "name": "Unpaid invoices",
+      "visible": true,
+      "path": [
+       "SQL editor",
+       "Results",
+       "Saved queries"
+      ],
+      "region": "Saved queries",
+      "inDialog": false,
+      "commit": false
+     },
+     {
+      "key": "button:active-products",
+      "role": "button",
+      "name": "Active products",
+      "visible": true,
+      "path": [
+       "SQL editor",
+       "Results",
+       "Saved queries"
+      ],
+      "region": "Saved queries",
+      "inDialog": false,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "textarea:query",
+      "role": "textarea",
+      "name": "Query",
+      "visible": true,
+      "path": [
+       "SQL editor"
+      ],
+      "region": "SQL editor",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Statements run with the signed-in user's privileges.",
+      "value": "select * from customers limit 5;"
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:run",
+      "role": "button",
+      "name": "Run",
+      "visible": true,
+      "path": [
+       "SQL editor"
+      ],
+      "region": "SQL editor",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: it submits a form"
+      }
+     },
+     {
+      "key": "button:clear",
+      "role": "button",
+      "name": "Clear",
+      "visible": true,
+      "path": [
+       "SQL editor"
+      ],
+      "region": "SQL editor",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"clear\" in its name"
+      }
+     },
+     {
+      "key": "button:recent-orders",
+      "role": "button",
+      "name": "Recent orders",
+      "visible": true,
+      "path": [
+       "SQL editor",
+       "Results",
+       "Saved queries"
+      ],
+      "region": "Saved queries",
+      "inDialog": false,
+      "commit": false
+     },
+     {
+      "key": "button:unpaid-invoices",
+      "role": "button",
+      "name": "Unpaid invoices",
+      "visible": true,
+      "path": [
+       "SQL editor",
+       "Results",
+       "Saved queries"
+      ],
+      "region": "Saved queries",
+      "inDialog": false,
+      "commit": false
+     },
+     {
+      "key": "button:active-products",
+      "role": "button",
+      "name": "Active products",
+      "visible": true,
+      "path": [
+       "SQL editor",
+       "Results",
+       "Saved queries"
+      ],
+      "region": "Saved queries",
+      "inDialog": false,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [
+     "Run a query to see results here."
+    ],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "56aekp",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "link:sql-editor",
+     "targetName": "SQL editor",
+     "targetRole": "link",
+     "label": "Open SQL editor"
+    }
+   ],
+   "depth": 1,
+   "parentId": "tzw3m5",
+   "via": {
+    "kind": "click",
+    "target": "link:sql-editor",
+    "targetName": "SQL editor",
+    "targetRole": "link",
+    "label": "Open SQL editor"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data-projects-id-sql/x/x"
+  },
+  {
+   "id": "12jknz2",
+   "label": "Authentication",
+   "route": "/sandbox/data/projects/:id/auth",
+   "url": "/sandbox/data/projects/PRJ-2001/auth",
+   "page": {
+    "url": "/sandbox/data/projects/PRJ-2001/auth",
+    "title": "Authentication · Nimbus Data Console",
+    "heading": "Authentication",
+    "headings": [
+     "Authentication",
+     "Users",
+     "Sign-in providers"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "switch:email",
+      "role": "switch",
+      "name": "Email",
+      "visible": true,
+      "path": [
+       "Authentication",
+       "Users",
+       "Sign-in providers"
+      ],
+      "region": "Sign-in providers",
+      "inDialog": false,
+      "checked": true
+     },
+     {
+      "key": "switch:magic-link",
+      "role": "switch",
+      "name": "Magic link",
+      "visible": true,
+      "path": [
+       "Authentication",
+       "Users",
+       "Sign-in providers"
+      ],
+      "region": "Sign-in providers",
+      "inDialog": false,
+      "checked": true
+     },
+     {
+      "key": "switch:github",
+      "role": "switch",
+      "name": "GitHub",
+      "visible": true,
+      "path": [
+       "Authentication",
+       "Users",
+       "Sign-in providers"
+      ],
+      "region": "Sign-in providers",
+      "inDialog": false,
+      "checked": true
+     },
+     {
+      "key": "switch:google",
+      "role": "switch",
+      "name": "Google",
+      "visible": true,
+      "path": [
+       "Authentication",
+       "Users",
+       "Sign-in providers"
+      ],
+      "region": "Sign-in providers",
+      "inDialog": false,
+      "checked": false
+     },
+     {
+      "key": "switch:saml-sso",
+      "role": "switch",
+      "name": "SAML SSO",
+      "visible": true,
+      "path": [
+       "Authentication",
+       "Users",
+       "Sign-in providers"
+      ],
+      "region": "Sign-in providers",
+      "inDialog": false,
+      "checked": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "switch:email",
+      "role": "switch",
+      "name": "Email",
+      "visible": true,
+      "path": [
+       "Authentication",
+       "Users",
+       "Sign-in providers"
+      ],
+      "region": "Sign-in providers",
+      "inDialog": false,
+      "checked": true
+     },
+     {
+      "key": "switch:magic-link",
+      "role": "switch",
+      "name": "Magic link",
+      "visible": true,
+      "path": [
+       "Authentication",
+       "Users",
+       "Sign-in providers"
+      ],
+      "region": "Sign-in providers",
+      "inDialog": false,
+      "checked": true
+     },
+     {
+      "key": "switch:github",
+      "role": "switch",
+      "name": "GitHub",
+      "visible": true,
+      "path": [
+       "Authentication",
+       "Users",
+       "Sign-in providers"
+      ],
+      "region": "Sign-in providers",
+      "inDialog": false,
+      "checked": true
+     },
+     {
+      "key": "switch:google",
+      "role": "switch",
+      "name": "Google",
+      "visible": true,
+      "path": [
+       "Authentication",
+       "Users",
+       "Sign-in providers"
+      ],
+      "region": "Sign-in providers",
+      "inDialog": false,
+      "checked": false
+     },
+     {
+      "key": "switch:saml-sso",
+      "role": "switch",
+      "name": "SAML SSO",
+      "visible": true,
+      "path": [
+       "Authentication",
+       "Users",
+       "Sign-in providers"
+      ],
+      "region": "Sign-in providers",
+      "inDialog": false,
+      "checked": false
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Auth users",
+      "headers": [
+       "Email",
+       "Provider",
+       "Status",
+       "Last sign-in",
+       "Created"
+      ],
+      "rows": 6
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "12jknz2",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "link:authentication",
+     "targetName": "Authentication",
+     "targetRole": "link",
+     "label": "Open Authentication"
+    }
+   ],
+   "depth": 1,
+   "parentId": "tzw3m5",
+   "via": {
+    "kind": "click",
+    "target": "link:authentication",
+    "targetName": "Authentication",
+    "targetRole": "link",
+    "label": "Open Authentication"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data-projects-id-auth/x/x"
+  },
+  {
+   "id": "15a7gin",
+   "label": "Storage",
+   "route": "/sandbox/data/projects/:id/storage",
+   "url": "/sandbox/data/projects/PRJ-2001/storage",
+   "page": {
+    "url": "/sandbox/data/projects/PRJ-2001/storage",
+    "title": "Storage · Nimbus Data Console",
+    "heading": "Storage",
+    "headings": [
+     "Storage",
+     "Buckets"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:new-bucket",
+      "role": "button",
+      "name": "New bucket",
+      "visible": true,
+      "path": [
+       "Storage"
+      ],
+      "region": "Storage",
+      "inDialog": false,
+      "commit": false
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:new-bucket",
+      "role": "button",
+      "name": "New bucket",
+      "visible": true,
+      "path": [
+       "Storage"
+      ],
+      "region": "Storage",
+      "inDialog": false,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Storage buckets",
+      "headers": [
+       "Name",
+       "Access",
+       "Objects",
+       "Size",
+       "Created"
+      ],
+      "rows": 3
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "15a7gin",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "link:storage",
+     "targetName": "Storage",
+     "targetRole": "link",
+     "label": "Open Storage"
+    }
+   ],
+   "depth": 1,
+   "parentId": "tzw3m5",
+   "via": {
+    "kind": "click",
+    "target": "link:storage",
+    "targetName": "Storage",
+    "targetRole": "link",
+    "label": "Open Storage"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data-projects-id-storage/x/x"
+  },
+  {
+   "id": "b1rncd",
+   "label": "API keys",
+   "route": "/sandbox/data/projects/:id/api-keys",
+   "url": "/sandbox/data/projects/PRJ-2001/api-keys",
+   "page": {
+    "url": "/sandbox/data/projects/PRJ-2001/api-keys",
+    "title": "API keys · Nimbus Data Console",
+    "heading": "API keys",
+    "headings": [
+     "API keys",
+     "Keys",
+     "Rotation history"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:actions-for-anon",
+      "role": "button",
+      "name": "Actions for anon",
+      "visible": true,
+      "path": [
+       "API keys",
+       "Keys"
+      ],
+      "region": "Keys",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:actions-for-service-role",
+      "role": "button",
+      "name": "Actions for service_role",
+      "visible": true,
+      "path": [
+       "API keys",
+       "Keys"
+      ],
+      "region": "Keys",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:actions-for-ci-deploy",
+      "role": "button",
+      "name": "Actions for ci-deploy",
+      "visible": true,
+      "path": [
+       "API keys",
+       "Keys"
+      ],
+      "region": "Keys",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:actions-for-anon",
+      "role": "button",
+      "name": "Actions for anon",
+      "visible": true,
+      "path": [
+       "API keys",
+       "Keys"
+      ],
+      "region": "Keys",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:actions-for-service-role",
+      "role": "button",
+      "name": "Actions for service_role",
+      "visible": true,
+      "path": [
+       "API keys",
+       "Keys"
+      ],
+      "region": "Keys",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:actions-for-ci-deploy",
+      "role": "button",
+      "name": "Actions for ci-deploy",
+      "visible": true,
+      "path": [
+       "API keys",
+       "Keys"
+      ],
+      "region": "Keys",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "API keys",
+      "headers": [
+       "Name",
+       "Type",
+       "Key",
+       "Created",
+       "Last rotated",
+       "Actions"
+      ],
+      "rows": 3
+     },
+     {
+      "name": "Key rotations",
+      "headers": [
+       "When",
+       "Key",
+       "By",
+       "Reason"
+      ],
+      "rows": 1
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "b1rncd",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "link:api-keys",
+     "targetName": "API keys",
+     "targetRole": "link",
+     "label": "Open API keys"
+    }
+   ],
+   "depth": 1,
+   "parentId": "tzw3m5",
+   "via": {
+    "kind": "click",
+    "target": "link:api-keys",
+    "targetName": "API keys",
+    "targetRole": "link",
+    "label": "Open API keys"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data-projects-id-api-keys/x/x"
+  },
+  {
+   "id": "1rzxclo",
+   "label": "API keys · Rotate key",
+   "route": "/sandbox/data/projects/:id/api-keys",
+   "url": "/sandbox/data/projects/PRJ-2001/api-keys",
+   "page": {
+    "url": "/sandbox/data/projects/PRJ-2001/api-keys",
+    "title": "API keys · Nimbus Data Console",
+    "heading": "API keys",
+    "headings": [
+     "API keys",
+     "Keys",
+     "Rotation history",
+     "Rotate key"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Rotate key"
+    ],
+    "elements": [
+     {
+      "key": "textarea:reason",
+      "role": "textarea",
+      "name": "Reason",
+      "visible": true,
+      "path": [
+       "Rotate key"
+      ],
+      "region": "Rotate key",
+      "inDialog": true,
+      "dialogName": "Rotate key",
+      "inForm": true,
+      "description": "Recorded in the rotation history.",
+      "value": ""
+     },
+     {
+      "key": "button:cancel",
+      "role": "button",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Rotate key"
+      ],
+      "region": "Rotate key",
+      "inDialog": true,
+      "dialogName": "Rotate key",
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:rotate-key",
+      "role": "button",
+      "name": "Rotate key",
+      "visible": true,
+      "path": [
+       "Rotate key"
+      ],
+      "region": "Rotate key",
+      "inDialog": true,
+      "dialogName": "Rotate key",
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: it submits a form"
+      }
+     }
+    ],
+    "fields": [
+     {
+      "key": "textarea:reason",
+      "role": "textarea",
+      "name": "Reason",
+      "visible": true,
+      "path": [
+       "Rotate key"
+      ],
+      "region": "Rotate key",
+      "inDialog": true,
+      "dialogName": "Rotate key",
+      "inForm": true,
+      "description": "Recorded in the rotation history.",
+      "value": ""
+     }
+    ],
+    "actions": [
+     {
+      "key": "button:cancel",
+      "role": "button",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Rotate key"
+      ],
+      "region": "Rotate key",
+      "inDialog": true,
+      "dialogName": "Rotate key",
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:rotate-key",
+      "role": "button",
+      "name": "Rotate key",
+      "visible": true,
+      "path": [
+       "Rotate key"
+      ],
+      "region": "Rotate key",
+      "inDialog": true,
+      "dialogName": "Rotate key",
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: it submits a form"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [
+     "Rotate key"
+    ],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "1rzxclo",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "link:api-keys",
+     "targetName": "API keys",
+     "targetRole": "link",
+     "label": "Open API keys"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions-for-anon",
+     "targetName": "Actions for anon",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data/projects/:id/api-keys",
+     "label": "Open menu Actions for anon"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:rotate-key",
+     "targetName": "Rotate key",
+     "targetRole": "menuitem",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data/projects/:id/api-keys",
+     "label": "Actions for anon → Rotate key"
+    }
+   ],
+   "depth": 2,
+   "parentId": "b1rncd",
+   "via": {
+    "kind": "click",
+    "target": "menuitem:rotate-key",
+    "targetName": "Rotate key",
+    "targetRole": "menuitem",
+    "evidence": "discloses",
+    "evidenceRoute": "/sandbox/data/projects/:id/api-keys",
+    "label": "Actions for anon → Rotate key"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data-projects-id-api-keys/rotate-key/x"
+  },
+  {
+   "id": "1ydpf3r",
+   "label": "Team",
+   "route": "/sandbox/data/projects/:id/team",
+   "url": "/sandbox/data/projects/PRJ-2001/team",
+   "page": {
+    "url": "/sandbox/data/projects/PRJ-2001/team",
+    "title": "Team · Nimbus Data Console",
+    "heading": "Team",
+    "headings": [
+     "Team",
+     "Members"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:invite-member",
+      "role": "button",
+      "name": "Invite member",
+      "visible": true,
+      "path": [
+       "Team"
+      ],
+      "region": "Team",
+      "inDialog": false,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"invite\" in its name"
+      }
+     },
+     {
+      "key": "button:actions-for-dana-whitfield",
+      "role": "button",
+      "name": "Actions for Dana Whitfield",
+      "visible": true,
+      "path": [
+       "Team",
+       "Members"
+      ],
+      "region": "Members",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:actions-for-tomasz-nowak",
+      "role": "button",
+      "name": "Actions for Tomasz Nowak",
+      "visible": true,
+      "path": [
+       "Team",
+       "Members"
+      ],
+      "region": "Members",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:actions-for-aisha-bello",
+      "role": "button",
+      "name": "Actions for Aisha Bello",
+      "visible": true,
+      "path": [
+       "Team",
+       "Members"
+      ],
+      "region": "Members",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:actions-for-leo-marchetti",
+      "role": "button",
+      "name": "Actions for Leo Marchetti",
+      "visible": true,
+      "path": [
+       "Team",
+       "Members"
+      ],
+      "region": "Members",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:actions-for-hannah-kim",
+      "role": "button",
+      "name": "Actions for Hannah Kim",
+      "visible": true,
+      "path": [
+       "Team",
+       "Members"
+      ],
+      "region": "Members",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:invite-member",
+      "role": "button",
+      "name": "Invite member",
+      "visible": true,
+      "path": [
+       "Team"
+      ],
+      "region": "Team",
+      "inDialog": false,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"invite\" in its name"
+      }
+     },
+     {
+      "key": "button:actions-for-dana-whitfield",
+      "role": "button",
+      "name": "Actions for Dana Whitfield",
+      "visible": true,
+      "path": [
+       "Team",
+       "Members"
+      ],
+      "region": "Members",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:actions-for-tomasz-nowak",
+      "role": "button",
+      "name": "Actions for Tomasz Nowak",
+      "visible": true,
+      "path": [
+       "Team",
+       "Members"
+      ],
+      "region": "Members",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:actions-for-aisha-bello",
+      "role": "button",
+      "name": "Actions for Aisha Bello",
+      "visible": true,
+      "path": [
+       "Team",
+       "Members"
+      ],
+      "region": "Members",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:actions-for-leo-marchetti",
+      "role": "button",
+      "name": "Actions for Leo Marchetti",
+      "visible": true,
+      "path": [
+       "Team",
+       "Members"
+      ],
+      "region": "Members",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:actions-for-hannah-kim",
+      "role": "button",
+      "name": "Actions for Hannah Kim",
+      "visible": true,
+      "path": [
+       "Team",
+       "Members"
+      ],
+      "region": "Members",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Team members",
+      "headers": [
+       "Name",
+       "Email",
+       "Role",
+       "Status",
+       "Joined",
+       "Actions"
+      ],
+      "rows": 5
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "1ydpf3r",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "link:team",
+     "targetName": "Team",
+     "targetRole": "link",
+     "label": "Open Team"
+    }
+   ],
+   "depth": 1,
+   "parentId": "tzw3m5",
+   "via": {
+    "kind": "click",
+    "target": "link:team",
+    "targetName": "Team",
+    "targetRole": "link",
+    "label": "Open Team"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data-projects-id-team/x/x"
+  },
+  {
+   "id": "1bcr7qp",
+   "label": "Team · Change role",
+   "route": "/sandbox/data/projects/:id/team",
+   "url": "/sandbox/data/projects/PRJ-2001/team",
+   "page": {
+    "url": "/sandbox/data/projects/PRJ-2001/team",
+    "title": "Team · Nimbus Data Console",
+    "heading": "Team",
+    "headings": [
+     "Team",
+     "Members",
+     "Change role"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Change role"
+    ],
+    "elements": [
+     {
+      "key": "combobox:role",
+      "role": "combobox",
+      "name": "Role",
+      "visible": true,
+      "path": [
+       "Change role"
+      ],
+      "region": "Change role",
+      "inDialog": true,
+      "dialogName": "Change role",
+      "options": [
+       "Owner",
+       "Admin",
+       "Editor",
+       "Viewer"
+      ],
+      "value": "Admin"
+     },
+     {
+      "key": "button:cancel",
+      "role": "button",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Change role"
+      ],
+      "region": "Change role",
+      "inDialog": true,
+      "dialogName": "Change role",
+      "commit": false
+     },
+     {
+      "key": "button:save-role",
+      "role": "button",
+      "name": "Save role",
+      "visible": true,
+      "path": [
+       "Change role"
+      ],
+      "region": "Change role",
+      "inDialog": true,
+      "dialogName": "Change role",
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"save\" in its name"
+      }
+     }
+    ],
+    "fields": [
+     {
+      "key": "combobox:role",
+      "role": "combobox",
+      "name": "Role",
+      "visible": true,
+      "path": [
+       "Change role"
+      ],
+      "region": "Change role",
+      "inDialog": true,
+      "dialogName": "Change role",
+      "options": [
+       "Owner",
+       "Admin",
+       "Editor",
+       "Viewer"
+      ],
+      "value": "Admin"
+     }
+    ],
+    "actions": [
+     {
+      "key": "button:cancel",
+      "role": "button",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Change role"
+      ],
+      "region": "Change role",
+      "inDialog": true,
+      "dialogName": "Change role",
+      "commit": false
+     },
+     {
+      "key": "button:save-role",
+      "role": "button",
+      "name": "Save role",
+      "visible": true,
+      "path": [
+       "Change role"
+      ],
+      "region": "Change role",
+      "inDialog": true,
+      "dialogName": "Change role",
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"save\" in its name"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [
+     "Change role"
+    ],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "1bcr7qp",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "link:team",
+     "targetName": "Team",
+     "targetRole": "link",
+     "label": "Open Team"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions-for-tomasz-nowak",
+     "targetName": "Actions for Tomasz Nowak",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data/projects/:id/team",
+     "label": "Open menu Actions for Tomasz Nowak"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:change-role",
+     "targetName": "Change role",
+     "targetRole": "menuitem",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/data/projects/:id/team",
+     "label": "Actions for Tomasz Nowak → Change role"
+    }
+   ],
+   "depth": 2,
+   "parentId": "1ydpf3r",
+   "via": {
+    "kind": "click",
+    "target": "menuitem:change-role",
+    "targetName": "Change role",
+    "targetRole": "menuitem",
+    "evidence": "discloses",
+    "evidenceRoute": "/sandbox/data/projects/:id/team",
+    "label": "Actions for Tomasz Nowak → Change role"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data-projects-id-team/change-role/x"
+  },
+  {
+   "id": "1hsve48",
+   "label": "Settings",
+   "route": "/sandbox/data/settings",
+   "url": "/sandbox/data/settings",
+   "page": {
+    "url": "/sandbox/data/settings",
+    "title": "Settings · Nimbus Data Console",
+    "heading": "Settings",
+    "headings": [
+     "Settings",
+     "Interface",
+     "Demo data",
+     "About Nimbus Data Console 2.14"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "switch:simulate-vendor-ui-update-v2",
+      "role": "switch",
+      "name": "Simulate vendor UI update (v2)",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Interface"
+      ],
+      "region": "Interface",
+      "inDialog": false,
+      "description": "Previews the 2.15 preview release: the table editor becomes \"Tables\", row level security is called \"RLS protection\", policies move to a tab on the review step and the sidebar is reordered. Currently showing the current release (2.14).",
+      "checked": false
+     },
+     {
+      "key": "button:reset-demo-data",
+      "role": "button",
+      "name": "Reset demo data",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Interface",
+       "Demo data"
+      ],
+      "region": "Demo data",
+      "inDialog": false,
+      "commit": true,
+      "commitReason": {
+       "class": "destructive",
+       "why": "external or destructive: \"reset\" in its name"
+      }
+     }
+    ],
+    "fields": [
+     {
+      "key": "switch:simulate-vendor-ui-update-v2",
+      "role": "switch",
+      "name": "Simulate vendor UI update (v2)",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Interface"
+      ],
+      "region": "Interface",
+      "inDialog": false,
+      "description": "Previews the 2.15 preview release: the table editor becomes \"Tables\", row level security is called \"RLS protection\", policies move to a tab on the review step and the sidebar is reordered. Currently showing the current release (2.14).",
+      "checked": false
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "button:reset-demo-data",
+      "role": "button",
+      "name": "Reset demo data",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Interface",
+       "Demo data"
+      ],
+      "region": "Demo data",
+      "inDialog": false,
+      "commit": true,
+      "commitReason": {
+       "class": "destructive",
+       "why": "external or destructive: \"reset\" in its name"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [
+     {
+      "label": "Product",
+      "value": "Nimbus Data Console"
+     },
+     {
+      "label": "Version",
+      "value": "2.14 (sandbox edition)"
+     },
+     {
+      "label": "Storage",
+      "value": "Records are kept in this browser's local storage. Nothing is sent to a server."
+     },
+     {
+      "label": "Purpose",
+      "value": "Replica of a developer-console pattern built for demonstration. Not affiliated with any vendor."
+     }
+    ],
+    "fingerprint": "1hsve48",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "link:settings",
+     "targetName": "Settings",
+     "targetRole": "link",
+     "label": "Open Settings"
+    }
+   ],
+   "depth": 1,
+   "parentId": "tzw3m5",
+   "via": {
+    "kind": "click",
+    "target": "link:settings",
+    "targetName": "Settings",
+    "targetRole": "link",
+    "label": "Open Settings"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data-settings/x/x"
+  },
+  {
+   "id": "7r5a0l",
+   "label": "New table",
+   "route": "/sandbox/data/projects/:id/tables/new",
+   "url": "/sandbox/data/projects/PRJ-2001/tables/new",
+   "page": {
+    "url": "/sandbox/data/projects/PRJ-2001/tables/new",
+    "title": "New table · Nimbus Data Console",
+    "heading": "New table",
+    "headings": [
+     "New table",
+     "Name and description"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:table-editor@breadcrumb",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "textbox:table-name",
+      "role": "textbox",
+      "name": "Table name",
+      "visible": true,
+      "path": [
+       "New table",
+       "Name and description"
+      ],
+      "region": "Name and description",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Created in schema public. Lowercase letters, digits and underscores.",
+      "required": true,
+      "inputType": "text",
+      "value": ""
+     },
+     {
+      "key": "textarea:description",
+      "role": "textarea",
+      "name": "Description",
+      "visible": true,
+      "path": [
+       "New table",
+       "Name and description"
+      ],
+      "region": "Name and description",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Shown in the table list and stored as a table comment.",
+      "value": ""
+     },
+     {
+      "key": "link:cancel",
+      "role": "link",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "New table",
+       "Name and description"
+      ],
+      "region": "Name and description",
+      "inDialog": false,
+      "inForm": true,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "New table",
+       "Name and description"
+      ],
+      "region": "Name and description",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:table-name",
+      "role": "textbox",
+      "name": "Table name",
+      "visible": true,
+      "path": [
+       "New table",
+       "Name and description"
+      ],
+      "region": "Name and description",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Created in schema public. Lowercase letters, digits and underscores.",
+      "required": true,
+      "inputType": "text",
+      "value": ""
+     },
+     {
+      "key": "textarea:description",
+      "role": "textarea",
+      "name": "Description",
+      "visible": true,
+      "path": [
+       "New table",
+       "Name and description"
+      ],
+      "region": "Name and description",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Shown in the table list and stored as a table comment.",
+      "value": ""
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:table-editor@breadcrumb",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:cancel",
+      "role": "link",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "New table",
+       "Name and description"
+      ],
+      "region": "Name and description",
+      "inDialog": false,
+      "inForm": true,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "New table",
+       "Name and description"
+      ],
+      "region": "Name and description",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "7r5a0l",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "link:new-table",
+     "targetName": "New table",
+     "targetRole": "link",
+     "label": "Open New table"
+    }
+   ],
+   "depth": 1,
+   "parentId": "tzw3m5",
+   "via": {
+    "kind": "click",
+    "target": "link:new-table",
+    "targetName": "New table",
+    "targetRole": "link",
+    "label": "Open New table"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data-projects-id-tables-new/x/x"
+  },
+  {
+   "id": "4qcj0y",
+   "label": "New table",
+   "route": "/sandbox/data/projects/:id/tables/new",
+   "url": "/sandbox/data/projects/PRJ-2001/tables/new",
+   "page": {
+    "url": "/sandbox/data/projects/PRJ-2001/tables/new",
+    "title": "New table · Nimbus Data Console",
+    "heading": "New table",
+    "headings": [
+     "New table",
+     "Columns"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:table-editor@breadcrumb",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "button:add-column",
+      "role": "button",
+      "name": "Add column",
+      "visible": true,
+      "path": [
+       "New table",
+       "Columns"
+      ],
+      "region": "Columns",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "textbox:column-name",
+      "role": "textbox",
+      "name": "Column name",
+      "visible": true,
+      "path": [
+       "New table",
+       "Columns"
+      ],
+      "region": "Columns",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "text",
+      "value": "id"
+     },
+     {
+      "key": "combobox:type",
+      "role": "combobox",
+      "name": "Type",
+      "visible": true,
+      "path": [
+       "New table",
+       "Columns"
+      ],
+      "region": "Columns",
+      "inDialog": false,
+      "inForm": true,
+      "options": [
+       "uuid",
+       "text",
+       "int4",
+       "int8",
+       "numeric",
+       "float8",
+       "bool",
+       "timestamptz",
+       "date",
+       "jsonb"
+      ],
+      "value": "uuid"
+     },
+     {
+      "key": "checkbox:nullable",
+      "role": "checkbox",
+      "name": "Nullable",
+      "visible": true,
+      "path": [
+       "New table",
+       "Columns"
+      ],
+      "region": "Columns",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "checkbox",
+      "checked": false,
+      "description": "Column 1"
+     },
+     {
+      "key": "checkbox:primary-key",
+      "role": "checkbox",
+      "name": "Primary key",
+      "visible": true,
+      "path": [
+       "New table",
+       "Columns"
+      ],
+      "region": "Columns",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "checkbox",
+      "checked": true,
+      "description": "Column 1"
+     },
+     {
+      "key": "button:remove-column-1",
+      "role": "button",
+      "name": "Remove column 1",
+      "visible": true,
+      "path": [
+       "New table",
+       "Columns"
+      ],
+      "region": "Columns",
+      "inDialog": false,
+      "inForm": true,
+      "disabled": true,
+      "commit": true,
+      "commitReason": {
+       "class": "destructive",
+       "why": "external or destructive: \"remove\" in its name"
+      }
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "New table",
+       "Columns"
+      ],
+      "region": "Columns",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "New table",
+       "Columns"
+      ],
+      "region": "Columns",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:column-name",
+      "role": "textbox",
+      "name": "Column name",
+      "visible": true,
+      "path": [
+       "New table",
+       "Columns"
+      ],
+      "region": "Columns",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "text",
+      "value": "id"
+     },
+     {
+      "key": "combobox:type",
+      "role": "combobox",
+      "name": "Type",
+      "visible": true,
+      "path": [
+       "New table",
+       "Columns"
+      ],
+      "region": "Columns",
+      "inDialog": false,
+      "inForm": true,
+      "options": [
+       "uuid",
+       "text",
+       "int4",
+       "int8",
+       "numeric",
+       "float8",
+       "bool",
+       "timestamptz",
+       "date",
+       "jsonb"
+      ],
+      "value": "uuid"
+     },
+     {
+      "key": "checkbox:nullable",
+      "role": "checkbox",
+      "name": "Nullable",
+      "visible": true,
+      "path": [
+       "New table",
+       "Columns"
+      ],
+      "region": "Columns",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "checkbox",
+      "checked": false,
+      "description": "Column 1"
+     },
+     {
+      "key": "checkbox:primary-key",
+      "role": "checkbox",
+      "name": "Primary key",
+      "visible": true,
+      "path": [
+       "New table",
+       "Columns"
+      ],
+      "region": "Columns",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "checkbox",
+      "checked": true,
+      "description": "Column 1"
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:table-editor@breadcrumb",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "button:add-column",
+      "role": "button",
+      "name": "Add column",
+      "visible": true,
+      "path": [
+       "New table",
+       "Columns"
+      ],
+      "region": "Columns",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:remove-column-1",
+      "role": "button",
+      "name": "Remove column 1",
+      "visible": true,
+      "path": [
+       "New table",
+       "Columns"
+      ],
+      "region": "Columns",
+      "inDialog": false,
+      "inForm": true,
+      "disabled": true,
+      "commit": true,
+      "commitReason": {
+       "class": "destructive",
+       "why": "external or destructive: \"remove\" in its name"
+      }
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "New table",
+       "Columns"
+      ],
+      "region": "Columns",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "New table",
+       "Columns"
+      ],
+      "region": "Columns",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "4qcj0y",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "link:new-table",
+     "targetName": "New table",
+     "targetRole": "link",
+     "label": "Open New table"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:table-name",
+     "targetName": "Table name",
+     "targetRole": "textbox",
+     "value": "Synforma discovery",
+     "label": "Fill Table name (discovery value)"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:table-name",
+     "targetName": "Table name",
+     "targetRole": "textbox",
+     "value": "discovery_value",
+     "label": "Fill Table name (discovery value, retry 1)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/data/projects/:id/tables/new"
+    }
+   ],
+   "depth": 2,
+   "parentId": "7r5a0l",
+   "via": {
+    "kind": "click",
+    "target": "button:next",
+    "targetName": "Next",
+    "targetRole": "button",
+    "label": "Click Next",
+    "evidence": "navigates",
+    "evidenceRoute": "/sandbox/data/projects/:id/tables/new"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data-projects-id-tables-new/x/x"
+  },
+  {
+   "id": "1xw16co",
+   "label": "New table",
+   "route": "/sandbox/data/projects/:id/tables/new",
+   "url": "/sandbox/data/projects/PRJ-2001/tables/new",
+   "page": {
+    "url": "/sandbox/data/projects/PRJ-2001/tables/new",
+    "title": "New table · Nimbus Data Console",
+    "heading": "New table",
+    "headings": [
+     "New table",
+     "Security"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:table-editor@breadcrumb",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "switch:row-level-security",
+      "role": "switch",
+      "name": "Row level security",
+      "visible": true,
+      "path": [
+       "New table",
+       "Security"
+      ],
+      "region": "Security",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Restrict access to rows with policies. Recommended for every table exposed through the API.",
+      "checked": false
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "New table",
+       "Security"
+      ],
+      "region": "Security",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "New table",
+       "Security"
+      ],
+      "region": "Security",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "switch:row-level-security",
+      "role": "switch",
+      "name": "Row level security",
+      "visible": true,
+      "path": [
+       "New table",
+       "Security"
+      ],
+      "region": "Security",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Restrict access to rows with policies. Recommended for every table exposed through the API.",
+      "checked": false
+     },
+     {
+      "key": "textbox:policy-name",
+      "role": "textbox",
+      "name": "Policy name",
+      "visible": true,
+      "path": [
+       "New table",
+       "Security"
+      ],
+      "region": "Security",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "text",
+      "value": ""
+     },
+     {
+      "key": "combobox:role",
+      "role": "combobox",
+      "name": "Role",
+      "visible": true,
+      "path": [
+       "New table",
+       "Security"
+      ],
+      "region": "Security",
+      "inDialog": false,
+      "inForm": true,
+      "options": [
+       "anon",
+       "authenticated",
+       "service_role"
+      ],
+      "value": "anon"
+     },
+     {
+      "key": "combobox:command",
+      "role": "combobox",
+      "name": "Command",
+      "visible": true,
+      "path": [
+       "New table",
+       "Security"
+      ],
+      "region": "Security",
+      "inDialog": false,
+      "inForm": true,
+      "options": [
+       "SELECT",
+       "INSERT",
+       "UPDATE",
+       "DELETE"
+      ],
+      "value": "SELECT"
+     },
+     {
+      "key": "textbox:using-expression",
+      "role": "textbox",
+      "name": "Using expression",
+      "visible": true,
+      "path": [
+       "New table",
+       "Security"
+      ],
+      "region": "Security",
+      "inDialog": false,
+      "inForm": true,
+      "description": "SQL boolean expression evaluated per row. auth.uid() is the signed-in user.",
+      "inputType": "text",
+      "value": "auth.uid() = user_id"
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:table-editor@breadcrumb",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "New table",
+       "Security"
+      ],
+      "region": "Security",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "New table",
+       "Security"
+      ],
+      "region": "Security",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "1xw16co",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "link:new-table",
+     "targetName": "New table",
+     "targetRole": "link",
+     "label": "Open New table"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:table-name",
+     "targetName": "Table name",
+     "targetRole": "textbox",
+     "value": "Synforma discovery",
+     "label": "Fill Table name (discovery value)"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:table-name",
+     "targetName": "Table name",
+     "targetRole": "textbox",
+     "value": "discovery_value",
+     "label": "Fill Table name (discovery value, retry 1)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/data/projects/:id/tables/new"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/data/projects/:id/tables/new"
+    }
+   ],
+   "depth": 3,
+   "parentId": "4qcj0y",
+   "via": {
+    "kind": "click",
+    "target": "button:next",
+    "targetName": "Next",
+    "targetRole": "button",
+    "label": "Click Next",
+    "evidence": "navigates",
+    "evidenceRoute": "/sandbox/data/projects/:id/tables/new"
+   },
+   "revealed": {
+    "Row level security": [
+     "textbox:policy-name",
+     "combobox:role",
+     "combobox:command",
+     "textbox:using-expression"
+    ]
+   },
+   "screenNodeId": "screen:sandbox-data-projects-id-tables-new/x/x"
+  },
+  {
+   "id": "1kaa6qp",
+   "label": "New table",
+   "route": "/sandbox/data/projects/:id/tables/new",
+   "url": "/sandbox/data/projects/PRJ-2001/tables/new",
+   "page": {
+    "url": "/sandbox/data/projects/PRJ-2001/tables/new",
+    "title": "New table · Nimbus Data Console",
+    "heading": "New table",
+    "headings": [
+     "New table",
+     "Review"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:table-editor@breadcrumb",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "checkbox:i-understand-new-tables-must-keep-row-level-secu",
+      "role": "checkbox",
+      "name": "I understand new tables must keep row level security on",
+      "visible": true,
+      "path": [
+       "New table",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "checkbox",
+      "checked": false
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "New table",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:create-table",
+      "role": "button",
+      "name": "Create table",
+      "visible": true,
+      "path": [
+       "New table",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"create\" in its name"
+      }
+     }
+    ],
+    "fields": [
+     {
+      "key": "checkbox:i-understand-new-tables-must-keep-row-level-secu",
+      "role": "checkbox",
+      "name": "I understand new tables must keep row level security on",
+      "visible": true,
+      "path": [
+       "New table",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "checkbox",
+      "checked": false
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:nimbusdata-console",
+      "role": "link",
+      "name": "NimbusData Console",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "description": "Project",
+      "href": "/sandbox/data"
+     },
+     {
+      "key": "link:table-editor",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "link:sql-editor",
+      "role": "link",
+      "name": "SQL editor",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/sql"
+     },
+     {
+      "key": "link:authentication",
+      "role": "link",
+      "name": "Authentication",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/auth"
+     },
+     {
+      "key": "link:storage",
+      "role": "link",
+      "name": "Storage",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/storage"
+     },
+     {
+      "key": "link:api-keys",
+      "role": "link",
+      "name": "API keys",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/api-keys"
+     },
+     {
+      "key": "link:team",
+      "role": "link",
+      "name": "Team",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/projects/PRJ-2001/team"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/data/settings"
+     },
+     {
+      "key": "button:acme-ops-prj-2001",
+      "role": "button",
+      "name": "Acme Ops (PRJ-2001)",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "2.14",
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:table-editor@breadcrumb",
+      "role": "link",
+      "name": "Table editor",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/data/projects/PRJ-2001/tables"
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "New table",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:create-table",
+      "role": "button",
+      "name": "Create table",
+      "visible": true,
+      "path": [
+       "New table",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"create\" in its name"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [
+     {
+      "label": "Table name",
+      "value": "discovery_value"
+     },
+     {
+      "label": "Description",
+      "value": "—"
+     },
+     {
+      "label": "Columns",
+      "value": "1 column: id uuid"
+     },
+     {
+      "label": "Primary key",
+      "value": "id"
+     },
+     {
+      "label": "Row level security",
+      "value": "Disabled"
+     },
+     {
+      "label": "Policies",
+      "value": "None"
+     }
+    ],
+    "fingerprint": "1kaa6qp",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/data",
+     "label": "Open Nimbus Data Console"
+    },
+    {
+     "kind": "click",
+     "target": "link:new-table",
+     "targetName": "New table",
+     "targetRole": "link",
+     "label": "Open New table"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:table-name",
+     "targetName": "Table name",
+     "targetRole": "textbox",
+     "value": "Synforma discovery",
+     "label": "Fill Table name (discovery value)"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:table-name",
+     "targetName": "Table name",
+     "targetRole": "textbox",
+     "value": "discovery_value",
+     "label": "Fill Table name (discovery value, retry 1)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/data/projects/:id/tables/new"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/data/projects/:id/tables/new"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/data/projects/:id/tables/new"
+    }
+   ],
+   "depth": 4,
+   "parentId": "1xw16co",
+   "via": {
+    "kind": "click",
+    "target": "button:next",
+    "targetName": "Next",
+    "targetRole": "button",
+    "label": "Click Next",
+    "evidence": "navigates",
+    "evidenceRoute": "/sandbox/data/projects/:id/tables/new"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-data-projects-id-tables-new/x/x"
+  }
+ ]
+}

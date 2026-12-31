@@ -1,0 +1,8370 @@
+{
+ "target": "billing",
+ "appName": "Ledgerline Billing",
+ "startUrl": "/sandbox/billing",
+ "objective": "I want support agents to issue a refund for a disputed charge in this system without breaking our refund policy.\n\nA compliant refund must have:\n1. A refund reason selected (Duplicate, Fraudulent, or Requested by customer)\n2. The refund amount not above the original charge\n3. A note to the customer explaining the refund\n4. The dispute marked as Resolved\n5. An internal case reference recorded\n\nAgents must not refund charges older than 90 days without a manager. Success is every refund meeting all five requirements.",
+ "states": [
+  {
+   "id": "1v8axhs",
+   "label": "Good day, Dana",
+   "route": "/sandbox/billing",
+   "url": "/sandbox/billing",
+   "page": {
+    "url": "/sandbox/billing",
+    "title": "Ledgerline Billing",
+    "heading": "Good day, Dana",
+    "headings": [
+     "Good day, Dana",
+     "Last 30 days",
+     "Recent payments",
+     "Needs attention",
+     "Quick links"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Quick links"
+    ],
+    "elements": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:pay-3020",
+      "role": "link",
+      "name": "PAY-3020",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments"
+      ],
+      "region": "Recent payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3020"
+     },
+     {
+      "key": "link:pay-3007",
+      "role": "link",
+      "name": "PAY-3007",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments"
+      ],
+      "region": "Recent payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3007"
+     },
+     {
+      "key": "link:pay-3002",
+      "role": "link",
+      "name": "PAY-3002",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments"
+      ],
+      "region": "Recent payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3002"
+     },
+     {
+      "key": "link:pay-3005",
+      "role": "link",
+      "name": "PAY-3005",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments"
+      ],
+      "region": "Recent payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3005"
+     },
+     {
+      "key": "link:pay-3006",
+      "role": "link",
+      "name": "PAY-3006",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments"
+      ],
+      "region": "Recent payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3006"
+     },
+     {
+      "key": "link:pay-3013",
+      "role": "link",
+      "name": "PAY-3013",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments"
+      ],
+      "region": "Recent payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3013"
+     },
+     {
+      "key": "link:pay-3015",
+      "role": "link",
+      "name": "PAY-3015",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments"
+      ],
+      "region": "Recent payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3015"
+     },
+     {
+      "key": "link:pay-3004",
+      "role": "link",
+      "name": "PAY-3004",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments"
+      ],
+      "region": "Recent payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3004"
+     },
+     {
+      "key": "link:dp-9003-58-00",
+      "role": "link",
+      "name": "DP-9003 · $58.00",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention"
+      ],
+      "region": "Needs attention",
+      "inDialog": false,
+      "description": "Dispute open on PAY-3013 · respond by 2027-01-22",
+      "href": "/sandbox/billing/payments/PAY-3013"
+     },
+     {
+      "key": "link:dp-9002-480-00",
+      "role": "link",
+      "name": "DP-9002 · $480.00",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention"
+      ],
+      "region": "Needs attention",
+      "inDialog": false,
+      "description": "Dispute open on PAY-3004 · respond by 2027-01-21",
+      "href": "/sandbox/billing/payments/PAY-3004"
+     },
+     {
+      "key": "link:dp-9001-480-00",
+      "role": "link",
+      "name": "DP-9001 · $480.00",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention"
+      ],
+      "region": "Needs attention",
+      "inDialog": false,
+      "description": "Dispute open on PAY-3001 · respond by 2027-01-19",
+      "href": "/sandbox/billing/payments/PAY-3001"
+     },
+     {
+      "key": "link:dp-8990-240-00",
+      "role": "link",
+      "name": "DP-8990 · $240.00",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention"
+      ],
+      "region": "Needs attention",
+      "inDialog": false,
+      "description": "Dispute open on PAY-3017 · respond by 2027-01-16",
+      "href": "/sandbox/billing/payments/PAY-3017"
+     },
+     {
+      "key": "link:inv-7007-29-00",
+      "role": "link",
+      "name": "INV-7007 · $29.00",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention"
+      ],
+      "region": "Needs attention",
+      "inDialog": false,
+      "description": "Invoice past due since 2027-01-03",
+      "href": "/sandbox/billing/invoices/INV-7007"
+     },
+     {
+      "key": "link:inv-7025-480-00",
+      "role": "link",
+      "name": "INV-7025 · $480.00",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention"
+      ],
+      "region": "Needs attention",
+      "inDialog": false,
+      "description": "Invoice past due since 2026-12-30",
+      "href": "/sandbox/billing/invoices/INV-7025"
+     },
+     {
+      "key": "link:payments@quick-links",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:customers@quick-links",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:invoices@quick-links",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds@quick-links",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes@quick-links",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:pay-3020",
+      "role": "link",
+      "name": "PAY-3020",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments"
+      ],
+      "region": "Recent payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3020"
+     },
+     {
+      "key": "link:pay-3007",
+      "role": "link",
+      "name": "PAY-3007",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments"
+      ],
+      "region": "Recent payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3007"
+     },
+     {
+      "key": "link:pay-3002",
+      "role": "link",
+      "name": "PAY-3002",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments"
+      ],
+      "region": "Recent payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3002"
+     },
+     {
+      "key": "link:pay-3005",
+      "role": "link",
+      "name": "PAY-3005",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments"
+      ],
+      "region": "Recent payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3005"
+     },
+     {
+      "key": "link:pay-3006",
+      "role": "link",
+      "name": "PAY-3006",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments"
+      ],
+      "region": "Recent payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3006"
+     },
+     {
+      "key": "link:pay-3013",
+      "role": "link",
+      "name": "PAY-3013",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments"
+      ],
+      "region": "Recent payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3013"
+     },
+     {
+      "key": "link:pay-3015",
+      "role": "link",
+      "name": "PAY-3015",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments"
+      ],
+      "region": "Recent payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3015"
+     },
+     {
+      "key": "link:pay-3004",
+      "role": "link",
+      "name": "PAY-3004",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments"
+      ],
+      "region": "Recent payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3004"
+     },
+     {
+      "key": "link:dp-9003-58-00",
+      "role": "link",
+      "name": "DP-9003 · $58.00",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention"
+      ],
+      "region": "Needs attention",
+      "inDialog": false,
+      "description": "Dispute open on PAY-3013 · respond by 2027-01-22",
+      "href": "/sandbox/billing/payments/PAY-3013"
+     },
+     {
+      "key": "link:dp-9002-480-00",
+      "role": "link",
+      "name": "DP-9002 · $480.00",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention"
+      ],
+      "region": "Needs attention",
+      "inDialog": false,
+      "description": "Dispute open on PAY-3004 · respond by 2027-01-21",
+      "href": "/sandbox/billing/payments/PAY-3004"
+     },
+     {
+      "key": "link:dp-9001-480-00",
+      "role": "link",
+      "name": "DP-9001 · $480.00",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention"
+      ],
+      "region": "Needs attention",
+      "inDialog": false,
+      "description": "Dispute open on PAY-3001 · respond by 2027-01-19",
+      "href": "/sandbox/billing/payments/PAY-3001"
+     },
+     {
+      "key": "link:dp-8990-240-00",
+      "role": "link",
+      "name": "DP-8990 · $240.00",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention"
+      ],
+      "region": "Needs attention",
+      "inDialog": false,
+      "description": "Dispute open on PAY-3017 · respond by 2027-01-16",
+      "href": "/sandbox/billing/payments/PAY-3017"
+     },
+     {
+      "key": "link:inv-7007-29-00",
+      "role": "link",
+      "name": "INV-7007 · $29.00",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention"
+      ],
+      "region": "Needs attention",
+      "inDialog": false,
+      "description": "Invoice past due since 2027-01-03",
+      "href": "/sandbox/billing/invoices/INV-7007"
+     },
+     {
+      "key": "link:inv-7025-480-00",
+      "role": "link",
+      "name": "INV-7025 · $480.00",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention"
+      ],
+      "region": "Needs attention",
+      "inDialog": false,
+      "description": "Invoice past due since 2026-12-30",
+      "href": "/sandbox/billing/invoices/INV-7025"
+     },
+     {
+      "key": "link:payments@quick-links",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:customers@quick-links",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:invoices@quick-links",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds@quick-links",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes@quick-links",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Last 30 days",
+       "Recent payments",
+       "Needs attention",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Recent payments",
+      "headers": [
+       "Payment",
+       "Amount",
+       "Status",
+       "Customer",
+       "Date"
+      ],
+      "rows": 8
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "1v8axhs",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/billing",
+     "label": "Open Ledgerline Billing"
+    }
+   ],
+   "depth": 0,
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-billing/x/x"
+  },
+  {
+   "id": "eksldk",
+   "label": "Customers",
+   "route": "/sandbox/billing/customers",
+   "url": "/sandbox/billing/customers",
+   "page": {
+    "url": "/sandbox/billing/customers",
+    "title": "Ledgerline Billing",
+    "heading": "Customers",
+    "headings": [
+     "Customers"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "textbox:search",
+      "role": "textbox",
+      "name": "Search",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     },
+     {
+      "key": "link:cus-1001",
+      "role": "link",
+      "name": "CUS-1001",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1001"
+     },
+     {
+      "key": "link:harlow-finch-studio",
+      "role": "link",
+      "name": "Harlow & Finch Studio",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "mara@harlowfinch.example",
+      "href": "/sandbox/billing/customers/CUS-1001"
+     },
+     {
+      "key": "link:cus-1002",
+      "role": "link",
+      "name": "CUS-1002",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1002"
+     },
+     {
+      "key": "link:northbeam-analytics",
+      "role": "link",
+      "name": "Northbeam Analytics",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "jonas.weir@northbeam.example",
+      "href": "/sandbox/billing/customers/CUS-1002"
+     },
+     {
+      "key": "link:cus-1003",
+      "role": "link",
+      "name": "CUS-1003",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1003"
+     },
+     {
+      "key": "link:quill-street-press",
+      "role": "link",
+      "name": "Quill Street Press",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "priya@quillstreet.example",
+      "href": "/sandbox/billing/customers/CUS-1003"
+     },
+     {
+      "key": "link:cus-1004",
+      "role": "link",
+      "name": "CUS-1004",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1004"
+     },
+     {
+      "key": "link:tessellate-design-co",
+      "role": "link",
+      "name": "Tessellate Design Co.",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "ben@tessellate.example",
+      "href": "/sandbox/billing/customers/CUS-1004"
+     },
+     {
+      "key": "link:cus-1005",
+      "role": "link",
+      "name": "CUS-1005",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1005"
+     },
+     {
+      "key": "link:redwood-tutoring",
+      "role": "link",
+      "name": "Redwood Tutoring",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "alice.moreau@redwoodtutoring.example",
+      "href": "/sandbox/billing/customers/CUS-1005"
+     },
+     {
+      "key": "link:cus-1006",
+      "role": "link",
+      "name": "CUS-1006",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1006"
+     },
+     {
+      "key": "link:saltmarsh-outfitters",
+      "role": "link",
+      "name": "Saltmarsh Outfitters",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "diego@saltmarsh.example",
+      "href": "/sandbox/billing/customers/CUS-1006"
+     },
+     {
+      "key": "link:cus-1007",
+      "role": "link",
+      "name": "CUS-1007",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1007"
+     },
+     {
+      "key": "link:bramble-bakehouse",
+      "role": "link",
+      "name": "Bramble Bakehouse",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "hannah@bramblebakehouse.example",
+      "href": "/sandbox/billing/customers/CUS-1007"
+     },
+     {
+      "key": "link:cus-1008",
+      "role": "link",
+      "name": "CUS-1008",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1008"
+     },
+     {
+      "key": "link:orbit-fitness-collective",
+      "role": "link",
+      "name": "Orbit Fitness Collective",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "kwame@orbitfitness.example",
+      "href": "/sandbox/billing/customers/CUS-1008"
+     },
+     {
+      "key": "link:cus-1009",
+      "role": "link",
+      "name": "CUS-1009",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1009"
+     },
+     {
+      "key": "link:larkspur-legal",
+      "role": "link",
+      "name": "Larkspur Legal",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "sofia@larkspurlegal.example",
+      "href": "/sandbox/billing/customers/CUS-1009"
+     },
+     {
+      "key": "link:cus-1010",
+      "role": "link",
+      "name": "CUS-1010",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1010"
+     },
+     {
+      "key": "link:meadowline-farms",
+      "role": "link",
+      "name": "Meadowline Farms",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "tom@meadowline.example",
+      "href": "/sandbox/billing/customers/CUS-1010"
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:search",
+      "role": "textbox",
+      "name": "Search",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:cus-1001",
+      "role": "link",
+      "name": "CUS-1001",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1001"
+     },
+     {
+      "key": "link:harlow-finch-studio",
+      "role": "link",
+      "name": "Harlow & Finch Studio",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "mara@harlowfinch.example",
+      "href": "/sandbox/billing/customers/CUS-1001"
+     },
+     {
+      "key": "link:cus-1002",
+      "role": "link",
+      "name": "CUS-1002",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1002"
+     },
+     {
+      "key": "link:northbeam-analytics",
+      "role": "link",
+      "name": "Northbeam Analytics",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "jonas.weir@northbeam.example",
+      "href": "/sandbox/billing/customers/CUS-1002"
+     },
+     {
+      "key": "link:cus-1003",
+      "role": "link",
+      "name": "CUS-1003",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1003"
+     },
+     {
+      "key": "link:quill-street-press",
+      "role": "link",
+      "name": "Quill Street Press",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "priya@quillstreet.example",
+      "href": "/sandbox/billing/customers/CUS-1003"
+     },
+     {
+      "key": "link:cus-1004",
+      "role": "link",
+      "name": "CUS-1004",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1004"
+     },
+     {
+      "key": "link:tessellate-design-co",
+      "role": "link",
+      "name": "Tessellate Design Co.",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "ben@tessellate.example",
+      "href": "/sandbox/billing/customers/CUS-1004"
+     },
+     {
+      "key": "link:cus-1005",
+      "role": "link",
+      "name": "CUS-1005",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1005"
+     },
+     {
+      "key": "link:redwood-tutoring",
+      "role": "link",
+      "name": "Redwood Tutoring",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "alice.moreau@redwoodtutoring.example",
+      "href": "/sandbox/billing/customers/CUS-1005"
+     },
+     {
+      "key": "link:cus-1006",
+      "role": "link",
+      "name": "CUS-1006",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1006"
+     },
+     {
+      "key": "link:saltmarsh-outfitters",
+      "role": "link",
+      "name": "Saltmarsh Outfitters",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "diego@saltmarsh.example",
+      "href": "/sandbox/billing/customers/CUS-1006"
+     },
+     {
+      "key": "link:cus-1007",
+      "role": "link",
+      "name": "CUS-1007",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1007"
+     },
+     {
+      "key": "link:bramble-bakehouse",
+      "role": "link",
+      "name": "Bramble Bakehouse",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "hannah@bramblebakehouse.example",
+      "href": "/sandbox/billing/customers/CUS-1007"
+     },
+     {
+      "key": "link:cus-1008",
+      "role": "link",
+      "name": "CUS-1008",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1008"
+     },
+     {
+      "key": "link:orbit-fitness-collective",
+      "role": "link",
+      "name": "Orbit Fitness Collective",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "kwame@orbitfitness.example",
+      "href": "/sandbox/billing/customers/CUS-1008"
+     },
+     {
+      "key": "link:cus-1009",
+      "role": "link",
+      "name": "CUS-1009",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1009"
+     },
+     {
+      "key": "link:larkspur-legal",
+      "role": "link",
+      "name": "Larkspur Legal",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "sofia@larkspurlegal.example",
+      "href": "/sandbox/billing/customers/CUS-1009"
+     },
+     {
+      "key": "link:cus-1010",
+      "role": "link",
+      "name": "CUS-1010",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1010"
+     },
+     {
+      "key": "link:meadowline-farms",
+      "role": "link",
+      "name": "Meadowline Farms",
+      "visible": true,
+      "path": [
+       "Customers"
+      ],
+      "region": "Customers",
+      "inDialog": false,
+      "description": "tom@meadowline.example",
+      "href": "/sandbox/billing/customers/CUS-1010"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Customers",
+      "headers": [
+       "ID",
+       "Name",
+       "Contact",
+       "Plan",
+       "Subscription",
+       "Total spent",
+       "Created"
+      ],
+      "rows": 10
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "eksldk",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/billing",
+     "label": "Open Ledgerline Billing"
+    },
+    {
+     "kind": "click",
+     "target": "link:customers",
+     "targetName": "Customers",
+     "targetRole": "link",
+     "label": "Open Customers"
+    }
+   ],
+   "depth": 1,
+   "parentId": "1v8axhs",
+   "via": {
+    "kind": "click",
+    "target": "link:customers",
+    "targetName": "Customers",
+    "targetRole": "link",
+    "label": "Open Customers"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-billing-customers/x/x"
+  },
+  {
+   "id": "1pe82us",
+   "label": "Payments",
+   "route": "/sandbox/billing/payments",
+   "url": "/sandbox/billing/payments",
+   "page": {
+    "url": "/sandbox/billing/payments",
+    "title": "Ledgerline Billing",
+    "heading": "Payments",
+    "headings": [
+     "Payments"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "textbox:search",
+      "role": "textbox",
+      "name": "Search",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     },
+     {
+      "key": "combobox:status",
+      "role": "combobox",
+      "name": "Status",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "options": [
+       "All statuses",
+       "Succeeded",
+       "Failed",
+       "Refunded",
+       "Partially refunded"
+      ],
+      "value": "All statuses"
+     },
+     {
+      "key": "combobox:dispute",
+      "role": "combobox",
+      "name": "Dispute",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "options": [
+       "Any",
+       "Disputed",
+       "Not disputed"
+      ],
+      "value": "Any"
+     },
+     {
+      "key": "link:pay-3020",
+      "role": "link",
+      "name": "PAY-3020",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3020"
+     },
+     {
+      "key": "link:pay-3007",
+      "role": "link",
+      "name": "PAY-3007",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3007"
+     },
+     {
+      "key": "link:pay-3002",
+      "role": "link",
+      "name": "PAY-3002",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3002"
+     },
+     {
+      "key": "link:pay-3005",
+      "role": "link",
+      "name": "PAY-3005",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3005"
+     },
+     {
+      "key": "link:pay-3006",
+      "role": "link",
+      "name": "PAY-3006",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3006"
+     },
+     {
+      "key": "link:pay-3013",
+      "role": "link",
+      "name": "PAY-3013",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3013"
+     },
+     {
+      "key": "link:pay-3015",
+      "role": "link",
+      "name": "PAY-3015",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3015"
+     },
+     {
+      "key": "link:pay-3004",
+      "role": "link",
+      "name": "PAY-3004",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3004"
+     },
+     {
+      "key": "link:pay-3001",
+      "role": "link",
+      "name": "PAY-3001",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3001"
+     },
+     {
+      "key": "link:pay-3008",
+      "role": "link",
+      "name": "PAY-3008",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3008"
+     },
+     {
+      "key": "link:pay-3009",
+      "role": "link",
+      "name": "PAY-3009",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3009"
+     },
+     {
+      "key": "link:pay-3010",
+      "role": "link",
+      "name": "PAY-3010",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3010"
+     },
+     {
+      "key": "link:pay-3019",
+      "role": "link",
+      "name": "PAY-3019",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3019"
+     },
+     {
+      "key": "link:pay-3012",
+      "role": "link",
+      "name": "PAY-3012",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3012"
+     },
+     {
+      "key": "link:pay-3016",
+      "role": "link",
+      "name": "PAY-3016",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3016"
+     },
+     {
+      "key": "link:pay-3003",
+      "role": "link",
+      "name": "PAY-3003",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3003"
+     },
+     {
+      "key": "link:pay-3011",
+      "role": "link",
+      "name": "PAY-3011",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3011"
+     },
+     {
+      "key": "link:pay-3014",
+      "role": "link",
+      "name": "PAY-3014",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3014"
+     },
+     {
+      "key": "link:pay-3018",
+      "role": "link",
+      "name": "PAY-3018",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3018"
+     },
+     {
+      "key": "link:pay-3017",
+      "role": "link",
+      "name": "PAY-3017",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3017"
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:search",
+      "role": "textbox",
+      "name": "Search",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     },
+     {
+      "key": "combobox:status",
+      "role": "combobox",
+      "name": "Status",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "options": [
+       "All statuses",
+       "Succeeded",
+       "Failed",
+       "Refunded",
+       "Partially refunded"
+      ],
+      "value": "All statuses"
+     },
+     {
+      "key": "combobox:dispute",
+      "role": "combobox",
+      "name": "Dispute",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "options": [
+       "Any",
+       "Disputed",
+       "Not disputed"
+      ],
+      "value": "Any"
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:pay-3020",
+      "role": "link",
+      "name": "PAY-3020",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3020"
+     },
+     {
+      "key": "link:pay-3007",
+      "role": "link",
+      "name": "PAY-3007",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3007"
+     },
+     {
+      "key": "link:pay-3002",
+      "role": "link",
+      "name": "PAY-3002",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3002"
+     },
+     {
+      "key": "link:pay-3005",
+      "role": "link",
+      "name": "PAY-3005",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3005"
+     },
+     {
+      "key": "link:pay-3006",
+      "role": "link",
+      "name": "PAY-3006",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3006"
+     },
+     {
+      "key": "link:pay-3013",
+      "role": "link",
+      "name": "PAY-3013",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3013"
+     },
+     {
+      "key": "link:pay-3015",
+      "role": "link",
+      "name": "PAY-3015",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3015"
+     },
+     {
+      "key": "link:pay-3004",
+      "role": "link",
+      "name": "PAY-3004",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3004"
+     },
+     {
+      "key": "link:pay-3001",
+      "role": "link",
+      "name": "PAY-3001",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3001"
+     },
+     {
+      "key": "link:pay-3008",
+      "role": "link",
+      "name": "PAY-3008",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3008"
+     },
+     {
+      "key": "link:pay-3009",
+      "role": "link",
+      "name": "PAY-3009",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3009"
+     },
+     {
+      "key": "link:pay-3010",
+      "role": "link",
+      "name": "PAY-3010",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3010"
+     },
+     {
+      "key": "link:pay-3019",
+      "role": "link",
+      "name": "PAY-3019",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3019"
+     },
+     {
+      "key": "link:pay-3012",
+      "role": "link",
+      "name": "PAY-3012",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3012"
+     },
+     {
+      "key": "link:pay-3016",
+      "role": "link",
+      "name": "PAY-3016",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3016"
+     },
+     {
+      "key": "link:pay-3003",
+      "role": "link",
+      "name": "PAY-3003",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3003"
+     },
+     {
+      "key": "link:pay-3011",
+      "role": "link",
+      "name": "PAY-3011",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3011"
+     },
+     {
+      "key": "link:pay-3014",
+      "role": "link",
+      "name": "PAY-3014",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3014"
+     },
+     {
+      "key": "link:pay-3018",
+      "role": "link",
+      "name": "PAY-3018",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3018"
+     },
+     {
+      "key": "link:pay-3017",
+      "role": "link",
+      "name": "PAY-3017",
+      "visible": true,
+      "path": [
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3017"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Payments",
+      "headers": [
+       "Payment",
+       "Amount",
+       "Status",
+       "Customer",
+       "Description",
+       "Dispute",
+       "Date"
+      ],
+      "rows": 20
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "1pe82us",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/billing",
+     "label": "Open Ledgerline Billing"
+    },
+    {
+     "kind": "click",
+     "target": "link:payments",
+     "targetName": "Payments",
+     "targetRole": "link",
+     "label": "Open Payments"
+    }
+   ],
+   "depth": 1,
+   "parentId": "1v8axhs",
+   "via": {
+    "kind": "click",
+    "target": "link:payments",
+    "targetName": "Payments",
+    "targetRole": "link",
+    "label": "Open Payments"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-billing-payments/x/x"
+  },
+  {
+   "id": "dtrl16",
+   "label": "Invoices",
+   "route": "/sandbox/billing/invoices",
+   "url": "/sandbox/billing/invoices",
+   "page": {
+    "url": "/sandbox/billing/invoices",
+    "title": "Ledgerline Billing",
+    "heading": "Invoices",
+    "headings": [
+     "Invoices"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "textbox:search",
+      "role": "textbox",
+      "name": "Search",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     },
+     {
+      "key": "combobox:status",
+      "role": "combobox",
+      "name": "Status",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "options": [
+       "All statuses",
+       "Draft",
+       "Open",
+       "Past due",
+       "Paid",
+       "Void"
+      ],
+      "value": "All statuses"
+     },
+     {
+      "key": "link:inv-7024",
+      "role": "link",
+      "name": "INV-7024",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7024"
+     },
+     {
+      "key": "link:inv-7028",
+      "role": "link",
+      "name": "INV-7028",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7028"
+     },
+     {
+      "key": "link:inv-7030",
+      "role": "link",
+      "name": "INV-7030",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7030"
+     },
+     {
+      "key": "link:inv-7021",
+      "role": "link",
+      "name": "INV-7021",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7021"
+     },
+     {
+      "key": "link:inv-7007",
+      "role": "link",
+      "name": "INV-7007",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7007"
+     },
+     {
+      "key": "link:inv-7027",
+      "role": "link",
+      "name": "INV-7027",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7027"
+     },
+     {
+      "key": "link:inv-7002",
+      "role": "link",
+      "name": "INV-7002",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7002"
+     },
+     {
+      "key": "link:inv-7023",
+      "role": "link",
+      "name": "INV-7023",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7023"
+     },
+     {
+      "key": "link:inv-7022",
+      "role": "link",
+      "name": "INV-7022",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7022"
+     },
+     {
+      "key": "link:inv-7008",
+      "role": "link",
+      "name": "INV-7008",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7008"
+     },
+     {
+      "key": "link:inv-7005",
+      "role": "link",
+      "name": "INV-7005",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7005"
+     },
+     {
+      "key": "link:inv-7029",
+      "role": "link",
+      "name": "INV-7029",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7029"
+     },
+     {
+      "key": "link:inv-7006",
+      "role": "link",
+      "name": "INV-7006",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7006"
+     },
+     {
+      "key": "link:inv-7014",
+      "role": "link",
+      "name": "INV-7014",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7014"
+     },
+     {
+      "key": "link:inv-7016",
+      "role": "link",
+      "name": "INV-7016",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7016"
+     },
+     {
+      "key": "link:inv-7004",
+      "role": "link",
+      "name": "INV-7004",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7004"
+     },
+     {
+      "key": "link:inv-7001",
+      "role": "link",
+      "name": "INV-7001",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7001"
+     },
+     {
+      "key": "link:inv-7009",
+      "role": "link",
+      "name": "INV-7009",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7009"
+     },
+     {
+      "key": "link:inv-7010",
+      "role": "link",
+      "name": "INV-7010",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7010"
+     },
+     {
+      "key": "link:inv-7011",
+      "role": "link",
+      "name": "INV-7011",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7011"
+     },
+     {
+      "key": "link:inv-7020",
+      "role": "link",
+      "name": "INV-7020",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7020"
+     },
+     {
+      "key": "link:inv-7013",
+      "role": "link",
+      "name": "INV-7013",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7013"
+     },
+     {
+      "key": "link:inv-7025",
+      "role": "link",
+      "name": "INV-7025",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7025"
+     },
+     {
+      "key": "link:inv-7017",
+      "role": "link",
+      "name": "INV-7017",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7017"
+     },
+     {
+      "key": "link:inv-7003",
+      "role": "link",
+      "name": "INV-7003",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7003"
+     },
+     {
+      "key": "link:inv-7026",
+      "role": "link",
+      "name": "INV-7026",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7026"
+     },
+     {
+      "key": "link:inv-7012",
+      "role": "link",
+      "name": "INV-7012",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7012"
+     },
+     {
+      "key": "link:inv-7015",
+      "role": "link",
+      "name": "INV-7015",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7015"
+     },
+     {
+      "key": "link:inv-7019",
+      "role": "link",
+      "name": "INV-7019",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7019"
+     },
+     {
+      "key": "link:inv-7018",
+      "role": "link",
+      "name": "INV-7018",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7018"
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:search",
+      "role": "textbox",
+      "name": "Search",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     },
+     {
+      "key": "combobox:status",
+      "role": "combobox",
+      "name": "Status",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "options": [
+       "All statuses",
+       "Draft",
+       "Open",
+       "Past due",
+       "Paid",
+       "Void"
+      ],
+      "value": "All statuses"
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:inv-7024",
+      "role": "link",
+      "name": "INV-7024",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7024"
+     },
+     {
+      "key": "link:inv-7028",
+      "role": "link",
+      "name": "INV-7028",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7028"
+     },
+     {
+      "key": "link:inv-7030",
+      "role": "link",
+      "name": "INV-7030",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7030"
+     },
+     {
+      "key": "link:inv-7021",
+      "role": "link",
+      "name": "INV-7021",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7021"
+     },
+     {
+      "key": "link:inv-7007",
+      "role": "link",
+      "name": "INV-7007",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7007"
+     },
+     {
+      "key": "link:inv-7027",
+      "role": "link",
+      "name": "INV-7027",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7027"
+     },
+     {
+      "key": "link:inv-7002",
+      "role": "link",
+      "name": "INV-7002",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7002"
+     },
+     {
+      "key": "link:inv-7023",
+      "role": "link",
+      "name": "INV-7023",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7023"
+     },
+     {
+      "key": "link:inv-7022",
+      "role": "link",
+      "name": "INV-7022",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7022"
+     },
+     {
+      "key": "link:inv-7008",
+      "role": "link",
+      "name": "INV-7008",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7008"
+     },
+     {
+      "key": "link:inv-7005",
+      "role": "link",
+      "name": "INV-7005",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7005"
+     },
+     {
+      "key": "link:inv-7029",
+      "role": "link",
+      "name": "INV-7029",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7029"
+     },
+     {
+      "key": "link:inv-7006",
+      "role": "link",
+      "name": "INV-7006",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7006"
+     },
+     {
+      "key": "link:inv-7014",
+      "role": "link",
+      "name": "INV-7014",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7014"
+     },
+     {
+      "key": "link:inv-7016",
+      "role": "link",
+      "name": "INV-7016",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7016"
+     },
+     {
+      "key": "link:inv-7004",
+      "role": "link",
+      "name": "INV-7004",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7004"
+     },
+     {
+      "key": "link:inv-7001",
+      "role": "link",
+      "name": "INV-7001",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7001"
+     },
+     {
+      "key": "link:inv-7009",
+      "role": "link",
+      "name": "INV-7009",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7009"
+     },
+     {
+      "key": "link:inv-7010",
+      "role": "link",
+      "name": "INV-7010",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7010"
+     },
+     {
+      "key": "link:inv-7011",
+      "role": "link",
+      "name": "INV-7011",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7011"
+     },
+     {
+      "key": "link:inv-7020",
+      "role": "link",
+      "name": "INV-7020",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7020"
+     },
+     {
+      "key": "link:inv-7013",
+      "role": "link",
+      "name": "INV-7013",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7013"
+     },
+     {
+      "key": "link:inv-7025",
+      "role": "link",
+      "name": "INV-7025",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7025"
+     },
+     {
+      "key": "link:inv-7017",
+      "role": "link",
+      "name": "INV-7017",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7017"
+     },
+     {
+      "key": "link:inv-7003",
+      "role": "link",
+      "name": "INV-7003",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7003"
+     },
+     {
+      "key": "link:inv-7026",
+      "role": "link",
+      "name": "INV-7026",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7026"
+     },
+     {
+      "key": "link:inv-7012",
+      "role": "link",
+      "name": "INV-7012",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7012"
+     },
+     {
+      "key": "link:inv-7015",
+      "role": "link",
+      "name": "INV-7015",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7015"
+     },
+     {
+      "key": "link:inv-7019",
+      "role": "link",
+      "name": "INV-7019",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7019"
+     },
+     {
+      "key": "link:inv-7018",
+      "role": "link",
+      "name": "INV-7018",
+      "visible": true,
+      "path": [
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7018"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Invoices",
+      "headers": [
+       "Invoice",
+       "Customer",
+       "Amount",
+       "Status",
+       "Issued",
+       "Due",
+       "Memo"
+      ],
+      "rows": 30
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "dtrl16",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/billing",
+     "label": "Open Ledgerline Billing"
+    },
+    {
+     "kind": "click",
+     "target": "link:invoices",
+     "targetName": "Invoices",
+     "targetRole": "link",
+     "label": "Open Invoices"
+    }
+   ],
+   "depth": 1,
+   "parentId": "1v8axhs",
+   "via": {
+    "kind": "click",
+    "target": "link:invoices",
+    "targetName": "Invoices",
+    "targetRole": "link",
+    "label": "Open Invoices"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-billing-invoices/x/x"
+  },
+  {
+   "id": "aud7co",
+   "label": "Refunds",
+   "route": "/sandbox/billing/refunds",
+   "url": "/sandbox/billing/refunds",
+   "page": {
+    "url": "/sandbox/billing/refunds",
+    "title": "Ledgerline Billing",
+    "heading": "Refunds",
+    "headings": [
+     "Refunds"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:rf-4999",
+      "role": "link",
+      "name": "RF-4999",
+      "visible": true,
+      "path": [
+       "Refunds"
+      ],
+      "region": "Refunds",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds/RF-4999"
+     },
+     {
+      "key": "link:pay-3012",
+      "role": "link",
+      "name": "PAY-3012",
+      "visible": true,
+      "path": [
+       "Refunds"
+      ],
+      "region": "Refunds",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3012"
+     },
+     {
+      "key": "link:rf-4998",
+      "role": "link",
+      "name": "RF-4998",
+      "visible": true,
+      "path": [
+       "Refunds"
+      ],
+      "region": "Refunds",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds/RF-4998"
+     },
+     {
+      "key": "link:pay-3003",
+      "role": "link",
+      "name": "PAY-3003",
+      "visible": true,
+      "path": [
+       "Refunds"
+      ],
+      "region": "Refunds",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3003"
+     },
+     {
+      "key": "link:rf-5000",
+      "role": "link",
+      "name": "RF-5000",
+      "visible": true,
+      "path": [
+       "Refunds"
+      ],
+      "region": "Refunds",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds/RF-5000"
+     },
+     {
+      "key": "link:pay-3018",
+      "role": "link",
+      "name": "PAY-3018",
+      "visible": true,
+      "path": [
+       "Refunds"
+      ],
+      "region": "Refunds",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3018"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:rf-4999",
+      "role": "link",
+      "name": "RF-4999",
+      "visible": true,
+      "path": [
+       "Refunds"
+      ],
+      "region": "Refunds",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds/RF-4999"
+     },
+     {
+      "key": "link:pay-3012",
+      "role": "link",
+      "name": "PAY-3012",
+      "visible": true,
+      "path": [
+       "Refunds"
+      ],
+      "region": "Refunds",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3012"
+     },
+     {
+      "key": "link:rf-4998",
+      "role": "link",
+      "name": "RF-4998",
+      "visible": true,
+      "path": [
+       "Refunds"
+      ],
+      "region": "Refunds",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds/RF-4998"
+     },
+     {
+      "key": "link:pay-3003",
+      "role": "link",
+      "name": "PAY-3003",
+      "visible": true,
+      "path": [
+       "Refunds"
+      ],
+      "region": "Refunds",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3003"
+     },
+     {
+      "key": "link:rf-5000",
+      "role": "link",
+      "name": "RF-5000",
+      "visible": true,
+      "path": [
+       "Refunds"
+      ],
+      "region": "Refunds",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds/RF-5000"
+     },
+     {
+      "key": "link:pay-3018",
+      "role": "link",
+      "name": "PAY-3018",
+      "visible": true,
+      "path": [
+       "Refunds"
+      ],
+      "region": "Refunds",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3018"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Refunds",
+      "headers": [
+       "Refund",
+       "Payment",
+       "Customer",
+       "Amount",
+       "Refund reason",
+       "Case reference",
+       "Dispute status",
+       "Created"
+      ],
+      "rows": 3
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "aud7co",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/billing",
+     "label": "Open Ledgerline Billing"
+    },
+    {
+     "kind": "click",
+     "target": "link:refunds",
+     "targetName": "Refunds",
+     "targetRole": "link",
+     "label": "Open Refunds"
+    }
+   ],
+   "depth": 1,
+   "parentId": "1v8axhs",
+   "via": {
+    "kind": "click",
+    "target": "link:refunds",
+    "targetName": "Refunds",
+    "targetRole": "link",
+    "label": "Open Refunds"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-billing-refunds/x/x"
+  },
+  {
+   "id": "rk8qmf",
+   "label": "Disputes",
+   "route": "/sandbox/billing/disputes",
+   "url": "/sandbox/billing/disputes",
+   "page": {
+    "url": "/sandbox/billing/disputes",
+    "title": "Ledgerline Billing",
+    "heading": "Disputes",
+    "headings": [
+     "Disputes"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "combobox:status",
+      "role": "combobox",
+      "name": "Status",
+      "visible": true,
+      "path": [
+       "Disputes"
+      ],
+      "region": "Disputes",
+      "inDialog": false,
+      "options": [
+       "Open or under review",
+       "All statuses",
+       "Open",
+       "Under review",
+       "Resolved"
+      ],
+      "value": "Open or under review"
+     },
+     {
+      "key": "link:pay-3013",
+      "role": "link",
+      "name": "PAY-3013",
+      "visible": true,
+      "path": [
+       "Disputes"
+      ],
+      "region": "Disputes",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3013"
+     },
+     {
+      "key": "link:pay-3004",
+      "role": "link",
+      "name": "PAY-3004",
+      "visible": true,
+      "path": [
+       "Disputes"
+      ],
+      "region": "Disputes",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3004"
+     },
+     {
+      "key": "link:pay-3001",
+      "role": "link",
+      "name": "PAY-3001",
+      "visible": true,
+      "path": [
+       "Disputes"
+      ],
+      "region": "Disputes",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3001"
+     },
+     {
+      "key": "link:pay-3017",
+      "role": "link",
+      "name": "PAY-3017",
+      "visible": true,
+      "path": [
+       "Disputes"
+      ],
+      "region": "Disputes",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3017"
+     },
+     {
+      "key": "link:pay-3009",
+      "role": "link",
+      "name": "PAY-3009",
+      "visible": true,
+      "path": [
+       "Disputes"
+      ],
+      "region": "Disputes",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3009"
+     }
+    ],
+    "fields": [
+     {
+      "key": "combobox:status",
+      "role": "combobox",
+      "name": "Status",
+      "visible": true,
+      "path": [
+       "Disputes"
+      ],
+      "region": "Disputes",
+      "inDialog": false,
+      "options": [
+       "Open or under review",
+       "All statuses",
+       "Open",
+       "Under review",
+       "Resolved"
+      ],
+      "value": "Open or under review"
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:pay-3013",
+      "role": "link",
+      "name": "PAY-3013",
+      "visible": true,
+      "path": [
+       "Disputes"
+      ],
+      "region": "Disputes",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3013"
+     },
+     {
+      "key": "link:pay-3004",
+      "role": "link",
+      "name": "PAY-3004",
+      "visible": true,
+      "path": [
+       "Disputes"
+      ],
+      "region": "Disputes",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3004"
+     },
+     {
+      "key": "link:pay-3001",
+      "role": "link",
+      "name": "PAY-3001",
+      "visible": true,
+      "path": [
+       "Disputes"
+      ],
+      "region": "Disputes",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3001"
+     },
+     {
+      "key": "link:pay-3017",
+      "role": "link",
+      "name": "PAY-3017",
+      "visible": true,
+      "path": [
+       "Disputes"
+      ],
+      "region": "Disputes",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3017"
+     },
+     {
+      "key": "link:pay-3009",
+      "role": "link",
+      "name": "PAY-3009",
+      "visible": true,
+      "path": [
+       "Disputes"
+      ],
+      "region": "Disputes",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3009"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Disputes",
+      "headers": [
+       "Dispute",
+       "Payment",
+       "Customer",
+       "Amount",
+       "Reason",
+       "Status",
+       "Opened",
+       "Respond by",
+       "Case reference"
+      ],
+      "rows": 5
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "rk8qmf",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/billing",
+     "label": "Open Ledgerline Billing"
+    },
+    {
+     "kind": "click",
+     "target": "link:disputes",
+     "targetName": "Disputes",
+     "targetRole": "link",
+     "label": "Open Disputes"
+    }
+   ],
+   "depth": 1,
+   "parentId": "1v8axhs",
+   "via": {
+    "kind": "click",
+    "target": "link:disputes",
+    "targetName": "Disputes",
+    "targetRole": "link",
+    "label": "Open Disputes"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-billing-disputes/x/x"
+  },
+  {
+   "id": "rinbrb",
+   "label": "Settings",
+   "route": "/sandbox/billing/settings",
+   "url": "/sandbox/billing/settings",
+   "page": {
+    "url": "/sandbox/billing/settings",
+    "title": "Ledgerline Billing",
+    "heading": "Settings",
+    "headings": [
+     "Settings",
+     "Interface",
+     "Demo data",
+     "About Ledgerline Billing v3.8"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "switch:simulate-vendor-ui-update-v2",
+      "role": "switch",
+      "name": "Simulate vendor UI update (v2)",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Interface"
+      ],
+      "region": "Interface",
+      "inDialog": false,
+      "description": "Previews the next Ledgerline release (v3.9 preview): a renamed payment menu, a restructured refund flow and a regrouped sidebar. Currently showing the current release (v3.8).",
+      "checked": false
+     },
+     {
+      "key": "button:reset-demo-data",
+      "role": "button",
+      "name": "Reset demo data",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Interface",
+       "Demo data"
+      ],
+      "region": "Demo data",
+      "inDialog": false,
+      "commit": true,
+      "commitReason": {
+       "class": "destructive",
+       "why": "external or destructive: \"reset\" in its name"
+      }
+     }
+    ],
+    "fields": [
+     {
+      "key": "switch:simulate-vendor-ui-update-v2",
+      "role": "switch",
+      "name": "Simulate vendor UI update (v2)",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Interface"
+      ],
+      "region": "Interface",
+      "inDialog": false,
+      "description": "Previews the next Ledgerline release (v3.9 preview): a renamed payment menu, a restructured refund flow and a regrouped sidebar. Currently showing the current release (v3.8).",
+      "checked": false
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "button:reset-demo-data",
+      "role": "button",
+      "name": "Reset demo data",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Interface",
+       "Demo data"
+      ],
+      "region": "Demo data",
+      "inDialog": false,
+      "commit": true,
+      "commitReason": {
+       "class": "destructive",
+       "why": "external or destructive: \"reset\" in its name"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [
+     {
+      "label": "Product",
+      "value": "Ledgerline Billing"
+     },
+     {
+      "label": "Version",
+      "value": "3.8 (sandbox edition)"
+     },
+     {
+      "label": "Storage",
+      "value": "Records are kept in this browser's local storage. Nothing is sent to a server."
+     },
+     {
+      "label": "Purpose",
+      "value": "Replica of a billing-dashboard pattern built for demonstration. Not affiliated with any vendor."
+     }
+    ],
+    "fingerprint": "rinbrb",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/billing",
+     "label": "Open Ledgerline Billing"
+    },
+    {
+     "kind": "click",
+     "target": "link:settings",
+     "targetName": "Settings",
+     "targetRole": "link",
+     "label": "Open Settings"
+    }
+   ],
+   "depth": 1,
+   "parentId": "1v8axhs",
+   "via": {
+    "kind": "click",
+    "target": "link:settings",
+    "targetName": "Settings",
+    "targetRole": "link",
+    "label": "Open Settings"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-billing-settings/x/x"
+  },
+  {
+   "id": "1bpniyx",
+   "label": "$120.00",
+   "route": "/sandbox/billing/payments/:id",
+   "url": "/sandbox/billing/payments/PAY-3020",
+   "page": {
+    "url": "/sandbox/billing/payments/PAY-3020",
+    "title": "Ledgerline Billing",
+    "heading": "$120.00",
+    "headings": [
+     "$120.00",
+     "Refunds"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:payments@breadcrumb",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:meadowline-farms",
+      "role": "link",
+      "name": "Meadowline Farms",
+      "visible": true,
+      "path": [
+       "$120.00"
+      ],
+      "region": "$120.00",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1010"
+     },
+     {
+      "key": "button:actions",
+      "role": "button",
+      "name": "Actions",
+      "visible": true,
+      "path": [
+       "$120.00"
+      ],
+      "region": "$120.00",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "tab:overview",
+      "role": "tab",
+      "name": "Overview",
+      "visible": true,
+      "path": [
+       "$120.00"
+      ],
+      "region": "$120.00",
+      "inDialog": false,
+      "expanded": true
+     },
+     {
+      "key": "tab:timeline",
+      "role": "tab",
+      "name": "Timeline",
+      "visible": true,
+      "path": [
+       "$120.00"
+      ],
+      "region": "$120.00",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "tab:dispute",
+      "role": "tab",
+      "name": "Dispute",
+      "visible": true,
+      "path": [
+       "$120.00"
+      ],
+      "region": "$120.00",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "link:meadowline-farms-cus-1010",
+      "role": "link",
+      "name": "Meadowline Farms (CUS-1010)",
+      "visible": true,
+      "path": [
+       "$120.00",
+       "Overview"
+      ],
+      "region": "Overview",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1010"
+     },
+     {
+      "key": "link:inv-7021",
+      "role": "link",
+      "name": "INV-7021",
+      "visible": true,
+      "path": [
+       "$120.00",
+       "Overview"
+      ],
+      "region": "Overview",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7021"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:payments@breadcrumb",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:meadowline-farms",
+      "role": "link",
+      "name": "Meadowline Farms",
+      "visible": true,
+      "path": [
+       "$120.00"
+      ],
+      "region": "$120.00",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1010"
+     },
+     {
+      "key": "button:actions",
+      "role": "button",
+      "name": "Actions",
+      "visible": true,
+      "path": [
+       "$120.00"
+      ],
+      "region": "$120.00",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "tab:overview",
+      "role": "tab",
+      "name": "Overview",
+      "visible": true,
+      "path": [
+       "$120.00"
+      ],
+      "region": "$120.00",
+      "inDialog": false,
+      "expanded": true
+     },
+     {
+      "key": "tab:timeline",
+      "role": "tab",
+      "name": "Timeline",
+      "visible": true,
+      "path": [
+       "$120.00"
+      ],
+      "region": "$120.00",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "tab:dispute",
+      "role": "tab",
+      "name": "Dispute",
+      "visible": true,
+      "path": [
+       "$120.00"
+      ],
+      "region": "$120.00",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "link:meadowline-farms-cus-1010",
+      "role": "link",
+      "name": "Meadowline Farms (CUS-1010)",
+      "visible": true,
+      "path": [
+       "$120.00",
+       "Overview"
+      ],
+      "region": "Overview",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1010"
+     },
+     {
+      "key": "link:inv-7021",
+      "role": "link",
+      "name": "INV-7021",
+      "visible": true,
+      "path": [
+       "$120.00",
+       "Overview"
+      ],
+      "region": "Overview",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices/INV-7021"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [
+     {
+      "label": "Payment ID",
+      "value": "PAY-3020"
+     },
+     {
+      "label": "Customer",
+      "value": "Meadowline Farms (CUS-1010)"
+     },
+     {
+      "label": "Amount",
+      "value": "$120.00"
+     },
+     {
+      "label": "Status",
+      "value": "Succeeded"
+     },
+     {
+      "label": "Description",
+      "value": "Team plan — monthly"
+     },
+     {
+      "label": "Payment method",
+      "value": "Card ending 2210"
+     },
+     {
+      "label": "Charge date",
+      "value": "2027-01-03 13:20"
+     },
+     {
+      "label": "Charge age",
+      "value": "0 days"
+     },
+     {
+      "label": "Invoice",
+      "value": "INV-7021"
+     },
+     {
+      "label": "Refunded amount",
+      "value": "—"
+     },
+     {
+      "label": "Dispute status",
+      "value": "No dispute"
+     },
+     {
+      "label": "Failure reason",
+      "value": "—"
+     }
+    ],
+    "fingerprint": "1bpniyx",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/billing",
+     "label": "Open Ledgerline Billing"
+    },
+    {
+     "kind": "click",
+     "target": "link:pay-3020",
+     "targetName": "PAY-3020",
+     "targetRole": "link",
+     "label": "Open PAY-3020"
+    }
+   ],
+   "depth": 1,
+   "parentId": "1v8axhs",
+   "via": {
+    "kind": "click",
+    "target": "link:pay-3020",
+    "targetName": "PAY-3020",
+    "targetRole": "link",
+    "label": "Open PAY-3020"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-billing-payments-id/x/x"
+  },
+  {
+   "id": "kmx7ap",
+   "label": "Refund payment",
+   "route": "/sandbox/billing/payments/:id/refund",
+   "url": "/sandbox/billing/payments/PAY-3020/refund",
+   "page": {
+    "url": "/sandbox/billing/payments/PAY-3020/refund",
+    "title": "Ledgerline Billing",
+    "heading": "Refund payment",
+    "headings": [
+     "Refund payment",
+     "Amount and reason"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb",
+     "Refund payment"
+    ],
+    "elements": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:payments@breadcrumb",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:pay-3020",
+      "role": "link",
+      "name": "PAY-3020",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments/PAY-3020"
+     },
+     {
+      "key": "textbox:amount",
+      "role": "textbox",
+      "name": "Amount",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Amount and reason"
+      ],
+      "region": "Amount and reason",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Up to $120.00",
+      "required": true,
+      "inputType": "text",
+      "value": "120.00"
+     },
+     {
+      "key": "combobox:refund-reason",
+      "role": "combobox",
+      "name": "Refund reason",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Amount and reason"
+      ],
+      "region": "Amount and reason",
+      "inDialog": false,
+      "inForm": true,
+      "required": true,
+      "options": [
+       "Select a reason",
+       "Duplicate",
+       "Fraudulent",
+       "Requested by customer"
+      ],
+      "value": "Select a reason"
+     },
+     {
+      "key": "link:cancel",
+      "role": "link",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Amount and reason"
+      ],
+      "region": "Amount and reason",
+      "inDialog": false,
+      "inForm": true,
+      "href": "/sandbox/billing/payments/PAY-3020"
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Amount and reason"
+      ],
+      "region": "Amount and reason",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:amount",
+      "role": "textbox",
+      "name": "Amount",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Amount and reason"
+      ],
+      "region": "Amount and reason",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Up to $120.00",
+      "required": true,
+      "inputType": "text",
+      "value": "120.00"
+     },
+     {
+      "key": "combobox:refund-reason",
+      "role": "combobox",
+      "name": "Refund reason",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Amount and reason"
+      ],
+      "region": "Amount and reason",
+      "inDialog": false,
+      "inForm": true,
+      "required": true,
+      "options": [
+       "Select a reason",
+       "Duplicate",
+       "Fraudulent",
+       "Requested by customer"
+      ],
+      "value": "Select a reason"
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:payments@breadcrumb",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:pay-3020",
+      "role": "link",
+      "name": "PAY-3020",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments/PAY-3020"
+     },
+     {
+      "key": "link:cancel",
+      "role": "link",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Amount and reason"
+      ],
+      "region": "Amount and reason",
+      "inDialog": false,
+      "inForm": true,
+      "href": "/sandbox/billing/payments/PAY-3020"
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Amount and reason"
+      ],
+      "region": "Amount and reason",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "kmx7ap",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/billing",
+     "label": "Open Ledgerline Billing"
+    },
+    {
+     "kind": "click",
+     "target": "link:pay-3020",
+     "targetName": "PAY-3020",
+     "targetRole": "link",
+     "label": "Open PAY-3020"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions",
+     "targetName": "Actions",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/billing/payments/:id",
+     "label": "Open menu Actions"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:refund-payment",
+     "targetName": "Refund payment",
+     "targetRole": "menuitem",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/billing/payments/:id",
+     "label": "Actions → Refund payment"
+    }
+   ],
+   "depth": 2,
+   "parentId": "1bpniyx",
+   "via": {
+    "kind": "click",
+    "target": "menuitem:refund-payment",
+    "targetName": "Refund payment",
+    "targetRole": "menuitem",
+    "evidence": "navigates",
+    "evidenceRoute": "/sandbox/billing/payments/:id",
+    "label": "Actions → Refund payment"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-billing-payments-id-refund/x/x"
+  },
+  {
+   "id": "b1hzl8",
+   "label": "Refund payment",
+   "route": "/sandbox/billing/payments/:id/refund",
+   "url": "/sandbox/billing/payments/PAY-3020/refund",
+   "page": {
+    "url": "/sandbox/billing/payments/PAY-3020/refund",
+    "title": "Ledgerline Billing",
+    "heading": "Refund payment",
+    "headings": [
+     "Refund payment",
+     "Customer note"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb",
+     "Refund payment"
+    ],
+    "elements": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:payments@breadcrumb",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:pay-3020",
+      "role": "link",
+      "name": "PAY-3020",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments/PAY-3020"
+     },
+     {
+      "key": "textarea:note-to-customer",
+      "role": "textarea",
+      "name": "Note to customer",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Customer note"
+      ],
+      "region": "Customer note",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Included in the refund email the customer receives.",
+      "required": true,
+      "value": ""
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Customer note"
+      ],
+      "region": "Customer note",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Customer note"
+      ],
+      "region": "Customer note",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "textarea:note-to-customer",
+      "role": "textarea",
+      "name": "Note to customer",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Customer note"
+      ],
+      "region": "Customer note",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Included in the refund email the customer receives.",
+      "required": true,
+      "value": ""
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:payments@breadcrumb",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:pay-3020",
+      "role": "link",
+      "name": "PAY-3020",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments/PAY-3020"
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Customer note"
+      ],
+      "region": "Customer note",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Customer note"
+      ],
+      "region": "Customer note",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "b1hzl8",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/billing",
+     "label": "Open Ledgerline Billing"
+    },
+    {
+     "kind": "click",
+     "target": "link:pay-3020",
+     "targetName": "PAY-3020",
+     "targetRole": "link",
+     "label": "Open PAY-3020"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions",
+     "targetName": "Actions",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/billing/payments/:id",
+     "label": "Open menu Actions"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:refund-payment",
+     "targetName": "Refund payment",
+     "targetRole": "menuitem",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/billing/payments/:id",
+     "label": "Actions → Refund payment"
+    },
+    {
+     "kind": "select",
+     "target": "combobox:refund-reason",
+     "targetName": "Refund reason",
+     "targetRole": "combobox",
+     "value": "Duplicate",
+     "label": "Fill Refund reason (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/billing/payments/:id/refund"
+    }
+   ],
+   "depth": 3,
+   "parentId": "kmx7ap",
+   "via": {
+    "kind": "click",
+    "target": "button:next",
+    "targetName": "Next",
+    "targetRole": "button",
+    "label": "Click Next",
+    "evidence": "navigates",
+    "evidenceRoute": "/sandbox/billing/payments/:id/refund"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-billing-payments-id-refund/x/x"
+  },
+  {
+   "id": "1vq5rvp",
+   "label": "Refund payment",
+   "route": "/sandbox/billing/payments/:id/refund",
+   "url": "/sandbox/billing/payments/PAY-3020/refund",
+   "page": {
+    "url": "/sandbox/billing/payments/PAY-3020/refund",
+    "title": "Ledgerline Billing",
+    "heading": "Refund payment",
+    "headings": [
+     "Refund payment",
+     "Case details"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb",
+     "Refund payment"
+    ],
+    "elements": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:payments@breadcrumb",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:pay-3020",
+      "role": "link",
+      "name": "PAY-3020",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments/PAY-3020"
+     },
+     {
+      "key": "textbox:case-reference",
+      "role": "textbox",
+      "name": "Case reference",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Case details"
+      ],
+      "region": "Case details",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Format: CS-1234",
+      "required": true,
+      "inputType": "text",
+      "value": ""
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Case details"
+      ],
+      "region": "Case details",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Case details"
+      ],
+      "region": "Case details",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:case-reference",
+      "role": "textbox",
+      "name": "Case reference",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Case details"
+      ],
+      "region": "Case details",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Format: CS-1234",
+      "required": true,
+      "inputType": "text",
+      "value": ""
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:payments@breadcrumb",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:pay-3020",
+      "role": "link",
+      "name": "PAY-3020",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments/PAY-3020"
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Case details"
+      ],
+      "region": "Case details",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Case details"
+      ],
+      "region": "Case details",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "1vq5rvp",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/billing",
+     "label": "Open Ledgerline Billing"
+    },
+    {
+     "kind": "click",
+     "target": "link:pay-3020",
+     "targetName": "PAY-3020",
+     "targetRole": "link",
+     "label": "Open PAY-3020"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions",
+     "targetName": "Actions",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/billing/payments/:id",
+     "label": "Open menu Actions"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:refund-payment",
+     "targetName": "Refund payment",
+     "targetRole": "menuitem",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/billing/payments/:id",
+     "label": "Actions → Refund payment"
+    },
+    {
+     "kind": "select",
+     "target": "combobox:refund-reason",
+     "targetName": "Refund reason",
+     "targetRole": "combobox",
+     "value": "Duplicate",
+     "label": "Fill Refund reason (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/billing/payments/:id/refund"
+    },
+    {
+     "kind": "type",
+     "target": "textarea:note-to-customer",
+     "targetName": "Note to customer",
+     "targetRole": "textarea",
+     "value": "Entered during Synforma discovery.",
+     "label": "Fill Note to customer (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/billing/payments/:id/refund"
+    }
+   ],
+   "depth": 4,
+   "parentId": "b1hzl8",
+   "via": {
+    "kind": "click",
+    "target": "button:next",
+    "targetName": "Next",
+    "targetRole": "button",
+    "label": "Click Next",
+    "evidence": "navigates",
+    "evidenceRoute": "/sandbox/billing/payments/:id/refund"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-billing-payments-id-refund/x/x"
+  },
+  {
+   "id": "t4ztwk",
+   "label": "Refund payment",
+   "route": "/sandbox/billing/payments/:id/refund",
+   "url": "/sandbox/billing/payments/PAY-3020/refund",
+   "page": {
+    "url": "/sandbox/billing/payments/PAY-3020/refund",
+    "title": "Ledgerline Billing",
+    "heading": "Refund payment",
+    "headings": [
+     "Refund payment",
+     "Review"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb",
+     "Refund payment"
+    ],
+    "elements": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:payments@breadcrumb",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:pay-3020",
+      "role": "link",
+      "name": "PAY-3020",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments/PAY-3020"
+     },
+     {
+      "key": "checkbox:i-confirm-this-refund-follows-the-refund-policy",
+      "role": "checkbox",
+      "name": "I confirm this refund follows the refund policy",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "description": "I confirm this refund follows the refund policy",
+      "inputType": "checkbox",
+      "checked": false
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:issue-refund",
+      "role": "button",
+      "name": "Issue refund",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"issue\" in its name"
+      }
+     }
+    ],
+    "fields": [
+     {
+      "key": "checkbox:i-confirm-this-refund-follows-the-refund-policy",
+      "role": "checkbox",
+      "name": "I confirm this refund follows the refund policy",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "description": "I confirm this refund follows the refund policy",
+      "inputType": "checkbox",
+      "checked": false
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:payments@breadcrumb",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:pay-3020",
+      "role": "link",
+      "name": "PAY-3020",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/payments/PAY-3020"
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:issue-refund",
+      "role": "button",
+      "name": "Issue refund",
+      "visible": true,
+      "path": [
+       "Refund payment",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"issue\" in its name"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [
+     {
+      "label": "Payment",
+      "value": "PAY-3020"
+     },
+     {
+      "label": "Customer",
+      "value": "Meadowline Farms"
+     },
+     {
+      "label": "Original charge",
+      "value": "$120.00"
+     },
+     {
+      "label": "Amount",
+      "value": "$120.00"
+     },
+     {
+      "label": "Refund reason",
+      "value": "Duplicate"
+     },
+     {
+      "label": "Note to customer",
+      "value": "Entered during Synforma discovery."
+     },
+     {
+      "label": "Case reference",
+      "value": "CS-1234"
+     },
+     {
+      "label": "Dispute status",
+      "value": "No dispute"
+     }
+    ],
+    "fingerprint": "t4ztwk",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/billing",
+     "label": "Open Ledgerline Billing"
+    },
+    {
+     "kind": "click",
+     "target": "link:pay-3020",
+     "targetName": "PAY-3020",
+     "targetRole": "link",
+     "label": "Open PAY-3020"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions",
+     "targetName": "Actions",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/billing/payments/:id",
+     "label": "Open menu Actions"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:refund-payment",
+     "targetName": "Refund payment",
+     "targetRole": "menuitem",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/billing/payments/:id",
+     "label": "Actions → Refund payment"
+    },
+    {
+     "kind": "select",
+     "target": "combobox:refund-reason",
+     "targetName": "Refund reason",
+     "targetRole": "combobox",
+     "value": "Duplicate",
+     "label": "Fill Refund reason (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/billing/payments/:id/refund"
+    },
+    {
+     "kind": "type",
+     "target": "textarea:note-to-customer",
+     "targetName": "Note to customer",
+     "targetRole": "textarea",
+     "value": "Entered during Synforma discovery.",
+     "label": "Fill Note to customer (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/billing/payments/:id/refund"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:case-reference",
+     "targetName": "Case reference",
+     "targetRole": "textbox",
+     "value": "Synforma discovery",
+     "label": "Fill Case reference (discovery value)"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:case-reference",
+     "targetName": "Case reference",
+     "targetRole": "textbox",
+     "value": "CS-1234",
+     "label": "Fill Case reference (discovery value, retry 1)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/billing/payments/:id/refund"
+    }
+   ],
+   "depth": 5,
+   "parentId": "1vq5rvp",
+   "via": {
+    "kind": "click",
+    "target": "button:next",
+    "targetName": "Next",
+    "targetRole": "button",
+    "label": "Click Next",
+    "evidence": "navigates",
+    "evidenceRoute": "/sandbox/billing/payments/:id/refund"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-billing-payments-id-refund/x/x"
+  },
+  {
+   "id": "1hiav89",
+   "label": "Meadowline Farms",
+   "route": "/sandbox/billing/customers/:id",
+   "url": "/sandbox/billing/customers/CUS-1010",
+   "page": {
+    "url": "/sandbox/billing/customers/CUS-1010",
+    "title": "Meadowline Farms · Ledgerline Billing",
+    "heading": "Meadowline Farms",
+    "headings": [
+     "Meadowline Farms",
+     "Details",
+     "Subscription",
+     "Payments",
+     "Invoices",
+     "Timeline"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:customers@breadcrumb",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "button:pause-subscription",
+      "role": "button",
+      "name": "Pause subscription",
+      "visible": true,
+      "path": [
+       "Meadowline Farms"
+      ],
+      "region": "Meadowline Farms",
+      "inDialog": false,
+      "commit": false
+     },
+     {
+      "key": "link:pay-3020",
+      "role": "link",
+      "name": "PAY-3020",
+      "visible": true,
+      "path": [
+       "Subscription",
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "description": "Team plan — monthly",
+      "href": "/sandbox/billing/payments/PAY-3020"
+     },
+     {
+      "key": "link:pay-3010",
+      "role": "link",
+      "name": "PAY-3010",
+      "visible": true,
+      "path": [
+       "Subscription",
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "description": "Team plan — monthly",
+      "href": "/sandbox/billing/payments/PAY-3010"
+     },
+     {
+      "key": "link:inv-7028",
+      "role": "link",
+      "name": "INV-7028",
+      "visible": true,
+      "path": [
+       "Subscription",
+       "Payments",
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "description": "Team plan — next month",
+      "href": "/sandbox/billing/invoices/INV-7028"
+     },
+     {
+      "key": "link:inv-7021",
+      "role": "link",
+      "name": "INV-7021",
+      "visible": true,
+      "path": [
+       "Subscription",
+       "Payments",
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "description": "Team plan — monthly",
+      "href": "/sandbox/billing/invoices/INV-7021"
+     },
+     {
+      "key": "link:inv-7011",
+      "role": "link",
+      "name": "INV-7011",
+      "visible": true,
+      "path": [
+       "Subscription",
+       "Payments",
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "description": "Team plan — monthly",
+      "href": "/sandbox/billing/invoices/INV-7011"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:customers@breadcrumb",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "button:pause-subscription",
+      "role": "button",
+      "name": "Pause subscription",
+      "visible": true,
+      "path": [
+       "Meadowline Farms"
+      ],
+      "region": "Meadowline Farms",
+      "inDialog": false,
+      "commit": false
+     },
+     {
+      "key": "link:pay-3020",
+      "role": "link",
+      "name": "PAY-3020",
+      "visible": true,
+      "path": [
+       "Subscription",
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "description": "Team plan — monthly",
+      "href": "/sandbox/billing/payments/PAY-3020"
+     },
+     {
+      "key": "link:pay-3010",
+      "role": "link",
+      "name": "PAY-3010",
+      "visible": true,
+      "path": [
+       "Subscription",
+       "Payments"
+      ],
+      "region": "Payments",
+      "inDialog": false,
+      "description": "Team plan — monthly",
+      "href": "/sandbox/billing/payments/PAY-3010"
+     },
+     {
+      "key": "link:inv-7028",
+      "role": "link",
+      "name": "INV-7028",
+      "visible": true,
+      "path": [
+       "Subscription",
+       "Payments",
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "description": "Team plan — next month",
+      "href": "/sandbox/billing/invoices/INV-7028"
+     },
+     {
+      "key": "link:inv-7021",
+      "role": "link",
+      "name": "INV-7021",
+      "visible": true,
+      "path": [
+       "Subscription",
+       "Payments",
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "description": "Team plan — monthly",
+      "href": "/sandbox/billing/invoices/INV-7021"
+     },
+     {
+      "key": "link:inv-7011",
+      "role": "link",
+      "name": "INV-7011",
+      "visible": true,
+      "path": [
+       "Subscription",
+       "Payments",
+       "Invoices"
+      ],
+      "region": "Invoices",
+      "inDialog": false,
+      "description": "Team plan — monthly",
+      "href": "/sandbox/billing/invoices/INV-7011"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Payments for this customer",
+      "headers": [
+       "Payment",
+       "Amount",
+       "Status",
+       "Date"
+      ],
+      "rows": 2
+     },
+     {
+      "name": "Invoices for this customer",
+      "headers": [
+       "Invoice",
+       "Amount",
+       "Status",
+       "Due"
+      ],
+      "rows": 3
+     }
+    ],
+    "definitions": [
+     {
+      "label": "Customer ID",
+      "value": "CUS-1010"
+     },
+     {
+      "label": "Name",
+      "value": "Meadowline Farms"
+     },
+     {
+      "label": "Contact",
+      "value": "Tom Rasmussen"
+     },
+     {
+      "label": "Email",
+      "value": "tom@meadowline.example"
+     },
+     {
+      "label": "Country",
+      "value": "United States"
+     },
+     {
+      "label": "Payment method",
+      "value": "Card ending 2210"
+     },
+     {
+      "label": "Total spent",
+      "value": "$240.00"
+     },
+     {
+      "label": "Created",
+      "value": "2026-10-16"
+     },
+     {
+      "label": "Plan",
+      "value": "Team"
+     },
+     {
+      "label": "Amount",
+      "value": "$120.00 / month"
+     },
+     {
+      "label": "Subscription status",
+      "value": "Active"
+     },
+     {
+      "label": "Started",
+      "value": "2026-10-16"
+     },
+     {
+      "label": "Next invoice",
+      "value": "2027-02-02"
+     },
+     {
+      "label": "Paused on",
+      "value": "—"
+     },
+     {
+      "label": "Pause reason",
+      "value": "—"
+     },
+     {
+      "label": "Internal note",
+      "value": "—"
+     }
+    ],
+    "fingerprint": "1hiav89",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/billing",
+     "label": "Open Ledgerline Billing"
+    },
+    {
+     "kind": "click",
+     "target": "link:pay-3020",
+     "targetName": "PAY-3020",
+     "targetRole": "link",
+     "label": "Open PAY-3020"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions",
+     "targetName": "Actions",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/billing/payments/:id",
+     "label": "Open menu Actions"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:view-customer",
+     "targetName": "View customer",
+     "targetRole": "menuitem",
+     "label": "Actions → View customer"
+    }
+   ],
+   "depth": 2,
+   "parentId": "1bpniyx",
+   "via": {
+    "kind": "click",
+    "target": "menuitem:view-customer",
+    "targetName": "View customer",
+    "targetRole": "menuitem",
+    "label": "Actions → View customer"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-billing-customers-id/x/x"
+  },
+  {
+   "id": "1dv5528",
+   "label": "Invoice INV-7007",
+   "route": "/sandbox/billing/invoices/:id",
+   "url": "/sandbox/billing/invoices/INV-7007",
+   "page": {
+    "url": "/sandbox/billing/invoices/INV-7007",
+    "title": "Ledgerline Billing",
+    "heading": "Invoice INV-7007",
+    "headings": [
+     "Invoice INV-7007",
+     "Details",
+     "Line items",
+     "Timeline"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:invoices@breadcrumb",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:bramble-bakehouse",
+      "role": "link",
+      "name": "Bramble Bakehouse",
+      "visible": true,
+      "path": [
+       "Invoice INV-7007"
+      ],
+      "region": "Invoice INV-7007",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1007"
+     },
+     {
+      "key": "link:view-customer",
+      "role": "link",
+      "name": "View customer",
+      "visible": true,
+      "path": [
+       "Invoice INV-7007"
+      ],
+      "region": "Invoice INV-7007",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1007"
+     },
+     {
+      "key": "button:mark-as-paid",
+      "role": "button",
+      "name": "Mark as paid",
+      "visible": true,
+      "path": [
+       "Invoice INV-7007"
+      ],
+      "region": "Invoice INV-7007",
+      "inDialog": false,
+      "commit": false
+     },
+     {
+      "key": "link:bramble-bakehouse-cus-1007",
+      "role": "link",
+      "name": "Bramble Bakehouse (CUS-1007)",
+      "visible": true,
+      "path": [
+       "Invoice INV-7007",
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1007"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:invoices@breadcrumb",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:bramble-bakehouse",
+      "role": "link",
+      "name": "Bramble Bakehouse",
+      "visible": true,
+      "path": [
+       "Invoice INV-7007"
+      ],
+      "region": "Invoice INV-7007",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1007"
+     },
+     {
+      "key": "link:view-customer",
+      "role": "link",
+      "name": "View customer",
+      "visible": true,
+      "path": [
+       "Invoice INV-7007"
+      ],
+      "region": "Invoice INV-7007",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1007"
+     },
+     {
+      "key": "button:mark-as-paid",
+      "role": "button",
+      "name": "Mark as paid",
+      "visible": true,
+      "path": [
+       "Invoice INV-7007"
+      ],
+      "region": "Invoice INV-7007",
+      "inDialog": false,
+      "commit": false
+     },
+     {
+      "key": "link:bramble-bakehouse-cus-1007",
+      "role": "link",
+      "name": "Bramble Bakehouse (CUS-1007)",
+      "visible": true,
+      "path": [
+       "Invoice INV-7007",
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1007"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Invoice line items",
+      "headers": [
+       "Description",
+       "Quantity",
+       "Unit price",
+       "Amount"
+      ],
+      "rows": 2
+     }
+    ],
+    "definitions": [
+     {
+      "label": "Invoice ID",
+      "value": "INV-7007"
+     },
+     {
+      "label": "Customer",
+      "value": "Bramble Bakehouse (CUS-1007)"
+     },
+     {
+      "label": "Amount",
+      "value": "$29.00"
+     },
+     {
+      "label": "Status",
+      "value": "Past due"
+     },
+     {
+      "label": "Issued",
+      "value": "2027-01-02"
+     },
+     {
+      "label": "Due",
+      "value": "2027-01-03"
+     },
+     {
+      "label": "Paid on",
+      "value": "—"
+     },
+     {
+      "label": "Payment",
+      "value": "—"
+     },
+     {
+      "label": "Paid via",
+      "value": "—"
+     },
+     {
+      "label": "Payment reference",
+      "value": "—"
+     },
+     {
+      "label": "Memo",
+      "value": "Starter plan — monthly"
+     }
+    ],
+    "fingerprint": "1dv5528",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/billing",
+     "label": "Open Ledgerline Billing"
+    },
+    {
+     "kind": "click",
+     "target": "link:inv-7007-29-00",
+     "targetName": "INV-7007 · $29.00",
+     "targetRole": "link",
+     "label": "Open INV-7007 · $29.00"
+    }
+   ],
+   "depth": 1,
+   "parentId": "1v8axhs",
+   "via": {
+    "kind": "click",
+    "target": "link:inv-7007-29-00",
+    "targetName": "INV-7007 · $29.00",
+    "targetRole": "link",
+    "label": "Open INV-7007 · $29.00"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-billing-invoices-id/x/x"
+  },
+  {
+   "id": "15scth4",
+   "label": "Refund RF-4999",
+   "route": "/sandbox/billing/refunds/:id",
+   "url": "/sandbox/billing/refunds/RF-4999",
+   "page": {
+    "url": "/sandbox/billing/refunds/RF-4999",
+    "title": "Ledgerline Billing",
+    "heading": "Refund RF-4999",
+    "headings": [
+     "Refund RF-4999",
+     "Refund details",
+     "Payment"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:refunds@breadcrumb",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:pay-3012",
+      "role": "link",
+      "name": "PAY-3012",
+      "visible": true,
+      "path": [
+       "Refund RF-4999"
+      ],
+      "region": "Refund RF-4999",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3012"
+     },
+     {
+      "key": "link:view-payment",
+      "role": "link",
+      "name": "View payment",
+      "visible": true,
+      "path": [
+       "Refund RF-4999"
+      ],
+      "region": "Refund RF-4999",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3012"
+     },
+     {
+      "key": "link:pay-3012@refund-details",
+      "role": "link",
+      "name": "PAY-3012",
+      "visible": true,
+      "path": [
+       "Refund RF-4999",
+       "Refund details"
+      ],
+      "region": "Refund details",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3012"
+     },
+     {
+      "key": "link:northbeam-analytics",
+      "role": "link",
+      "name": "Northbeam Analytics",
+      "visible": true,
+      "path": [
+       "Refund RF-4999",
+       "Refund details"
+      ],
+      "region": "Refund details",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1002"
+     },
+     {
+      "key": "link:pay-3012@payment",
+      "role": "link",
+      "name": "PAY-3012",
+      "visible": true,
+      "path": [
+       "Refund RF-4999",
+       "Refund details",
+       "Payment"
+      ],
+      "region": "Payment",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3012"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:ledgerline-billingv3-8",
+      "role": "link",
+      "name": "Ledgerline Billingv3.8",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Dana Whitfield · Support agent",
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing"
+     },
+     {
+      "key": "link:customers",
+      "role": "link",
+      "name": "Customers",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers"
+     },
+     {
+      "key": "link:payments",
+      "role": "link",
+      "name": "Payments",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments"
+     },
+     {
+      "key": "link:invoices",
+      "role": "link",
+      "name": "Invoices",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/invoices"
+     },
+     {
+      "key": "link:refunds",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:disputes",
+      "role": "link",
+      "name": "Disputes",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/disputes"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/billing/settings"
+     },
+     {
+      "key": "link:refunds@breadcrumb",
+      "role": "link",
+      "name": "Refunds",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/billing/refunds"
+     },
+     {
+      "key": "link:pay-3012",
+      "role": "link",
+      "name": "PAY-3012",
+      "visible": true,
+      "path": [
+       "Refund RF-4999"
+      ],
+      "region": "Refund RF-4999",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3012"
+     },
+     {
+      "key": "link:view-payment",
+      "role": "link",
+      "name": "View payment",
+      "visible": true,
+      "path": [
+       "Refund RF-4999"
+      ],
+      "region": "Refund RF-4999",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3012"
+     },
+     {
+      "key": "link:pay-3012@refund-details",
+      "role": "link",
+      "name": "PAY-3012",
+      "visible": true,
+      "path": [
+       "Refund RF-4999",
+       "Refund details"
+      ],
+      "region": "Refund details",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3012"
+     },
+     {
+      "key": "link:northbeam-analytics",
+      "role": "link",
+      "name": "Northbeam Analytics",
+      "visible": true,
+      "path": [
+       "Refund RF-4999",
+       "Refund details"
+      ],
+      "region": "Refund details",
+      "inDialog": false,
+      "href": "/sandbox/billing/customers/CUS-1002"
+     },
+     {
+      "key": "link:pay-3012@payment",
+      "role": "link",
+      "name": "PAY-3012",
+      "visible": true,
+      "path": [
+       "Refund RF-4999",
+       "Refund details",
+       "Payment"
+      ],
+      "region": "Payment",
+      "inDialog": false,
+      "href": "/sandbox/billing/payments/PAY-3012"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [
+     {
+      "label": "Refund ID",
+      "value": "RF-4999"
+     },
+     {
+      "label": "Payment",
+      "value": "PAY-3012"
+     },
+     {
+      "label": "Customer",
+      "value": "Northbeam Analytics"
+     },
+     {
+      "label": "Amount",
+      "value": "$100.00"
+     },
+     {
+      "label": "Refund reason",
+      "value": "Requested by customer"
+     },
+     {
+      "label": "Note to customer",
+      "value": "As agreed, we have refunded the unused seats for this billing period."
+     },
+     {
+      "label": "Case reference",
+      "value": "CS-4210"
+     },
+     {
+      "label": "Dispute status",
+      "value": "No dispute"
+     },
+     {
+      "label": "Status",
+      "value": "Succeeded"
+     },
+     {
+      "label": "Created",
+      "value": "2026-12-07 15:40"
+     },
+     {
+      "label": "Issued by",
+      "value": "Ravi Chandran"
+     },
+     {
+      "label": "Payment",
+      "value": "PAY-3012"
+     },
+     {
+      "label": "Original charge",
+      "value": "$349.00"
+     },
+     {
+      "label": "Payment status",
+      "value": "Partially refunded"
+     },
+     {
+      "label": "Refunded so far",
+      "value": "$100.00"
+     },
+     {
+      "label": "Charged",
+      "value": "2026-12-02 13:24"
+     }
+    ],
+    "fingerprint": "15scth4",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/billing",
+     "label": "Open Ledgerline Billing"
+    },
+    {
+     "kind": "click",
+     "target": "link:refunds",
+     "targetName": "Refunds",
+     "targetRole": "link",
+     "label": "Open Refunds"
+    },
+    {
+     "kind": "click",
+     "target": "link:rf-4999",
+     "targetName": "RF-4999",
+     "targetRole": "link",
+     "label": "Open RF-4999"
+    }
+   ],
+   "depth": 2,
+   "parentId": "aud7co",
+   "via": {
+    "kind": "click",
+    "target": "link:rf-4999",
+    "targetName": "RF-4999",
+    "targetRole": "link",
+    "label": "Open RF-4999"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-billing-refunds-id/x/x"
+  }
+ ]
+}

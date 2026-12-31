@@ -1,0 +1,5929 @@
+{
+ "target": "crm",
+ "appName": "Meridian CRM",
+ "startUrl": "/sandbox/crm",
+ "objective": "I want account executives to create a properly qualified opportunity in this system from an inbound lead.\n\nA properly qualified opportunity must have:\n1. A named decision-maker contact\n2. Budget status confirmed (Approved or Allocated)\n3. A decision timeline (not Unknown)\n4. Competitors recorded, or \"None identified\"\n5. A next step scheduled within 14 days\n\nReps must not paste customer contract terms into free-text notes. Success is every new opportunity meeting all five requirements.",
+ "states": [
+  {
+   "id": "ggnlii",
+   "label": "Welcome back, Priya",
+   "route": "/sandbox/crm",
+   "url": "/sandbox/crm",
+   "page": {
+    "url": "/sandbox/crm",
+    "title": "Meridian CRM",
+    "heading": "Welcome back, Priya",
+    "headings": [
+     "Welcome back, Priya",
+     "My pipeline",
+     "Recent activity",
+     "Quick links"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Quick links"
+    ],
+    "elements": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "link:o-2005",
+      "role": "link",
+      "name": "O-2005",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2005"
+     },
+     {
+      "key": "link:o-2002",
+      "role": "link",
+      "name": "O-2002",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2002"
+     },
+     {
+      "key": "link:l-1008",
+      "role": "link",
+      "name": "L-1008",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1008"
+     },
+     {
+      "key": "link:o-2003",
+      "role": "link",
+      "name": "O-2003",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2003"
+     },
+     {
+      "key": "link:l-1005",
+      "role": "link",
+      "name": "L-1005",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1005"
+     },
+     {
+      "key": "link:l-1010",
+      "role": "link",
+      "name": "L-1010",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1010"
+     },
+     {
+      "key": "link:l-1002",
+      "role": "link",
+      "name": "L-1002",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1002"
+     },
+     {
+      "key": "link:l-1001",
+      "role": "link",
+      "name": "L-1001",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1001"
+     },
+     {
+      "key": "link:leads@quick-links",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities@quick-links",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts@quick-links",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts@quick-links",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports@quick-links",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings@quick-links",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "link:o-2005",
+      "role": "link",
+      "name": "O-2005",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2005"
+     },
+     {
+      "key": "link:o-2002",
+      "role": "link",
+      "name": "O-2002",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2002"
+     },
+     {
+      "key": "link:l-1008",
+      "role": "link",
+      "name": "L-1008",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1008"
+     },
+     {
+      "key": "link:o-2003",
+      "role": "link",
+      "name": "O-2003",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2003"
+     },
+     {
+      "key": "link:l-1005",
+      "role": "link",
+      "name": "L-1005",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1005"
+     },
+     {
+      "key": "link:l-1010",
+      "role": "link",
+      "name": "L-1010",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1010"
+     },
+     {
+      "key": "link:l-1002",
+      "role": "link",
+      "name": "L-1002",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1002"
+     },
+     {
+      "key": "link:l-1001",
+      "role": "link",
+      "name": "L-1001",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1001"
+     },
+     {
+      "key": "link:leads@quick-links",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities@quick-links",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts@quick-links",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts@quick-links",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports@quick-links",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings@quick-links",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "My pipeline",
+       "Recent activity",
+       "Quick links"
+      ],
+      "region": "Quick links",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "ggnlii",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/crm",
+     "label": "Open Meridian CRM"
+    }
+   ],
+   "depth": 0,
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-crm/x/x"
+  },
+  {
+   "id": "1lgi55k",
+   "label": "Leads",
+   "route": "/sandbox/crm/leads",
+   "url": "/sandbox/crm/leads",
+   "page": {
+    "url": "/sandbox/crm/leads",
+    "title": "Meridian CRM",
+    "heading": "Leads",
+    "headings": [
+     "Leads"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "textbox:search",
+      "role": "textbox",
+      "name": "Search",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     },
+     {
+      "key": "combobox:status",
+      "role": "combobox",
+      "name": "Status",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "options": [
+       "All statuses",
+       "New",
+       "Working",
+       "Nurturing"
+      ],
+      "value": "All statuses"
+     },
+     {
+      "key": "link:l-1008",
+      "role": "link",
+      "name": "L-1008",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1008"
+     },
+     {
+      "key": "link:verdana-foods",
+      "role": "link",
+      "name": "Verdana Foods",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Cold chain monitoring",
+      "href": "/sandbox/crm/leads/L-1008"
+     },
+     {
+      "key": "link:l-1005",
+      "role": "link",
+      "name": "L-1005",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1005"
+     },
+     {
+      "key": "link:corvid-financial",
+      "role": "link",
+      "name": "Corvid Financial",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Compliance reporting",
+      "href": "/sandbox/crm/leads/L-1005"
+     },
+     {
+      "key": "link:l-1002",
+      "role": "link",
+      "name": "L-1002",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1002"
+     },
+     {
+      "key": "link:northgate-logistics",
+      "role": "link",
+      "name": "Northgate Logistics",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Fleet telematics",
+      "href": "/sandbox/crm/leads/L-1002"
+     },
+     {
+      "key": "link:l-1010",
+      "role": "link",
+      "name": "L-1010",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1010"
+     },
+     {
+      "key": "link:corvid-financial@leads",
+      "role": "link",
+      "name": "Corvid Financial",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Data platform",
+      "href": "/sandbox/crm/leads/L-1010"
+     },
+     {
+      "key": "link:l-1006",
+      "role": "link",
+      "name": "L-1006",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1006"
+     },
+     {
+      "key": "link:pinecrest-retail",
+      "role": "link",
+      "name": "Pinecrest Retail",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Store analytics",
+      "href": "/sandbox/crm/leads/L-1006"
+     },
+     {
+      "key": "link:l-1001",
+      "role": "link",
+      "name": "L-1001",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1001"
+     },
+     {
+      "key": "link:acme-industrial",
+      "role": "link",
+      "name": "Acme Industrial",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Expansion",
+      "href": "/sandbox/crm/leads/L-1001"
+     },
+     {
+      "key": "link:l-1003",
+      "role": "link",
+      "name": "L-1003",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1003"
+     },
+     {
+      "key": "link:bluewater-utilities",
+      "role": "link",
+      "name": "Bluewater Utilities",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Outage management",
+      "href": "/sandbox/crm/leads/L-1003"
+     },
+     {
+      "key": "link:l-1004",
+      "role": "link",
+      "name": "L-1004",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1004"
+     },
+     {
+      "key": "link:halden-medical-group",
+      "role": "link",
+      "name": "Halden Medical Group",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Patient scheduling",
+      "href": "/sandbox/crm/leads/L-1004"
+     },
+     {
+      "key": "link:l-1007",
+      "role": "link",
+      "name": "L-1007",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1007"
+     },
+     {
+      "key": "link:orion-aerospace",
+      "role": "link",
+      "name": "Orion Aerospace",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Supplier portal",
+      "href": "/sandbox/crm/leads/L-1007"
+     },
+     {
+      "key": "link:l-1009",
+      "role": "link",
+      "name": "L-1009",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1009"
+     },
+     {
+      "key": "link:acme-industrial@leads",
+      "role": "link",
+      "name": "Acme Industrial",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Maintenance renewal",
+      "href": "/sandbox/crm/leads/L-1009"
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:search",
+      "role": "textbox",
+      "name": "Search",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     },
+     {
+      "key": "combobox:status",
+      "role": "combobox",
+      "name": "Status",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "options": [
+       "All statuses",
+       "New",
+       "Working",
+       "Nurturing"
+      ],
+      "value": "All statuses"
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "link:l-1008",
+      "role": "link",
+      "name": "L-1008",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1008"
+     },
+     {
+      "key": "link:verdana-foods",
+      "role": "link",
+      "name": "Verdana Foods",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Cold chain monitoring",
+      "href": "/sandbox/crm/leads/L-1008"
+     },
+     {
+      "key": "link:l-1005",
+      "role": "link",
+      "name": "L-1005",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1005"
+     },
+     {
+      "key": "link:corvid-financial",
+      "role": "link",
+      "name": "Corvid Financial",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Compliance reporting",
+      "href": "/sandbox/crm/leads/L-1005"
+     },
+     {
+      "key": "link:l-1002",
+      "role": "link",
+      "name": "L-1002",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1002"
+     },
+     {
+      "key": "link:northgate-logistics",
+      "role": "link",
+      "name": "Northgate Logistics",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Fleet telematics",
+      "href": "/sandbox/crm/leads/L-1002"
+     },
+     {
+      "key": "link:l-1010",
+      "role": "link",
+      "name": "L-1010",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1010"
+     },
+     {
+      "key": "link:corvid-financial@leads",
+      "role": "link",
+      "name": "Corvid Financial",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Data platform",
+      "href": "/sandbox/crm/leads/L-1010"
+     },
+     {
+      "key": "link:l-1006",
+      "role": "link",
+      "name": "L-1006",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1006"
+     },
+     {
+      "key": "link:pinecrest-retail",
+      "role": "link",
+      "name": "Pinecrest Retail",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Store analytics",
+      "href": "/sandbox/crm/leads/L-1006"
+     },
+     {
+      "key": "link:l-1001",
+      "role": "link",
+      "name": "L-1001",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1001"
+     },
+     {
+      "key": "link:acme-industrial",
+      "role": "link",
+      "name": "Acme Industrial",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Expansion",
+      "href": "/sandbox/crm/leads/L-1001"
+     },
+     {
+      "key": "link:l-1003",
+      "role": "link",
+      "name": "L-1003",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1003"
+     },
+     {
+      "key": "link:bluewater-utilities",
+      "role": "link",
+      "name": "Bluewater Utilities",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Outage management",
+      "href": "/sandbox/crm/leads/L-1003"
+     },
+     {
+      "key": "link:l-1004",
+      "role": "link",
+      "name": "L-1004",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1004"
+     },
+     {
+      "key": "link:halden-medical-group",
+      "role": "link",
+      "name": "Halden Medical Group",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Patient scheduling",
+      "href": "/sandbox/crm/leads/L-1004"
+     },
+     {
+      "key": "link:l-1007",
+      "role": "link",
+      "name": "L-1007",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1007"
+     },
+     {
+      "key": "link:orion-aerospace",
+      "role": "link",
+      "name": "Orion Aerospace",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Supplier portal",
+      "href": "/sandbox/crm/leads/L-1007"
+     },
+     {
+      "key": "link:l-1009",
+      "role": "link",
+      "name": "L-1009",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads/L-1009"
+     },
+     {
+      "key": "link:acme-industrial@leads",
+      "role": "link",
+      "name": "Acme Industrial",
+      "visible": true,
+      "path": [
+       "Leads"
+      ],
+      "region": "Leads",
+      "inDialog": false,
+      "description": "Maintenance renewal",
+      "href": "/sandbox/crm/leads/L-1009"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Leads",
+      "headers": [
+       "ID",
+       "Company",
+       "Contact",
+       "Status",
+       "Source",
+       "Owner",
+       "Created"
+      ],
+      "rows": 10
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "1lgi55k",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/crm",
+     "label": "Open Meridian CRM"
+    },
+    {
+     "kind": "click",
+     "target": "link:leads",
+     "targetName": "Leads",
+     "targetRole": "link",
+     "label": "Open Leads"
+    }
+   ],
+   "depth": 1,
+   "parentId": "ggnlii",
+   "via": {
+    "kind": "click",
+    "target": "link:leads",
+    "targetName": "Leads",
+    "targetRole": "link",
+    "label": "Open Leads"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-crm-leads/x/x"
+  },
+  {
+   "id": "etj9tv",
+   "label": "Opportunities",
+   "route": "/sandbox/crm/opportunities",
+   "url": "/sandbox/crm/opportunities",
+   "page": {
+    "url": "/sandbox/crm/opportunities",
+    "title": "Meridian CRM",
+    "heading": "Opportunities",
+    "headings": [
+     "Opportunities"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "link:o-2004",
+      "role": "link",
+      "name": "O-2004",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2004"
+     },
+     {
+      "key": "link:pinecrest-retail-loyalty-platform",
+      "role": "link",
+      "name": "Pinecrest Retail — Loyalty platform",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2004"
+     },
+     {
+      "key": "link:o-2002",
+      "role": "link",
+      "name": "O-2002",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2002"
+     },
+     {
+      "key": "link:bluewater-utilities-field-service",
+      "role": "link",
+      "name": "Bluewater Utilities — Field service",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2002"
+     },
+     {
+      "key": "link:o-2005",
+      "role": "link",
+      "name": "O-2005",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2005"
+     },
+     {
+      "key": "link:orion-aerospace-supplier-onboarding",
+      "role": "link",
+      "name": "Orion Aerospace — Supplier onboarding",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2005"
+     },
+     {
+      "key": "link:o-2001",
+      "role": "link",
+      "name": "O-2001",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2001"
+     },
+     {
+      "key": "link:northgate-logistics-route-optimization",
+      "role": "link",
+      "name": "Northgate Logistics — Route optimization",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2001"
+     },
+     {
+      "key": "link:o-2003",
+      "role": "link",
+      "name": "O-2003",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2003"
+     },
+     {
+      "key": "link:halden-medical-group-records-integration",
+      "role": "link",
+      "name": "Halden Medical Group — Records integration",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2003"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "link:o-2004",
+      "role": "link",
+      "name": "O-2004",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2004"
+     },
+     {
+      "key": "link:pinecrest-retail-loyalty-platform",
+      "role": "link",
+      "name": "Pinecrest Retail — Loyalty platform",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2004"
+     },
+     {
+      "key": "link:o-2002",
+      "role": "link",
+      "name": "O-2002",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2002"
+     },
+     {
+      "key": "link:bluewater-utilities-field-service",
+      "role": "link",
+      "name": "Bluewater Utilities — Field service",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2002"
+     },
+     {
+      "key": "link:o-2005",
+      "role": "link",
+      "name": "O-2005",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2005"
+     },
+     {
+      "key": "link:orion-aerospace-supplier-onboarding",
+      "role": "link",
+      "name": "Orion Aerospace — Supplier onboarding",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2005"
+     },
+     {
+      "key": "link:o-2001",
+      "role": "link",
+      "name": "O-2001",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2001"
+     },
+     {
+      "key": "link:northgate-logistics-route-optimization",
+      "role": "link",
+      "name": "Northgate Logistics — Route optimization",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2001"
+     },
+     {
+      "key": "link:o-2003",
+      "role": "link",
+      "name": "O-2003",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2003"
+     },
+     {
+      "key": "link:halden-medical-group-records-integration",
+      "role": "link",
+      "name": "Halden Medical Group — Records integration",
+      "visible": true,
+      "path": [
+       "Opportunities"
+      ],
+      "region": "Opportunities",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities/O-2003"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Opportunities",
+      "headers": [
+       "ID",
+       "Name",
+       "Account",
+       "Stage",
+       "Amount",
+       "Close date",
+       "Owner"
+      ],
+      "rows": 5
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "etj9tv",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/crm",
+     "label": "Open Meridian CRM"
+    },
+    {
+     "kind": "click",
+     "target": "link:opportunities",
+     "targetName": "Opportunities",
+     "targetRole": "link",
+     "label": "Open Opportunities"
+    }
+   ],
+   "depth": 1,
+   "parentId": "ggnlii",
+   "via": {
+    "kind": "click",
+    "target": "link:opportunities",
+    "targetName": "Opportunities",
+    "targetRole": "link",
+    "label": "Open Opportunities"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-crm-opportunities/x/x"
+  },
+  {
+   "id": "1odj9x4",
+   "label": "Accounts",
+   "route": "/sandbox/crm/accounts",
+   "url": "/sandbox/crm/accounts",
+   "page": {
+    "url": "/sandbox/crm/accounts",
+    "title": "Meridian CRM",
+    "heading": "Accounts",
+    "headings": [
+     "Accounts"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Accounts",
+      "headers": [
+       "ID",
+       "Name",
+       "Industry",
+       "Region",
+       "Owner",
+       "Contacts",
+       "Opportunities"
+      ],
+      "rows": 8
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "1odj9x4",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/crm",
+     "label": "Open Meridian CRM"
+    },
+    {
+     "kind": "click",
+     "target": "link:accounts",
+     "targetName": "Accounts",
+     "targetRole": "link",
+     "label": "Open Accounts"
+    }
+   ],
+   "depth": 1,
+   "parentId": "ggnlii",
+   "via": {
+    "kind": "click",
+    "target": "link:accounts",
+    "targetName": "Accounts",
+    "targetRole": "link",
+    "label": "Open Accounts"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-crm-accounts/x/x"
+  },
+  {
+   "id": "o3etnv",
+   "label": "Contacts",
+   "route": "/sandbox/crm/contacts",
+   "url": "/sandbox/crm/contacts",
+   "page": {
+    "url": "/sandbox/crm/contacts",
+    "title": "Meridian CRM",
+    "heading": "Contacts",
+    "headings": [
+     "Contacts"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "textbox:search",
+      "role": "textbox",
+      "name": "Search",
+      "visible": true,
+      "path": [
+       "Contacts"
+      ],
+      "region": "Contacts",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:search",
+      "role": "textbox",
+      "name": "Search",
+      "visible": true,
+      "path": [
+       "Contacts"
+      ],
+      "region": "Contacts",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Contacts",
+      "headers": [
+       "ID",
+       "Name",
+       "Title",
+       "Account",
+       "Email"
+      ],
+      "rows": 20
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "o3etnv",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/crm",
+     "label": "Open Meridian CRM"
+    },
+    {
+     "kind": "click",
+     "target": "link:contacts",
+     "targetName": "Contacts",
+     "targetRole": "link",
+     "label": "Open Contacts"
+    }
+   ],
+   "depth": 1,
+   "parentId": "ggnlii",
+   "via": {
+    "kind": "click",
+    "target": "link:contacts",
+    "targetName": "Contacts",
+    "targetRole": "link",
+    "label": "Open Contacts"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-crm-contacts/x/x"
+  },
+  {
+   "id": "1v9c8u4",
+   "label": "Reports",
+   "route": "/sandbox/crm/reports",
+   "url": "/sandbox/crm/reports",
+   "page": {
+    "url": "/sandbox/crm/reports",
+    "title": "Meridian CRM",
+    "heading": "Reports",
+    "headings": [
+     "Reports",
+     "Pipeline by stage",
+     "Leads by status",
+     "Leads by source",
+     "Accounts by region"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Pipeline by stage",
+      "headers": [
+       "Category",
+       "Count",
+       "Share",
+       "Amount"
+      ],
+      "rows": 4
+     },
+     {
+      "name": "Leads by status",
+      "headers": [
+       "Category",
+       "Count",
+       "Share"
+      ],
+      "rows": 3
+     },
+     {
+      "name": "Leads by source",
+      "headers": [
+       "Category",
+       "Count",
+       "Share"
+      ],
+      "rows": 6
+     },
+     {
+      "name": "Accounts by region",
+      "headers": [
+       "Category",
+       "Count",
+       "Share"
+      ],
+      "rows": 4
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "1v9c8u4",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/crm",
+     "label": "Open Meridian CRM"
+    },
+    {
+     "kind": "click",
+     "target": "link:reports",
+     "targetName": "Reports",
+     "targetRole": "link",
+     "label": "Open Reports"
+    }
+   ],
+   "depth": 1,
+   "parentId": "ggnlii",
+   "via": {
+    "kind": "click",
+    "target": "link:reports",
+    "targetName": "Reports",
+    "targetRole": "link",
+    "label": "Open Reports"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-crm-reports/x/x"
+  },
+  {
+   "id": "rusl6e",
+   "label": "Settings",
+   "route": "/sandbox/crm/settings",
+   "url": "/sandbox/crm/settings",
+   "page": {
+    "url": "/sandbox/crm/settings",
+    "title": "Meridian CRM",
+    "heading": "Settings",
+    "headings": [
+     "Settings",
+     "Interface",
+     "Demo data",
+     "About Meridian CRM v4.2"
+    ],
+    "landmarks": [
+     "Primary",
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "switch:simulate-vendor-ui-update-v2",
+      "role": "switch",
+      "name": "Simulate vendor UI update (v2)",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Interface"
+      ],
+      "region": "Interface",
+      "inDialog": false,
+      "description": "Previews the next Meridian release: renamed qualification fields, a reorganized lead menu and a new form layout. Currently showing the current release (v1).",
+      "checked": false
+     },
+     {
+      "key": "button:reset-demo-data",
+      "role": "button",
+      "name": "Reset demo data",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Interface",
+       "Demo data"
+      ],
+      "region": "Demo data",
+      "inDialog": false,
+      "commit": true,
+      "commitReason": {
+       "class": "destructive",
+       "why": "external or destructive: \"reset\" in its name"
+      }
+     }
+    ],
+    "fields": [
+     {
+      "key": "switch:simulate-vendor-ui-update-v2",
+      "role": "switch",
+      "name": "Simulate vendor UI update (v2)",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Interface"
+      ],
+      "region": "Interface",
+      "inDialog": false,
+      "description": "Previews the next Meridian release: renamed qualification fields, a reorganized lead menu and a new form layout. Currently showing the current release (v1).",
+      "checked": false
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "button:reset-demo-data",
+      "role": "button",
+      "name": "Reset demo data",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Interface",
+       "Demo data"
+      ],
+      "region": "Demo data",
+      "inDialog": false,
+      "commit": true,
+      "commitReason": {
+       "class": "destructive",
+       "why": "external or destructive: \"reset\" in its name"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [
+     {
+      "label": "Product",
+      "value": "Meridian CRM"
+     },
+     {
+      "label": "Version",
+      "value": "4.2 (sandbox edition)"
+     },
+     {
+      "label": "Storage",
+      "value": "Records are kept in this browser's local storage. Nothing is sent to a server."
+     },
+     {
+      "label": "Purpose",
+      "value": "A sample customer relationship management application used for demonstrations."
+     }
+    ],
+    "fingerprint": "rusl6e",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/crm",
+     "label": "Open Meridian CRM"
+    },
+    {
+     "kind": "click",
+     "target": "link:settings",
+     "targetName": "Settings",
+     "targetRole": "link",
+     "label": "Open Settings"
+    }
+   ],
+   "depth": 1,
+   "parentId": "ggnlii",
+   "via": {
+    "kind": "click",
+    "target": "link:settings",
+    "targetName": "Settings",
+    "targetRole": "link",
+    "label": "Open Settings"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-crm-settings/x/x"
+  },
+  {
+   "id": "1u0ri5t",
+   "label": "Orion Aerospace — Supplier onboarding",
+   "route": "/sandbox/crm/opportunities/:id",
+   "url": "/sandbox/crm/opportunities/O-2005",
+   "page": {
+    "url": "/sandbox/crm/opportunities/O-2005",
+    "title": "Meridian CRM",
+    "heading": "Orion Aerospace — Supplier onboarding",
+    "headings": [
+     "Orion Aerospace — Supplier onboarding",
+     "Details",
+     "Activity"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "link:opportunities@breadcrumb",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:all-opportunities",
+      "role": "link",
+      "name": "All opportunities",
+      "visible": true,
+      "path": [
+       "Orion Aerospace — Supplier onboarding"
+      ],
+      "region": "Orion Aerospace — Supplier onboarding",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "link:opportunities@breadcrumb",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:all-opportunities",
+      "role": "link",
+      "name": "All opportunities",
+      "visible": true,
+      "path": [
+       "Orion Aerospace — Supplier onboarding"
+      ],
+      "region": "Orion Aerospace — Supplier onboarding",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [
+     {
+      "label": "Opportunity ID",
+      "value": "O-2005"
+     },
+     {
+      "label": "Opportunity name",
+      "value": "Orion Aerospace — Supplier onboarding"
+     },
+     {
+      "label": "Account",
+      "value": "Orion Aerospace"
+     },
+     {
+      "label": "Amount",
+      "value": "$310,000"
+     },
+     {
+      "label": "Expected close date",
+      "value": "2026-12-01"
+     },
+     {
+      "label": "Stage",
+      "value": "Proposal"
+     },
+     {
+      "label": "Owner",
+      "value": "Daniel Okafor"
+     },
+     {
+      "label": "Decision-maker",
+      "value": "Richard Alvarez (VP Engineering)"
+     },
+     {
+      "label": "Funding stage",
+      "value": "Approved"
+     },
+     {
+      "label": "Decision timeline",
+      "value": "6–12 months"
+     },
+     {
+      "label": "Competitors",
+      "value": "Northwind Systems, Contoso Cloud"
+     },
+     {
+      "label": "Next step",
+      "value": "Complete security questionnaire"
+     },
+     {
+      "label": "Next step date",
+      "value": "2026-09-30"
+     },
+     {
+      "label": "Qualification notes",
+      "value": "Multi-site rollout; procurement wants a phased contract."
+     },
+     {
+      "label": "Created",
+      "value": "2026-07-30"
+     },
+     {
+      "label": "Source lead",
+      "value": "—"
+     }
+    ],
+    "fingerprint": "1u0ri5t",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/crm",
+     "label": "Open Meridian CRM"
+    },
+    {
+     "kind": "click",
+     "target": "link:o-2005",
+     "targetName": "O-2005",
+     "targetRole": "link",
+     "label": "Open O-2005"
+    }
+   ],
+   "depth": 1,
+   "parentId": "ggnlii",
+   "via": {
+    "kind": "click",
+    "target": "link:o-2005",
+    "targetName": "O-2005",
+    "targetRole": "link",
+    "label": "Open O-2005"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-crm-opportunities-id/x/x"
+  },
+  {
+   "id": "8fcwok",
+   "label": "Verdana Foods",
+   "route": "/sandbox/crm/leads/:id",
+   "url": "/sandbox/crm/leads/L-1008",
+   "page": {
+    "url": "/sandbox/crm/leads/L-1008",
+    "title": "Meridian CRM",
+    "heading": "Verdana Foods",
+    "headings": [
+     "Verdana Foods"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "link:leads@breadcrumb",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "button:actions",
+      "role": "button",
+      "name": "Actions",
+      "visible": true,
+      "path": [
+       "Verdana Foods"
+      ],
+      "region": "Verdana Foods",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "tab:overview",
+      "role": "tab",
+      "name": "Overview",
+      "visible": true,
+      "path": [
+       "Verdana Foods"
+      ],
+      "region": "Verdana Foods",
+      "inDialog": false,
+      "expanded": true
+     },
+     {
+      "key": "tab:activity",
+      "role": "tab",
+      "name": "Activity",
+      "visible": true,
+      "path": [
+       "Verdana Foods"
+      ],
+      "region": "Verdana Foods",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "tab:files",
+      "role": "tab",
+      "name": "Files",
+      "visible": true,
+      "path": [
+       "Verdana Foods"
+      ],
+      "region": "Verdana Foods",
+      "inDialog": false,
+      "expanded": false
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "link:leads@breadcrumb",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "button:actions",
+      "role": "button",
+      "name": "Actions",
+      "visible": true,
+      "path": [
+       "Verdana Foods"
+      ],
+      "region": "Verdana Foods",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "tab:overview",
+      "role": "tab",
+      "name": "Overview",
+      "visible": true,
+      "path": [
+       "Verdana Foods"
+      ],
+      "region": "Verdana Foods",
+      "inDialog": false,
+      "expanded": true
+     },
+     {
+      "key": "tab:activity",
+      "role": "tab",
+      "name": "Activity",
+      "visible": true,
+      "path": [
+       "Verdana Foods"
+      ],
+      "region": "Verdana Foods",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "tab:files",
+      "role": "tab",
+      "name": "Files",
+      "visible": true,
+      "path": [
+       "Verdana Foods"
+      ],
+      "region": "Verdana Foods",
+      "inDialog": false,
+      "expanded": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [
+     {
+      "label": "Lead ID",
+      "value": "L-1008"
+     },
+     {
+      "label": "Lead name",
+      "value": "Verdana Foods — Cold chain monitoring"
+     },
+     {
+      "label": "Company",
+      "value": "Verdana Foods"
+     },
+     {
+      "label": "Account",
+      "value": "Verdana Foods (A-1008)"
+     },
+     {
+      "label": "Contact",
+      "value": "Bruno Costa"
+     },
+     {
+      "label": "Source",
+      "value": "Partner referral"
+     },
+     {
+      "label": "Status",
+      "value": "New"
+     },
+     {
+      "label": "Owner",
+      "value": "Daniel Okafor"
+     },
+     {
+      "label": "Created",
+      "value": "2026-09-01"
+     },
+     {
+      "label": "Notes",
+      "value": "Partner flagged interest in temperature monitoring for distribution centers."
+     }
+    ],
+    "fingerprint": "8fcwok",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/crm",
+     "label": "Open Meridian CRM"
+    },
+    {
+     "kind": "click",
+     "target": "link:l-1008",
+     "targetName": "L-1008",
+     "targetRole": "link",
+     "label": "Open L-1008"
+    }
+   ],
+   "depth": 1,
+   "parentId": "ggnlii",
+   "via": {
+    "kind": "click",
+    "target": "link:l-1008",
+    "targetName": "L-1008",
+    "targetRole": "link",
+    "label": "Open L-1008"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-crm-leads-id/x/x"
+  },
+  {
+   "id": "10gohrb",
+   "label": "New opportunity",
+   "route": "/sandbox/crm/opportunities/new?lead=:v",
+   "url": "/sandbox/crm/opportunities/new?lead=L-1008",
+   "page": {
+    "url": "/sandbox/crm/opportunities/new?lead=L-1008",
+    "title": "Meridian CRM",
+    "heading": "New opportunity",
+    "headings": [
+     "New opportunity",
+     "Basics"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "link:leads@breadcrumb",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:l-1008",
+      "role": "link",
+      "name": "L-1008",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/crm/leads/L-1008"
+     },
+     {
+      "key": "textbox:opportunity-name",
+      "role": "textbox",
+      "name": "Opportunity name",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "required": true,
+      "inputType": "text",
+      "value": "Verdana Foods — Cold chain monitoring"
+     },
+     {
+      "key": "textbox:account",
+      "role": "textbox",
+      "name": "Account",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "text",
+      "value": "Verdana Foods"
+     },
+     {
+      "key": "textbox:amount",
+      "role": "textbox",
+      "name": "Amount",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "required": true,
+      "inputType": "number",
+      "value": ""
+     },
+     {
+      "key": "textbox:expected-close-date",
+      "role": "textbox",
+      "name": "Expected close date",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "required": true,
+      "inputType": "date",
+      "value": ""
+     },
+     {
+      "key": "combobox:stage",
+      "role": "combobox",
+      "name": "Stage",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "options": [
+       "Prospecting",
+       "Qualification",
+       "Proposal",
+       "Negotiation"
+      ],
+      "value": "Prospecting"
+     },
+     {
+      "key": "link:cancel",
+      "role": "link",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "href": "/sandbox/crm/leads/L-1008"
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:opportunity-name",
+      "role": "textbox",
+      "name": "Opportunity name",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "required": true,
+      "inputType": "text",
+      "value": "Verdana Foods — Cold chain monitoring"
+     },
+     {
+      "key": "textbox:account",
+      "role": "textbox",
+      "name": "Account",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "text",
+      "value": "Verdana Foods"
+     },
+     {
+      "key": "textbox:amount",
+      "role": "textbox",
+      "name": "Amount",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "required": true,
+      "inputType": "number",
+      "value": ""
+     },
+     {
+      "key": "textbox:expected-close-date",
+      "role": "textbox",
+      "name": "Expected close date",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "required": true,
+      "inputType": "date",
+      "value": ""
+     },
+     {
+      "key": "combobox:stage",
+      "role": "combobox",
+      "name": "Stage",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "options": [
+       "Prospecting",
+       "Qualification",
+       "Proposal",
+       "Negotiation"
+      ],
+      "value": "Prospecting"
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "link:leads@breadcrumb",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:l-1008",
+      "role": "link",
+      "name": "L-1008",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/crm/leads/L-1008"
+     },
+     {
+      "key": "link:cancel",
+      "role": "link",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "href": "/sandbox/crm/leads/L-1008"
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Basics"
+      ],
+      "region": "Basics",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "10gohrb",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/crm",
+     "label": "Open Meridian CRM"
+    },
+    {
+     "kind": "click",
+     "target": "link:l-1008",
+     "targetName": "L-1008",
+     "targetRole": "link",
+     "label": "Open L-1008"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions",
+     "targetName": "Actions",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/crm/leads/:id",
+     "label": "Open menu Actions"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:convert-to-opportunity",
+     "targetName": "Convert to opportunity",
+     "targetRole": "menuitem",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/crm/leads/:id",
+     "label": "Actions → Convert to opportunity"
+    }
+   ],
+   "depth": 2,
+   "parentId": "8fcwok",
+   "via": {
+    "kind": "click",
+    "target": "menuitem:convert-to-opportunity",
+    "targetName": "Convert to opportunity",
+    "targetRole": "menuitem",
+    "evidence": "navigates",
+    "evidenceRoute": "/sandbox/crm/leads/:id",
+    "label": "Actions → Convert to opportunity"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-crm-opportunities-new-lead-v/x/x"
+  },
+  {
+   "id": "ekukh0",
+   "label": "New opportunity",
+   "route": "/sandbox/crm/opportunities/new?lead=:v",
+   "url": "/sandbox/crm/opportunities/new?lead=L-1008",
+   "page": {
+    "url": "/sandbox/crm/opportunities/new?lead=L-1008",
+    "title": "Meridian CRM",
+    "heading": "New opportunity",
+    "headings": [
+     "New opportunity",
+     "Qualification"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "link:leads@breadcrumb",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:l-1008",
+      "role": "link",
+      "name": "L-1008",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/crm/leads/L-1008"
+     },
+     {
+      "key": "combobox:decision-maker",
+      "role": "combobox",
+      "name": "Decision-maker",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification"
+      ],
+      "region": "Qualification",
+      "inDialog": false,
+      "inForm": true,
+      "options": [
+       "Select a contact",
+       "Lucia Fernández — Chief Supply Chain Officer",
+       "Bruno Costa — Quality Manager"
+      ],
+      "value": "Select a contact"
+     },
+     {
+      "key": "combobox:funding-stage",
+      "role": "combobox",
+      "name": "Funding stage",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification"
+      ],
+      "region": "Qualification",
+      "inDialog": false,
+      "inForm": true,
+      "options": [
+       "Unknown",
+       "Requested",
+       "Approved",
+       "Allocated"
+      ],
+      "value": "Unknown"
+     },
+     {
+      "key": "combobox:decision-timeline",
+      "role": "combobox",
+      "name": "Decision timeline",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification"
+      ],
+      "region": "Qualification",
+      "inDialog": false,
+      "inForm": true,
+      "options": [
+       "Unknown",
+       "This quarter",
+       "Next quarter",
+       "6–12 months"
+      ],
+      "value": "Unknown"
+     },
+     {
+      "key": "button:advanced-qualification",
+      "role": "button",
+      "name": "Advanced qualification",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification"
+      ],
+      "region": "Qualification",
+      "inDialog": false,
+      "inForm": true,
+      "description": "CompetitorsNorthwind SystemsContoso CloudFabrikamNone identifiedNext stepNext step dateFormat: YYYY-MM-DD",
+      "expanded": true,
+      "commit": false
+     },
+     {
+      "key": "checkbox:northwind-systems",
+      "role": "checkbox",
+      "name": "Northwind Systems",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification",
+       "Advanced qualification"
+      ],
+      "region": "Advanced qualification",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "checkbox",
+      "checked": false,
+      "description": "Competitors"
+     },
+     {
+      "key": "checkbox:contoso-cloud",
+      "role": "checkbox",
+      "name": "Contoso Cloud",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification",
+       "Advanced qualification"
+      ],
+      "region": "Advanced qualification",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "checkbox",
+      "checked": false,
+      "description": "Competitors"
+     },
+     {
+      "key": "checkbox:fabrikam",
+      "role": "checkbox",
+      "name": "Fabrikam",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification",
+       "Advanced qualification"
+      ],
+      "region": "Advanced qualification",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "checkbox",
+      "checked": false,
+      "description": "Competitors"
+     },
+     {
+      "key": "checkbox:none-identified",
+      "role": "checkbox",
+      "name": "None identified",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification",
+       "Advanced qualification"
+      ],
+      "region": "Advanced qualification",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "checkbox",
+      "checked": false,
+      "description": "Competitors"
+     },
+     {
+      "key": "textbox:next-step",
+      "role": "textbox",
+      "name": "Next step",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification",
+       "Advanced qualification"
+      ],
+      "region": "Advanced qualification",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "text",
+      "value": ""
+     },
+     {
+      "key": "textbox:next-step-date",
+      "role": "textbox",
+      "name": "Next step date",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification",
+       "Advanced qualification"
+      ],
+      "region": "Advanced qualification",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Format: YYYY-MM-DD",
+      "inputType": "text",
+      "value": ""
+     },
+     {
+      "key": "textarea:qualification-notes",
+      "role": "textarea",
+      "name": "Qualification notes",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification"
+      ],
+      "region": "Qualification",
+      "inDialog": false,
+      "inForm": true,
+      "value": ""
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification"
+      ],
+      "region": "Qualification",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification"
+      ],
+      "region": "Qualification",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "combobox:decision-maker",
+      "role": "combobox",
+      "name": "Decision-maker",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification"
+      ],
+      "region": "Qualification",
+      "inDialog": false,
+      "inForm": true,
+      "options": [
+       "Select a contact",
+       "Lucia Fernández — Chief Supply Chain Officer",
+       "Bruno Costa — Quality Manager"
+      ],
+      "value": "Select a contact"
+     },
+     {
+      "key": "combobox:funding-stage",
+      "role": "combobox",
+      "name": "Funding stage",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification"
+      ],
+      "region": "Qualification",
+      "inDialog": false,
+      "inForm": true,
+      "options": [
+       "Unknown",
+       "Requested",
+       "Approved",
+       "Allocated"
+      ],
+      "value": "Unknown"
+     },
+     {
+      "key": "combobox:decision-timeline",
+      "role": "combobox",
+      "name": "Decision timeline",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification"
+      ],
+      "region": "Qualification",
+      "inDialog": false,
+      "inForm": true,
+      "options": [
+       "Unknown",
+       "This quarter",
+       "Next quarter",
+       "6–12 months"
+      ],
+      "value": "Unknown"
+     },
+     {
+      "key": "checkbox:northwind-systems",
+      "role": "checkbox",
+      "name": "Northwind Systems",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification",
+       "Advanced qualification"
+      ],
+      "region": "Advanced qualification",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "checkbox",
+      "checked": false,
+      "description": "Competitors"
+     },
+     {
+      "key": "checkbox:contoso-cloud",
+      "role": "checkbox",
+      "name": "Contoso Cloud",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification",
+       "Advanced qualification"
+      ],
+      "region": "Advanced qualification",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "checkbox",
+      "checked": false,
+      "description": "Competitors"
+     },
+     {
+      "key": "checkbox:fabrikam",
+      "role": "checkbox",
+      "name": "Fabrikam",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification",
+       "Advanced qualification"
+      ],
+      "region": "Advanced qualification",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "checkbox",
+      "checked": false,
+      "description": "Competitors"
+     },
+     {
+      "key": "checkbox:none-identified",
+      "role": "checkbox",
+      "name": "None identified",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification",
+       "Advanced qualification"
+      ],
+      "region": "Advanced qualification",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "checkbox",
+      "checked": false,
+      "description": "Competitors"
+     },
+     {
+      "key": "textbox:next-step",
+      "role": "textbox",
+      "name": "Next step",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification",
+       "Advanced qualification"
+      ],
+      "region": "Advanced qualification",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "text",
+      "value": ""
+     },
+     {
+      "key": "textbox:next-step-date",
+      "role": "textbox",
+      "name": "Next step date",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification",
+       "Advanced qualification"
+      ],
+      "region": "Advanced qualification",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Format: YYYY-MM-DD",
+      "inputType": "text",
+      "value": ""
+     },
+     {
+      "key": "textarea:qualification-notes",
+      "role": "textarea",
+      "name": "Qualification notes",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification"
+      ],
+      "region": "Qualification",
+      "inDialog": false,
+      "inForm": true,
+      "value": ""
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "link:leads@breadcrumb",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:l-1008",
+      "role": "link",
+      "name": "L-1008",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/crm/leads/L-1008"
+     },
+     {
+      "key": "button:advanced-qualification",
+      "role": "button",
+      "name": "Advanced qualification",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification"
+      ],
+      "region": "Qualification",
+      "inDialog": false,
+      "inForm": true,
+      "description": "CompetitorsNorthwind SystemsContoso CloudFabrikamNone identifiedNext stepNext step dateFormat: YYYY-MM-DD",
+      "expanded": true,
+      "commit": false
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification"
+      ],
+      "region": "Qualification",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Qualification"
+      ],
+      "region": "Qualification",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "bnmlc7",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/crm",
+     "label": "Open Meridian CRM"
+    },
+    {
+     "kind": "click",
+     "target": "link:l-1008",
+     "targetName": "L-1008",
+     "targetRole": "link",
+     "label": "Open L-1008"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions",
+     "targetName": "Actions",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/crm/leads/:id",
+     "label": "Open menu Actions"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:convert-to-opportunity",
+     "targetName": "Convert to opportunity",
+     "targetRole": "menuitem",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/crm/leads/:id",
+     "label": "Actions → Convert to opportunity"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:amount",
+     "targetName": "Amount",
+     "targetRole": "textbox",
+     "value": "25000",
+     "label": "Fill Amount (discovery value)"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:expected-close-date",
+     "targetName": "Expected close date",
+     "targetRole": "textbox",
+     "value": "2027-01-18",
+     "label": "Fill Expected close date (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/crm/opportunities/new?lead=:v"
+    }
+   ],
+   "depth": 3,
+   "parentId": "10gohrb",
+   "via": {
+    "kind": "click",
+    "target": "button:next",
+    "targetName": "Next",
+    "targetRole": "button",
+    "label": "Click Next",
+    "evidence": "navigates",
+    "evidenceRoute": "/sandbox/crm/opportunities/new?lead=:v"
+   },
+   "revealed": {
+    "Advanced qualification": [
+     "checkbox:northwind-systems",
+     "checkbox:contoso-cloud",
+     "checkbox:fabrikam",
+     "checkbox:none-identified",
+     "textbox:next-step",
+     "textbox:next-step-date"
+    ]
+   },
+   "screenNodeId": "screen:sandbox-crm-opportunities-new-lead-v/x/x"
+  },
+  {
+   "id": "1o6ay4d",
+   "label": "New opportunity · Data quality reminder",
+   "route": "/sandbox/crm/opportunities/new?lead=:v",
+   "url": "/sandbox/crm/opportunities/new?lead=L-1008",
+   "page": {
+    "url": "/sandbox/crm/opportunities/new?lead=L-1008",
+    "title": "Meridian CRM",
+    "heading": "New opportunity",
+    "headings": [
+     "New opportunity",
+     "Review",
+     "Data quality reminder"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb",
+     "Data quality reminder"
+    ],
+    "elements": [
+     {
+      "key": "button:i-understand",
+      "role": "button",
+      "name": "I understand",
+      "visible": true,
+      "path": [
+       "Data quality reminder"
+      ],
+      "region": "Data quality reminder",
+      "inDialog": true,
+      "dialogName": "Data quality reminder",
+      "commit": false
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "button:i-understand",
+      "role": "button",
+      "name": "I understand",
+      "visible": true,
+      "path": [
+       "Data quality reminder"
+      ],
+      "region": "Data quality reminder",
+      "inDialog": true,
+      "dialogName": "Data quality reminder",
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [
+     "Data quality reminder"
+    ],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "1o6ay4d",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/crm",
+     "label": "Open Meridian CRM"
+    },
+    {
+     "kind": "click",
+     "target": "link:l-1008",
+     "targetName": "L-1008",
+     "targetRole": "link",
+     "label": "Open L-1008"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions",
+     "targetName": "Actions",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/crm/leads/:id",
+     "label": "Open menu Actions"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:convert-to-opportunity",
+     "targetName": "Convert to opportunity",
+     "targetRole": "menuitem",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/crm/leads/:id",
+     "label": "Actions → Convert to opportunity"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:amount",
+     "targetName": "Amount",
+     "targetRole": "textbox",
+     "value": "25000",
+     "label": "Fill Amount (discovery value)"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:expected-close-date",
+     "targetName": "Expected close date",
+     "targetRole": "textbox",
+     "value": "2027-01-18",
+     "label": "Fill Expected close date (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/crm/opportunities/new?lead=:v"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/crm/opportunities/new?lead=:v"
+    }
+   ],
+   "depth": 4,
+   "parentId": "ekukh0",
+   "via": {
+    "kind": "click",
+    "target": "button:next",
+    "targetName": "Next",
+    "targetRole": "button",
+    "label": "Click Next",
+    "evidence": "navigates",
+    "evidenceRoute": "/sandbox/crm/opportunities/new?lead=:v"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-crm-opportunities-new-lead-v/data-quality-reminder/x"
+  },
+  {
+   "id": "1sd4y13",
+   "label": "New opportunity",
+   "route": "/sandbox/crm/opportunities/new?lead=:v",
+   "url": "/sandbox/crm/opportunities/new?lead=L-1008",
+   "page": {
+    "url": "/sandbox/crm/opportunities/new?lead=L-1008",
+    "title": "Meridian CRM",
+    "heading": "New opportunity",
+    "headings": [
+     "New opportunity",
+     "Review"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "link:leads@breadcrumb",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:l-1008",
+      "role": "link",
+      "name": "L-1008",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/crm/leads/L-1008"
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:create-opportunity",
+      "role": "button",
+      "name": "Create opportunity",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"create\" in its name"
+      }
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:meridian-crmv4-2",
+      "role": "link",
+      "name": "Meridian CRMv4.2",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Priya Natarajan · Sales Manager",
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm"
+     },
+     {
+      "key": "link:leads",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:opportunities",
+      "role": "link",
+      "name": "Opportunities",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/opportunities"
+     },
+     {
+      "key": "link:accounts",
+      "role": "link",
+      "name": "Accounts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/accounts"
+     },
+     {
+      "key": "link:contacts",
+      "role": "link",
+      "name": "Contacts",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/contacts"
+     },
+     {
+      "key": "link:reports",
+      "role": "link",
+      "name": "Reports",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/reports"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Primary"
+      ],
+      "region": "Primary",
+      "inDialog": false,
+      "href": "/sandbox/crm/settings"
+     },
+     {
+      "key": "link:leads@breadcrumb",
+      "role": "link",
+      "name": "Leads",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/crm/leads"
+     },
+     {
+      "key": "link:l-1008",
+      "role": "link",
+      "name": "L-1008",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/crm/leads/L-1008"
+     },
+     {
+      "key": "button:back",
+      "role": "button",
+      "name": "Back",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:create-opportunity",
+      "role": "button",
+      "name": "Create opportunity",
+      "visible": true,
+      "path": [
+       "New opportunity",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"create\" in its name"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [
+     {
+      "label": "Opportunity name",
+      "value": "Verdana Foods — Cold chain monitoring"
+     },
+     {
+      "label": "Account",
+      "value": "Verdana Foods"
+     },
+     {
+      "label": "Amount",
+      "value": "$25,000"
+     },
+     {
+      "label": "Expected close date",
+      "value": "2027-01-18"
+     },
+     {
+      "label": "Stage",
+      "value": "Prospecting"
+     },
+     {
+      "label": "Owner",
+      "value": "Daniel Okafor"
+     },
+     {
+      "label": "Decision-maker",
+      "value": "—"
+     },
+     {
+      "label": "Funding stage",
+      "value": "Unknown"
+     },
+     {
+      "label": "Decision timeline",
+      "value": "Unknown"
+     },
+     {
+      "label": "Competitors",
+      "value": "None identified"
+     },
+     {
+      "label": "Next step",
+      "value": "—"
+     },
+     {
+      "label": "Next step date",
+      "value": "—"
+     },
+     {
+      "label": "Qualification notes",
+      "value": "—"
+     },
+     {
+      "label": "Source lead",
+      "value": "L-1008"
+     }
+    ],
+    "fingerprint": "1sd4y13",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/crm",
+     "label": "Open Meridian CRM"
+    },
+    {
+     "kind": "click",
+     "target": "link:l-1008",
+     "targetName": "L-1008",
+     "targetRole": "link",
+     "label": "Open L-1008"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions",
+     "targetName": "Actions",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/crm/leads/:id",
+     "label": "Open menu Actions"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:convert-to-opportunity",
+     "targetName": "Convert to opportunity",
+     "targetRole": "menuitem",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/crm/leads/:id",
+     "label": "Actions → Convert to opportunity"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:amount",
+     "targetName": "Amount",
+     "targetRole": "textbox",
+     "value": "25000",
+     "label": "Fill Amount (discovery value)"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:expected-close-date",
+     "targetName": "Expected close date",
+     "targetRole": "textbox",
+     "value": "2027-01-18",
+     "label": "Fill Expected close date (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/crm/opportunities/new?lead=:v"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/crm/opportunities/new?lead=:v"
+    },
+    {
+     "kind": "wait",
+     "label": "Dismiss dialog"
+    }
+   ],
+   "depth": 4,
+   "parentId": "1o6ay4d",
+   "via": {
+    "kind": "click",
+    "label": "Dismiss \"Data quality reminder\""
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-crm-opportunities-new-lead-v/x/x"
+  },
+  {
+   "id": "4e0lsr",
+   "label": "Verdana Foods · Mark as nurturing",
+   "route": "/sandbox/crm/leads/:id",
+   "url": "/sandbox/crm/leads/L-1008",
+   "page": {
+    "url": "/sandbox/crm/leads/L-1008",
+    "title": "Meridian CRM",
+    "heading": "Verdana Foods",
+    "headings": [
+     "Verdana Foods",
+     "Mark as nurturing"
+    ],
+    "landmarks": [
+     "Primary",
+     "main",
+     "Breadcrumb",
+     "Mark as nurturing"
+    ],
+    "elements": [
+     {
+      "key": "button:cancel",
+      "role": "button",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Mark as nurturing"
+      ],
+      "region": "Mark as nurturing",
+      "inDialog": true,
+      "dialogName": "Mark as nurturing",
+      "commit": false
+     },
+     {
+      "key": "button:mark-as-nurturing",
+      "role": "button",
+      "name": "Mark as nurturing",
+      "visible": true,
+      "path": [
+       "Mark as nurturing"
+      ],
+      "region": "Mark as nurturing",
+      "inDialog": true,
+      "dialogName": "Mark as nurturing",
+      "commit": false
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "button:cancel",
+      "role": "button",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Mark as nurturing"
+      ],
+      "region": "Mark as nurturing",
+      "inDialog": true,
+      "dialogName": "Mark as nurturing",
+      "commit": false
+     },
+     {
+      "key": "button:mark-as-nurturing",
+      "role": "button",
+      "name": "Mark as nurturing",
+      "visible": true,
+      "path": [
+       "Mark as nurturing"
+      ],
+      "region": "Mark as nurturing",
+      "inDialog": true,
+      "dialogName": "Mark as nurturing",
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [
+     "Mark as nurturing"
+    ],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "4e0lsr",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/crm",
+     "label": "Open Meridian CRM"
+    },
+    {
+     "kind": "click",
+     "target": "link:l-1008",
+     "targetName": "L-1008",
+     "targetRole": "link",
+     "label": "Open L-1008"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions",
+     "targetName": "Actions",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/crm/leads/:id",
+     "label": "Open menu Actions"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:mark-as-nurturing",
+     "targetName": "Mark as nurturing",
+     "targetRole": "menuitem",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/crm/leads/:id",
+     "label": "Actions → Mark as nurturing"
+    }
+   ],
+   "depth": 2,
+   "parentId": "8fcwok",
+   "via": {
+    "kind": "click",
+    "target": "menuitem:mark-as-nurturing",
+    "targetName": "Mark as nurturing",
+    "targetRole": "menuitem",
+    "evidence": "discloses",
+    "evidenceRoute": "/sandbox/crm/leads/:id",
+    "label": "Actions → Mark as nurturing"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-crm-leads-id/mark-as-nurturing/x"
+  }
+ ]
+}
