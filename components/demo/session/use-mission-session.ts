@@ -160,7 +160,7 @@ export function useMissionSession(): MissionSession {
 
   const connected = connection.connected;
   const plannerKind: PlannerKind | null = program ? program.planner : plannerStatus ? resolvePlannerKind(settings.plannerPreference, plannerStatus) : null;
-  const plannerLabel = plannerLabelFor(plannerKind, plannerStatus, Boolean(program));
+  const plannerLabel = plannerLabelFor(plannerKind, plannerStatus, program);
   const plannerName = plannerKind === "heuristic" ? "heuristic planner" : `${plannerVendor(plannerKind)} planner`;
 
   React.useEffect(() => {

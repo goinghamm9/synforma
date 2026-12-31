@@ -606,11 +606,11 @@ automates no more than the mode the rules give without the model (§5). `verify/
 **A model per job.** The server decides which model does each task and says so in `status.jobs`; a request never
 names a model. `RemotePlanner` sends no request for a job the status calls not configured: the rules do it, `lastError`
 stays as it was and no record is written. Without `jobs` (an older server) every task is sent. `kindFor(task)` is the
-kind of the provider that answered the last call of that task, `"heuristic"` when that call fell back or the job has no
+kind of the provider that answered the last call of that task, `"heuristic"` when that call fell back, when a `mapFields` answer held no usable mapping and no step mode, or when the job has no
 model, and before any call the kind configured for the job. Provenance uses it: `program.planner` is what mapped the
 fields, `intervention.generatedBy` what phrased the text. So a program can say `"heuristic"` only because the rules
-have that one job; `programPlannerKind(program.planner, preference)` gives the kind to go on with, for simulated runs and a
-new discovery.
+have that one job, or because a model found nothing to map; `programPlannerKind(program, preference)` gives the kind to go on with, for simulated runs and a
+new discovery. Mission Control labels a plan from its own call record (`mappingCall(program)`), not from the models the server has now.
 
 Every call leaves a `PlannerCallRecord` (model, tokens,
 latency, attempts, fallback reason; no text), handed over once by `planner.takeCalls?.()`: planning stores
@@ -629,7 +629,8 @@ them on `program.plannerCalls`, a run stores them as `planner_call` events. Temp
 `rejected` (fell back because the answer failed validation twice), `medianMs` over answered calls, `inputTokens` and
 `outputTokens` (null when nobody reported that side), `callsReportingTokens`, `modelsReported` (only ids that differ from the one asked
 for). It reads `program.plannerCalls` and the `planner_call` events of the program's runs, skips records that do not
-fit the schema and events whose run is gone, and never mixes sources in a row. Counts only, no rates.
+fit the schema and events whose run is gone, and never mixes sources in a row. Counts only, no rates. `mappingCall(program)` → the call that
+mapped the fields for the plan the program has now, if one is stored.
 
 ### Server side — `@/lib/synforma/models/server`, `.../planner/server` and `app/api/planner` (never import from client code)
 
@@ -646,9 +647,10 @@ Grok, then the endpoints as listed, when several are configured. `OpenAICompatib
 `response_format: json_schema` with the structure-only schema, low reasoning effort on gpt-5 / o-series /
 reasoning Grok models, temperature 0.2 otherwise, and always on an endpoint, whose redirects are refused and whose errors carry only its
 name and the HTTP status). `describeProvider()` → `{ configured, provider, model? }` of the default provider; `describePlanner()` adds `jobs` and
-`models`, whose entries hold the same three fields, and is all `/api/planner/status` reveals. `ProviderError(kind: transport | auth
-| output | aborted, { retryable?, usage?, status? })`; messages never contain the key (`redact`), `retryable`
-means the same request can succeed when sent again, `rateLimited` that the vendor answered 429, and
+`models`, whose entries hold the same three fields, and is all `/api/planner/status` reveals. `models/server/model-id.ts` says what may pass for a
+model id in a variable (`isModelId`) and in a server's answer (`reportedModelId`), because both are shown in the browser. `ProviderError(kind: transport | auth
+| output | aborted, { retryable?, usage?, answerChars?, status? })`; messages never contain the key (`redact`), `retryable`
+means the same request can succeed when sent again, `answerChars` is the length of an answer of no use (for the estimate), `rateLimited` that the vendor answered 429, and
 `refusedByVendor` that it turned the request away (4xx or 529) before any model ran. `AnthropicProvider` sends the task's
 JSON Schema through `output_config.format` (structure-only copy from `toOutputSchema`; Zod enforces value
 constraints afterwards); `GeminiProvider` converts it to `responseSchema` (`toGeminiSchema`).

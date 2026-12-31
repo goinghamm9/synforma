@@ -1,6 +1,7 @@
 import { useSynforma } from "@/lib/synforma/store";
 import { bumpVersion } from "@/lib/synforma/engine/demonstration";
-import { plannerLabel, plannerWord } from "@/lib/synforma/planner";
+import { mappingCall } from "@/lib/synforma/engine/model-activity";
+import { plannerKindOf, plannerLabel, plannerWord } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import type { PageModel, PlannerKind, Program, WorkGraph, Workflow } from "@/lib/synforma/types";
 import type { ConnectionInfo, LogLevel, LogLine, PhaseId } from "../types";
@@ -49,10 +50,20 @@ export function summarizePage(page: PageModel): ConnectionInfo {
   };
 }
 
-/** `planned`: the kind is an existing program's, which says what mapped its fields, so the label names the model of that job. */
-export function plannerLabelFor(kind: PlannerKind | null, status: PlannerStatus | null, planned: boolean): string {
+/**
+ * What planned the program, or before there is a plan, what would. A plan is labelled from its own call record: the
+ * server's models can have changed since, and "open" covers every named endpoint.
+ */
+export function plannerLabelFor(kind: PlannerKind | null, status: PlannerStatus | null, program: Program | null): string {
   if (!kind) return "Resolving planner…";
-  if (kind !== "heuristic") return plannerLabel(kind, (planned && status?.jobs?.mapFields) || status);
+  const call = program?.workflow ? mappingCall(program) : undefined;
+  const answered = call !== undefined && call.fallbackReason === undefined;
+  if (kind !== "heuristic") {
+    if (answered && plannerKindOf(call.provider) === kind) return plannerLabel(kind, { configured: true, provider: call.provider, model: call.model });
+    if (program?.workflow && kind === "open") return plannerLabel(kind);
+    return plannerLabel(kind, (program && status?.jobs?.mapFields) || status);
+  }
+  if (call) return answered ? "Heuristic planner — the model mapped no field" : "Heuristic planner — the model gave no answer to use";
   if (status?.configured && status.jobs?.mapFields?.configured === false) return "Heuristic planner — no model maps the fields";
   return status?.configured ? "Heuristic planner — by preference" : "Heuristic planner — no API key configured";
 }

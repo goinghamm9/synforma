@@ -4,19 +4,23 @@
  * Verifies: which MODEL_ENDPOINTS entries are accepted, and that a warning never holds a value; what an endpoint is sent
  * and that nothing it answers or where it is reaches an error message; that OpenAI and Grok requests are byte for byte
  * what they were; the default order and the pins; the provider cache; the route of each job, and that a wrong one never
- * reaches another provider; the POST handler end to end, rate limit and budget included; what the status reveals.
+ * reaches another provider; the POST handler end to end with an endpoint: rate limits, budget, deadline and content
+ * checks; what the status reveals; which model ids are shown.
  * In the browser: which jobs are sent and what kindFor says, provenance of a fallen-back text, the Settings matrix, and
- * the counts of which model did what.
+ * the counts of which model did what and the label of a plan.
  */
 import { POST } from "../app/api/planner/route";
 import { GET } from "../app/api/planner/status/route";
+import { plannerLabelFor } from "../components/demo/session/helpers";
 import { decide } from "../lib/synforma/engine/adoption";
-import { modelActivity, type ModelActivityRow } from "../lib/synforma/engine/model-activity";
+import { mappingCall, modelActivity, type ModelActivityRow } from "../lib/synforma/engine/model-activity";
 import { DO_NOTHING_ID } from "../lib/synforma/science/techniques";
 import { PLANNER_JOBS, type PlannerTask } from "../lib/synforma/models/jobs";
+import { isModelId } from "../lib/synforma/models/server/model-id";
 import { defaultProvider, providerFor, registeredModels } from "../lib/synforma/models/server/registry";
 import { providerForTask, ROUTE_VARIABLES } from "../lib/synforma/models/server/routing";
 import { buildModelMatrix } from "../lib/synforma/models/matrix";
+import { ROUTE_DEADLINE_MS } from "../lib/synforma/planner/deadlines";
 import { configuredLlmKind, createPlanner, HeuristicPlanner, plannerKindOf, plannerLabel, plannerVendor, programPlannerKind, RemotePlanner, resolvePlannerKind } from "../lib/synforma/planner";
 import { PlannerStatusSchema, type PlannerRequest, type PlannerStatus } from "../lib/synforma/planner/protocol";
 import { describePlanner, describeProvider, getProvider } from "../lib/synforma/planner/server";
@@ -73,9 +77,12 @@ async function endpointEntries() {
     ["a name that breaks the pattern", `${SECRET}_Name`, {}, /^\[synforma\] MODEL_ENDPOINTS: entry \d+ is not a valid name; endpoint left out$/],
     ["a name of 25 characters", "a".repeat(25), {}, /entry \d+ is not a valid name/],
     ["a reserved name", "claude", {}, /entry \d+ is a reserved name/],
+    ...["anthropic", "openai", "gemini", "grok", "xai", "jev", "heuristic", "rules", "none", "open"].map((name): [string, string, Record<string, string>, RegExp] => [`the reserved name ${name}`, name, {}, /entry \d+ is a reserved name/]),
+    ["a name without any variable, which can be a key", SECRET, {}, /^\[synforma\] MODEL_ENDPOINTS: entry \d+ has no _BASE_URL and no _MODEL; endpoint left out$/],
     ["a missing base URL", "bad", { MODEL_ENDPOINT_BAD_MODEL: "m" }, /MODEL_ENDPOINT_BAD_BASE_URL is not set/],
     ["a missing model", "bad", { MODEL_ENDPOINT_BAD_BASE_URL: `https://${SECRET}.example` }, /MODEL_ENDPOINT_BAD_MODEL is not set/],
     ["an address as the model", "bad", base("https://h.example", { MODEL_ENDPOINT_BAD_MODEL: `https://${SECRET}.example/v1` }), /MODEL_ENDPOINT_BAD_MODEL is not a model id/],
+    ["credentials and a host as the model", "bad", base("https://h.example", { MODEL_ENDPOINT_BAD_MODEL: `user:${SECRET}@10.1.1.1:8000` }), /MODEL_ENDPOINT_BAD_MODEL is not a model id/],
     ["a URL that does not parse", "bad", base(SECRET), /BAD_BASE_URL is not an http or https address/],
     ["another scheme", "bad", base(`file:///${SECRET}`), /BAD_BASE_URL is not an http or https address/],
     ["a URL with credentials", "bad", base(`https://user:${SECRET}@h.example/v1`), /BAD_BASE_URL must hold no user name/],
@@ -115,8 +122,8 @@ async function endpointRequests(mock: Awaited<ReturnType<typeof startMock>>) {
   check("2 no key, no authorization header", !("authorization" in plain.headers));
   check("2 an endpoint gets temperature 0.2 and max_tokens although its model id looks like a reasoning model's", plain.body.temperature === 0.2 && plain.body.max_tokens === 8192 && !("reasoning_effort" in plain.body) && !("max_completion_tokens" in plain.body));
   check("2 json_schema is the default, and the system message is untouched", plain.body.response_format.type === "json_schema" && plain.body.messages[0].content === "sys");
-  await local({ MODEL_ENDPOINT_LOCAL_API_KEY: "endpoint-key-123456" }).generateJSON(ASK);
-  check("2 a key is sent as a bearer token", mock.requests.at(-1)!.headers.authorization === "Bearer endpoint-key-123456");
+  await local({ MODEL_ENDPOINT_LOCAL_API_KEY: " endpoint-key-123456 " }).generateJSON(ASK);
+  check("2 a key is trimmed and sent as a bearer token", mock.requests.at(-1)!.headers.authorization === "Bearer endpoint-key-123456");
   await local({ MODEL_ENDPOINT_LOCAL_STRUCTURED_OUTPUT: "json_object" }).generateJSON(ASK);
   const object = mock.requests.at(-1)!.body;
   check("2 json_object: the format is asked for and the structure-only schema is in the system message", same(object.response_format, { type: "json_object" }) && object.messages[0].content.startsWith("sys\n") && object.messages[0].content.endsWith(JSON.stringify(toOutputSchema(SCHEMA))) && object.messages[1].content === "usr", object.messages[0].content);
@@ -136,6 +143,21 @@ async function endpointRequests(mock: Awaited<ReturnType<typeof startMock>>) {
     const e = await failure(keyed());
     check(`2 ${what} → "${message}" and nothing from upstream`, e?.message === message && Object.entries(fields).every(([k, v]) => e[k as keyof ProviderError] === v), String(e));
   }
+
+  // The model id a server reports is shown in the browser, on the one path where nothing else of its answer is.
+  const reports = async (model: unknown, over: Record<string, string> = {}) => (mock.prepare(completion({ ok: true }, { model })), (await local({ MODEL_ENDPOINT_LOCAL_API_KEY: "endpoint-key-123456", ...over }).generateJSON(ASK)).modelReported);
+  const host = new URL(mock.baseUrl).hostname;
+  for (const model of ["http://10.9.8.7:8000/v1", "10.9.8.7", "gpu-box:8000", "gpu-box:8000/v1", "[fe80::1]:8000", "localhost", "/srv/models/acme/llama.gguf", "./llama.gguf", "models/7B/llama.gguf", "~/llama", "C:\\models\\llama.gguf", "file:/srv/llama", "endpoint-key-123456", "llama-ENDPOINT-KEY-123456", `${host}/llama`, "two words", "m".repeat(121), "", 7, null]) {
+    const got = await reports(model);
+    check(`2 reported as ${JSON.stringify(model).slice(0, 40)}: not passed on`, got === undefined, String(got));
+  }
+  for (const model of ["llama3.3:70b", "org/Model_v1.5-GGUF:Q4_K_M", "gpt-5-mini-2025-08-07"]) check(`2 reported as "${model}": passed on`, (await reports(model)) === model);
+  check("2 the id that was asked for is passed on whatever it looks like", (await reports("/srv/models/llama", { MODEL_ENDPOINT_LOCAL_MODEL: "/srv/models/llama" })) === "/srv/models/llama");
+  check("2 a host named in an endpoint's own address is not passed on", (await withFetch(async () => new Response(JSON.stringify({ model: "gpu.internal.example", choices: [{ message: { content: "{}" } }] })), () => local({ MODEL_ENDPOINT_LOCAL_BASE_URL: "http://gpu.internal.example/v1" }).generateJSON(ASK))).modelReported === undefined);
+  const ids = { shown: ["org/name", "llama3.3:70b", "@cf/meta/llama-3.1-8b-instruct", "claude-sonnet@20240620", "anthropic.name-20241022-v1:0", "ai/gemma3:4B@sha256:abc", "/models/llama", "org/model:2024"], refused: ["user:pw@host", "user@gpu.internal.example", "10.0.0.5:8000/v1", "10.0.0.5", "x/10.0.0.5", "gpu-box:8000", "a/gpu-box:8000/v1", "[::1]:80", "localhost:11434", "https://h.example/v1", "a b", ""] };
+  check("2 what counts as a model id: ordinary ids with / : and @", ids.shown.every(isModelId), ids.shown.filter((id) => !isModelId(id)).join());
+  check("2 what does not: hosts, ports, credentials", !ids.refused.some(isModelId), ids.refused.filter(isModelId).join());
+
   const before = mock.requests.length;
   mock.prepare({ status: 307, headers: { location: `${mock.baseUrl}/chat/completions` } });
   const redirected = await failure(keyed());
@@ -144,6 +166,17 @@ async function endpointRequests(mock: Awaited<ReturnType<typeof startMock>>) {
   await gone.close();
   const unreachable = await failure(local({ MODEL_ENDPOINT_LOCAL_BASE_URL: gone.baseUrl }));
   check("2 an unreachable endpoint is named without its address", unreachable?.message === "local unreachable" && unreachable.kind === "transport" && !unreachable.refusedByVendor, String(unreachable));
+}
+
+/** Run `work` with fetch replaced. */
+async function withFetch<T>(answer: (url: string, init?: RequestInit) => Promise<Response>, work: () => Promise<T>): Promise<T> {
+  const inner = globalThis.fetch;
+  globalThis.fetch = ((url: unknown, init?: RequestInit) => answer(String(url), init)) as typeof fetch;
+  try {
+    return await work();
+  } finally {
+    globalThis.fetch = inner;
+  }
 }
 
 /** Captured from the provider as it was before endpoints existed. */
@@ -177,6 +210,27 @@ async function vendorRequests() {
     check(`3 ${provider} through the registry: the same body, no redirect option`, init?.body === body && !("redirect" in init!));
   }
   globalThis.fetch = inner;
+
+  // The variables the vendors had before the registry.
+  const seen = async (vars: Record<string, string>, provider: string) => {
+    configure(vars);
+    const got = { url: "", authorization: "", body: {} as Record<string, unknown> };
+    await withFetch(
+      async (url, init) => {
+        const headers = new Headers(init?.headers);
+        Object.assign(got, { url, authorization: headers.get("authorization") ?? headers.get("x-api-key"), body: JSON.parse(String(init?.body)) });
+        return new Response("{}", { status: 400, headers: { "content-type": "application/json" } });
+      },
+      () => failure(providerFor({ provider })!),
+    );
+    return got;
+  };
+  const openai = await seen({ OPENAI_API_KEY: "sk-FAKE-1", OPENAI_BASE_URL: "https://proxy.example/v1", OPENAI_MODEL: "own-model" }, "openai");
+  check("3 OPENAI_BASE_URL and OPENAI_MODEL are used", openai.url === "https://proxy.example/v1/chat/completions" && openai.body.model === "own-model", openai.url);
+  const grok = await seen({ GROK_API_KEY: "xai-FAKE-2", XAI_BASE_URL: "https://proxy.example/xai", GROK_MODEL: "grok-own" }, "grok");
+  check("3 GROK_API_KEY, XAI_BASE_URL and GROK_MODEL are used", grok.url === "https://proxy.example/xai/chat/completions" && grok.authorization === "Bearer xai-FAKE-2" && grok.body.model === "grok-own", grok.url);
+  const claude = await seen({ ANTHROPIC_API_KEY: "sk-ant-FAKE-3", ANTHROPIC_MODEL: "claude-own", ANTHROPIC_FALLBACKS: "off" }, "claude");
+  check("3 ANTHROPIC_MODEL and ANTHROPIC_FALLBACKS are used", claude.body.model === "claude-own" && !("fallbacks" in claude.body) && "fallbacks" in (await seen({ ANTHROPIC_API_KEY: "sk-ant-FAKE-3" }, "claude")).body);
 }
 
 const KEYS = { ANTHROPIC_API_KEY: "sk-ant-FAKE-0001", OPENAI_API_KEY: "sk-openai-FAKE-0002", GEMINI_API_KEY: "gemini-FAKE-0003", XAI_API_KEY: "xai-FAKE-0004" };
@@ -210,14 +264,18 @@ async function defaults(baseUrl: string) {
   configure(twoEndpoints(baseUrl));
   check("4 an endpoint alone is the default", describeProvider().provider === "local");
 
+  configure({ MODEL_ENDPOINTS: "constructor", MODEL_ENDPOINT_CONSTRUCTOR_BASE_URL: baseUrl, MODEL_ENDPOINT_CONSTRUCTOR_MODEL: "m", PLANNER_PROVIDER: "constructor", [ROUTE_VARIABLES.diagnose]: "constructor/n" });
+  check("4 an endpoint may have the name of an object's property: pinned and routed like any other", names() === "constructor" && describeProvider().provider === "constructor" && providerForTask("diagnose")?.model === "n");
+
   // The cache: one object per configuration, 32 at most, the oldest dropped first.
+  configure(twoEndpoints(baseUrl));
   const ref = (model: string) => providerFor({ provider: "local", model })!;
   const first = ref("m0");
   check("4 the cache keeps an entry when others are added", (ref("m1"), ref("m0")) === first && ref("m1") !== first);
-  const variants: Record<string, string>[] = [{}, { MODEL_ENDPOINT_LOCAL_BASE_URL: "https://elsewhere.example/v1" }, { MODEL_ENDPOINT_LOCAL_STRUCTURED_OUTPUT: "json_object" }, { MODEL_ENDPOINT_LOCAL_API_KEY: "key-1111" }, { MODEL_ENDPOINT_LOCAL_API_KEY: "key-2222" }, { MODEL_ENDPOINT_LOCAL_API_KEY: "longer-key-2222" }];
+  const variants: Record<string, string>[] = [{}, { MODEL_ENDPOINT_LOCAL_BASE_URL: "https://elsewhere.example/v1" }, { MODEL_ENDPOINT_LOCAL_STRUCTURED_OUTPUT: "json_object" }, { MODEL_ENDPOINT_LOCAL_API_KEY: "key-1111" }, { MODEL_ENDPOINT_LOCAL_API_KEY: "key-2222" }, { MODEL_ENDPOINT_LOCAL_API_KEY: "longer-key-2222" }, { MODEL_ENDPOINT_LOCAL_API_KEY: "team-a-prod-0001" }, { MODEL_ENDPOINT_LOCAL_API_KEY: "team-b-prod-0001" }];
   const built = variants.map((v) => (configure({ ...twoEndpoints(baseUrl), ...v }), ref("m0")));
   configure(twoEndpoints(baseUrl));
-  check("4 address, structured-output mode, key length and last four characters each make another entry", new Set([...built, providerFor({ provider: "gateway", model: "m0" })]).size === 7 && built[0] === first);
+  check("4 address, structured-output mode and any difference in the key each make another entry", new Set([...built, providerFor({ provider: "gateway", model: "m0" })]).size === 9 && built[0] === first);
   const filled = Array.from({ length: 32 }, (_, i) => ref(`fill-${i}`));
   check("4 the cache holds 32 entries", filled.every((p, i) => ref(`fill-${i}`) === p));
   check("4 entry 33 dropped the oldest, and only that", (ref("fill-32"), ref("fill-1")) === filled[1] && ref("m0") !== first && ref("fill-0") !== filled[0]);
@@ -232,7 +290,7 @@ async function routes(baseUrl: string) {
   check("5 a different model per job: alias, model id with slashes and its case kept, rules, and the pinned default", same(TASKS.map(chosen), ["claude claude-opus-5-6", "gateway meta-llama/Llama-3.3-70B-Instruct:FP8", null, "openai gpt-5-mini"]), JSON.stringify(TASKS.map(chosen)));
   check("5 getProvider(task) follows the route, getProvider() the default", getProvider("mapFields")?.name === "gateway" && getProvider()?.name === "openai");
 
-  for (const [value, wanted] of [["mistral", /names a provider that is not configured/], ["mistral/large", null], ["local,openai", /is not a valid route/], ["local/", null], ["/small", null], ["local/two words", null], ["local/http://10.0.0.1", null]] as const) {
+  for (const [value, wanted] of [["mistral", /names a provider that is not configured/], ["mistral/large", null], ["local,openai", /is not a valid route/], ["local/", null], ["/small", null], ["local/two words", null], ["local/http://10.0.0.1", null], ["local/10.0.0.5:8000/v1", null], ["claude/user:pw@h.example", null]] as const) {
     warnings.length = 0;
     configure({ ...all, [ROUTE_VARIABLES.mapFields]: value });
     const got = TASKS.map(chosen);
@@ -256,8 +314,8 @@ const REQUESTS = {
 } satisfies Record<string, PlannerRequest>;
 const MAPPING = { mappings: [{ requirementId: "r1", fieldKey: "budget", stateId: "s1", confidence: 0.9, rationale: "The field has the requirement's name." }], stepModes: [] };
 
-async function post(task: keyof typeof REQUESTS) {
-  const res = await POST(new Request("http://localhost/api/planner", { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost", host: "localhost", "sec-fetch-site": "same-origin" }, body: JSON.stringify(REQUESTS[task]) }));
+async function post(task: keyof typeof REQUESTS, { extra = {}, client }: { extra?: object; client?: string } = {}) {
+  const res = await POST(new Request("http://localhost/api/planner", { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost", host: "localhost", "sec-fetch-site": "same-origin", ...(client ? { "x-forwarded-for": client } : {}) }, body: JSON.stringify({ ...REQUESTS[task], ...extra }) }));
   const text = await res.text();
   return { status: res.status, text, body: JSON.parse(text) as Record<string, unknown> };
 }
@@ -287,10 +345,92 @@ async function handler(mock: Awaited<ReturnType<typeof startMock>>) {
   const corrected = await post("mapFields");
   check("6 an endpoint gets the corrective retry too", corrected.status === 200 && corrected.body.attempts === 2 && same(corrected.body.usage, { inputTokens: 200, outputTokens: 40 }), corrected.text);
 
+  const invented = { ...MAPPING, mappings: [{ ...MAPPING.mappings[0], fieldKey: "invented" }] };
+  mock.prepare(completion(invented), completion(MAPPING));
+  const checked = await post("mapFields");
+  check("6 an endpoint's answer goes through the content checks", checked.status === 200 && checked.body.attempts === 2 && /is not a field of the named state/.test(mock.requests.at(-1)!.body.messages[1].content), checked.text);
+  mock.prepare(completion(invented), completion(invented));
+  const rejected = await post("mapFields");
+  check("6 an invented field twice → 502", rejected.status === 502 && rejected.body.error === "planner output failed validation" && rejected.body.attempts === 2, rejected.text);
+
+  mock.prepare(completion(MAPPING));
+  const chosenByCaller = await post("mapFields", { extra: { provider: "claude", model: "evil" } });
+  check("6 a provider and a model in the request are ignored", chosenByCaller.status === 200 && chosenByCaller.body.provider === "local" && mock.requests.at(-1)!.body.model === "org/mapper" && !mock.requests.at(-1)!.raw.includes("evil"), chosenByCaller.text);
+
+  mock.prepare(completion(MAPPING, { model: "http://10.9.8.7:8000/v1" }));
+  const addressed = await post("mapFields");
+  check("6 an address as the reported model is not in the reply", addressed.status === 200 && !("modelReported" in addressed.body) && !addressed.text.includes("10.9.8.7"), addressed.text);
+
+  // Counts nobody can believe. The mapFields prompt is a few thousand characters long.
+  const cost = async (...replies: Parameters<typeof mock.prepare>) => {
+    const from = await usedToday();
+    mock.prepare(...replies);
+    const { body, status } = await post("mapFields");
+    const to = await usedToday();
+    return { status, usage: body.usage, calls: to.calls - from.calls, tokens: to.tokens - from.tokens, estimated: to.estimated };
+  };
+  const plain = await cost(completion(MAPPING));
+  check("6 believable counts are taken as they are", plain.tokens === 120 && !plain.estimated, JSON.stringify(plain));
+  const prose = { body: { model: "x", choices: [{ message: { content: `sorry, ${"x".repeat(4_000)}` } }] } };
+  const noJson = await cost(prose);
+  check("6 an answer of no use without counts is estimated, prompt and answer", noJson.status === 502 && noJson.calls === 1 && noJson.tokens > 1_000 + 200 && noJson.tokens < 10_000 && noJson.estimated && noJson.usage === undefined, JSON.stringify(noJson));
+  const nothing = await cost({ body: "<html>" });
+  check("6 so is a 200 without any answer, prompt only", nothing.status === 502 && nothing.tokens > 200 && nothing.tokens < noJson.tokens - 900, JSON.stringify(nothing));
+  for (const [what, prompt_tokens, completion_tokens] of [["negative", -1_000_000, -5], ["zero", 0, 0], ["enormous", 1e300, 1e300], ["a safe integer, but no prompt's", 1e9, 1e9], ["fractional", 1.5, 0.5], ["text", "100", "20"]] as const) {
+    const odd = await cost(completion(MAPPING, { usage: { prompt_tokens, completion_tokens } }));
+    check(`6 counts that are ${what} are estimated, not used and not passed on`, odd.status === 200 && odd.usage === undefined && odd.tokens > 200 && odd.tokens < 10_000, JSON.stringify(odd));
+  }
+  const half = await cost(completion(MAPPING, { usage: { prompt_tokens: 100, completion_tokens: 1e9 } }));
+  check("6 one side can be believed without the other", same(half.usage, { inputTokens: 100 }) && half.tokens > 100 && half.tokens < 1_000, JSON.stringify(half));
+  const huge = await cost(completion(MAPPING, { usage: undefined, choices: [{ message: { content: "x".repeat(3_000_000) } }] }));
+  check("6 an endless answer counts for no more than a model can write", huge.status === 502 && huge.tokens < 80_000, JSON.stringify(huge));
+
+  // The deadline: what the route asks for is noted, and a shorter one is given so that the spec does not wait.
+  const realTimeout = AbortSignal.timeout;
+  const deadlines: number[] = [];
+  AbortSignal.timeout = (ms) => (deadlines.push(ms), realTimeout.call(AbortSignal, 200));
+  mock.prepare({ hang: true });
+  const slow = await post("mapFields").finally(() => (AbortSignal.timeout = realTimeout));
+  const waiting = mock.requests.at(-1)!;
+  for (let i = 0; i < 40 && !waiting.abandoned; i++) await new Promise((r) => setTimeout(r, 25));
+  check("6 an endpoint has the route's deadline; then 504, and the request to it is given up", same(deadlines, [ROUTE_DEADLINE_MS.default]) && slow.status === 504 && slow.body.provider === "local" && waiting.abandoned, `${deadlines} ${slow.text} ${waiting.abandoned}`);
+
+  const spent = await usedToday();
+  for (const [name, limit] of [["PLANNER_DAILY_CALL_LIMIT", spent.calls], ["PLANNER_DAILY_TOKEN_LIMIT", spent.tokens]] as const) {
+    configure({ ...config, [name]: String(limit) });
+    const asked = mock.requests.length;
+    const refused = await post("mapFields");
+    check(`6 ${name} used up → 429, the endpoint is not asked`, refused.status === 429 && refused.body.error === "daily planner budget reached" && mock.requests.length === asked, refused.text);
+  }
+
   configure({ ...config, [ROUTE_VARIABLES.mapFields]: "locale" });
   const [requestsBefore, contactedBefore] = [mock.requests.length, contacted.length];
   const wrong = await post("mapFields");
   check("6 a job with a wrong route → 503, and no provider is contacted", wrong.status === 503 && wrong.body.error === "planner not configured" && mock.requests.length === requestsBefore && contacted.length === contactedBefore, wrong.text);
+
+  const burst: number[] = [];
+  for (let i = 0; i < 90; i++) burst.push((await post("mapFields", { client: "198.51.100.7" })).status);
+  configure(config);
+  const over = await post("mapFields", { client: "198.51.100.7" });
+  check("6 a client's 91st request in a minute → 429, the endpoint is not asked", burst.every((s) => s === 503) && over.status === 429 && over.body.error === "rate limit exceeded" && mock.requests.length === requestsBefore, over.text);
+}
+
+/** The whole way of a plan: the browser's planner, the route, the endpoint, the stored records, the matrix and the counts. */
+async function wholeWay(mock: Awaited<ReturnType<typeof startMock>>) {
+  configure({ MODEL_ENDPOINTS: "local", MODEL_ENDPOINT_LOCAL_BASE_URL: mock.baseUrl, MODEL_ENDPOINT_LOCAL_MODEL: "small" });
+  const status = PlannerStatusSchema.parse(await (await GET()).json());
+  const cells = buildModelMatrix(status, "auto");
+  const parsed = await new HeuristicPlanner().parseObjective(objectiveInput);
+  const { states, graph } = structuredClone(seed) as unknown as Pick<Parameters<RemotePlanner["inferWorkflow"]>[0], "states" | "graph">;
+  const field = states.flatMap((s) => s.page.fields.map((f) => ({ stateId: s.id, fieldKey: f.key })))[0];
+  mock.prepare(completion(parsed), completion({ mappings: [{ requirementId: parsed.requirements[0].id, ...field, confidence: 0.9, rationale: "A guess." }], stepModes: [] }));
+  const planner = createPlanner("open", status) as RemotePlanner;
+  await withFetch(
+    async (url, init) => (url === "/api/planner" ? POST(new Request("http://localhost/api/planner", { ...init, headers: { origin: "http://localhost", host: "localhost" } })) : realFetch(url, init)),
+    async () => planner.inferWorkflow({ parsed: await planner.parseObjective(objectiveInput), states, graph, startUrl: program.application.baseUrl }),
+  );
+  const rows = modelActivity({ ...program, plannerCalls: planner.takeCalls() }, [], []);
+  check("6 with one endpoint, a plan shows it in the matrix and in the counts", planner.kindFor("mapFields") === "open" && same(cells.columns.map((c) => c.provider), ["heuristic", "local"]) && cells.rows.every((r) => r.roles[1] === "active") && same(rows.map((r) => [r.task, r.provider, r.model, r.answered, r.modelsReported]), [["parseObjective", "local", "small", 1, ["mock-reported"]], ["mapFields", "local", "small", 1, ["mock-reported"]]]), JSON.stringify([planner.lastError, rows]));
 }
 
 async function status(mock: Awaited<ReturnType<typeof startMock>>) {
@@ -316,6 +456,10 @@ async function status(mock: Awaited<ReturnType<typeof startMock>>) {
   check("7 every level holds configured, provider and model only", entries.length === 12 && entries.every(allowed));
   const secrets = [...Object.values(KEYS), "endpoint-key-123456", "3456", mock.baseUrl, "127.0.0.1", String(mock.port), "http", "broken", "unknown-vendor", "some-model", "PLANNER_", "MODEL_ENDPOINT", "_KEY"];
   check("7 no key, address, host, variable name or reason in the text", secrets.every((s) => !mixed.text.includes(s)), secrets.filter((s) => mixed.text.includes(s)).join());
+
+  configure({ ...twoEndpoints(mock.baseUrl), MODEL_ENDPOINT_LOCAL_MODEL: "user:pw@10.1.1.1:8000", [ROUTE_VARIABLES.diagnose]: "gateway/10.0.0.5:8000/v1" });
+  const addressed = await read();
+  check("7 an address as an endpoint's or a route's model id is not shown", addressed.body.provider === "gateway" && addressed.body.jobs?.diagnose?.configured === false && !/10\.|pw|8000/.test(addressed.text), addressed.text);
 
   configure({ ...twoEndpoints(mock.baseUrl), PLANNER_PROVIDER: "claude", [ROUTE_VARIABLES.diagnose]: "gateway" });
   const routed = describePlanner();
@@ -354,6 +498,9 @@ async function withRoute<T>(answer: (req: PlannerRequest) => { status?: number; 
 
 const DIAGNOSIS = { stepId: step.id, barrier: "opportunity_visibility", confidence: 0.7, evidence: ["The control was not found."], alternatives: [] };
 
+/** A program planned at 10 by this kind, with these calls. */
+const by = (planner: Program["planner"], plannerCalls?: PlannerCallRecord[]): Program => ({ ...program, planner, plannerCalls, workflow: { ...program.workflow!, changelog: [{ version: "1.0", at: 10, reason: "", source: "discovery" }] } });
+
 async function browserPlanner() {
   check("8 kinds: the four vendors, the rules, and anything else is an open model", same(["claude", "openai", "gemini", "grok", "heuristic", "none", "local"].map(plannerKindOf), ["claude", "openai", "gemini", "grok", "heuristic", "heuristic", "open"]));
   const own: PlannerStatus = { ...LOCAL };
@@ -373,6 +520,31 @@ async function browserPlanner() {
     check("8 after a fallback: heuristic, for that job only", same(kinds(), ["heuristic", "heuristic", "open", "open"]) && planner.lastError === "Planner API 502", JSON.stringify([kinds(), planner.lastError]));
   });
 
+  await withRoute(() => ({ body: { result: { ...DIAGNOSIS, barrier: "laziness" }, provider: "local", model: "org/small" } }), async () => {
+    const planner = createPlanner("claude", MIXED) as RemotePlanner;
+    await planner.diagnose(diagnoseInput);
+    check("8 a 200 whose result does not fit the schema is a fallback: heuristic", planner.kindFor("diagnose") === "heuristic" && planner.lastError === "the answer did not match the schema" && planner.takeCalls()[0].fallbackReason === planner.lastError);
+  });
+
+  // An answered mapFields that holds nothing to use: the rules mapped the fields, and the call still counts as answered.
+  const { states } = seed as unknown as { states: Parameters<RemotePlanner["inferWorkflow"]>[0]["states"] };
+  const screen = states.find((s) => s.page.fields.length)!;
+  const rulesParsed = await new HeuristicPlanner().parseObjective(objectiveInput);
+  const mapping = (confidence: number) => ({ requirementId: rulesParsed.requirements[0].id, fieldKey: screen.page.fields[0].key, stateId: screen.id, confidence, rationale: "" });
+  for (const [what, result, wanted] of [
+    ["nothing", { mappings: [], stepModes: [] }, "heuristic"],
+    ["only a mapping below the confidence that is used", { mappings: [mapping(0.4)], stepModes: [] }, "heuristic"],
+    ["a mapping", { mappings: [mapping(0.9)], stepModes: [] }, "open"],
+    ["a step mode", { mappings: [], stepModes: [{ stateId: screen.id, mode: "guide", rationale: "" }] }, "open"],
+  ] as const) {
+    await withRoute(() => ({ body: { result, provider: "local", model: "org/small" } }), async () => {
+      const planner = createPlanner("open", LOCAL) as RemotePlanner;
+      await planner.inferWorkflow({ parsed: rulesParsed, states, graph: structuredClone((seed as unknown as { graph: Parameters<RemotePlanner["inferWorkflow"]>[0]["graph"] }).graph), startUrl: program.application.baseUrl });
+      const [record] = planner.takeCalls();
+      check(`8 mapFields answered with ${what}: the fields were mapped by ${wanted}, the call was answered`, planner.kindFor("mapFields") === wanted && planner.lastError === null && record.fallbackReason === undefined, planner.kindFor("mapFields"));
+    });
+  }
+
   // A failure that names no provider is put down to the one the status gave for the job, not to the overall one.
   await withRoute(() => ({ status: 429, body: { error: "rate limit exceeded" } }), async () => {
     const planner = createPlanner("claude", MIXED);
@@ -388,7 +560,19 @@ async function browserPlanner() {
       check(`8 ${what}, no jobs: every job is sent and labelled with the overall kind`, before === "gemini" && planner.kindFor!("diagnose") === "gemini" && planner.takeCalls!()[0].provider === "gemini" && sent.pop() === "diagnose");
     }
   });
-  check("8 a program the rules mapped by route still gets the models of the other jobs", programPlannerKind("heuristic", "auto", MIXED) === "claude" && programPlannerKind("heuristic", "heuristic", MIXED) === "heuristic" && programPlannerKind("heuristic", "auto", CLAUDE) === "heuristic" && programPlannerKind("open", "auto", MIXED) === "open");
+  check("8 a program the rules mapped by route still gets the models of the other jobs", programPlannerKind(by("heuristic"), "auto", MIXED) === "claude" && programPlannerKind(by("heuristic"), "heuristic", MIXED) === "heuristic" && programPlannerKind(by("heuristic"), "auto", CLAUDE) === "heuristic" && programPlannerKind(by("open"), "auto", MIXED) === "open");
+
+  // The label of a plan comes from its own call record, not from the endpoint the server has now.
+  const call = (at: number, over: Partial<PlannerCallRecord> = {}): PlannerCallRecord => ({ at, task: "mapFields", provider: "endpoint-a", model: "org/first", latencyMs: 1, ...over });
+  const now: PlannerStatus = { configured: true, provider: "endpoint-b", model: "other" };
+  const label = (planner: Program["planner"], calls?: PlannerCallRecord[]) => plannerLabelFor(planner, now, by(planner, calls));
+  check("8 a plan by one endpoint is not labelled with another", label("open", [call(5), call(15, { task: "parseObjective", provider: "endpoint-b" })]) === "Open model planner · endpoint-a · org/first", label("open", [call(5)]));
+  check("8 without a record it is labelled as an open model's, without a name", label("open") === "Open model planner" && label("open", [null, { task: "mapFields" }] as unknown as PlannerCallRecord[]) === "Open model planner", label("open"));
+  check("8 before there is a plan the label names what would do it", plannerLabelFor("open", now, null) === "Open model planner · endpoint-b · other" && plannerLabelFor("open", now, { ...by("open"), workflow: undefined }) === "Open model planner · endpoint-b · other");
+  check("8 the rules' plan says why, when a model was asked", label("heuristic", [call(5)]) === "Heuristic planner — the model mapped no field" && label("heuristic", [call(5, { fallbackReason: "no answer within 28 s" })]) === "Heuristic planner — the model gave no answer to use" && label("heuristic") === "Heuristic planner — by preference");
+  const twice = { ...by("heuristic", [call(5)]), workflow: { ...program.workflow!, changelog: [{ version: "1.0", at: 10, reason: "", source: "discovery" as const }, { version: "1.1", at: 20, reason: "", source: "re-plan" as const }] } };
+  check("8 the call of an earlier plan says nothing about the present one", mappingCall(twice) === undefined && mappingCall({ ...twice, plannerCalls: [call(5), call(15)] })?.at === 15);
+  check("8 a model that mapped no field still does the other jobs; one that failed does not", programPlannerKind(by("heuristic", [call(5)]), "auto", LOCAL) === "open" && programPlannerKind(by("heuristic", [call(5)]), "heuristic", LOCAL) === "heuristic" && programPlannerKind(by("heuristic", [call(5, { fallbackReason: "x" })]), "auto", LOCAL) === "heuristic");
 }
 
 async function provenance() {
@@ -435,7 +619,7 @@ function activity() {
       call({ latencyMs: 100, inputTokens: 10, outputTokens: 5, modelReported: "org/small" }),
       call({ latencyMs: 300, attempts: 2, inputTokens: 30, modelReported: "org/small-0801" }),
       call({ latencyMs: 9_000, attempts: 2, inputTokens: 100, fallbackReason: REJECTED }),
-      call({ latencyMs: 9_000, fallbackReason: "no answer within 10 s" }),
+      call({ latencyMs: 9_000, fallbackReason: "no answer within 28 s" }),
       call({ task: "parseObjective", provider: "claude", model: "claude-opus-5-6", latencyMs: 7_000, fallbackReason: "Planner API 504: planner timed out" }),
       call({ model: undefined, fallbackReason: "Planner API 429: rate limit exceeded" }),
       { ...call(), latencyMs: "fast" }, { ...call(), task: "writePoem" }, { ...call(), inputTokens: -1 }, null, "text",
@@ -447,6 +631,7 @@ function activity() {
     event("gone", call({ task: "diagnose" })), event("other", call({ task: "diagnose" })), event("h", { task: "diagnose" }), event("h", undefined), event("h", call(), "note"),
   ];
   const rows = modelActivity(planned, runs, events);
+  check("11 null among the runs and events is survived and changes nothing", same(modelActivity(planned, [null, ...runs] as Run[], [null, undefined, ...events] as RunEvent[]), rows));
   const row = (source: string, task: string, model: string | undefined = "org/small") => rows.find((r) => r.source === source && r.task === task && r.model === model);
   check("11 rows: sources in order, jobs in order, one per provider and model asked for", same(rows.map((r) => `${r.source} ${r.task} ${r.provider} ${r.model ?? "-"} ${r.calls}`), [
     "planning parseObjective claude claude-opus-5-6 1", "planning mapFields local org/small 4", "planning mapFields local - 1", "human diagnose local org/small 1", "synthetic diagnose local org/small 2", "agent diagnose local org/small 1",
@@ -469,6 +654,7 @@ function activity() {
   await defaults(mock.baseUrl);
   await routes(mock.baseUrl);
   await handler(mock);
+  await wholeWay(mock);
   await status(mock);
   await browserPlanner();
   await provenance();

@@ -2,6 +2,7 @@ import { AnthropicProvider, DEFAULT_ANTHROPIC_MODEL } from "../../planner/server
 import { DEFAULT_GEMINI_MODEL, GeminiProvider } from "../../planner/server/gemini-provider";
 import { DEFAULT_OPENAI_MODEL, DEFAULT_XAI_MODEL, OPENAI_API_BASE, OpenAICompatibleProvider, XAI_API_BASE, type StructuredOutput } from "../../planner/server/openai-compatible-provider";
 import type { LLMProvider } from "../../planner/server/provider";
+import { isModelId } from "./model-id";
 
 /**
  * Every model the server can call. Server only.
@@ -42,7 +43,8 @@ interface CacheKey {
 }
 
 function cachedProvider({ provider, model, key = "", baseUrl, structuredOutput, fallbacks }: CacheKey, make: () => LLMProvider): LLMProvider {
-  const id = JSON.stringify([provider, model, baseUrl ?? null, structuredOutput ?? null, fallbacks ?? null, key.length, key.slice(-4)]);
+  // The whole key, so that a changed key never meets a provider that holds the old one. The provider in the same entry holds it too.
+  const id = JSON.stringify([provider, model, baseUrl ?? null, structuredOutput ?? null, fallbacks ?? null, key]);
   let p = cache.get(id);
   if (!p) {
     p = make();
@@ -89,12 +91,12 @@ const FRONTIER: Record<string, (model?: string) => LLMProvider | null> = {
   },
 };
 
-const ALIASES: Record<string, string> = { anthropic: "claude", xai: "grok" };
+const ALIASES = new Map([["anthropic", "claude"], ["xai", "grok"]]);
 
 /** Lower case, with the vendor names people also use mapped to the provider's. */
 export function canonicalProvider(name: string): string {
   const lower = name.trim().toLowerCase();
-  return ALIASES[lower] ?? lower;
+  return ALIASES.get(lower) ?? lower;
 }
 
 // ─────────────────────────── Named endpoints ───────────────────────────
@@ -112,14 +114,9 @@ const ENDPOINT_NAME_RE = /^[a-z][a-z0-9-]{0,23}$/;
 const RESERVED_NAMES = new Set(["claude", "anthropic", "openai", "gemini", "grok", "xai", "jev", "heuristic", "rules", "none", "open"]);
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-/** A model id is shown in the browser: one word, no longer than the browser's records keep, and not an address. */
-export function isModelId(id: string): boolean {
-  return /^\S{1,120}$/.test(id) && !id.includes("://");
-}
-
 const warned = new Set<string>();
 
-/** Once per process. The message names a variable and never its value, which can be a key pasted into the wrong place. */
+/** Once per process. The message names a variable, or a place in one, and never a value, which can be a key pasted into the wrong place. */
 export function warnOnce(message: string) {
   if (warned.has(message)) return;
   warned.add(message);
@@ -140,6 +137,8 @@ function endpoints(): Endpoint[] {
     seen.add(name);
 
     const prefix = `MODEL_ENDPOINT_${name.replaceAll("-", "_").toUpperCase()}`;
+    // Without any variable of its own the name can be anything, a key included, so it is not repeated.
+    if (!["_BASE_URL", "_MODEL", "_API_KEY", "_STRUCTURED_OUTPUT"].some((suffix) => env(prefix + suffix))) return skip(`MODEL_ENDPOINTS: entry ${i + 1} has no _BASE_URL and no _MODEL`);
     const apiKey = env(`${prefix}_API_KEY`) || undefined;
     const model = env(`${prefix}_MODEL`);
     const structuredOutput = env(`${prefix}_STRUCTURED_OUTPUT`) || "json_schema";

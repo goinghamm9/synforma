@@ -1,5 +1,6 @@
 // Models in the interface: the matrix in Settings (no keys, two models with mixed jobs, rules by preference) and the
-// "Model calls for this program" line and panel on the Runs and Evidence lenses of the Work Graph, from seeded call records.
+// "Model calls for this program" line and panel on the Runs and Evidence lenses of the Work Graph, from seeded call records;
+// programs planned in Mission Control with the planner API intercepted: what is credited when an endpoint, or a rule, maps the fields.
 // Run from synforma/: CHROMIUM_PATH=/path/to/chrome node verify/model-mesh-browser.spec.js (server on :3000). No model is called.
 const path = require("path");
 const { chromium } = require("playwright");
@@ -44,6 +45,10 @@ const LOCAL = { configured: true, provider: "local", model: "meta-llama/Llama-3.
 const NO_KEYS = { ...RULES, jobs: Object.fromEntries(JOBS.map((j) => [j, RULES])), models: [] };
 const MIXED = { ...CLAUDE, jobs: { parseObjective: CLAUDE, mapFields: LOCAL, diagnose: RULES, composeAssistance: LOCAL }, models: [CLAUDE, LOCAL] };
 
+// Ids are long and without a place to break: an underscore is not one.
+const LONG_IDS = ["unsloth/Llama_3_3_70B_Instruct_abliterated_Q4_K_M_GGUF_imatrix", "m".repeat(120)];
+const NO_CALLS = "No model calls are stored for this program.";
+
 const call = (over) => ({ at: 1, task: "mapFields", provider: "local", model: LOCAL.model, latencyMs: 400, attempts: 1, ...over });
 async function openGraph(page, { program = {}, runs = {}, events = [] }) {
   const state = {
@@ -81,11 +86,19 @@ const line = (page) => page.getByTestId("graph-model-calls").innerText();
       record("Workflow lens has no line about model calls", (await page.getByTestId("graph-model-calls").count()) === 0);
       for (const l of ["runs", "evidence"]) {
         await lens(page, l);
-        record(`no calls, ${l} lens: no model was called`, (await line(page)) === "No model was called for this program. The rules did the planning." && (await page.getByRole("button", { name: "Which model did what" }).count()) === 0, await line(page));
+        record(`no calls, ${l} lens: none are stored, and nothing is claimed beyond that`, (await line(page)) === NO_CALLS && (await page.getByRole("button", { name: "Which model did what" }).count()) === 0, await line(page));
       }
-      await openGraph(page, { program: { planner: "claude" } });
-      await lens(page, "runs");
-      record("a program planned by a model before records existed says that none are stored", (await line(page)) === "No call records are stored for this program.", await line(page));
+      for (const [what, program] of [["planned by a model before records existed", { planner: "claude" }], ["with a malformed record only", { plannerCalls: [{ task: "mapFields", broken: 1 }] }]]) {
+        await openGraph(page, { program });
+        await lens(page, "runs");
+        record(`a program ${what} says that none are stored`, (await line(page)) === NO_CALLS, await line(page));
+      }
+      for (const [what, data] of [["event", { events: [null] }], ["run", { runs: { x: null } }]]) {
+        await openGraph(page, data);
+        const before = errors.length;
+        await lens(page, "evidence");
+        record(`an imported null ${what} does not break the Evidence lens`, (await line(page)) === NO_CALLS && errors.length === before, errors.slice(before).join(" ; "));
+      }
       await page.evaluate(() => localStorage.clear());
       await page.reload({ waitUntil: "networkidle" });
       await lens(page, "runs");
@@ -123,6 +136,57 @@ const line = (page) => page.getByTestId("graph-model-calls").innerText();
       record("390 px: the matrix scrolls inside its own container, the page does not", inner && (await noPageScroll(page)));
       await shot(page, "matrix-390");
       await context.close();
+      for (const model of LONG_IDS) {
+        const long = { ...LOCAL, model };
+        const narrow = await newPage(browser, { ...long, jobs: Object.fromEntries(JOBS.map((j) => [j, long])), models: [long] }, { width: 390, height: 844 });
+        await openSettings(narrow.page);
+        const width = await narrow.page.evaluate(() => document.documentElement.scrollWidth);
+        record(`390 px: a default model id of ${model.length} characters without a break fits Settings`, (await noPageScroll(narrow.page)) && (await narrow.page.locator("#planner").innerText()).includes(model), `scrollWidth ${width}`);
+        await shot(narrow.page, `long-id-${model.length}`);
+        await narrow.context.close();
+      }
+    }
+
+    // ── A program planned from here: the status and the planner API are answered below, the crawl and the rest are real ──
+    {
+      const parsed = seed.program.parsed;
+      const local = (o) => ({ ...o, provider: "local", model: LOCAL.model, modelReported: "llama-served", usage: { inputTokens: 900, outputTokens: 100 }, latencyMs: 40, attempts: 1 });
+      const mapFirst = (req) => ({ mappings: [{ requirementId: req.parsed.requirements[0].id, stateId: req.states[0].id, fieldKey: req.states[0].fields[0].key, confidence: 0.9, rationale: "A guess." }], stepModes: [] });
+      const all = (job) => ({ ...LOCAL, jobs: { ...Object.fromEntries(JOBS.map((j) => [j, LOCAL])), mapFields: job }, models: [LOCAL] });
+      const cases = [
+        { what: "an endpoint maps the fields", status: all(LOCAL), map: mapFirst, planner: "open", sent: "parseObjective,mapFields", badge: `Open model planner · local · ${LOCAL.model}`, line: "Model calls for this program: 2 while planning (2 answered, 0 replaced by rules)" },
+        { what: "the server leaves mapFields to the rules", status: all(RULES), planner: "heuristic", sent: "parseObjective", badge: "Heuristic planner — no model maps the fields", line: "Model calls for this program: 1 while planning (1 answered, 0 replaced by rules)" },
+        { what: "an endpoint answers mapFields with nothing", status: all(LOCAL), map: () => ({ mappings: [], stepModes: [] }), planner: "heuristic", sent: "parseObjective,mapFields", badge: "Heuristic planner — the model mapped no field", line: "Model calls for this program: 2 while planning (2 answered, 0 replaced by rules)" },
+      ];
+      for (const c of cases) {
+        const { context, page } = await newPage(browser, c.status);
+        const sent = [];
+        await context.route("**/api/planner", (route) => {
+          const req = route.request().postDataJSON();
+          sent.push(req.task);
+          return route.fulfill({ json: local({ task: req.task, result: req.task === "parseObjective" ? parsed : c.map(req) }) });
+        });
+        await page.goto(`${BASE}/demo`, { waitUntil: "networkidle", timeout: 120000 });
+        await page.getByTestId("simple-connect-status").filter({ hasText: "Connected" }).waitFor({ timeout: 60000 });
+        await page.getByTestId("simple-discover").click();
+        await page.getByTestId("program-status").filter({ hasText: "understood" }).waitFor({ timeout: 120000 });
+        const badge = (await page.getByTestId("planner-badge").innerText()).trim();
+        const stored = await page.waitForFunction(() => {
+          const s = JSON.parse(localStorage.getItem("synforma-store-v1") || "{}").state;
+          const audit = s?.audit.find((a) => a.action === "Program understood");
+          const program = Object.values(s?.programs ?? {})[0];
+          return audit && program?.workflow ? { planner: program.planner, reason: program.workflow.changelog.at(-1).reason, audit: audit.detail } : null;
+        }).then((h) => h.jsonValue());
+        const word = c.planner === "open" ? "open model planner" : "heuristic planner";
+        record(`${c.what}: the plan, its version and the audit credit the ${word}`, stored.planner === c.planner && stored.reason.endsWith(`the ${word}`) && stored.audit.startsWith(`${word} · `) && !/unavailable/.test(stored.audit) && sent.join() === c.sent && badge === c.badge, JSON.stringify([stored, sent, badge]));
+        await page.goto(`${BASE}/graph`, { waitUntil: "networkidle", timeout: 120000 });
+        await lens(page, "evidence");
+        const text = await page.getByTestId("graph-model-calls").locator("span").innerText();
+        await page.getByRole("button", { name: "Which model did what" }).click();
+        const rows = await page.getByTestId("model-activity-row").evaluateAll((els) => els.map((el) => `${el.dataset.source} ${el.dataset.task} ${el.dataset.provider} ${el.dataset.model}`));
+        record(`${c.what}: the graph counts the calls that were made`, text === c.line && rows.join() === c.sent.split(",").map((t) => `planning ${t} local ${LOCAL.model}`).join(), `${text} · ${rows.join()}`);
+        await context.close();
+      }
     }
 
     // ── Stored call records ──
@@ -144,7 +208,7 @@ const line = (page) => page.getByTestId("graph-model-calls").innerText();
         runs: { h1: run("h1", "human"), s1: run("s1", "synthetic") },
         events: [event("e1", "h1", call({ task: "composeAssistance" })), event("e2", "s1", call({ task: "composeAssistance" })), event("e3", "gone", call({ task: "composeAssistance" }))],
       });
-      const LINE = "Model calls for this program: 6 (4 while planning, 1 in people's runs, 1 in simulated runs) · 5 answered · 1 replaced by rules";
+      const LINE = "Model calls for this program: 4 while planning (3 answered, 1 replaced by rules) · 1 in people's runs (1 answered, 0 replaced by rules) · 1 in simulated runs (1 answered, 0 replaced by rules)";
       for (const l of ["runs", "evidence"]) {
         await lens(page, l);
         const text = await page.getByTestId("graph-model-calls").locator("span").innerText();
@@ -160,7 +224,7 @@ const line = (page) => page.getByTestId("graph-model-calls").innerText();
         ];
         record(`${l} lens: the line and the panel show the stored counts`, text === LINE && JSON.stringify(rows) === JSON.stringify(wanted), `${text} · ${rows.join(" ;; ")}`);
         const words = await panel.innerText();
-        record(`${l} lens: one table per source, the 40-call limit stated, no percentage`, (await panel.locator("h3").allInnerTexts()).join() === "While planning,In people's runs,In simulated runs" && /last 40 planning calls/.test(words) && /Reported as llama-served/.test(words) && !words.includes("%"), words);
+        record(`${l} lens: one table per source, the limits on what is kept stated, no percentage`, (await panel.locator("h3").allInnerTexts()).join() === "While planning,In people's runs,In simulated runs" && /last 40 planning calls/.test(words) && /last 6,000 over all programs/.test(words) && /Reported as llama-served/.test(words) && !words.includes("%"), words);
         if (l === "runs") await shot(page, "activity");
         await page.keyboard.press("Escape");
         await panel.waitFor({ state: "detached" });

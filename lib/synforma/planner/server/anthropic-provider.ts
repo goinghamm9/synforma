@@ -74,16 +74,16 @@ export class AnthropicProvider implements LLMProvider {
       throw new ProviderError(redact(e instanceof Error ? e.message : String(e), this.apiKey), "transport");
     }
     const usage = billedUsage(response.usage);
-    // The stop reason decides whether the content means anything, so it is read first.
-    if (response.stop_reason === "refusal") throw new ProviderError("the model declined this request", "output", { usage });
-    if (response.stop_reason === "max_tokens" || response.stop_reason === "model_context_window_exceeded") throw new ProviderError("the model's output was cut off", "output", { usage });
-    if (response.stop_reason === "schema_enforcement_failed") throw new ProviderError("the model's output never matched the schema", "output", { retryable: true, usage });
     // The answer is the last text block: thinking and fallback blocks can come before it.
     const text = response.content.filter((block): block is Anthropic.Beta.BetaTextBlock => block.type === "text").at(-1)?.text ?? "";
+    // The stop reason decides whether the content means anything, so it is read first.
+    if (response.stop_reason === "refusal") throw new ProviderError("the model declined this request", "output", { usage });
+    if (response.stop_reason === "max_tokens" || response.stop_reason === "model_context_window_exceeded") throw new ProviderError("the model's output was cut off", "output", { usage, answerChars: text.length });
+    if (response.stop_reason === "schema_enforcement_failed") throw new ProviderError("the model's output never matched the schema", "output", { retryable: true, usage, answerChars: text.length });
     try {
       return { value: JSON.parse(text) as unknown, modelReported: response.model, usage };
     } catch {
-      throw new ProviderError("the model returned output that is not JSON", "output", { usage });
+      throw new ProviderError("the model returned output that is not JSON", "output", { usage, answerChars: text.length });
     }
   }
 }

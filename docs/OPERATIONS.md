@@ -149,7 +149,7 @@ outputTokens }` over all attempts, a declined one before a fallback included, wh
 after a call carry the same accounting without `modelReported`. The browser keeps one record per call (`PlannerCallRecord`):
 task, provider, model, reported model, latency, tokens, attempts and, for a fallback, its reason. Calls
 made while planning are stored on the program (`plannerCalls`, the last 40), calls made during a run are
-`planner_call` events of that run. A record never contains the objective or any other text. The Work Graph's Runs and Evidence
+`planner_call` events of that run (the browser keeps the last 6,000 events over all programs). A record never contains the objective or any other text. The Work Graph's Runs and Evidence
 lenses count them per source, job and model ("Which model did what").
 
 ### Time limits of a planner call
@@ -233,15 +233,21 @@ by variables that contain its name in upper case, with `_` for `-`. For `MODEL_E
 | Variable | Effect |
 |---|---|
 | `MODEL_ENDPOINT_LOCAL_BASE_URL` | Required. The API root, to which `/chat/completions` is added: `http://localhost:11434/v1`. http or https, without user name, password, query or fragment. With an API key it must be https, except on `localhost`, `127.0.0.1` and `[::1]`. |
-| `MODEL_ENDPOINT_LOCAL_MODEL` | Required. The model id, at most 120 characters without spaces. It is shown in the browser. |
+| `MODEL_ENDPOINT_LOCAL_MODEL` | Required. The model id, at most 120 characters without spaces. It is shown in the browser as set, so an id that has the form of an address is refused: with `://`, an IP address, `localhost`, a host and port (`gpu-box:8000`), or credentials. `/`, `:` and `@` are fine otherwise (`org/name`, `llama3.3:70b`, `@cf/meta/name`). A bare host name cannot be told from an id. The same holds for the model in a route. |
 | `MODEL_ENDPOINT_LOCAL_API_KEY` | Optional. Without it no authorization header is sent. |
 | `MODEL_ENDPOINT_LOCAL_STRUCTURED_OUTPUT` | `json_schema` (default): the server constrains the answer to the task's schema. `json_object`: for a server that cannot; the schema then goes into the instructions. |
 
-An entry that breaks a rule is left out with one line in the server log, and the others keep working. An endpoint
+An entry that breaks a rule is left out with one line in the server log, and the others keep working. The line names a
+variable or the entry's place in the list, never a value; a name without any variable of its own is not repeated. An endpoint
 is treated like a vendor: the same checks of its answers, one corrective retry, the same daily budget, and the same deadline
 for the whole request ("Time limits of a planner call"). A model that needs longer, for instance on a machine without a GPU or while it is being loaded, times
 out and the rules answer. Redirects are refused. Its error messages name the endpoint and the HTTP status only, because
-they reach the browser; to see what it said, read its own log.
+they reach the browser; to see what it said, read its own log. The model id it reports is shown only when it is plainly
+an id: an address, its own host, its key or a file path (some servers report the file they loaded) is dropped, and the
+record then names only the model that was asked for.
+
+The model variables of the four vendors (`ANTHROPIC_MODEL`, `OPENAI_MODEL`, `GEMINI_MODEL`, `XAI_MODEL`) are not checked:
+what they hold is shown in the browser as set.
 
 **What goes to an endpoint** is what goes to a vendor for the jobs routed to it: the objective text, and the names,
 labels, roles, options and routes read from the application (`mapFields`); the step, its requirements and the observed
@@ -284,8 +290,10 @@ counted. Multiply by your model's price. These limits live in the application, s
 last line: **set a spend limit at the provider as well. That is the hard cap**, and it also covers a leaked
 key, which never passes through these routes.
 
-**Counting.** Tokens are the provider's own counts. When it reports none, the prompt and the answer are
-estimated at four characters per token and the stored record is marked `estimated`. A call that ran into the
+**Counting.** Tokens are the provider's own counts. A side it does not report, or reports as something no such call
+can use (not a whole number, no input at all, far more than the prompt holds, more than 65,536 out), is
+estimated at four characters per token from the prompt or the answer, and the stored record is marked `estimated`; the reply
+leaves that count out. An answer of no use, such as one that is not JSON, is counted the same way. A call that ran into the
 deadline counts its prompt, estimated. A request the provider refused (a rate limit, a rejected key, an
 overload) counts as nothing. Any other failure without a count, such as an unreachable host, counts as a call
 without tokens. The store holds `{ calls, tokens, estimated }` per route and day
@@ -379,7 +387,8 @@ for its HTTP API, the refusals of the route handlers themselves, and that `build
 `planner-route.spec.ts` calls the route handler with the vendor's API replaced: reported model, usage and
 latency, the corrective retry, the unchanged retry, what is not retried, the fields the route fills in, and the
 deadlines. `model-mesh.spec.ts` covers the named endpoints, the
-route of each job, the status, which jobs the browser sends, the Settings matrix and the counts of which model did what, against a
+route of each job, the planner route with an endpoint behind it (rate limits, budget, deadline, content checks, counts nobody can
+believe), the status and the model ids it may show, which jobs the browser sends, the label of a plan, the Settings matrix and the counts of which model did what, against a
 stand-in on 127.0.0.1 (`verify/fixtures/openai-compatible-mock.ts`). `prompts.spec.ts` covers the planner prompts: poisoned names, options, labels and objectives stay inside their
 data block, no instruction line is lost, and the model is not asked for the fields the route fills in. `undo.spec.ts` covers what a run can still undo, what the ledger says after retries, repairs and refusals, and that Undo writes only into its own form. `text.spec.ts` covers acronym-aware matching and
 requirement kinds. `trust.spec.ts` covers the control-name vocabulary in English and Spanish with its inflected forms, links with and

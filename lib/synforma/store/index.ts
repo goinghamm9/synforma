@@ -28,7 +28,7 @@ import { shortId } from "@/lib/utils";
  * the tables a Postgres deployment would use; see docs/ARCHITECTURE.md.
  */
 
-const MAX_EVENTS = 6000;
+export const MAX_EVENTS = 6000;
 
 export interface SynformaState {
   programs: Record<string, Program>;

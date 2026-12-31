@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { routeDeadlineMs } from "@/lib/synforma/planner/deadlines";
 import { PlannerRequestSchema } from "@/lib/synforma/planner/protocol";
-import { getProvider, ProviderError, type GenerateJSONResult, type TokenUsage } from "@/lib/synforma/planner/server";
+import { credibleUsage, getProvider, MAX_OUTPUT_COUNT, ProviderError, type GenerateJSONResult, type TokenUsage } from "@/lib/synforma/planner/server";
 import { checkContent } from "@/lib/synforma/planner/server/content-checks";
 import { buildTaskPrompt, correctiveInstruction, summarizeIssues } from "@/lib/synforma/planner/server/prompts";
 import { plannerBudget, refuseForeignOrigin, RequestLimiter, tokensSpent, type Refusal } from "@/lib/synforma/server/guard";
@@ -98,7 +98,8 @@ export async function POST(request: Request) {
   let attempts = 0;
   // For the budget only: `usage` stays what the vendor reported, this also holds estimates.
   const spent = { calls: 0, tokens: 0, estimated: false };
-  const spend = ({ tokens, estimated }: { tokens: number; estimated: boolean }) => {
+  const spend = (reported: TokenUsage | undefined, promptChars: number, answerChars: number) => {
+    const { tokens, estimated } = tokensSpent(reported, promptChars, Math.min(answerChars, MAX_OUTPUT_COUNT * 4));
     spent.tokens += tokens;
     spent.estimated ||= estimated;
   };
@@ -121,21 +122,24 @@ export async function POST(request: Request) {
       output = await withDeadline(provider.generateJSON({ system: prompt.system, user, schema: prompt.schema, signal }), signal);
     } catch (e) {
       const failure = e instanceof ProviderError ? e : null;
-      const reported = failure?.usage;
+      const answerChars = failure?.answerChars ?? 0;
+      const reported = credibleUsage(failure?.usage, promptChars, answerChars);
       if (!failure?.refusedByVendor) spent.calls += 1;
       usage = addUsage(usage, reported);
       const timedOut = signal.aborted || failure?.kind === "aborted";
-      // An abandoned call was sent and may be billed, so its prompt counts. Any other failure without a
-      // count (an unreachable host) used nothing we know of.
-      if (reported || timedOut) spend(tokensSpent(reported, promptChars, 0));
+      // An abandoned call was sent and may be billed, and after an answer of no use a model has run, so both count.
+      // Any other failure without a count (an unreachable host) used nothing we know of.
+      if (reported || timedOut || failure?.kind === "output") spend(reported, promptChars, answerChars);
       if (timedOut) return finish(504, { error: "planner timed out" });
       const detail = e instanceof Error ? e.message : String(e);
       if (failure?.retryable && attempts < 2) continue;
       return finish(502, { error: failure?.rateLimited ? "planner provider rate limited" : "planner provider error", detail });
     }
     spent.calls += 1;
-    usage = addUsage(usage, output.usage);
-    spend(tokensSpent(output.usage, promptChars, (JSON.stringify(output.value) ?? "").length));
+    const answerChars = (JSON.stringify(output.value) ?? "").length;
+    const reported = credibleUsage(output.usage, promptChars, answerChars);
+    usage = addUsage(usage, reported);
+    spend(reported, promptChars, answerChars);
     const validated = prompt.validator.safeParse(prompt.complete(output.value));
     issues = validated.success ? checkContent(parsed.data, validated.data) : summarizeIssues(validated.error);
     if (validated.success && !issues.length) {

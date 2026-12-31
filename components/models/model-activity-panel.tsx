@@ -1,6 +1,7 @@
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui";
 import { ACTIVITY_SOURCES, type ActivitySource, type ModelActivityRow } from "@/lib/synforma/engine/model-activity";
 import { PLANNER_JOBS } from "@/lib/synforma/models/jobs";
+import { MAX_EVENTS } from "@/lib/synforma/store";
 
 const SOURCE_HEADING: Record<ActivitySource, string> = { planning: "While planning", human: "In people's runs", synthetic: "In simulated runs", agent: "In agent runs" };
 const JOB_LABEL = Object.fromEntries(PLANNER_JOBS.map((j) => [j.id, j.label])) as Record<ModelActivityRow["task"], string>;
@@ -18,7 +19,7 @@ function Tokens({ value, row }: { value: number | null; row: ModelActivityRow })
   );
 }
 
-const Note = ({ children }: { children: string }) => <span className="mt-0.5 block text-[11px] text-slate">{children}</span>;
+const Note = ({ children }: { children: string }) => <span className="mt-0.5 block max-w-56 text-[11px] text-slate [overflow-wrap:anywhere]">{children}</span>;
 
 /** Counts from the stored call records, one table per source; sources are never added together. */
 export function ModelActivityPanel({ rows }: { rows: ModelActivityRow[] }) {
@@ -50,7 +51,7 @@ export function ModelActivityPanel({ rows }: { rows: ModelActivityRow[] }) {
                     <TableRow key={`${r.task}/${r.provider}/${r.model ?? ""}`} className="hover:bg-transparent [&>td]:align-top" data-testid="model-activity-row" data-source={r.source} data-task={r.task} data-provider={r.provider} data-model={r.model ?? ""}>
                       <th scope="row" className="min-w-44 px-3 py-2.5 text-left align-top font-normal">
                         <span className="block font-medium text-ink">{JOB_LABEL[r.task]}</span>
-                        <span className="mono-data mt-0.5 block max-w-56 break-words text-[11px] text-slate">
+                        <span className="mono-data mt-0.5 block max-w-56 [overflow-wrap:anywhere] text-[11px] text-slate">
                           {r.provider} · {r.model ?? "model not named"}
                         </span>
                         {r.modelsReported.length ? <Note>{`Reported as ${r.modelsReported.join(", ")}`}</Note> : null}
@@ -80,7 +81,7 @@ export function ModelActivityPanel({ rows }: { rows: ModelActivityRow[] }) {
         );
       })}
       <p className="text-[12px] leading-relaxed text-slate">
-        Counted from the call records in this browser. The last 40 planning calls of a program are kept; calls made during a run are kept with that run&rsquo;s events. Tokens include the calls whose answer the rules replaced.
+        Counted from the call records in this browser. The last 40 planning calls of a program are kept; calls made during a run are kept with that run&rsquo;s events, of which the browser keeps the last {number.format(MAX_EVENTS)} over all programs, so the calls of older runs can be missing. Tokens include the calls whose answer the rules replaced.
       </p>
     </div>
   );

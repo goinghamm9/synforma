@@ -135,16 +135,18 @@ function Segmented<T extends string>({ label, value, options, onChange, testId, 
 
 const SOURCE_SHORT: Record<ActivitySource, string> = { planning: "while planning", human: "in people's runs", synthetic: "in simulated runs", agent: "in agent runs" };
 
-/** One line about the stored model calls of a program. The number per source is named as soon as there is more than one. */
-function modelCallLine(program: Program, rows: ModelActivityRow[]): string {
-  const sum = (field: "calls" | "answered" | "fellBack", of = rows) => of.reduce((n, r) => n + r[field], 0);
-  if (!rows.length) {
-    if (program.planner !== "heuristic") return "No call records are stored for this program.";
-    return `No model was called for this program.${program.workflow ? " The rules did the planning." : ""}`;
-  }
-  const sources = ACTIVITY_SOURCES.map((s) => ({ s, calls: sum("calls", rows.filter((r) => r.source === s)) })).filter((x) => x.calls);
-  const split = sources.length > 1 ? ` (${sources.map((x) => `${x.calls} ${SOURCE_SHORT[x.s]}`).join(", ")})` : "";
-  return `Model calls for this program: ${sum("calls")}${split} · ${sum("answered")} answered · ${sum("fellBack")} replaced by rules`;
+/**
+ * One line about the stored model calls of a program, counted per source and never over all of them. Without a usable
+ * record it says only that: a call can have been made before calls were recorded, or its event dropped since.
+ */
+function modelCallLine(rows: ModelActivityRow[]): string {
+  if (!rows.length) return "No model calls are stored for this program.";
+  const parts = ACTIVITY_SOURCES.flatMap((source) => {
+    const own = rows.filter((r) => r.source === source);
+    const sum = (field: "calls" | "answered" | "fellBack") => own.reduce((n, r) => n + r[field], 0);
+    return own.length ? [`${sum("calls")} ${SOURCE_SHORT[source]} (${sum("answered")} answered, ${sum("fellBack")} replaced by rules)`] : [];
+  });
+  return `Model calls for this program: ${parts.join(" · ")}`;
 }
 
 interface FlowState {
@@ -496,7 +498,7 @@ export function GraphWorkbench() {
 
       {program && showModelCalls ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface px-4 py-1.5 text-xs text-graphite sm:px-6" data-testid="graph-model-calls">
-          <span>{modelCallLine(program, activity)}</span>
+          <span>{modelCallLine(activity)}</span>
           {activity.length ? (
             <button type="button" onClick={() => setActivityOpen(true)} className="text-ink underline decoration-line-strong underline-offset-2 hover:decoration-ink cursor-pointer">
               Which model did what

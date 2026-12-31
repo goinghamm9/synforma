@@ -1,4 +1,5 @@
-import type { PlannerCallRecord, PlannerKind, SynformaSettings } from "../types";
+import { mappingCall } from "../engine/model-activity";
+import type { PlannerCallRecord, PlannerKind, Program, SynformaSettings } from "../types";
 import { RemotePlanner } from "./remote";
 import { HeuristicPlanner } from "./heuristic";
 import { PlannerStatusSchema, plannerKindOf, type PlannerStatus } from "./protocol";
@@ -35,12 +36,18 @@ export function resolvePlannerKind(pref: SynformaSettings["plannerPreference"], 
   return configuredLlmKind(status) ?? "heuristic";
 }
 
+/** What says how a program was planned. */
+export type PlannedProgram = Pick<Program, "planner" | "plannerCalls" | "workflow">;
+
 /**
  * The kind to work on with a program that exists. Its `planner` says what mapped its fields. When the server leaves that
- * job, and perhaps only that one, to the rules, "heuristic" says nothing about the other jobs: the settings decide again.
+ * job, and perhaps only that one, to the rules, or a model answered it with nothing to use, "heuristic" says nothing
+ * about the other jobs: the settings decide again.
  */
-export function programPlannerKind(planned: PlannerKind, pref: SynformaSettings["plannerPreference"], status: PlannerStatus | null = cachedStatus): PlannerKind {
-  return planned === "heuristic" && status?.jobs?.mapFields?.configured === false ? resolvePlannerKind(pref, status) : planned;
+export function programPlannerKind(program: PlannedProgram, pref: SynformaSettings["plannerPreference"], status: PlannerStatus | null = cachedStatus): PlannerKind {
+  if (program.planner !== "heuristic" || !status) return program.planner;
+  const call = mappingCall(program);
+  return status.jobs?.mapFields?.configured === false || (call && call.fallbackReason === undefined) ? resolvePlannerKind(pref, status) : "heuristic";
 }
 
 export function createPlanner(kind: PlannerKind, status: PlannerStatus | null = cachedStatus): Planner {

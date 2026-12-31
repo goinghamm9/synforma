@@ -5,7 +5,7 @@ import type { ModelStatus, PlannerStatus } from "../protocol";
 import type { LLMProvider } from "./provider";
 
 export type { LLMProvider, GenerateJSONInput, GenerateJSONResult, TokenUsage } from "./provider";
-export { ProviderError, redact } from "./provider";
+export { credibleUsage, MAX_OUTPUT_COUNT, ProviderError, redact } from "./provider";
 
 /**
  * The planner's view of the models. Server only. lib/synforma/models/server/registry.ts holds the providers and says

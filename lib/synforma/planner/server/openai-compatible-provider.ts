@@ -1,5 +1,6 @@
 import { ProviderError, redact, tokenUsage, type GenerateJSONInput, type GenerateJSONResult, type LLMProvider } from "./provider";
 import { toOutputSchema } from "./anthropic-provider";
+import { reportedModelId } from "../../models/server/model-id";
 
 /**
  * OpenAI-compatible chat-completions provider, used for OpenAI itself, for
@@ -16,7 +17,9 @@ import { toOutputSchema } from "./anthropic-provider";
  * An endpoint is a server somebody runs, often on a private address, and an
  * error message reaches the browser. So its errors name the endpoint and the
  * status only, never what it answered or where it is, and a redirect is
- * refused rather than followed to an address nobody configured.
+ * refused rather than followed to an address nobody configured. The model id
+ * a server reports reaches the browser as well: anything that could be an
+ * address, a path or the key is left out (models/server/model-id.ts).
  *
  * Server only. The key never leaves this process and never appears in errors.
  */
@@ -116,15 +119,15 @@ export class OpenAICompatibleProvider implements LLMProvider {
     const usage = tokenUsage(envelope?.usage?.prompt_tokens, envelope?.usage?.completion_tokens);
     const choice = (json as { choices?: { message?: { content?: unknown; refusal?: unknown }; finish_reason?: string }[] } | null)?.choices?.[0];
     if (!choice) throw new ProviderError(`${this.vendor} returned no choices`, "output", { usage });
-    if (choice.message?.refusal) throw new ProviderError("the model declined this request", "output", { usage });
-    if (choice.finish_reason === "length") throw new ProviderError("the model's output was cut off", "output", { usage });
     const content = choice.message?.content;
     const output = typeof content === "string" ? content : Array.isArray(content) ? content.map((part) => (typeof part === "object" && part && "text" in part ? String((part as { text: unknown }).text) : "")).join("") : "";
+    if (choice.message?.refusal) throw new ProviderError("the model declined this request", "output", { usage });
+    if (choice.finish_reason === "length") throw new ProviderError("the model's output was cut off", "output", { usage, answerChars: output.length });
     if (!output.trim()) throw new ProviderError(`${this.vendor} returned an empty response`, "output", { usage });
     try {
-      return { value: JSON.parse(stripFences(output)) as unknown, modelReported: typeof envelope?.model === "string" ? envelope.model : undefined, usage };
+      return { value: JSON.parse(stripFences(output)) as unknown, modelReported: reportedModelId(envelope?.model, { asked: this.model, baseUrl: this.baseUrl, apiKey: this.apiKey }), usage };
     } catch {
-      throw new ProviderError("the model returned output that is not JSON", "output", { usage });
+      throw new ProviderError("the model returned output that is not JSON", "output", { usage, answerChars: output.length });
     }
   }
 }

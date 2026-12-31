@@ -12,12 +12,16 @@ export interface MockReply {
   headers?: Record<string, string>;
   /** Sent as JSON, or as it is when it is a string. */
   body?: unknown;
+  /** Never answer. The request's `abandoned` turns true when the caller gives up. */
+  hang?: boolean;
 }
 
 export interface MockRequest {
   url: string;
   headers: IncomingHttpHeaders;
   raw: string;
+  /** The caller closed the connection before it had an answer. */
+  abandoned: boolean;
   body: { model: string; messages: { role: string; content: string }[]; response_format: { type: string } } & Record<string, unknown>;
 }
 
@@ -34,13 +38,15 @@ export async function startMock(fallback?: (request: MockRequest) => MockReply) 
     req.setEncoding("utf8");
     req.on("data", (chunk: string) => (raw += chunk));
     req.on("end", () => {
-      const send = ({ status = 200, headers = {}, body = "" }: MockReply) => {
+      const send = ({ status = 200, headers = {}, body = "", hang }: MockReply) => {
+        if (hang) return;
         res.writeHead(status, { "content-type": "application/json", connection: "close", ...headers });
         res.end(typeof body === "string" ? body : JSON.stringify(body));
       };
       if (req.method !== "POST" || req.url !== "/v1/chat/completions") return send({ status: 404, body: { error: { message: `mock: ${req.method} ${req.url} is not served` } } });
-      const request: MockRequest = { url: req.url, headers: req.headers, raw, body: JSON.parse(raw) as MockRequest["body"] };
+      const request: MockRequest = { url: req.url, headers: req.headers, raw, abandoned: false, body: JSON.parse(raw) as MockRequest["body"] };
       requests.push(request);
+      res.on("close", () => (request.abandoned = !res.writableFinished));
       send(replies.shift() ?? fallback?.(request) ?? { status: 500, body: { error: { message: "mock: no reply prepared" } } });
     });
   });
@@ -53,6 +59,11 @@ export async function startMock(fallback?: (request: MockRequest) => MockReply) 
     requests,
     /** Queue replies for the next requests. */
     prepare: (...next: MockReply[]) => void replies.push(...next),
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    /** Also ends the requests left hanging. */
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
   };
 }

@@ -1,6 +1,7 @@
 import type { LLMProvider } from "../../planner/server/provider";
 import type { PlannerTask } from "../jobs";
-import { defaultProvider, isModelId, providerFor, warnOnce, type ModelRef } from "./registry";
+import { isModelId } from "./model-id";
+import { defaultProvider, providerFor, warnOnce, type ModelRef } from "./registry";
 
 /**
  * Which model does a job. Server only.

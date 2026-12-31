@@ -86,7 +86,7 @@ export interface Planner {
   takeCalls?(): PlannerCallRecord[];
   /** Set by whoever shows progress: called with the wait when a server call starts and with null when it ends. */
   onWait?: (wait: PlannerWait | null) => void;
-  /** What does a job: the kind that answered its last call ("heuristic" after a fallback), before any call the one configured for it. Absent on planners where `kind` does every job. */
+  /** What does a job: the kind that answered its last call ("heuristic" after a fallback, and after a field mapping that held nothing to use), before any call the one configured for it. Absent on planners where `kind` does every job. */
   kindFor?(task: PlannerTask): PlannerKind;
 }
 

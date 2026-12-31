@@ -68,12 +68,24 @@ function sumOf(values: (number | undefined)[]): number | null {
   return reported.length ? reported.reduce((a, b) => a + b, 0) : null;
 }
 
+/**
+ * The call that mapped the fields for the plan a program has now, or undefined when none is stored: the rules planned
+ * it without asking, or it was planned before calls were recorded. Calls made for an earlier plan do not count.
+ */
+export function mappingCall(program: Pick<Program, "plannerCalls" | "workflow">): PlannerCallRecord | undefined {
+  const versions = Array.isArray(program.workflow?.changelog) ? program.workflow.changelog : [];
+  const planned = versions.findLastIndex((v) => v?.source === "discovery" || v?.source === "re-plan");
+  const since = versions[planned - 1]?.at ?? 0;
+  const calls = Array.isArray(program.plannerCalls) ? program.plannerCalls.map((c) => CallRecordSchema.safeParse(c).data) : [];
+  return calls.findLast((c) => c?.task === "mapFields" && c.at >= since);
+}
+
 /** One row per source, job, provider and model asked for: sources in ACTIVITY_SOURCES order, then jobs in PLANNER_JOBS order, then as first called. */
 export function modelActivity(program: Program, runs: readonly Run[], events: readonly RunEvent[]): ModelActivityRow[] {
-  const sourceOfRun = new Map(runs.filter((r) => r.programId === program.id).map((r) => [r.id, r.actor as ActivitySource]));
+  const sourceOfRun = new Map(runs.filter((r) => r?.programId === program.id).map((r) => [r.id, r.actor as ActivitySource]));
   const found: { source: ActivitySource | undefined; data: unknown }[] = [
     ...(Array.isArray(program.plannerCalls) ? program.plannerCalls : []).map((data) => ({ source: "planning" as const, data })),
-    ...events.filter((e) => e.type === "planner_call").map((e) => ({ source: sourceOfRun.get(e.runId), data: e.data })),
+    ...events.filter((e) => e?.type === "planner_call").map((e) => ({ source: sourceOfRun.get(e.runId), data: e.data })),
   ];
 
   const groups = new Map<string, { source: ActivitySource; calls: PlannerCallRecord[] }>();

@@ -52,6 +52,9 @@ function describeFailure(e: unknown): string {
 /** How much each mode automates. A model answer may lower a step's mode, never raise it above the one the rules give without the model. */
 const AUTOMATION = { guide: 0, assist: 1, act: 2 } as const;
 
+/** A model mapping below this confidence is not used. */
+const MIN_CONFIDENCE = 0.5;
+
 type Mapping = { requirementId: string; fieldKey: string; stateId: string; confidence: number };
 
 /** Merge the model's reading of an objective over the heuristic's without changing the executable requirement list. */
@@ -92,7 +95,7 @@ export function applyMappings(parsed: ParsedObjective, mappings: Mapping[], stat
     ...parsed,
     requirements: parsed.requirements.map((r) => {
       if (r.kind !== "field" || (r.judgment && placed.has(r.id))) return r;
-      const m = mappings.find((x) => x.requirementId === r.id && x.confidence >= 0.5);
+      const m = mappings.find((x) => x.requirementId === r.id && x.confidence >= MIN_CONFIDENCE);
       if (!m) return r;
       const field = states.find((s) => s.id === m.stateId)?.page.fields.find((f) => f.key === m.fieldKey);
       if (!field) return r;
@@ -221,6 +224,8 @@ export class RemotePlanner implements Planner {
       }));
     const llm = await this.call({ task: "mapFields", parsed: input.parsed, states }, (raw) => FieldMappingSchema.parse(raw));
     if (!llm) return this.heuristic.inferWorkflow(input);
+    // An answer without a usable mapping or a mode is an answer, and is recorded as one, but the rules did the job.
+    if (!llm.stepModes.length && !llm.mappings.some((m) => m.confidence >= MIN_CONFIDENCE)) this.did.set("mapFields", "heuristic");
     // What the rules make of the same input without the model, on a graph of its own: the ceiling for every step.
     const dryRun = (parsed: ParsedObjective) => this.heuristic.inferWorkflow({ ...input, parsed, graph: createGraph("planner-dry-run") });
     const rules = await dryRun(input.parsed);

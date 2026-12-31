@@ -151,8 +151,8 @@ minimap. Nodes are buttons with accessible names. Four lenses read the same grap
   (observed on the live instance, organization-approved, observed, model-inferred), plus "contested"
   for a requirement no field fulfils or a node with a contested claim.
 
-On the Runs and Evidence lenses a line under the header counts the stored model calls of the program (answered, replaced
-by rules). "Which model did what" opens a side panel with one table per source (planning, people's runs, simulated
+On the Runs and Evidence lenses a line under the header counts the stored model calls of the program, per source (answered, replaced
+by rules), or says that none are stored. "Which model did what" opens a side panel with one table per source (planning, people's runs, simulated
 runs, agent runs), which are never added together in a row: calls, answered, asked again, replaced by rules, median time and the tokens
 that were reported. The sample graph and the 3D view do not have the line.
 
@@ -181,7 +181,7 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `planner/deadlines.ts` | How long a planner call may take: route, browser, host limit |
 | `planner/index.ts` | `fetchPlannerStatus`, `resolvePlannerKind`, `createPlanner`, `configuredLlmKind`, `plannerKindOf`, `programPlannerKind`, `plannerLabel`, `plannerVendor` |
 | `models/jobs.ts`, `models/matrix.ts` | The planner's four jobs; the Settings matrix of which model does which job |
-| `models/server/*` | Registry of the four vendors and the named endpoints; the route that gives each job its model |
+| `models/server/*` | Registry of the four vendors and the named endpoints; the route that gives each job its model; what may be shown as a model id |
 | `planner/server/*` + `app/api/planner` | `getProvider`, `describePlanner`, `AnthropicProvider`, `GeminiProvider`, `OpenAICompatibleProvider`, prompts and response schemas, content checks on model answers, the route handler with validation, retry, rate limit and deadline |
 | `server/guard/*` | What stands in front of the model routes: same-origin check, rate limits per client and per instance, daily budget over a usage store (memory or Netlify Blobs) |
 | `engine/runner.ts` | Executes a workflow or selected steps under a `RunPolicy` (commits ask/auto, scope all/routine, trust gate) with an approval gate in front of every commit and every click of unknown effect, validation repair, outcome verification and optional ledger entries |

@@ -245,7 +245,7 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
     const s = useSynforma.getState();
     const prog = programId ? s.programs[programId] : null;
     if (!prog) return;
-    void discover(prog, programPlannerKind(prog.planner, s.settings.plannerPreference));
+    void discover(prog, programPlannerKind(prog, s.settings.plannerPreference));
   }, [discover, programId]);
 
   const reset = React.useCallback(() => {

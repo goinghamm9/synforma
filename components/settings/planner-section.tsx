@@ -75,7 +75,7 @@ export function PlannerSection() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="verdant">Configured</Badge>
-              <span className="text-sm text-graphite">
+              <span className="min-w-0 text-sm text-graphite [overflow-wrap:anywhere]">
                 {status.provider}
                 {status.model ? (
                   <>
@@ -134,7 +134,7 @@ export function PlannerSection() {
         </fieldset>
         {effective ? (
           <StatusLine tone={preference === "llm" && effective === "heuristic" ? "amber" : "muted"}>
-            Effective planner right now: <span className="font-medium text-ink">{plannerLabel(effective, status)}</span>
+            Effective planner right now: <span className="font-medium text-ink [overflow-wrap:anywhere]">{plannerLabel(effective, status)}</span>
             {preference === "llm" && effective === "heuristic" ? " — a language model was requested but the server has none." : ownRoutes ? "; the table above shows the jobs that differ." : "."}
           </StatusLine>
         ) : null}
