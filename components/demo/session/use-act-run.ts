@@ -4,8 +4,9 @@ import { toast } from "sonner";
 import { CLASS_SHORT, DECISION_LABEL } from "@/components/trust";
 import { useSynforma } from "@/lib/synforma/store";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
+import { JUDGMENT_STOP } from "@/lib/synforma/engine/judgment";
 import { runWorkflow } from "@/lib/synforma/engine/runner";
-import type { ActionClass, ApprovalRequest, Run, RunEvent, TrustDecision } from "@/lib/synforma/types";
+import type { ActionClass, ApprovalRequest, JudgmentAnswer, JudgmentRequest, Run, RunEvent, TrustDecision } from "@/lib/synforma/types";
 import { shortId } from "@/lib/utils";
 import type { ChangeRecord, LogLevel, UiVariant } from "../types";
 import { readSandboxUiVariant } from "../demo-prefs";
@@ -18,11 +19,15 @@ export interface ActRunApi {
   state: ActState;
   /** The commit approval the runner is waiting on, if any. */
   approval: ApprovalRequest | null;
+  /** The judgment fields the runner has put to the person and is waiting on, if any. */
+  question: JudgmentRequest | null;
   /** Perform the program's workflow as the agent, under the Autonomy Contract and the current evidence. */
   run: () => Promise<void>;
-  /** Abort the run; a pending approval is denied. */
+  /** Abort the run; a pending approval is denied, a pending question is withdrawn. */
   stop: () => void;
   decideApproval: (decision: "granted" | "denied") => void;
+  /** The person's values per field key; null means "I will enter it myself". */
+  answerQuestion: (answer: JudgmentAnswer) => void;
   reset: () => void;
 }
 
@@ -39,25 +44,29 @@ interface Options {
   decider: RemoteDecider | null;
 }
 
-/** The agent's Act run: policy-gated execution with approval, action log, change list and ledger provenance. */
+/** The agent's Act run: policy-gated execution with approval, questions about judgment fields, action log, change list and ledger provenance. */
 export function useActRun({ connection, programId, context, applyRegroundings, setUiVariant, target, decider }: Options): ActRunApi {
   const { getDriver, driverLogSinkRef, abortRef, hideOverlays, syncUrl } = connection;
   const approvalResolver = React.useRef<((d: "granted" | "denied") => void) | null>(null);
   const approvalRequest = React.useRef<ApprovalRequest | null>(null);
+  const questionResolver = React.useRef<((a: JudgmentAnswer) => void) | null>(null);
   const changeSeq = React.useRef(0);
   const [act, setAct] = React.useState<ActState>(INITIAL_ACT);
   const [approval, setApproval] = React.useState<ApprovalRequest | null>(null);
+  const [question, setQuestion] = React.useState<JudgmentRequest | null>(null);
 
   const pushActLog = React.useCallback((level: LogLevel, message: string) => {
     const line = mkLine(level, message);
     setAct((a) => ({ ...a, log: appendLog(a.log, line) }));
   }, []);
 
-  // A pending approval is denied when the page goes away.
+  // A pending approval is denied when the page goes away, and a pending question gets no answer.
   React.useEffect(() => {
     return () => {
       approvalResolver.current?.("denied");
       approvalResolver.current = null;
+      questionResolver.current?.(null);
+      questionResolver.current = null;
     };
   }, []);
 
@@ -69,6 +78,13 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
     setApproval(null);
     if (req) useSynforma.getState().decideApproval(req.id, decision);
     resolve?.(decision);
+  }, []);
+
+  const answerQuestion = React.useCallback((answer: JudgmentAnswer) => {
+    const resolve = questionResolver.current;
+    questionResolver.current = null;
+    setQuestion(null);
+    resolve?.(answer);
   }, []);
 
   const run = React.useCallback(async () => {
@@ -97,6 +113,7 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
       else if (/could not/i.test(m)) pushActLog("warn", m);
     };
     let regroundings = 0;
+    let stoppedForJudgment = false;
     // Trust layer: the workflow's Autonomy Contract and the current evidence gate every step; every action goes to the ledger.
     const contract = s.contracts[workflow.id];
     const claims = s.claims[prog.id] ?? [];
@@ -174,8 +191,12 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
                   const details = Array.isArray(data?.details) ? (data.details as string[]) : [];
                   setAct((a) => ({ ...a, trustStop: { stepId, reason: message ?? details[0] ?? "Sources conflict about what should happen.", details } }));
                   pushActLog("warn", `Stopped before ${step ? `step ${step.index + 1} (${step.title})` : "the step"}: sources conflict — a person must resolve the evidence first`);
+                } else if (reason === JUDGMENT_STOP) {
+                  stoppedForJudgment = true;
+                  setAct((a) => ({ ...a, judgmentStop: true }));
+                  pushActLog("warn", message ?? reason);
                 } else pushActLog("warn", "Run abandoned");
-                store.addAudit({ actor: "agent", action: reason === "conflicting sources" ? "Run stopped by the trust layer" : "Run abandoned", target: step?.title, runId, programId: prog.id, detail: reason ?? message });
+                store.addAudit({ actor: "agent", action: reason === "conflicting sources" ? "Run stopped by the trust layer" : reason === JUDGMENT_STOP ? "Run stopped for a person's judgment" : "Run abandoned", target: step?.title, runId, programId: prog.id, detail: reason === JUDGMENT_STOP ? message : (reason ?? message) });
                 break;
               }
               case "trust_decision": {
@@ -191,9 +212,10 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
                 break;
               default:
                 if (message) pushActLog("info", message);
+                // Which fields a person decided is on record; what they decided is not.
+                if (Array.isArray(data?.judgmentAnswered)) store.addAudit({ actor: "admin", action: "Judgment given", target: step?.title, runId, programId: prog.id, detail: message });
             }
           },
-          requestJudgment: async (q) => Object.fromEntries(q.fields.map((f) => [f.key, f.options?.find((o) => /Helen Marsh|^Approved$/.test(o)) ?? ""])),
           requestApproval: (req) =>
             new Promise<"granted" | "denied">((resolve) => {
               const request: ApprovalRequest = { id: shortId("apr"), runId, requestedAt: Date.now(), ...req };
@@ -201,6 +223,13 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
               approvalRequest.current = request;
               approvalResolver.current = resolve;
               setApproval(request);
+            }),
+          requestJudgment: (req) =>
+            new Promise<JudgmentAnswer>((resolve) => {
+              questionResolver.current = resolve;
+              setQuestion(req);
+              // Whatever ends the run also takes its question off the screen.
+              ac.signal.addEventListener("abort", () => questionResolver.current === resolve && answerQuestion(null), { once: true });
             }),
           onStep: (step, status) => setAct((a) => ({ ...a, currentStepId: step.id, stepStatus: { ...a.stepStatus, [step.id]: status } })),
         },
@@ -216,6 +245,7 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
       syncUrl();
       const total = parsed.requirements.filter((r) => r.kind === "field").length;
       if (result.outcome === "completed") toast.success(`Run completed — ${result.requirementsMet.length}/${total} requirements verified${result.regroundings ? ` · ${result.regroundings} self-healed` : ""}${result.decisions?.accepted ? ` · ${result.decisions.accepted} decided by ${decider?.name ?? "the decision model"}` : ""}`);
+      else if (stoppedForJudgment) toast.warning(result.error, { duration: 10000 });
       else toast.warning(`Run ${result.outcome}${result.error ? `: ${result.error}` : ""}`);
     } catch (e) {
       driverLogSinkRef.current = null;
@@ -228,7 +258,7 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
       store.addAudit({ actor: "agent", action: aborted ? "Run stopped by operator" : "Run failed", runId, programId: prog.id, detail: aborted ? undefined : errorMessage(e) });
       setAct((a) => ({ ...a, status: aborted ? "stopped" : "error", error: aborted ? null : errorMessage(e), endedAt, currentStepId: null }));
     }
-  }, [abortRef, applyRegroundings, context, decider, driverLogSinkRef, getDriver, hideOverlays, programId, pushActLog, setUiVariant, syncUrl, target]);
+  }, [abortRef, answerQuestion, applyRegroundings, context, decider, driverLogSinkRef, getDriver, hideOverlays, programId, pushActLog, setUiVariant, syncUrl, target]);
 
   const stop = React.useCallback(() => {
     abortRef.current?.abort();
@@ -237,5 +267,5 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
 
   const reset = React.useCallback(() => setAct(INITIAL_ACT), []);
 
-  return { state: act, approval, run, stop, decideApproval, reset };
+  return { state: act, approval, question, run, stop, decideApproval, answerQuestion, reset };
 }

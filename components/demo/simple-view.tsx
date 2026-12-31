@@ -8,6 +8,7 @@ import { stepCannotBeUndone } from "@/lib/synforma/engine/ledger";
 import type { Program } from "@/lib/synforma/types";
 import { cn, formatDuration } from "@/lib/utils";
 import { ChangeList, ErrorNote, LogView, ModeBadge, Note, OutcomeBadge, PanelSkeleton, TrustStopCard } from "./bits";
+import { JudgmentStop } from "./judgment-stop";
 import { useMissionSession } from "./session/context";
 import { TargetPicker } from "./target-picker";
 import { useSecondsWhile } from "./use-elapsed";
@@ -296,7 +297,7 @@ function ResultCard({ program, state }: { program: Program; state: ActState }) {
           {state.uiVariant ? ` · UI ${state.uiVariant}` : ""}
         </span>
       </div>
-      {result.error ? <p className="text-xs text-signal">{result.error}</p> : null}
+      {state.judgmentStop ? <JudgmentStop result={result} /> : result.error ? <p className="text-xs text-signal">{result.error}</p> : null}
       {changes.length ? (
         <div className="space-y-1.5" data-testid="simple-self-healed" data-count={changes.length}>
           <div className="inline-flex items-center gap-1 text-xs font-medium text-verdant">

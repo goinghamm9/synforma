@@ -12,6 +12,24 @@ export function wordsOf(text: string): string[] {
   return (text.replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
 }
 
+/** Why a judgment field is open when nothing went wrong with it: nobody has decided it for this run. */
+export const LEFT = "left for you";
+
+/** The reason a run gives when it ends where only a person can go on. */
+export const JUDGMENT_STOP = "judgment left to a person";
+
+/** "2" for the requirement "r2": the number it has in the objective. */
+export const requirementNumber = (id: string) => id.replace(/^r/, "");
+
+/** What a person states by approving when no field asks for a judgment requirement. */
+export const statementText = (id: string, text: string) => `Requirement ${requirementNumber(id)} ("${text}") needs your judgment and Synforma found no field for it. Approving means you have judged it.`;
+
+/** What a run did that cannot be taken back, in words, from the list in its result. */
+export function submittedText(done: { name: string; keptFormOpen: boolean }[]): string {
+  if (!done.length) return "Nothing was submitted.";
+  return done.map((c) => (c.keptFormOpen ? `"${c.name}" was clicked and the application kept the form open.` : `"${c.name}" was already performed in this run.`)).join(" ");
+}
+
 const fieldHintOf = (r: Requirement) => r.expectation?.fieldHint ?? r.text;
 
 /** Below this length a value is too common a string to be taken out of other text. */
