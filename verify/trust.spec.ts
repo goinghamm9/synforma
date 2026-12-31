@@ -4,12 +4,16 @@
  * Run from the repository root: npx tsx verify/trust.spec.ts
  */
 import { classifyControl, classifyName, hasDestination, isDismissal, type NameClass } from "../lib/synforma/interaction/vocabulary";
-import { classifyAction, defaultContract, stepTrust } from "../lib/synforma/engine/trust";
+import { classifyAction, defaultContract, evidenceFor, sameControlName, stepTrust } from "../lib/synforma/engine/trust";
 import { explore, observedEvidence, toggleNotTriedReason } from "../lib/synforma/engine/explorer";
 import { createGraph } from "../lib/synforma/graph/work-graph";
-import { runWorkflow } from "../lib/synforma/engine/runner";
+import { liveCommit, runWorkflow, type RunPolicy } from "../lib/synforma/engine/runner";
+import { reconstructWorkflow, type TraceEvent } from "../lib/synforma/engine/demonstration";
+import type { DiscoveredState } from "../lib/synforma/engine/explorer";
+import type { Decider } from "../lib/synforma/decisions/types";
+import { element, fakeApp, pageWith, type FakeApp } from "./fixtures/fake-app";
 import type { IframeDriver } from "../lib/synforma/interaction/driver";
-import type { Action, ActionClass, ElementRole, PageModel, SemanticElement, Workflow, WorkflowStep } from "../lib/synforma/types";
+import type { Action, ActionClass, ApprovalRequest, ElementRole, PageModel, SemanticElement, Workflow, WorkflowStep } from "../lib/synforma/types";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = "") {
@@ -231,8 +235,10 @@ const matrix: [string, Action, ActionClass][] = [
   ["unknown button, targetCommit false is not evidence", click("Go", "button", { targetCommit: false }), "C_consequential_write"],
   ["unknown button in another language", click("Löschen", "button", { targetCommit: false }), "C_consequential_write"],
   ["unknown role", click("Go", undefined), "C_consequential_write"],
-  ["unknown menu item discovery saw navigate", click("Convert to opportunity", "menuitem", { evidence: "navigates" }), "A_read"],
-  ["unknown button that discloses", click("Actions", "button", { evidence: "discloses" }), "A_read"],
+  ["unknown menu item discovery saw navigate", click("Convert to opportunity", "menuitem", { evidence: "navigates", evidenceRoute: "/app" }), "A_read"],
+  ["the same evidence without the screen it was seen on", click("Convert to opportunity", "menuitem", { evidence: "navigates" }), "C_consequential_write"],
+  ["a planned link that leads nowhere", click("Mark as paid", "link", { targetHref: "#" }), "C_consequential_write"],
+  ["unknown button that discloses", click("Actions", "button", { evidence: "discloses", evidenceRoute: "/app" }), "A_read"],
   ["tab", click("Governance", "tab"), "A_read"],
   ["link", click("Order history", "link"), "A_read"],
   ["checkbox", click("Primary key", "checkbox"), "B_reversible_write"],
@@ -312,7 +318,114 @@ async function gateRun(action: Action, live: SemanticElement, o: { approve?: boo
   return { outcome: r.outcome, error: r.error, asked, performed, events };
 }
 
+interface AppRunOptions { answers?: ("granted" | "denied")[]; onAsk?: (app: FakeApp, n: number) => void; policy?: Partial<RunPolicy>; step?: Partial<WorkflowStep>; workflow?: Workflow; decider?: Decider }
+/** A run over a fake application that resolves controls the way the real driver does. Approvals are granted unless `answers` says otherwise. */
+async function appRun(app: FakeApp, actions: Action[], o: AppRunOptions = {}) {
+  const asked: Omit<ApprovalRequest, "id" | "runId" | "requestedAt">[] = [];
+  const events: { type: string; data?: Record<string, unknown>; message?: string }[] = [];
+  const workflow = o.workflow ?? workflowOf(stepOf(actions, o.step));
+  const r = await runWorkflow({ driver: app.driver, workflow, requirements: [], context: {}, actor: "agent", decider: o.decider, policy: { steps: workflow.steps.map((s) => s.id), ...o.policy }, hooks: { onEvent: (type, data, _s, message) => events.push({ type, data, message }), requestApproval: async (q) => { asked.push(q); o.onAsk?.(app, asked.length); return o.answers?.[asked.length - 1] ?? "granted"; } } });
+  return { app, asked, events, outcome: r.outcome, error: r.error, shown: JSON.stringify({ asked: asked.map((a) => `${a.title} :: ${a.summary}`), clicked: app.clicked, outcome: r.outcome, error: r.error }) };
+}
+const chooser = (pick: (names: string[]) => string): Decider => ({
+  name: "Jev", lastError: null,
+  chooseControl: async (i: { candidates: SemanticElement[] }) => { const c = i.candidates.find((x) => x.name === pick(i.candidates.map((y) => y.name)))!; return { key: c.key, name: c.name, probability: 0.95, confidence: 0.9, latencyMs: 1 }; },
+  chooseField: async () => null, chooseMapping: async () => null, assessCommits: async () => null, assessJudgment: async () => null,
+}) as unknown as Decider;
+
+async function liveControlCases() {
+  // Whose evidence it is
+  for (const [a, b, same] of [["Open table", "Open the table…", true], ["Categoría", "categoria", true], ["複製", "複製", true], ["Open trial", "Start trial", false], ["Duplicate", "Duplicate and send", false], ["Duplicate", "Duplicate all", false], ["Refund payment", "Confirm payment", false], ["View customer", "View customers", false], ["複製", "送信", false], ["…", "!", false], [undefined, "x", false]] as [string | undefined, string, boolean][])
+    check(`names ${JSON.stringify(a)} and ${JSON.stringify(b)} are ${same ? "one control" : "two controls"}`, sameControlName(a, b) === same);
+  const seenOn = click("Duplicate", "menuitem", { evidence: "discloses", evidenceRoute: "/app/projects" });
+  const at = (over: object) => evidenceFor(seenOn, { name: "Duplicate", role: "menuitem", route: "/app/projects", ...over });
+  check("evidence counts for the same name, role, screen and dialog only", at({}) === "discloses" && [{ name: "Duplicate all" }, { role: "button" }, { route: "/app/invoices" }, { dialogName: "Copies" }].every((over) => at(over) === undefined));
+
+  for (const [planned, live] of [["Duplicate invoice", ["Submit invoice", "View history"]], ["Convert to opportunity", ["Assign opportunity", "Mark as nurturing"]], ["Refund payment", ["Confirm payment", "Send receipt"]], ["Open trial", ["Start trial"]]] as [string, string[]][]) {
+    const r = await appRun(fakeApp(pageWith(live.map((n) => element(n, "menuitem")))), [click(planned, "menuitem", { evidence: "discloses", evidenceRoute: "/app", targetCommit: false })], { answers: ["denied"] });
+    check(`evidence: "${planned}" is gone and "${live[0]}" shares a word with it → asks, naming both; denied → not clicked`, r.asked.length === 1 && r.asked[0].title === `Click ${live[0]}` && r.asked[0].plannedName === planned && r.asked[0].summary.includes(planned) && r.app.clicked.length === 0, r.shown);
+  }
+  const twins = await appRun(fakeApp(pageWith([element("送信", "menuitem", { key: "menuitem:unnamed" })])), [click("複製", "menuitem", { target: "menuitem:unnamed", evidence: "discloses", evidenceRoute: "/app" })], { answers: ["denied"] });
+  check("evidence: two names that share a key are still two controls", twins.asked.length === 1 && twins.app.clicked.length === 0, twins.shown);
+  const elsewhere = await appRun(fakeApp(pageWith([element("Duplicate", "menuitem")], { url: "/app/invoices" })), [seenOn], { answers: ["denied"] });
+  check("evidence: seen on another screen → asks and says where it was seen", elsewhere.asked.length === 1 && elsewhere.asked[0].summary.includes("/app/projects") && elsewhere.app.clicked.length === 0, elsewhere.shown);
+  const record = await appRun(fakeApp(pageWith([element("Duplicate", "menuitem")], { url: "/app/leads/L-2" })), [{ ...seenOn, evidenceRoute: "/app/leads/:id" }]);
+  check("evidence: another record of the same screen → routine", record.asked.length === 0 && record.app.clicked.join() === "Duplicate", record.shown);
+  const chosen = await appRun(fakeApp(pageWith([element("Archive copy", "button"), element("Duplicate item", "button")])), [click("Promote", "button", { evidence: "discloses", evidenceRoute: "/app" })], { answers: ["denied"], decider: chooser(() => "Duplicate item") });
+  check("evidence: the decision model's choice is another control → asks", chosen.asked.length === 1 && chosen.asked[0].title === "Click Duplicate item" && chosen.app.clicked.length === 0, chosen.shown);
+  const deadLink = await appRun(fakeApp(pageWith([element("Mark as paid", "link", { href: "#" })])), [click("Mark as paid", "link")], { answers: ["denied"] });
+  check("a live link that leads nowhere asks like a button", deadLink.asked.length === 1 && deadLink.app.clicked.length === 0, deadLink.shown);
+  const realLink = await appRun(fakeApp(pageWith([element("Mark as paid", "link", { href: "/app/paid" })])), [click("Mark as paid", "link")]);
+  check("a live link with a destination is navigation", realLink.asked.length === 0 && realLink.app.clicked.length === 1, realLink.shown);
+
+  // Whose approval it is
+  const commitStep = { commit: true, anchor: {} };
+  const submit = (name: string) => click(name, "button", { targetCommit: true });
+  const renamed = await appRun(fakeApp(pageWith([element("Assign owner", "button")])), [submit("Submit")], { answers: ["denied"], step: commitStep });
+  check("approval: the commit re-grounds to the only commit control → the request names it, and the planned name", renamed.asked[0]?.title === "Click Assign owner" && /"Assign owner"/.test(renamed.asked[0].summary) && /called "Submit"/.test(renamed.asked[0].summary) && renamed.asked[0].control?.name === "Assign owner" && renamed.asked[0].commit === true && renamed.app.clicked.length === 0, renamed.shown);
+  const two = [element("Assign owner", "button"), element("Create backup", "button")];
+  const model = await appRun(fakeApp(pageWith(two)), [submit("Submit request")], { step: commitStep, decider: chooser(() => "Assign owner") });
+  check("approval: nothing is asked about a control that is not there; the model's choice is asked about by its own name", model.asked.length === 1 && model.asked[0].title === "Click Assign owner" && model.app.clicked.join() === "Assign owner", model.shown);
+  const swapped = await appRun(fakeApp(pageWith([element("Confirm", "button")])), [submit("Confirm")], { step: commitStep, onAsk: (app) => app.show([element("Confirm", "button", { dialogName: "Delete existing records?" })]) });
+  check("approval: a delete dialog opens while the request is open → the approved name in it is not clicked", swapped.asked.length === 1 && swapped.app.clicked.length === 0 && /never/.test(swapped.error ?? ""), swapped.shown);
+  const moved = await appRun(fakeApp(pageWith([element("Confirm", "button")])), [submit("Confirm")], { step: commitStep, answers: ["granted", "denied"], onAsk: (app, n) => { if (n === 1) app.show([element("Confirm", "button", { dialogName: "Assign owner" })]); } });
+  check("approval: the same name in another dialog asks again and says why; denied → not clicked", moved.asked.length === 2 && /You approved "Confirm" a moment ago/.test(moved.asked[1].summary) && moved.asked[1].control?.dialog === "Assign owner" && moved.app.clicked.length === 0, moved.shown);
+  const sections = await appRun(fakeApp(pageWith([element("Submit", "button", { region: "Billing" }), element("Submit", "button", { key: "button:submit@shipping", region: "Shipping" })])), [submit("Submit")], { step: commitStep, answers: ["granted", "denied"], onAsk: (app, n) => { if (n === 1) app.show([element("Submit", "button", { region: "Shipping" })]); } });
+  check("approval: a control of the same name and key in another section asks again", sections.asked.length === 2 && sections.app.clicked.length === 0, sections.shown);
+  // The approval dialog takes the focus and the application closes its menu: the run opens it again, and the right one.
+  const popup = (name: string) => element(name, "button", { popup: true, expanded: false });
+  const bar = [popup("Account"), popup("More")];
+  const menus: Record<string, SemanticElement[]> = { Account: [element("Profile", "menuitem"), element("Sign out", "menuitem")], More: [element("Create refund", "menuitem"), element("View customer", "menuitem")] };
+  const refund = await appRun(fakeApp(pageWith(bar), (name, app) => app.show(menus[name] ? [...bar, ...menus[name]] : [element("Amount", "textbox")])), [click("More", "button"), click("Refund payment", "menuitem", { evidence: "navigates", evidenceRoute: "/app" })], { onAsk: (app) => app.show(bar) });
+  check("approval: a menu that closed while the request was open is opened again, and only the approved item is clicked", refund.asked.length === 1 && refund.app.clicked[refund.app.clicked.length - 1] === "Create refund" && !refund.app.clicked.some((c) => /Profile|Sign out|View/.test(c)) && refund.outcome === "completed", refund.shown);
+  let travelled = false;
+  const during = await appRun(fakeApp(pageWith([element("Next", "button")]), undefined, (app) => { if (!travelled) app.show([element("Next", "button", { dialogName: "Delete all records?" })]); travelled = true; }), [click("Next", "button")]);
+  check("the driver asks once more right before the click: a dialog that opened meanwhile stops it", during.app.clicked.length === 0 && /never/.test(during.error ?? ""), during.shown);
+  let failedOnce = false;
+  const retry = await appRun(fakeApp(pageWith([element("Submit", "button")]), () => { if (!failedOnce) { failedOnce = true; return "the page was busy"; } }), [submit("Submit")], { step: commitStep });
+  check("approval: a retry on the very same control does not ask twice", retry.asked.length === 1 && retry.app.clicked.length === 2 && retry.outcome === "completed", retry.shown);
+
+  // Validation repair
+  const consent = (invalid = false) => element("I confirm", "checkbox", { invalid });
+  const deleting = await appRun(fakeApp(pageWith([consent(), element("Confirm", "button")]), (_n, app) => app.show([consent(true), element("Confirm", "button", { dialogName: "Delete existing records?" })], { alerts: ["Please tick the box"] })), [submit("Confirm")], { step: commitStep });
+  check("repair: the second commit click is judged again; destructive now → not performed", deleting.app.clicked.join() === "Confirm" && deleting.asked.length === 1 && deleting.outcome === "abandoned", deleting.shown);
+  const same = await appRun(fakeApp(pageWith([consent(), element("Confirm", "button")]), (_n, app) => { if (!app.page.fields[0].checked) app.show([consent(true), element("Confirm", "button")], { alerts: ["Please tick the box"] }); else app.show([element("Done", "button")], { url: "/app/1042" }); }), [submit("Confirm")], { step: commitStep });
+  check("repair: the same control is clicked again under the approval it has", same.app.clicked.join() === "Confirm,Confirm" && same.asked.length === 1 && same.outcome === "completed", same.shown);
+  const auto = await appRun(fakeApp(pageWith([element("Name", "textbox"), element("Next", "button")]), (_n, app) => app.show([element("Name", "textbox", { invalid: true }), element("Next", "button", { dialogName: "Delete all records?" })], { alerts: ["Name is required"] })), [click("Next", "button")], { policy: { commits: "auto" } });
+  check("repair: also with automatic commits a click that became destructive is not performed", auto.app.clicked.join() === "Next" && auto.outcome === "abandoned", auto.shown);
+
+  // An approval given outside the run (Get It Done)
+  const outside = fakeApp(pageWith([element("Create opportunity", "button")]));
+  const approved = liveCommit(outside.driver, submit("Create opportunity"))!;
+  const covered = await appRun(outside, [submit("Create opportunity")], { step: commitStep, policy: { approved } });
+  check("approved outside the run: the approved control is clicked without asking again", covered.asked.length === 0 && covered.app.clicked.join() === "Create opportunity", covered.shown);
+  const other = await appRun(fakeApp(pageWith([element("Assign owner", "button")])), [submit("Create opportunity")], { step: commitStep, policy: { approved }, answers: ["denied"] });
+  check("approved outside the run: another control asks", other.asked.length === 1 && other.asked[0].title === "Click Assign owner" && other.app.clicked.length === 0, other.shown);
+  check("approved outside the run: no live control → nothing to approve", liveCommit(fakeApp(pageWith([])).driver, submit("Create")) === null);
+
+  // Demonstration
+  const traced = (name: string, extra: Partial<TraceEvent> = {}): TraceEvent => ({ t: 1, kind: "click", key: `button:${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, name, role: "button", route: "/app", stateLabel: "App", fingerprint: "f", heading: "App", ...extra });
+  const rebuild = (e: TraceEvent, states: DiscoveredState[] = []) => reconstructWorkflow([e], { states, startUrl: "/app", planner: "heuristic" }).workflow;
+  for (const name of ["Add more seats", "Load more credit", "Escalate details to regulator", "Showcase publicly"]) {
+    const workflow = rebuild(traced(name));
+    const r = await appRun(fakeApp(pageWith([element(name, "button")])), [], { workflow, answers: ["denied"] });
+    check(`demonstration: "${name}" is a click, not a disclosure by its name, and asks`, workflow.steps[0].actions[0].kind === "click" && r.asked.length === 1 && r.app.clicked.length === 0, r.shown);
+    const old = await appRun(fakeApp(pageWith([element(name, "button")])), [{ kind: "expand", target: `button:${name}`, targetName: name, targetRole: "button", label: `Expand ${name}` }], { answers: ["denied"] });
+    check(`demonstration: an expand of "${name}" in an older workflow asks when the live control discloses nothing`, old.asked.length === 1 && old.app.clicked.length === 0, old.shown);
+  }
+  const section = rebuild(traced("Governance settings", { discloses: true }));
+  const opened = await appRun(fakeApp(pageWith([element("Governance settings", "button", { expanded: false })])), [], { workflow: section });
+  check("demonstration: a control that had aria-expanded is a disclosure and runs as routine", section.steps[0].actions[0].kind === "expand" && opened.asked.length === 0 && opened.app.clicked.length === 1, opened.shown);
+  const seenState = { id: "p", label: "Projects", route: "/app/projects", path: [seenOn], page: pageWith([]) } as unknown as DiscoveredState;
+  const item = (route: string) => rebuild(traced("Duplicate", { key: seenOn.target, role: "menuitem", route }), [seenState]);
+  const invoices = await appRun(fakeApp(pageWith([element("Duplicate", "menuitem")], { url: "/app/invoices" })), [], { workflow: item("/app/invoices"), answers: ["denied"] });
+  check("demonstration: evidence of a control of the same name on another screen is not copied", !item("/app/invoices").steps[0].actions[0].evidence && invoices.asked.length === 1 && invoices.app.clicked.length === 0, invoices.shown);
+  const copied = item("/app/projects").steps[0].actions[0];
+  check("demonstration: evidence from the same screen is, with the screen", copied.evidence === "discloses" && copied.evidenceRoute === "/app/projects", JSON.stringify(copied));
+}
+
 void (async () => {
+  await liveControlCases();
   const flips = await discoverOn([el("Publish site", "switch"), el("Suspend user", "checkbox", { inForm: true }), el("Dark mode", "switch"), el("Nullable", "checkbox", { inForm: true })]);
   check("discovery: only the harmless toggle inside a form is flipped, on and off", flips.log.join(" | ") === "check Nullable | check Nullable", flips.log.join(" | "));
   check("discovery: the toggles left alone are on their nodes with the reason", ["Publish site", "Suspend user", "Dark mode"].every((n) => flips.notTried[n]) && !flips.notTried.Nullable, JSON.stringify(flips.notTried));
@@ -332,7 +445,7 @@ void (async () => {
   check("gate: approved → performed once, asked once", granted.asked.length === 1 && granted.performed.length === 1 && granted.outcome === "completed", JSON.stringify(granted));
   const never = await gateRun(click("Duplicate", "menuitem"), unknown, { approve: true, c: "never" });
   check("gate: a contract that says never for class C → not asked, not performed", never.asked.length === 0 && never.performed.length === 0 && /never/.test(never.error ?? ""), JSON.stringify(never));
-  const vouched = await gateRun(click("Duplicate", "menuitem", { evidence: "discloses" }), unknown);
+  const vouched = await gateRun(click("Duplicate", "menuitem", { evidence: "discloses", evidenceRoute: "/app" }), unknown);
   check("gate: discovery's evidence → routine, no prompt", vouched.asked.length === 0 && vouched.performed.length === 1);
   const popup = await gateRun(click("Actions", "button"), el("Actions", "button", { popup: true, expanded: false }));
   check("gate: a live menu button → routine, no prompt", popup.asked.length === 0 && popup.performed.length === 1);
@@ -346,8 +459,8 @@ void (async () => {
   check('gate: "Continue" is judged by the live dialog it sits in', dialog.performed.length === 0 && dialog.outcome === "abandoned");
   const guessed = await gateRun(click("Convert to opportunity", "menuitem", { evidence: "navigates" }), el("Something else", "menuitem"), { regrounded: ["role menuitem", "non-commit control"] });
   check("gate: evidence does not follow a re-grounding by role alone", guessed.asked.length === 1 && guessed.performed.length === 0);
-  const renamed = await gateRun(click("Convert to opportunity", "menuitem", { evidence: "navigates", targetCommit: false }), el("Create opportunity from lead", "menuitem", { commit: true, commitReason: { class: "commit", why: "x" } }), { regrounded: ["only menu item sharing a word with the old name"] });
-  check("gate: a menu item discovery followed keeps its evidence through a rename that shares a word", renamed.asked.length === 0 && renamed.performed.length === 1);
+  const renamed = await gateRun(click("Convert to opportunity", "menuitem", { evidence: "navigates", evidenceRoute: "/app", targetCommit: false }), el("Create opportunity from lead", "menuitem", { commit: true, commitReason: { class: "commit", why: 'a commit: "create" in its name' } }), { regrounded: ["only menu item sharing a word with the old name"] });
+  check("gate: a menu item renamed to commit wording asks, with the name now, the name observed and the reason", renamed.asked.length === 1 && renamed.performed.length === 0 && ["Create opportunity from lead", "Convert to opportunity", "a commit"].every((t) => renamed.asked[0].includes(t)), renamed.asked[0]);
   const renamedButton = await gateRun(click("Opportunity", "button", { evidence: "navigates", targetCommit: false }), el("Create opportunity", "button", { commit: true }), { regrounded: ["name similar (50%)"] });
   check("gate: a button renamed to a commit asks", renamedButton.asked.length === 1 && renamedButton.performed.length === 0);
   const expand = await gateRun({ kind: "expand", targetName: "More", targetRole: "button", label: "Expand More" }, el("Remove section", "button", { commit: true }), { approve: true, regrounded: ["name similar (40%)"] });
@@ -358,8 +471,8 @@ void (async () => {
   check("gate: the step's commit asks exactly once and is performed", commit.asked.length === 1 && /with the values shown/.test(commit.asked[0]) && commit.performed.length === 1);
   // A demonstrated commit step is anchored on its first control: the acknowledgement does not stand in for the commit.
   const demonstrated = [click("I understand", "button", { targetCommit: false }), click("Create", "button", { targetCommit: true })];
-  const byName = await gateRun(demonstrated[0], el("I understand", "button"), { step: { commit: true, actions: demonstrated, anchor: { elementName: "I understand" } } });
-  check("gate: in a demonstrated step the approval is asked for the commit, not for the acknowledgement before it", byName.asked.length === 1 && /click create/.test(byName.asked[0]) && byName.performed.length === 1, JSON.stringify(byName));
+  const byName = await appRun(fakeApp(pageWith([element("I understand", "button"), element("Create", "button")])), demonstrated, { answers: ["denied"], step: { commit: true, anchor: { elementName: "I understand" } } });
+  check("gate: in a demonstrated step the approval is asked for the commit, not for the acknowledgement before it", byName.asked.length === 1 && /click create/.test(byName.asked[0].summary) && byName.app.clicked.join() === "I understand", JSON.stringify(byName.asked));
   const simulated = await gateRun(click("Create", "button", { targetCommit: true }), el("Create", "button", { commit: true }), { commits: "auto", step: { commit: true, anchor: { elementName: "Create" } } });
   check("gate: commits auto → the commit proceeds without asking", simulated.asked.length === 0 && simulated.performed.length === 1);
 

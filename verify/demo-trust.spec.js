@@ -20,13 +20,24 @@ const bump = (v) => {
   const [a, b] = v.split(".").map(Number);
   return `${a}.${b + 1}`;
 };
+/** Approves every request of a run and returns their texts: a control whose name now says it commits asks too, not only the step's commit. */
+async function approveAll(page, done) {
+  const dialog = page.getByRole("dialog", { name: /Approval required/ });
+  const asked = [];
+  await dialog.waitFor({ timeout: 120000 });
+  for (;;) {
+    asked.push((await dialog.innerText()).replace(/\s+/g, " "));
+    await dialog.getByRole("button", { name: "Approve", exact: true }).click();
+    await dialog.waitFor({ state: "hidden", timeout: 10000 });
+    await dialog.or(done).first().waitFor({ timeout: 120000 });
+    if (await done.count()) return asked;
+  }
+}
 async function approveAndRun(page) {
   await page.getByTestId("run-workflow").waitFor({ timeout: 10000 });
   await page.getByTestId("run-workflow").click();
-  await page.getByRole("dialog", { name: /Approval required/ }).waitFor({ timeout: 120000 });
-  await page.getByRole("dialog").getByRole("button", { name: "Approve", exact: true }).click();
-  await page.getByTestId("act-result").waitFor({ timeout: 120000 });
-  return page.getByTestId("act-result").innerText();
+  const asked = await approveAll(page, page.getByTestId("act-result"));
+  return { text: await page.getByTestId("act-result").innerText(), asked };
 }
 async function trustRow(page, title) {
   const rows = page.locator('[data-testid="trust-decisions"] > li');
@@ -129,6 +140,7 @@ async function replan(page, from, to) {
     await page.getByTestId("ledger-tab").click();
     await page.getByTestId("ledger").waitFor({ timeout: 5000 });
     const rows1 = await page.getByTestId("ledger-row").count();
+    await page.getByTestId("ledger-undo").waitFor({ timeout: 5000 });
     const restorable1 = await page.getByTestId("ledger-row").filter({ hasText: "restore value" }).count();
     record("ledger lists the denied run's actions (≥ 12 rows, ≥ 9 restore value)", rows1 >= 12 && restorable1 >= 9, `${rows1} rows · ${restorable1} restore value`);
     await shot(page, "03-ledger");
@@ -145,16 +157,17 @@ async function replan(page, from, to) {
     const close = await frame.getByLabel("Expected close date").inputValue().catch(() => "?");
     record("sandbox wizard is back on Basics with emptied Amount / close date", /Step 1 of 3/.test(stepHeading) && amount === "" && close === "", `${stepHeading} · amount="${amount}" close="${close}"`);
     await shot(page, "04-undo");
-    const done1 = await approveAndRun(page);
+    record("after the undo nothing is offered again", (await page.getByTestId("ledger-undo").count()) === 0);
+    const { text: done1, asked: asked1 } = await approveAndRun(page);
     const log2 = await page.locator(".act-log").innerText();
-    record("act v1 with contract completes 5/5 with Trust: lines", /5\/5/.test(done1) && /Completed/.test(done1) && (log2.match(/Trust: /g) || []).length >= 4, done1.split("\n").slice(0, 6).join(" | "));
+    record("act v1 with contract completes 5/5 with Trust: lines", asked1.length === 1 && /5\/5/.test(done1) && /Completed/.test(done1) && (log2.match(/Trust: /g) || []).length >= 4, done1.split("\n").slice(0, 6).join(" | "));
     await page.getByTestId("ledger-tab").click();
     const rows2 = await page.getByTestId("ledger-row").count();
     record("ledger has ≥ 15 rows after the completed run", rows2 >= 15, `${rows2} rows`);
     const committedNote = await page.getByTestId("undo-note").innerText().catch(() => "");
     const restorable2 = await page.getByTestId("ledger-row").filter({ hasText: "restore value" }).count();
     const noUndoRows = await page.getByTestId("ledger-row").filter({ hasText: "cannot be undone here" }).count();
-    record("committed run: the ledger offers no Undo, promises no row and names the record that stays", (await page.getByTestId("ledger-undo").count()) === 0 && restorable2 === 0 && noUndoRows >= 1 && /Create opportunity.*a submitted record stays/.test(committedNote), `${restorable2} restore value · ${noUndoRows} cannot be undone · ${committedNote}`);
+    record("committed run: the ledger offers no Undo, promises no row and names the record that stays", (await page.getByTestId("ledger-undo").count()) === 0 && restorable2 === 0 && noUndoRows >= 1 && /Create opportunity.*was activated; anything it saved stays in the application/.test(committedNote), `${restorable2} restore value · ${noUndoRows} cannot be undone · ${committedNote}`);
     const s1 = await store(page);
     const ledgerAgent = (s1.ledger || []).filter((e) => e.programId === prog0.id);
     record("ledger entries carry provenance (intent, decidedBy, before/after)", ledgerAgent.length >= 15 && ledgerAgent.every((e) => e.intent && e.decidedBy && e.requestedBy === "agent") && ledgerAgent.some((e) => e.before && e.after), `${ledgerAgent.length} entries · ${ledgerAgent.filter((e) => e.rolledBackAt).length} rolled back`);
@@ -202,9 +215,9 @@ async function replan(page, from, to) {
     await page.getByTestId("ui-v2-switch").click();
     await page.waitForTimeout(3500);
     const v2 = await page.evaluate(() => localStorage.getItem("meridian-ui-version"));
-    const done2 = await approveAndRun(page);
+    const { text: done2, asked: asked2 } = await approveAndRun(page);
     const changes = await page.locator('[data-testid="act-result"] [data-testid="changes-counter"]').getAttribute("data-count");
-    record("v2 run self-heals to 5/5 with change records", v2 === "v2" && /5\/5/.test(done2) && Number(changes) >= 4, `changes ${changes}`);
+    record("v2 run asks for the renamed menu item too and self-heals to 5/5 with change records", asked2.length === 2 && v2 === "v2" && /5\/5/.test(done2) && Number(changes) >= 4, `${asked2.length} approvals · changes ${changes}`);
     const s3 = await store(page);
     const renamed = ((s3.claims || {})[prog0.id] || []).filter((c) => c.predicate === "is_now_named");
     const retired = ((s3.claims || {})[prog0.id] || []).filter((c) => c.status === "retired");
@@ -266,6 +279,8 @@ async function replan(page, from, to) {
     const questions = await page.locator('[data-testid="clarification-questions"] > ul > li').count();
     const panelText = await page.getByTestId("demonstration-panel").innerText();
     record("reconstruction lists ≥ 4 steps and 2 questions", steps >= 4 && questions === 2, `${steps} steps · ${questions} questions · ${panelText.split("\n").slice(2, 3).join("")}`);
+    const markedSteps = await page.locator('[data-testid="demonstration-panel"] ol > li').filter({ has: page.getByTestId("step-no-undo") }).count();
+    record("the reconstructed list marks the step that cannot be undone", markedSteps === 1, `${markedSteps} marked`);
     const leak = /61000|Site walkthrough|2026-12-01|2026-10-05/.test(traceText) || /61000|Site walkthrough|2026-12-01|2026-10-05/.test(panelText);
     record("typed values never appear in the trace or the reconstruction", !leak && /Changed "Amount"/.test(traceText), leak ? "LEAK" : "no typed values");
     await page.getByRole("radio", { name: "Always ask" }).click();
@@ -293,9 +308,9 @@ async function replan(page, from, to) {
     record("understand reflects the adopted workflow (badge, steps, fresh contract, no contested claims)", new RegExp(`v${expectedVersion.replace(".", "\\.")}`).test(badgeU) && /Reviewed/.test(badgeU) && stepsU >= 4 && /Contract v1/.test(contractU) && contestedU === "0", `${badgeU.replace(/\n/g, " ")} · ${stepsU} steps · contested ${contestedU}`);
     await shot(page, "12-understand-adopted");
     await page.getByRole("button", { name: /Act/ }).first().click();
-    const done3 = await approveAndRun(page);
+    const { text: done3, asked: asked3 } = await approveAndRun(page);
     const log3 = await page.locator(".act-log").innerText();
-    record("act runs the adopted workflow to 5/5", /5\/5/.test(done3) && /Completed/.test(done3) && /Trust: /.test(log3), done3.split("\n").slice(0, 6).join(" | "));
+    record("act runs the adopted workflow to 5/5, asking for the commit only", asked3.length === 1 && /5\/5/.test(done3) && /Completed/.test(done3) && /Trust: /.test(log3), done3.split("\n").slice(0, 6).join(" | "));
     await shot(page, "13-act-adopted");
 
     // Reload keeps evidence (including superseded claims) and the contract

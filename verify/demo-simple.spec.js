@@ -22,6 +22,20 @@ async function shot(page, name) {
 const store = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("synforma-store-v1") || "{}").state || {});
 const oneLine = (t) => t.replace(/\s*\n\s*/g, " | ");
 
+/** Approves every request of a run and returns their texts: a control whose name now says it commits asks too, not only the step's commit. */
+async function approveAll(page, done) {
+  const dialog = page.getByRole("dialog", { name: /Approval required/ });
+  const asked = [];
+  await dialog.waitFor({ timeout: 120000 });
+  for (;;) {
+    asked.push((await dialog.innerText()).replace(/\s+/g, " "));
+    await dialog.getByRole("button", { name: "Approve", exact: true }).click();
+    await dialog.waitFor({ state: "hidden", timeout: 10000 });
+    await dialog.or(done).first().waitFor({ timeout: 120000 });
+    if (await done.count()) return asked;
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -123,7 +137,7 @@ const oneLine = (t) => t.replace(/\s*\n\s*/g, " | ");
     const trust2 = await page.getByTestId("simple-trust-line").innerText();
     record("trust line shows claims and the contract after the run", /Evidence: \d+ claims · 0 contested · Contract v1 (approved|pending)/.test(trust2), oneLine(trust2));
     const undoNote = (await page.getByTestId("undo-note").innerText().catch(() => "")) || "";
-    record("after a committed run Undo is not offered, and the card says the record stays", (await page.getByTestId("simple-undo").count()) === 0 && /Create opportunity.*cannot be undone here: a submitted record stays in the application/.test(oneLine(undoNote)), oneLine(undoNote));
+    record("after a committed run Undo is not offered, and the card says the record stays", (await page.getByTestId("simple-undo").count()) === 0 && /Create opportunity.*was activated; anything it saved stays in the application and cannot be undone here/.test(oneLine(undoNote)), oneLine(undoNote));
     await page.getByTestId("simple-result").scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await shot(page, "02-after-run");
@@ -136,8 +150,8 @@ const oneLine = (t) => t.replace(/\s*\n\s*/g, " | ");
     const s3 = await store(page);
     record("Vendor update switches the sandbox to v2 and audits it", v2 === "v2" && (s3.audit || []).some((a) => a.action === "Simulated vendor UI update"), `meridian-ui-version=${v2}`);
     await page.getByTestId("simple-run").click();
-    await approve("Approve");
-    await page.locator('[data-testid="simple-result"][data-outcome="completed"]').waitFor({ timeout: 120000 });
+    const asked = await approveAll(page, page.locator('[data-testid="simple-result"][data-outcome="completed"]'));
+    record("v2 run asks twice: the menu item now named after a commit, then the commit; each with its name now and before", asked.length === 2 && /Create opportunity from lead/.test(asked[0]) && /Convert to opportunity/.test(asked[0]) && /a commit: "create" in its name/.test(asked[0]) && /Save opportunity/.test(asked[1]) && /Create opportunity/.test(asked[1]), asked.map((a) => a.slice(0, 260)).join(" || "));
     await page.getByTestId("simple-self-healed").waitFor({ timeout: 5000 });
     const healed = await page.getByTestId("simple-self-healed").innerText();
     const healedCount = Number(await page.getByTestId("simple-self-healed").getAttribute("data-count"));
@@ -151,6 +165,30 @@ const oneLine = (t) => t.replace(/\s*\n\s*/g, " | ");
     await page.getByTestId("simple-self-healed").scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await shot(page, "03-after-vendor-update");
+
+    // 5b. A denied run whose form is then left: Undo goes away with the form
+    await page.getByTestId("simple-run").click();
+    await approve("Approve");
+    await page.getByRole("dialog", { name: /Approval required/ }).waitFor({ state: "hidden", timeout: 10000 });
+    await approve("Deny");
+    await page.locator('[data-testid="simple-result"][data-outcome="abandoned"]').waitFor({ timeout: 60000 });
+    await page.getByTestId("simple-undo").waitFor({ timeout: 5000 });
+    const openNote = oneLine(await page.getByTestId("undo-note").innerText());
+    record("denied v2 run: Undo is offered for the fills after the approved menu item, which is named", /Create opportunity from lead.*was activated/.test(openNote) && /Undo restores only the \d+ values filled after that/.test(openNote), openNote);
+    await page.evaluate(() => { document.querySelector("iframe").contentWindow.location.href = "/sandbox/crm/leads"; });
+    await page.getByTestId("simple-undo").waitFor({ state: "detached", timeout: 15000 });
+    const movedNote = oneLine(await page.getByTestId("undo-note").innerText());
+    record("the frame leaves the form → Undo is withdrawn and the note says the form is no longer open", /is no longer open, so the \d+ values in it cannot be put back/.test(movedNote), movedNote);
+    await page.getByTestId("simple-vendor-revert").click();
+    await page.getByTestId("simple-vendor-update").waitFor({ timeout: 15000 });
+    await page.getByTestId("simple-run").click();
+    await approve("Deny");
+    await page.locator('[data-testid="simple-result"][data-outcome="abandoned"]').waitFor({ timeout: 60000 });
+    await page.getByTestId("simple-undo").waitFor({ timeout: 5000 });
+    await page.getByTestId("simple-vendor-update").click();
+    await page.getByTestId("simple-ui-variant").waitFor({ timeout: 15000 });
+    record("switching the interface version after a denied run withdraws Undo", (await page.getByTestId("simple-undo").count()) === 0 && /no longer open/.test(await page.getByTestId("undo-note").innerText()));
+    await page.waitForTimeout(1500);
 
     // 6. Details → advanced Understand with the evidence panel in view
     await page.getByTestId("simple-details").click();

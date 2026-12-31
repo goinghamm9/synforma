@@ -164,9 +164,11 @@ Open `/demo`. Mission Control starts in the **simple view**: one screen, three s
    required, with the exact payload. Approve. The outcome screen is verified: 5 of 5 requirements on
    the created record, every action audited. The created record cannot be undone here, so no Undo is
    offered for that run. Deny the approval instead and **Undo** appears: it puts back the fields Synforma
-   filled while the form is still open. Then press **Vendor update** (labels renamed, menu becomes a kebab,
-   collapsible becomes a tab, ids change) and **Run again**: the log shows each control re-grounded by
-   meaning and 5 of 5 verified. Nothing was re-configured.
+   filled, as long as the frame is still on that form. Then press **Vendor update** (labels renamed, menu
+   becomes a kebab, collapsible becomes a tab, ids change) and **Run again**: the log shows each control
+   re-grounded by meaning and 5 of 5 verified. Nothing was re-configured. This run asks once more, early: the
+   menu item is now called "Create opportunity from lead", and what Synforma saw "Convert to opportunity" do
+   does not vouch for a control with another name.
 
 A one-line trust summary shows the claims, the contested count and the contract status. **Details**
 opens the **advanced view**: the five-phase layout (Connect, Understand, Act, Guide & Observe, Adapt,

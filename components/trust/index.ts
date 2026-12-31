@@ -2,6 +2,7 @@ export { EvidencePanel } from "./evidence-panel";
 export { AutonomyContractTable } from "./autonomy-contract";
 export { TrustDecisions } from "./trust-decisions";
 export { LedgerTable } from "./ledger-table";
+export { ApprovalControl } from "./approval-control";
 export { UndoNote } from "./undo-note";
 export { GovernanceBadge } from "./governance-badge";
 export { DemonstrationPanel, type DemonstrationStatus } from "./demonstration-panel";

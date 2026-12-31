@@ -1,10 +1,11 @@
 "use client";
 import { Lock } from "lucide-react";
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui";
+import { ApprovalControl } from "@/components/trust";
 import { CANNOT_BE_UNDONE } from "@/lib/synforma/engine/ledger";
 import type { PendingApproval } from "./use-guide-run";
 
-/** Commit actions are always approval-gated: the person sees exactly what will be written. */
+/** Commits, and clicks of unknown effect, are approval-gated: the person sees exactly what will be written. */
 export function ApprovalDialog({ approval, onDecide }: { approval: PendingApproval | null; onDecide: (d: "granted" | "denied") => void }) {
   const entries = approval ? Object.entries(approval.payload) : [];
   const left = approval?.leftForYou ?? [];
@@ -16,6 +17,7 @@ export function ApprovalDialog({ approval, onDecide }: { approval: PendingApprov
           <DialogTitle className="mt-1">{approval?.title ?? "Commit"}</DialogTitle>
           <DialogDescription>{approval?.summary}</DialogDescription>
         </DialogHeader>
+        {approval ? <ApprovalControl request={approval} /> : null}
         {entries.length ? (
           <dl className="mt-4 max-h-64 divide-y divide-line overflow-y-auto rounded-md border border-line text-[13px]">
             {entries.map(([k, v]) => (
@@ -28,7 +30,7 @@ export function ApprovalDialog({ approval, onDecide }: { approval: PendingApprov
             ))}
           </dl>
         ) : (
-          <p className="mt-4 text-[13px] text-slate">No field values were prepared by Synforma; the values already on the form will be committed.</p>
+          <p className="mt-4 text-[13px] text-slate">{approval?.commit === false ? "Synforma has not filled any field yet." : "No field values were prepared by Synforma; the values already on the form will be committed."}</p>
         )}
         {left.length ? (
           <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[12px] text-graphite" data-testid="approval-left-for-you">
@@ -48,7 +50,7 @@ export function ApprovalDialog({ approval, onDecide }: { approval: PendingApprov
             {approval?.denyLabel ?? "Deny"}
           </Button>
           <Button onClick={() => onDecide("granted")} data-testid="approve-commit">
-            Approve and commit
+            {approval?.commit === false ? "Approve" : "Approve and commit"}
           </Button>
         </DialogFooter>
       </DialogContent>

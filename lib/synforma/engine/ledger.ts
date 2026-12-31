@@ -1,6 +1,7 @@
 import type { IframeDriver } from "../interaction/driver";
-import type { Action, ActionClass, LedgerEntry, PageModel, RunActor, PlannerKind, WorkflowStep } from "../types";
+import type { Action, ActionClass, LedgerEntry, PageModel, RunActor, PlannerKind, SemanticElement, WorkflowStep } from "../types";
 import { shortId } from "@/lib/utils";
+import { classifyControl } from "../interaction/vocabulary";
 import { classifyAction } from "./trust";
 
 /**
@@ -26,6 +27,10 @@ export interface LedgerDraft {
   approval: LedgerEntry["approval"];
   result: LedgerEntry["result"];
   regrounded?: boolean;
+  /** What the control was called when it was activated. */
+  liveName?: string;
+  screens?: LedgerEntry["screens"];
+  keptFormOpen?: boolean;
 }
 
 export function fieldValue(page: PageModel | null | undefined, key: string | undefined): string | undefined {
@@ -40,10 +45,10 @@ export function makeLedgerEntry(d: LedgerDraft): LedgerEntry {
   const reversible = d.action.kind === "type" || d.action.kind === "select" || d.action.kind === "check";
   const rollback: LedgerEntry["rollback"] = reversible
     ? { possible: d.before !== undefined, method: "restore_value", reason: d.before === undefined ? "previous value not captured" : undefined }
-    : d.action.kind === "expand" || d.action.kind === "navigate" || d.action.kind === "wait"
-      ? { possible: false, method: "none", reason: "no state change to reverse" }
-      : d.actionClass === "C_consequential_write" || d.actionClass === "D_external_or_destructive"
-        ? { possible: false, method: "compensating_action", reason: "cannot be undone here: it needs a compensating action in the application itself" }
+    : cannotBeUndone(d.actionClass)
+      ? { possible: false, method: "compensating_action", reason: "cannot be undone here: it needs a compensating action in the application itself" }
+      : d.action.kind !== "click"
+        ? { possible: false, method: "none", reason: "no state change to reverse" }
         : { possible: false, method: "none", reason: "navigation-only click" };
   return {
     id: shortId("ldg"),
@@ -56,7 +61,9 @@ export function makeLedgerEntry(d: LedgerDraft): LedgerEntry {
     reliedOn: d.reliedOn,
     decidedBy: d.decidedBy,
     actionClass: d.actionClass,
-    action: { kind: d.action.kind, label: d.action.label, targetName: d.action.targetName, targetRole: d.action.targetRole },
+    action: { kind: d.action.kind, label: d.action.label, targetName: d.action.targetName, targetRole: d.action.targetRole, ...(d.liveName && d.liveName !== d.action.targetName ? { liveName: d.liveName } : {}) },
+    ...(d.screens ? { screens: d.screens } : {}),
+    ...(d.keptFormOpen ? { keptFormOpen: true } : {}),
     before: d.before,
     after: d.after,
     approval: d.approval,
@@ -76,45 +83,113 @@ export function stepCannotBeUndone(step: WorkflowStep): boolean {
   return step.commit || step.actions.some((a) => cannotBeUndone(classifyAction(a)));
 }
 
+const DONE_RE = /\b(created|issued|submitted|saved|sent|approved|completed|updated|success(ful(ly)?)?|cread[oa]s?|emitid[oa]s?|enviad[oa]s?|guardad[oa]s?|aprobad[oa]s?|completad[oa]s?|exito)\b/i;
+const NOT_DONE_RE = /\b(not|cannot|could not|can't|couldn't|wasn't|unable|failed|must|before|no se|no pudo|debe)\b/i;
+
+/** A message that says the application did what was asked ("Settings saved"), not "Not saved" or "Must be approved". */
+function saysDone(alert: string): boolean {
+  const text = alert.normalize("NFD").replace(/\p{M}+/gu, "").replace(/’/g, "'");
+  return DONE_RE.test(text) && !NOT_DONE_RE.test(text);
+}
+
+/**
+ * Whether the application answered a consequential click with a new message and kept its form open: the same address,
+ * the control still there, no field gone or emptied, and nothing in the message that says it was done. `known` are the
+ * messages that were on the screen before the first attempt; a standing banner is no answer.
+ */
+export function keptFormOpen(before: PageModel, after: PageModel, control: { key: string; name: string }, known: string[]): boolean {
+  const news = after.alerts.filter((a) => !known.includes(a));
+  if (!news.length || news.some(saysDone) || after.url !== before.url) return false;
+  if (!after.actions.some((a) => a.key === control.key && a.name === control.name)) return false;
+  return before.fields.every((f) => fieldValue(after, f.key) === fieldValue(before, f.key));
+}
+
 /** What undo can and cannot do for one run. */
 export interface UndoScope {
   /** Fills whose previous value can still be put back, as long as their form is open. */
   restorable: LedgerEntry[];
   /** Actions of class C or D that were performed. Undo never touches what they did. */
   consequential: LedgerEntry[];
+  /** Later clicks of class C or D that the application answered with a message, keeping the form open. */
+  keptOpen: LedgerEntry[];
+  /** Addresses the form had while the run filled it and moved through it; Undo works on these only. */
+  screens: string[];
+  /** Fills that could have been put back had the frame not left their form. */
+  left?: number;
 }
+
+export const NOTHING_TO_UNDO: UndoScope = { restorable: [], consequential: [], keptOpen: [], screens: [] };
 
 /**
  * Read the undo scope from the entries of ONE run, in the order they were recorded. Only fills made after the last
  * consequential action count: before it, the values belong to something already submitted, and writing the old ones
- * into whatever form is open now would not change that.
+ * into whatever form is open now would not change that. A click the application answered with a message while it kept
+ * the form open submitted nothing that is known, so it does not close the fills before it.
  */
 export function undoScope(runEntries: LedgerEntry[]): UndoScope {
   const performed = runEntries.filter((e) => e.result === "ok");
-  const last = performed.reduce((at, e, i) => (cannotBeUndone(e.actionClass) ? i : at), -1);
+  const last = performed.reduce((at, e, i) => (cannotBeUndone(e.actionClass) && !e.keptFormOpen ? i : at), -1);
+  const open = performed.slice(last + 1);
+  const firstFill = open.findIndex((e) => e.rollback.possible);
   return {
-    restorable: performed.slice(last + 1).filter((e) => e.rollback.possible && e.before && !e.rolledBackAt),
-    consequential: performed.filter((e) => cannotBeUndone(e.actionClass)),
+    restorable: open.filter((e) => e.rollback.possible && e.before && !e.rolledBackAt),
+    consequential: performed.filter((e) => cannotBeUndone(e.actionClass) && !e.keptFormOpen),
+    keptOpen: open.filter((e) => cannotBeUndone(e.actionClass)),
+    screens: firstFill < 0 ? [] : screensOf(open.slice(firstFill)),
   };
 }
 
-const BACK_RE = /^(back|previous)\b/i;
+const screensOf = (entries: LedgerEntry[]) => Array.from(new Set(entries.flatMap((e) => (e.screens ? [e.screens.before, e.screens.after] : []))));
 
-/** Bring a field back on screen by stepping back through a wizard (never forward, never a commit). */
-async function locateField(driver: IframeDriver, key: string, name?: string): Promise<boolean> {
-  for (let i = 0; i < 4; i++) {
-    const snap = driver.snapshot();
-    if (snap.elements.has(key) || (name && snap.page.fields.some((f) => f.name === name))) return true;
-    const back = snap.page.actions.find((a) => a.role === "button" && BACK_RE.test(a.name) && !a.commit && !a.disabled);
-    if (!back) return false;
-    const r = await driver.perform({ kind: "click", target: back.key, targetName: back.name, targetRole: "button", targetCommit: false, label: `Undo: go back via ${back.name}` });
-    if (!r.ok) return false;
-  }
-  return false;
+/** The scope once the frame has left the form: nothing can be put back, and how many values that concerns. */
+export function afterLeavingTheForm(scope: UndoScope): UndoScope {
+  return scope.restorable.length ? { ...scope, restorable: [], left: scope.restorable.length } : scope;
 }
 
-/** Undo fills (newest first) by restoring the previous value in the live interface. Submitted records are not touched: see undoScope. */
-export async function rollbackEntries(driver: IframeDriver, entries: LedgerEntry[]): Promise<{ restored: LedgerEntry[]; skipped: LedgerEntry[] }> {
+/** The field a fill went into, when it is on this page and still holds what the fill left there. */
+function untouchedField(page: PageModel, e: LedgerEntry): SemanticElement | undefined {
+  const named = page.fields.filter((f) => f.name === e.action.targetName);
+  const field = page.fields.find((f) => f.key === e.before?.key) ?? (named.length === 1 ? named[0] : undefined);
+  return field && e.after !== undefined && fieldValue(page, field.key) === e.after.value ? field : undefined;
+}
+
+/**
+ * Whether the form a run filled is still open in the frame: one of its own addresses, and either a field that still
+ * holds what the run put there or a way back to it. The same form opened for another record has another address or
+ * other values.
+ */
+export function formStillOpen(page: PageModel, scope: Pick<UndoScope, "restorable" | "screens">): boolean {
+  return scope.screens.includes(page.url) && (scope.restorable.some((e) => untouchedField(page, e)) || Boolean(backControl(page)));
+}
+
+const BACK_RE = /^(back|previous)\b/i;
+const MAX_BACK = 4;
+
+/** The wizard's own way back. "Back up database" is not one: the name must be safe as a whole. */
+function backControl(page: PageModel): SemanticElement | undefined {
+  return page.actions.find((a) => a.role === "button" && BACK_RE.test(a.name) && !a.commit && !a.disabled && classifyControl({ name: a.name, role: a.role, dialogName: a.dialogName }).class === "safe");
+}
+
+/** Bring a fill's field back on screen by stepping back through a wizard (never forward, never a commit, never off the form's own screens). */
+async function locateField(driver: IframeDriver, e: LedgerEntry, screens: string[]): Promise<SemanticElement | undefined> {
+  for (let clicks = 0; ; clicks++) {
+    const { page } = driver.snapshot();
+    if (!screens.includes(page.url)) return undefined;
+    if (page.fields.some((f) => f.key === e.before?.key || f.name === e.action.targetName)) return untouchedField(page, e);
+    const back = backControl(page);
+    if (!back || clicks === MAX_BACK) return undefined;
+    const live = (l: { model: SemanticElement }) => (l.model.key === back.key && l.model.name === back.name && l.model.dialogName === back.dialogName ? null : `"${l.model.name}" is not the way back`);
+    const r = await driver.perform({ kind: "click", target: back.key, targetName: back.name, targetRole: "button", targetCommit: false, label: `Undo: go back via ${back.name}` }, live);
+    if (!r.ok) return undefined;
+  }
+}
+
+/**
+ * Undo fills (newest first) by restoring the previous value in the live interface. Submitted records are not touched:
+ * see undoScope. A value is written only while the frame is on the form's own screens and the field still holds what the
+ * run left in it, so another record's form, or something a person typed since, is never overwritten.
+ */
+export async function rollbackEntries(driver: IframeDriver, entries: LedgerEntry[], screens: string[] = screensOf(entries)): Promise<{ restored: LedgerEntry[]; skipped: LedgerEntry[] }> {
   const restored: LedgerEntry[] = [];
   const skipped: LedgerEntry[] = [];
   const ordered = [...entries].filter((e) => !e.rolledBackAt).sort((a, b) => b.t - a.t);
@@ -123,7 +198,9 @@ export async function rollbackEntries(driver: IframeDriver, entries: LedgerEntry
       skipped.push(e);
       continue;
     }
-    if (!(await locateField(driver, e.before.key, e.action.targetName))) {
+    const field = await locateField(driver, e, screens);
+    // No option of a radio group means "none", so an unanswered one cannot be put back.
+    if (!field || (field.role === "radio" && !e.before.value)) {
       skipped.push(e);
       continue;
     }
@@ -131,15 +208,14 @@ export async function rollbackEntries(driver: IframeDriver, entries: LedgerEntry
     const value = e.before.value;
     const action: Action = {
       kind: kind === "check" ? "check" : kind === "select" ? "select" : "type",
-      target: e.before.key,
-      targetName: e.action.targetName,
-      targetRole: e.action.targetRole,
+      target: field.key,
+      targetName: field.name,
+      targetRole: field.role,
       value: kind === "check" ? (value === "checked" ? "true" : "false") : value,
       label: `Undo: restore ${e.action.targetName ?? e.before.key}`,
     };
-    driver.snapshot();
     const r = await driver.perform(action);
-    if (r.ok) {
+    if (r.ok && fieldValue(r.page ?? driver.snapshot().page, field.key) === value) {
       e.rolledBackAt = Date.now();
       restored.push(e);
     } else skipped.push(e);

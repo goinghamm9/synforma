@@ -559,8 +559,8 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
         if (!r.ok || !r.page) continue;
         // The path carries what was observed here, so a run may repeat these clicks as routine.
         const evidence = observedEvidence(before, r.page);
-        const itemClick: Action = { kind: "click", target: item.key, targetName: item.name, targetRole: "menuitem", ...(evidence ? { evidence } : {}), label: `${mb.name} → ${item.name}` };
-        const menuPath: Action[] = [...state.path, { kind: "click", target: mb.key, targetName: mb.name, targetRole: "button", evidence: "discloses", label: `Open menu ${mb.name}` }, itemClick];
+        const itemClick: Action = { kind: "click", target: item.key, targetName: item.name, targetRole: "menuitem", ...(evidence ? { evidence, evidenceRoute: generalizeRoute(before.url) } : {}), label: `${mb.name} → ${item.name}` };
+        const menuPath: Action[] = [...state.path, { kind: "click", target: mb.key, targetName: mb.name, targetRole: "button", evidence: "discloses", evidenceRoute: generalizeRoute(before.url), label: `Open menu ${mb.name}` }, itemClick];
         if (r.page.url !== page.url) {
           // Navigated somewhere: register and continue via the queue with the human path.
           const itemId = nodeId("action", state.route, mb.key, item.key);
@@ -630,7 +630,7 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
         r = await perform(clickNext);
       }
       if (r.ok && r.page && r.page.fingerprint !== page.fingerprint) {
-        if (r.page.url !== page.url ? observedEvidence(page, r.page) : !r.page.alerts.length) clickNext.evidence = "navigates";
+        if (r.page.url !== page.url ? observedEvidence(page, r.page) : !r.page.alerts.length) Object.assign(clickNext, { evidence: "navigates", evidenceRoute: generalizeRoute(page.url) });
         const nextState = registerState(r.page, [...state.path, ...fillActions, clickNext], state.depth + 1, state.id, clickNext);
         if (nextState) {
           const nextActionId = nodeId("action", state.route, nextBtn.key);

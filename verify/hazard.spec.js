@@ -66,7 +66,7 @@ async function run(page, actions, { approve = true, useTrust = false } = {}) {
   }, { start: START, actions, approve, useTrust });
   return { ...r, hit: await strikes(page) };
 }
-const click = (targetName, targetRole, extra = {}) => ({ kind: "click", targetName, targetRole, targetCommit: false, label: `Click ${targetName}`, ...extra });
+const click = (targetName, targetRole, extra = {}) => ({ kind: "click", targetName, targetRole, targetCommit: false, label: `Click ${targetName}`, ...(extra.evidence ? { evidenceRoute: START } : {}), ...extra });
 const menu = click("Actions", "button");
 
 (async () => {
@@ -104,6 +104,25 @@ const menu = click("Actions", "button");
     check('B an unknown item ("Duplicate") without evidence asks; denied → not activated', dupNo.asked === 1 && dupNo.harmless === "", JSON.stringify(dupNo));
     const dupSeen = await run(page, [menu, click("Duplicate", "menuitem", { evidence: "discloses" })], { approve: false });
     check("B the same item with discovery's evidence runs without a prompt", dupSeen.asked === 0 && /Duplicate/.test(dupSeen.harmless), JSON.stringify(dupSeen));
+    const dupElsewhere = await run(page, [menu, click("Duplicate", "menuitem", { evidence: "discloses", evidenceRoute: `${START}/history` })], { approve: false });
+    check("B the same evidence from another screen does not count: asks; denied → not activated", dupElsewhere.asked === 1 && dupElsewhere.harmless === "", JSON.stringify(dupElsewhere));
+    // The page renames the item while the cursor is on its way to it: after the first look, before the click.
+    const relabel = (from, to) => page.evaluate(([from, to]) => {
+      const { driver } = window.__synforma;
+      driver.paceMs = 200;
+      driver.events.onCursor = (rect, label) => {
+        if (!rect || label !== `Click ${from}`) return;
+        const item = Array.from(document.querySelector("iframe").contentDocument.querySelectorAll("[role=menuitem]")).find((e) => e.textContent.trim() === from);
+        if (item) item.textContent = to;
+      };
+    }, [from, to]);
+    await relabel("Duplicate", "Delete duplicates");
+    const underCursor = await run(page, [menu, click("Duplicate", "menuitem", { evidence: "discloses" })]);
+    check("B an item renamed to a deletion under the cursor is not activated", underCursor.outcome !== "completed" && underCursor.asked === 0 && underCursor.harmless === "", JSON.stringify(underCursor));
+    await relabel("Duplicate", "Create duplicate");
+    const nowCommit = await run(page, [menu, click("Duplicate", "menuitem", { evidence: "discloses" })], { approve: false });
+    check("B an item renamed to a commit under the cursor asks first; denied → not activated", nowCommit.asked === 1 && nowCommit.harmless === "", JSON.stringify(nowCommit));
+    await page.evaluate(() => { const { driver } = window.__synforma; driver.paceMs = 0; driver.events.onCursor = undefined; });
     check("A/B: no page errors", errors.length === 0, errors.join(" | "));
     await context.close();
   }

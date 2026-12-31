@@ -24,7 +24,7 @@ export function LedgerTable({
 }: {
   entries: LedgerEntry[];
   stepTitle?: (stepId: string) => string;
-  /** What can still be undone: the last run's scope, since entries of earlier runs belong to forms that are gone. */
+  /** What can still be undone: the scope of the run whose form is still open in the frame. */
   undo: UndoScope;
   /** Restore the entries in `undo.restorable` (newest first). Offered only when there are any. */
   onUndo?: () => void;
@@ -70,6 +70,7 @@ export function LedgerTable({
                 <td className="px-2 py-1.5 align-top text-graphite">{stepTitle ? stepTitle(e.stepId) : e.stepId}</td>
                 <td className="px-2 py-1.5 align-top text-ink">
                   {e.action.label}
+                  {e.action.liveName ? <span className="text-slate"> · on “{e.action.liveName}”</span> : null}
                   {e.regrounded ? <span className="ml-1 text-[10px] text-amber">re-grounded</span> : null}
                 </td>
                 <td className="mono-data hidden px-2 py-1.5 align-top text-slate md:table-cell">{CLASS_SHORT[e.actionClass]}</td>
@@ -86,9 +87,9 @@ export function LedgerTable({
                   <ToneBadge tone={e.approval === "granted" ? "verdant" : e.approval === "denied" ? "signal" : "mist"}>{e.approval === "not_required" ? "not required" : e.approval}</ToneBadge>
                 </td>
                 <td className="px-2 py-1.5 align-top">
-                  <ToneBadge tone={e.result === "ok" ? "graphite" : "signal"}>{e.result}</ToneBadge>
+                  <ToneBadge tone={e.result === "ok" && !e.keptFormOpen ? "graphite" : "signal"}>{e.keptFormOpen ? "form stayed open" : e.result}</ToneBadge>
                 </td>
-                <td className="px-2 py-1.5 align-top text-slate" title={e.rollback.reason ?? (e.rollback.possible && !e.rolledBackAt && !restorableIds.has(e.id) ? "The form this value was typed into has been submitted, or a later run left it" : undefined)}>
+                <td className="px-2 py-1.5 align-top text-slate" title={e.rollback.reason ?? (e.rollback.possible && !e.rolledBackAt && !restorableIds.has(e.id) ? "The form this value was typed into has been submitted or is no longer open" : undefined)}>
                   {e.rolledBackAt ? "undone" : restorableIds.has(e.id) ? "restore value" : e.rollback.method === "compensating_action" ? "cannot be undone here" : e.rollback.possible ? "no longer possible" : "—"}
                 </td>
               </tr>

@@ -2,6 +2,7 @@
 import { Check, Circle, Loader2, Lock, Wand2 } from "lucide-react";
 import { Badge, Button, Card, CardContent, CardHeader } from "@/components/ui";
 import type { ChecklistItem } from "@/lib/synforma/engine/observer";
+import { stepCannotBeUndone } from "@/lib/synforma/engine/ledger";
 import type { Requirement, WorkflowStep } from "@/lib/synforma/types";
 import { cn } from "@/lib/utils";
 import { ModeBadge } from "./step-list";
@@ -113,7 +114,15 @@ export function StepCard({ step, located, requirements, checklist, offerAssist, 
               {assisting ? <Loader2 className="animate-spin" /> : <Wand2 />}
               {assisting ? "Synforma is doing this…" : "Do this step for me"}
             </Button>
-            {step.commit ? <span className="text-[11px] text-slate">You will be asked to approve the commit. It cannot be undone here.</span> : null}
+            {step.commit ? (
+              <span className="text-[11px] text-slate" data-testid="step-no-undo">
+                You will be asked to approve the commit. It cannot be undone here.
+              </span>
+            ) : stepCannotBeUndone(step) ? (
+              <span className="text-[11px] text-slate" data-testid="step-no-undo">
+                You will be asked to approve an action in this step. It cannot be undone here.
+              </span>
+            ) : null}
           </div>
         ) : null}
       </CardContent>

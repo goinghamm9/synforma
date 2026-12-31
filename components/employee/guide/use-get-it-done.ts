@@ -2,9 +2,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
-import { runWorkflow } from "@/lib/synforma/engine/runner";
+import { liveCommit, runWorkflow } from "@/lib/synforma/engine/runner";
+import { sameControlName } from "@/lib/synforma/engine/trust";
 import { useSynforma } from "@/lib/synforma/store";
-import type { Action, AssistancePreference, Program, Requirement, Workflow } from "@/lib/synforma/types";
+import type { Action, AssistancePreference, ControlIdentity, Program, Requirement, Workflow } from "@/lib/synforma/types";
 import type { CurrentRun, GuideRefs, RecordEvent } from "./shared";
 import type { GetItDoneState } from "./types";
 import type { ApprovalsApi } from "./use-approvals";
@@ -81,7 +82,7 @@ export function useGetItDone({
   const keyDocRef = useRef<Document | null>(null);
   const shortcutRef = useRef<() => void>(() => {});
 
-  const commitNow = useCallback(async () => {
+  const commitNow = useCallback(async (approved: ControlIdentity | undefined) => {
     const driver = driverRef.current;
     const id = runIdRef.current;
     const g = gidRef.current;
@@ -100,14 +101,15 @@ export function useGetItDone({
         requirements,
         context,
         actor: "human",
-        policy: { commits: "auto", scope: "all", steps: [step.id] }, // the person approved a moment ago
+        // The person approved one live control a moment ago. If another one is there by now, the runner asks about that one.
+        policy: { commits: "ask", scope: "all", steps: [step.id], approved },
         decider: decider ?? undefined,
         hooks: {
           onEvent: (type, data, sid, message) => {
             if (type === "step_entered" || type === "step_completed" || type === "run_completed") return;
             record(type, { ...(data ?? {}), via: "get_it_done", commit: true }, sid ?? step.id, message);
           },
-          requestApproval: async () => "granted",
+          requestApproval: (req) => requestApproval(req),
           onStep: (s, status) => {
             if (status === "completed") record("note", { via: "get_it_done", committed: s.title }, s.id, `Synforma committed "${s.title}" after approval`);
           },
@@ -135,19 +137,27 @@ export function useGetItDone({
       setCursor(null);
       observerRef.current?.touch();
     }
-  }, [assistingRef, context, currentRun, decider, driverRef, observerRef, phaseRef, program.id, record, requirements, runIdRef, setCursor, workflow]);
+  }, [assistingRef, context, currentRun, decider, driverRef, observerRef, phaseRef, program.id, record, requestApproval, requirements, runIdRef, setCursor, workflow]);
 
   const openGetItDoneApproval = useCallback(() => {
     const g = gidRef.current;
     const id = runIdRef.current;
-    if (!g || !id || phaseRef.current !== "running" || hasPending()) return;
+    const driver = driverRef.current;
+    if (!g || !id || !driver || phaseRef.current !== "running" || hasPending()) return;
     const leftNames = g.left.map((l) => l.fieldName);
-    record("approval_requested", { via: "get_it_done", payload: g.payload, leftForYou: leftNames }, g.commitStepId, `Approval requested: ${g.targetName}`);
+    // The request names the control that is on the screen now; without one the runner asks once it finds it.
+    const control = liveCommit(driver, g.actions[0]) ?? undefined;
+    const name = control?.name ?? g.targetName;
+    const plannedName = sameControlName(name, g.targetName) ? undefined : g.targetName;
+    record("approval_requested", { via: "get_it_done", payload: g.payload, leftForYou: leftNames, control: name, ...(plannedName ? { plannedName } : {}) }, g.commitStepId, `Approval requested: ${name}`);
     void requestApproval(
       {
         stepId: g.commitStepId,
-        title: g.targetName,
-        summary: `Synforma prepared the routine fields and stopped before "${g.targetName}". ${leftNames.length ? `Left for you: ${leftNames.join(", ")}.` : "Nothing was left for you."} Approving commits the record in ${program.application.name}.`,
+        title: name,
+        control,
+        plannedName,
+        commit: true,
+        summary: `Synforma prepared the routine fields and stopped before "${name}". ${leftNames.length ? `Left for you: ${leftNames.join(", ")}.` : "Nothing was left for you."} Approving commits the record in ${program.application.name}.`,
         payload: { ...g.payload },
       },
       {
@@ -156,14 +166,14 @@ export function useGetItDone({
         onDecision: (decision) => {
           if (decision === "granted") {
             record("approval_granted", { via: "get_it_done" }, g.commitStepId, "Approval granted");
-            void commitNow();
+            void commitNow(control);
           } else {
             record("approval_denied", { via: "get_it_done", deferred: true }, g.commitStepId, "Approval deferred: the person will finish first");
           }
         },
       },
     );
-  }, [commitNow, hasPending, phaseRef, program.application.name, record, requestApproval, runIdRef]);
+  }, [commitNow, driverRef, hasPending, phaseRef, program.application.name, record, requestApproval, runIdRef]);
 
   const getItDoneNow = useCallback(async () => {
     const driver = driverRef.current;

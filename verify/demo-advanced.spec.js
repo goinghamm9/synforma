@@ -17,6 +17,20 @@ async function shot(page, name) {
 }
 const store = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("synforma-store-v1") || "{}").state || {});
 
+/** Approves every request of a run and returns their texts: a control whose name now says it commits asks too, not only the step's commit. */
+async function approveAll(page, done) {
+  const dialog = page.getByRole("dialog", { name: /Approval required/ });
+  const asked = [];
+  await dialog.waitFor({ timeout: 120000 });
+  for (;;) {
+    asked.push((await dialog.innerText()).replace(/\s+/g, " "));
+    await dialog.getByRole("button", { name: "Approve", exact: true }).click();
+    await dialog.waitFor({ state: "hidden", timeout: 10000 });
+    await dialog.or(done).first().waitFor({ timeout: 120000 });
+    if (await done.count()) return asked;
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -95,6 +109,8 @@ const store = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("syn
 
     // 5. Act (v1)
     await page.getByTestId("run-workflow").waitFor({ timeout: 10000 });
+    const marked = await page.locator('[data-testid="act-steps"] > li').filter({ has: page.getByTestId("step-no-undo") }).allInnerTexts();
+    record("Act step list marks the commit step, and only it, as not undoable", marked.length === 1 && /Review and create/.test(marked[0]), marked.join(" | ").replace(/\n/g, " "));
     await page.getByTestId("run-workflow").click();
     await page.getByRole("dialog", { name: /Approval required/ }).waitFor({ timeout: 120000 });
     const payloadRows = await page.getByRole("dialog").locator("tbody tr").count();
@@ -125,9 +141,8 @@ const store = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("syn
     record("v2 switch sets sandbox UI version", v2 === "v2", String(v2));
     await page.getByTestId("run-workflow").waitFor({ timeout: 10000 });
     await page.getByTestId("run-workflow").click();
-    await page.getByRole("dialog", { name: /Approval required/ }).waitFor({ timeout: 120000 });
-    await page.getByRole("dialog").getByRole("button", { name: "Approve", exact: true }).click();
-    await page.getByTestId("act-result").waitFor({ timeout: 120000 });
+    const asked = await approveAll(page, page.getByTestId("act-result"));
+    record("v2 run asks for the renamed menu item and for the commit, naming both names", asked.length === 2 && /Create opportunity from lead/.test(asked[0]) && /Convert to opportunity/.test(asked[0]) && /a commit: "create" in its name/.test(asked[0]) && /Save opportunity/.test(asked[1]) && /Create opportunity/.test(asked[1]), asked.map((a) => a.slice(0, 220)).join(" || "));
     const logText = await page.locator(".act-log").innerText();
     const heals = (logText.match(/Self-healed/g) || []).length;
     const changeLines = logText.split("\n").filter((l) => /UI change detected on /.test(l));

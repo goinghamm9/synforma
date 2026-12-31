@@ -9,7 +9,7 @@ import type { DecisionStatus } from "@/lib/synforma/decisions";
 import { fetchPlannerStatus, plannerVendor, resolvePlannerKind } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import { contextFor, DEMO_TARGETS, targetById, targetForProgram, TARGET_APPS, type TargetApp } from "@/lib/synforma/targets";
-import { undoScope, type UndoScope } from "@/lib/synforma/engine/ledger";
+import { afterLeavingTheForm, formStillOpen, NOTHING_TO_UNDO, undoScope, type UndoScope } from "@/lib/synforma/engine/ledger";
 import type { AuditEntry, Hypothesis, Intervention, LedgerEntry, PlannerKind, Program, Run, RunEvent, SynformaSettings, WorkGraph } from "@/lib/synforma/types";
 import { PHASE_INDEX, type PhaseId, type UiVariant } from "../types";
 import { clearPrefs, readPrefs, readSandboxUiVariant, writePrefs } from "../demo-prefs";
@@ -58,7 +58,7 @@ export interface MissionSession {
   recording: RecordingApi;
   /** Provenance + rollback ledger entries for this program's agent runs. */
   programLedger: LedgerEntry[];
-  /** What Undo can still do for the last agent run. */
+  /** What Undo can still do for the last agent run of this page, checked against what the frame shows. */
   undoable: UndoScope;
   /** The trust layer's demonstration recorder, with `start` clearing the agent overlays first. */
   demonstration: TrustLayerApi["demonstration"];
@@ -237,14 +237,48 @@ export function useMissionSession(): MissionSession {
   // ─────────────── operator actions ───────────────
   const actStatus = act.state.status;
   const programLedger = React.useMemo(() => trust.ledger.filter((e) => e.programId === programId && e.requestedBy === "agent"), [trust.ledger, programId]);
-  // Scoped by the run, not by the newest entry: a later run that stopped before its first action has already left the earlier form.
-  const lastAgentRunId = programRuns.filter((r) => r.actor === "agent").at(-1)?.id;
-  const undoable = React.useMemo(() => undoScope(programLedger.filter((e) => e.runId === lastAgentRunId)), [programLedger, lastAgentRunId]);
+  // Scoped by the run, not by the newest entry: a later run that stopped before its first action has already left the
+  // earlier form. The run is the one this page performed: after a reload the frame starts over and its form is gone.
+  const actRunId = act.state.runId;
+  /** The run whose form the operator left for good: another UI version, a reconnect, a simulation, a demonstration. */
+  const [leftRunId, setLeftRunId] = React.useState<string | null>(null);
+  const leaveForm = React.useCallback(() => setLeftRunId(actRunId), [actRunId]);
+  /** Entries Undo already tried and could not put back; they are not offered again. */
+  const [notRestored, setNotRestored] = React.useState<ReadonlySet<string>>(() => new Set());
+  const scope = React.useMemo(() => {
+    if (!actRunId) return NOTHING_TO_UNDO;
+    const all = undoScope(programLedger.filter((e) => e.runId === actRunId));
+    return { ...all, restorable: all.restorable.filter((e) => !notRestored.has(e.id)) };
+  }, [programLedger, actRunId, notRestored]);
+  // The person can move the frame themselves, so what it shows is read again while there is something to offer.
+  const [seen, setSeen] = React.useState<{ runId: string | null; open: boolean } | null>(null);
+  const watchForm = scope.restorable.length > 0 && actStatus !== "running" && leftRunId !== actRunId && !trust.undoing;
+  React.useEffect(() => {
+    if (!watchForm) return;
+    const look = () => {
+      const driver = getDriver();
+      const open = Boolean(driver && formStillOpen(driver.snapshot().page, scope));
+      setSeen((s) => (s && s.runId === actRunId && s.open === open ? s : { runId: actRunId, open }));
+    };
+    const first = window.setTimeout(look, 0);
+    const poll = window.setInterval(look, 1000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(poll);
+    };
+  }, [watchForm, scope, actRunId, getDriver]);
+  const undoable = React.useMemo<UndoScope>(() => {
+    if (leftRunId !== null && leftRunId === actRunId) return afterLeavingTheForm(scope);
+    if (actStatus === "running" || seen?.runId !== actRunId) return { ...scope, restorable: [] };
+    return seen.open ? scope : afterLeavingTheForm(scope);
+  }, [scope, leftRunId, actRunId, actStatus, seen]);
   const undoLedger = React.useCallback(async () => {
     const driver = getDriver();
     if (!driver || actStatus === "running") return;
     try {
-      const { restored, skipped } = await undo(undoable.restorable);
+      const tried = undoable.restorable.map((e) => e.id);
+      const { restored, skipped } = await undo(undoable);
+      setNotRestored((s) => new Set([...s, ...tried])); // the restored ones are marked in the ledger
       hideOverlays();
       syncUrl();
       const title = `Restored ${restored} value${restored === 1 ? "" : "s"}; ${skipped.length} could not be restored`;
@@ -265,19 +299,65 @@ export function useMissionSession(): MissionSession {
   /** Teach by doing: the person drives the sandbox directly, so the agent overlays must be out of the way. */
   const demonstrationStart = trust.demonstration.start;
   const startDemonstration = React.useCallback(async () => {
+    leaveForm();
     abortRef.current?.abort();
     hideOverlays();
     driverLogSinkRef.current = null;
     await demonstrationStart();
     syncUrl();
-  }, [abortRef, demonstrationStart, driverLogSinkRef, hideOverlays, syncUrl]);
+  }, [abortRef, demonstrationStart, driverLogSinkRef, hideOverlays, leaveForm, syncUrl]);
 
-  const openOutcome = connection.goto;
+  // Reconnecting, a discovery and a simulation take the frame away from the last run's form.
+  const { resetTargetData, goto } = connection;
+  const { start: startDiscovery, restart: restartDiscovery } = discovery;
+  const { run: runSynthetic } = synth;
+  const reconnect = React.useCallback<ConnectionApi["connect"]>(
+    (t, silent) => {
+      leaveForm();
+      return connect(t, silent);
+    },
+    [connect, leaveForm],
+  );
+  const sessionConnection: ConnectionApi = {
+    ...connection,
+    connect: reconnect,
+    resetTargetData: (t) => {
+      leaveForm();
+      return resetTargetData(t);
+    },
+  };
+  const sessionDiscovery: DiscoveryApi = {
+    ...discovery,
+    start: (text, ctx, mode) => {
+      if (mode === "discover") leaveForm();
+      return startDiscovery(text, ctx, mode);
+    },
+    restart: () => {
+      leaveForm();
+      return restartDiscovery();
+    },
+  };
+  const sessionSynth: SyntheticRunsApi = {
+    ...synth,
+    run: () => {
+      leaveForm();
+      return runSynthetic();
+    },
+  };
+
+  const openOutcome = React.useCallback(
+    (url: string) => {
+      leaveForm();
+      return goto(url);
+    },
+    [goto, leaveForm],
+  );
 
   const toggleUi = React.useCallback(
     async (v: UiVariant) => {
       const driver = getDriver();
       if (!driver) return;
+      leaveForm();
       setUiBusy(true);
       try {
         await driver.goto(`${target.baseUrl}/settings?ui=${v}`);
@@ -289,7 +369,7 @@ export function useMissionSession(): MissionSession {
         setUiBusy(false);
       }
     },
-    [getDriver, programId, target],
+    [getDriver, leaveForm, programId, target],
   );
 
   const setTarget = React.useCallback(
@@ -427,10 +507,10 @@ export function useMissionSession(): MissionSession {
     plannerName,
     decisionStatus: decision.status,
     deciderLabel: decision.label,
-    connection,
-    discovery,
+    connection: sessionConnection,
+    discovery: sessionDiscovery,
     act,
-    synth,
+    synth: sessionSynth,
     trust,
     recording,
     programLedger,

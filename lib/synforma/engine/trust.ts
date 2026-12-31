@@ -1,4 +1,4 @@
-import type { Action, ActionClass, AutonomyContract, AutonomyPolicy, AutonomyRule, Claim, TrustDecision, Workflow, WorkflowStep } from "../types";
+import type { Action, ActionClass, ActivationEvidence, AutonomyContract, AutonomyPolicy, AutonomyRule, Claim, TrustDecision, Workflow, WorkflowStep } from "../types";
 import { classifyControl } from "../interaction/vocabulary";
 
 /**
@@ -23,20 +23,43 @@ export const ACTION_CLASS_LABEL: Record<ActionClass, string> = {
 /** Controls that hold a value; a click on one is a draft input, not an instruction. */
 const VALUE_ROLES = new Set(["textbox", "textarea", "combobox", "checkbox", "radio", "switch", "option"]);
 
+const ARTICLES = new Set(["the", "a", "an", "el", "la", "los", "las", "un", "una"]);
+const nameWords = (name: string) => (name.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !ARTICLES.has(w));
+
+/**
+ * Whether two names are the same control's name: the same words in the same order, apart from capitals, accents,
+ * punctuation and articles ("Open table…" and "Open the table"). Deliberately stricter than the similarity grounding
+ * uses to find a renamed control, which takes "Open trial" and "Start trial" for near synonyms and "Duplicate" for
+ * most of "Duplicate and send": good enough to find a candidate, not to say that what one did the other will do.
+ */
+export function sameControlName(a: string | undefined, b: string | undefined): boolean {
+  if (!a || !b) return false;
+  const words = nameWords(a);
+  return words.length ? words.join(" ") === nameWords(b).join(" ") : a.trim() === b.trim();
+}
+
+/** What discovery observed belongs to the control it was observed on: same name, same role, same screen, same dialog. */
+export function evidenceFor(planned: Action, live: { name: string; role: string; route: string; dialogName?: string }): ActivationEvidence | undefined {
+  if (!planned.evidence || planned.evidenceRoute !== live.route) return undefined;
+  if (planned.targetRole !== live.role || (planned.targetDialog ?? "") !== (live.dialogName ?? "")) return undefined;
+  return sameControlName(planned.targetName, live.name) ? planned.evidence : undefined;
+}
+
 /**
  * The class of one action. For clicks the control's own words decide first (interaction/vocabulary.ts), then the
  * planner's commit flag, then the evidence the action carries. A click nothing vouches for is consequential: Synforma
- * does not know what it does, and `targetCommit: false` only says that nobody recognised it.
+ * does not know what it does, and `targetCommit: false` only says that nobody recognised it. Evidence that does not
+ * say where it was observed is not evidence.
  */
 export function classifyAction(action: Action): ActionClass {
   if (action.kind === "navigate" || action.kind === "wait") return "A_read";
   if (action.kind === "type" || action.kind === "select" || action.kind === "check" || action.kind === "expand") return "B_reversible_write";
   // Escape closes what is open; any other key does whatever the focused control does.
   if (action.kind === "press") return (action.value ?? "Escape") === "Escape" ? "A_read" : "C_consequential_write";
-  const verdict = classifyControl({ name: action.targetName ?? action.label, role: action.targetRole, dialogName: action.targetDialog });
+  const verdict = classifyControl({ name: action.targetName ?? action.label, role: action.targetRole, dialogName: action.targetDialog, href: action.targetHref });
   if (verdict.class === "destructive") return "D_external_or_destructive";
   if (action.targetCommit || verdict.class === "commit") return "C_consequential_write";
-  if (verdict.class === "safe" || action.evidence) return "A_read";
+  if (verdict.class === "safe" || (action.evidence && action.evidenceRoute !== undefined)) return "A_read";
   return action.targetRole && VALUE_ROLES.has(action.targetRole) ? "B_reversible_write" : "C_consequential_write";
 }
 

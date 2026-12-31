@@ -25,6 +25,17 @@ export interface DriverOptions {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** The live element an action lands on, and the URL of the frame it is in. */
+export interface Located {
+  model: SemanticElement;
+  regrounded: boolean;
+  reasons: string[];
+  url?: string;
+}
+
+/** Called with the live target in the moment before a click; a returned reason means the click is not made. */
+export type ClickCheck = (live: Located) => string | null;
+
 export class IframeDriver {
   private last: Snapshot | null = null;
   paceMs: number;
@@ -190,10 +201,10 @@ export class IframeDriver {
   }
 
   /** Where an action would land right now, without acting: the element the rules pick and why; null when they find nothing. */
-  locate(action: Action): { model: SemanticElement; regrounded: boolean; reasons: string[] } | null {
-    this.snapshot();
+  locate(action: Action): Located | null {
+    const { page } = this.snapshot();
     const r = this.resolve(action);
-    return r ? { model: r.model, regrounded: r.regrounded, reasons: r.reasons } : null;
+    return r ? { model: r.model, regrounded: r.regrounded, reasons: r.reasons, url: page.url } : null;
   }
 
   /** Resolve the live element for an action; re-ground semantically when the key vanished. */
@@ -225,7 +236,7 @@ export class IframeDriver {
     return null;
   }
 
-  async perform(action: Action): Promise<ActionResult> {
+  async perform(action: Action, check?: ClickCheck): Promise<ActionResult> {
     const started = performance.now();
     const fail = (error: string): ActionResult => ({ ok: false, action, error, durationMs: performance.now() - started });
 
@@ -251,12 +262,13 @@ export class IframeDriver {
 
     // Always work from a fresh snapshot so keys reflect the current DOM.
     this.snapshot();
-    const resolved = this.resolve(action);
+    let resolved = this.resolve(action);
     if (!resolved) {
       this.events.onLog?.(`Could not ground "${action.targetName ?? action.target ?? action.label}"`);
       return fail(`Could not find an element for "${action.targetName ?? action.target ?? action.label}"`);
     }
-    const { el, model, regrounded, reasons } = resolved;
+    let { el, model, regrounded } = resolved;
+    const { reasons } = resolved;
     if (regrounded) this.events.onLog?.(`Re-grounded "${action.targetName}" → "${model.name}" (${reasons.join(", ")})`);
 
     (el as HTMLElement).scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" as ScrollBehavior });
@@ -264,6 +276,16 @@ export class IframeDriver {
     const rect = el.getBoundingClientRect();
     this.events.onCursor?.({ x: rect.left, y: rect.top, w: rect.width, h: rect.height }, action.label);
     if (this.paceMs > 0) await sleep(this.paceMs);
+
+    if (check && (action.kind === "click" || action.kind === "expand")) {
+      // The page may have changed while the cursor travelled: look again, and click only what the caller accepts now.
+      const { page } = this.snapshot();
+      resolved = this.resolve(action);
+      if (!resolved) return fail(`Could not find an element for "${action.targetName ?? action.target ?? action.label}"`);
+      const refusal = check({ model: resolved.model, regrounded: resolved.regrounded, reasons: resolved.reasons, url: page.url });
+      if (refusal) return { ...fail(refusal), refused: true };
+      ({ el, model, regrounded } = resolved);
+    }
 
     try {
       switch (action.kind) {

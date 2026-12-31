@@ -117,7 +117,8 @@ record route pattern, time budget 120 s. Within each state:
    registered with the human path (open menu → item); dialogs are registered then left by a control that is
    plainly the way out (Cancel / Close / No / Keep it), else by Escape; never by an acknowledgement (Continue /
    OK / Done / I understand) nor by an ambiguous "Cancel" (§1). When the item led only to another screen or a
-   dialog, with no new alert or status message, the path action carries `evidence: "navigates" | "discloses"`.
+   dialog, with no new alert or status message, the path action carries `evidence: "navigates" | "discloses"`
+   and `evidenceRoute`, the generalised route it was observed on.
    A record page (its route ends in an identifier, or carries one and shows no form) earns none: it may be
    the record the click just wrote.
 6. **Wizards**: if a Next/Continue button with a safe name exists, fill only *required* empty fields with discovery values
@@ -227,9 +228,10 @@ A run is governed by a **RunPolicy**, one object instead of a pile of flags:
 
 | field | values | meaning |
 |---|---|---|
-| `commits` | `"ask"` (default) / `"auto"` | `ask`: every commit control, and every other class C click (§11), waits for `hooks.requestApproval`. `auto`: commits proceed without asking; used only for simulations and for a commit the person approved a moment ago |
+| `commits` | `"ask"` (default) / `"auto"` | `ask`: every commit control, and every other class C click (§11), waits for `hooks.requestApproval`. `auto`: commits proceed without asking; used only for simulations and when the person turned approvals off in Settings |
 | `scope` | `"all"` (default) / `"routine"` | `routine` is Get It Done: judgment requirements are left for the person and the run stops in front of the commit control |
 | `steps` | step ids, optional | limit the run to these steps (single-step assist, resuming after a stop); no outcome verification afterwards |
+| `approved` | a `ControlIdentity`, optional | a live control the person approved outside the run (Get It Done): clicking that one does not ask again, any other does |
 | `trust` | `{ contract?, claims }`, optional | the Autonomy Contract and evidence that gate autonomy; omitted for simulations and single-step assists, which are never blocked by a contested claim |
 
 `DEFAULT_POLICY = { commits: "ask", scope: "all" }`; callers pass a `Partial<RunPolicy>` that is merged over it.
@@ -251,20 +253,34 @@ later steps of the same route, the fill is carried forward (`note { deferred }`)
 start of each later step, so a field the vendor moved to a tab on the review step is still filled. After
 a step, the wizard re-sync moves forward only when the live screen matches this or an earlier step's
 anchor (a real jump back); a screen that matches no known step is a renamed heading and is left alone.
-Menu items are reached by opening the popup buttons first. If a click does not advance and alerts appear → `validation_error`,
+Menu items are reached by opening the popup buttons first, again after an approval, whose dialog takes the
+focus and so closes the menu. If a click does not advance and alerts appear → `validation_error`,
 repair invalid fields once (dates → ISO, selects → first real option) and retry. Before a commit click
 with `commits: "ask"` → `approval_requested` with the collected payload; denial → `approval_denied`,
 `run_abandoned`.
 
-Every other click passes the same gate, judged on the control it would land on right now (its live name, role and
-dialog), not on the one the plan remembers. Class C asks, once; a class the contract sets to `never`, which
+Every click passes one gate, judged on the control it would land on right now (its live name, role, dialog and, for
+a link, destination), not on the one the plan remembers. That includes retries, the repeated click after a validation
+repair and a control the decision model chose; and the driver looks once more after the cursor has travelled, in the
+moment before the click. A control that is not on the screen is not asked about. Class C asks, once; a class the contract sets to `never`, which
 is D by default and also when no contract was passed, is not performed whatever `commits` says
 (`run_abandoned`, "contract forbids autonomy"); in the routine scope a gated click is left to the person.
-Discovery's evidence follows a control through a rename only when the re-grounding rests on some evidence of
-identity (a shared word, an acronym, the decision model's confident choice), never on the role alone. Such a
-menu item stays routine even when its new name has commit wording ("Convert to opportunity" → "Create
-opportunity from lead"), because it opened a form when discovery followed it; a button in that position
-asks, and destructive wording is never performed. Clicks the
+
+**An approval counts for one live control**: its key, name, role, dialog, section and address (`ControlIdentity`). If
+the control about to be clicked is another one, or its class got worse, class C asks again and says so, and class D is
+not performed. The request names the control as it is called now, and the name the plan has when that differs
+(`plannedName`). It does not cover the values: a repair after a rejected commit repeats the approved click with the
+repaired fields.
+
+**Evidence counts for the control it was observed on** (`evidenceFor` in `trust.ts`): the same role, dialog and
+generalised route, and the same name (`sameControlName`: the same words in the same order, apart from capitals,
+accents, punctuation and articles). A re-grounding, a shared word, a synonym or the decision model's choice finds the
+control to ask about; none of them vouches for it. So a menu item the vendor renamed ("Convert to opportunity" →
+"Create opportunity from lead") asks once in every run until discovery runs again, or the name alone says it is
+safe. The other way to be routine is disclosure semantics on the live control (`aria-expanded`, a popup), whatever
+the plan called the action. Two screens that share one address are one place to this rule.
+
+Clicks the
 runner adds itself (a tab, a menu, Next) go through the same check. A failed essential action (navigation, Next, commit) → `run_failed`.
 
 After the last step (unless `steps` was set), the outcome screen is snapshotted and `verifyRequirements`
@@ -273,9 +289,11 @@ windows, capped durations: the value must state a number of days at or under the
 outcome screen was not reached.
 
 **Ledger provenance.** When the caller passes `ledger: { runId, programId, intent?, decidedBy? }`
-together with `hooks.onLedger`, every executed action becomes a ledger entry (§12) with the field value
-before and after, the action class, the approval status (`granted` when asked, else `not_required`),
-the result and the re-grounding flag. Without `ledger`, no entries are written: simulations stay out of
+together with `hooks.onLedger`, every attempt that reached a control becomes a ledger entry (§12): first tries,
+retries, the decision model's choices, repairs and the menus and tabs the runner opens. An action that never
+reached a control gets one failed entry. Each has the field value before and after, the action class, the approval
+status (`granted` when an approval covered it, else `not_required`), the result, the control's live name when it is not
+the planned one, the address before and after, and the re-grounding flag. Without `ledger`, no entries are written: simulations stay out of
 provenance and undo.
 
 **Synthetic users** run the same code with capabilities off: `synonyms` (literal reader), `expand`
@@ -373,8 +391,8 @@ interruption multiplier so DO_NOTHING wins more often for steps a person complet
 ### Get It Done (`runner.ts`, `policy.scope = "routine"`)
 
 Fills routine inputs, leaves judgment fields to the person, stops before the commit and asks for approval.
-The employee view then runs the commit with `commits: "auto"` and `steps: [thatStep]`, because the person
-approved it a moment ago. The recap (handled / decided / approvals) is computed from events.
+The request names the commit control that is on the screen at that moment (`liveCommit`). The employee view then runs
+the step with that control as `approved`; if another one is there by the time of the click, the runner asks about it. The recap (handled / decided / approvals) is computed from events.
 
 ### Admin diagnosis (`recommend.ts`)
 
@@ -414,10 +432,10 @@ naming claim with a live observation. People can validate or reject claims.
 Action classes: A read/navigate · B reversible write · C consequential write · D external or destructive.
 A click is classified in this order: destructive by its name or its dialog (§1) → D; commit by name, or
 flagged by the planner or the live snapshot → C; safe by name, a tab, or a link → A; anything else needs positive evidence
-(`Action.evidence`: discovery activated exactly this control and saw only navigation or disclosure, or the
-control has `aria-expanded` / `aria-haspopup`) → A; without it → C. `targetCommit: false` is not evidence: it
-only says nobody recognised the control. A workflow stored before this field existed asks once at its unknown
-menu item until it is planned again.
+(`Action.evidence` with `evidenceRoute`: discovery activated exactly this control on that screen and saw only
+navigation or disclosure, §6; or the control has `aria-expanded` / `aria-haspopup`) → A; without it → C.
+`targetCommit: false` is not evidence: it only says nobody recognised the control. A workflow stored before these fields
+existed asks at its unknown menu item until it is planned again.
 The default Autonomy Contract for a workflow: A and B automatic, C ask (preview + approval every time),
 D never. Trust decision per step: conflicting sources → **stop**; contract "never" or human judgment →
 **guide**; confidence < 0.5 → **ask**; risk = 0.55·consequence + 0.25·(1 − reversibility) +
@@ -426,26 +444,37 @@ otherwise **act**. The runner records every decision and abandons a run whose ev
 
 ## 12. Provenance and rollback ledger (`ledger.ts`)
 
-Every executed action becomes a ledger entry: who requested it, the believed intent, what it relied on
+Every performed attempt becomes a ledger entry: who requested it, the believed intent, what it relied on
 (requirement or claim ids), who decided (planner or rule), action class, the action, before and after
 field values, approval status, result, re-grounding flag, and rollback capability (restore value for
 fills; none for navigation; a class C or D action needs a compensating action in the application, which
 Synforma does not have, so it cannot be undone here).
 
+A class C or D click that the application answered with a new message while it kept the form open, with the control still
+there and no field gone or changed, is marked `keptFormOpen`: a refusal, not a submission. A message that says it was
+done ("Settings saved") is taken at its word, in English and Spanish.
+
 Undo covers one thing: the fields the last run filled, while their form is open. `undoScope(entries)` reads
 that from the entries of one run. Fills made after the last class C or D action that was performed are
-`restorable`; fills before it are not, because their values belong to what was submitted. The performed C and D
-actions are returned as `consequential`. The interface offers Undo only when something is restorable, and says
-next to it which actions stay. `rollbackEntries` restores the previous values newest first, stepping back
-through the wizard with at most four Back or Previous buttons, and returns what it restored and what it
-skipped; both numbers are shown. The plan marks every step with a class C or D action
+`restorable`; fills before it are not, because their values may belong to what was submitted. The performed C and D
+actions are returned as `consequential`, later ones that kept the form open as `keptOpen`, and the addresses the form
+had as `screens`. The interface offers Undo only when something is restorable and `formStillOpen(page, scope)`: the
+frame is on one of those addresses and shows a field that still holds what the run put there, or a way back to it. It
+withdraws Undo when the frame leaves the form, and for good on a reload, a reconnect, another interface version, a
+simulation, a discovery or a demonstration. Next to it stands which actions were activated; what they saved is not
+known, so the note does not claim a record. `rollbackEntries` restores the previous values newest first, stepping back
+through the wizard with at most four Back or Previous buttons, so a field four screens back is reached. It checks
+again before each write: a field that no longer holds the run's own value (another record's form, a person's
+correction) is left alone, and a value counts as restored only when the field shows it. It returns what it restored
+and what it skipped; both numbers are shown. The plan marks every step with a class C or D action wherever steps are listed
 (`stepCannotBeUndone`) and the approval request repeats it (`CANNOT_BE_UNDONE`).
 
 ## 13. Demonstration capture (`demonstration.ts`)
 
 Shadow mode in miniature: a person performs the workflow once while the recorder captures a semantic
 trace (route, state, control clicked, field changed, never the typed value). Reconstruction groups the
-trace by screen state, turns clicks and changes into actions, maps changed fields to requirements, detects
+trace by screen state, turns clicks and changes into actions (a disclosure only when the control had
+`aria-expanded`, never by its name; discovery's evidence only for the same control on the same screen), maps changed fields to requirements, detects
 the commit, marks judgment, and produces up to three clarification questions (an unplanned click:
 required or convenient? the commit: always ask? which fields needed judgment?) plus the deviations from the
 planned workflow. The result is a new semantic version of the workflow with a changelog entry and
@@ -706,7 +735,7 @@ variables.
 ```ts
 const result = await runWorkflow({
   driver, workflow, requirements, context, actor: "agent" | "human" | "synthetic",
-  policy: { commits: "ask" | "auto", scope: "all" | "routine", steps?: [stepId], trust?: { contract?, claims } }, // Partial<RunPolicy>, merged over DEFAULT_POLICY
+  policy: { commits: "ask" | "auto", scope: "all" | "routine", steps?: [stepId], approved?: ControlIdentity, trust?: { contract?, claims } }, // Partial<RunPolicy>, merged over DEFAULT_POLICY
   ledger: { runId, programId, intent?, decidedBy? },  // LedgerProvenance; omit and no ledger entries are written
   capabilities?,                                       // RunCapabilities for synthetic personas (FULL_CAPABILITIES by default)
   signal?,
@@ -728,7 +757,7 @@ Semantics of `policy` are in §6. How the UI uses it:
 | Mission Control, Act | `{ commits: settings.requireApprovalForCommit ? "ask" : "auto", scope: "all", trust: { contract, claims } }` | `{ runId, programId, intent: workflow.title, decidedBy: program.planner }` |
 | Mission Control, synthetic users | `{ commits: "auto", scope: "all" }` plus `capabilities: persona.capabilities` | none |
 | Employee view, Assist one step | `{ commits: …, scope: "all", steps: [stepId] }` | none |
-| Employee view, Get It Done | `{ commits: "ask", scope: "routine", steps: remainingStepIds }`, then for the approved commit `{ commits: "auto", scope: "all", steps: [stepId] }` | none |
+| Employee view, Get It Done | `{ commits: "ask", scope: "routine", steps: remainingStepIds }`, then for the approved commit `{ commits: "ask", scope: "all", steps: [stepId], approved: liveCommit(driver, action) }` | none |
 
 `context` is `Record<string, string>`; `DEFAULT_CONTEXT`, `DEFAULT_OBJECTIVE`, `SANDBOX_APP`,
 `CONTEXT_FIELDS`, `withBase` are in `@/lib/synforma/demo`. `verifyRequirements(page, requirements)`
@@ -814,7 +843,7 @@ after planning and after each Act run's re-groundings; store with `setClaims(pro
 ## Trust — `@/lib/synforma/engine/trust`
 
 `defaultContract(workflow)` → `AutonomyContract` (A/B auto, C ask, D never); store `contracts[workflowId]`,
-`setContract`. `classifyAction(action)`, `ACTION_CLASS_LABEL`, `CLASS_PROFILE`, `policyFor(contract,
+`setContract`. `classifyAction(action)`, `evidenceFor(planned, live)`, `sameControlName(a, b)`, `ACTION_CLASS_LABEL`, `CLASS_PROFILE`, `policyFor(contract,
 cls)`. `stepTrust(step, workflow, contract, claims, userHistory?)` → `{ decision: act | prepare_ask | guide
 | ask | stop, risk, reasons, actionClass }`; `decideTrust(input)` is the underlying rule. Pass the
 contract and claims to the runner as `policy.trust`.
@@ -829,11 +858,11 @@ word?, from? }`; pass a link's `href` as written, because without the field a li
 ## Ledger — `@/lib/synforma/engine/ledger`
 
 `makeLedgerEntry(draft)` (used by the runner), `fieldValue(page, key)`. `rollbackEntries(driver,
-entries)` → `{ restored, skipped }` restores fills newest-first (steps back through a wizard via
-Back/Previous when needed); mark restored entries with `updateLedger(id, { rolledBackAt })` and record the
-rollback in the audit log. `undoScope(runEntries)` → `{ restorable, consequential }` says what to pass it: call
-it with one run's entries. `stepCannotBeUndone(step)` and `CANNOT_BE_UNDONE` are for the plan and the approval
-request. `verify/undo.spec.ts` covers the scope and the step mark.
+entries, screens?)` → `{ restored, skipped }` restores fills newest-first (steps back through a wizard via
+Back/Previous when needed) on the given addresses; mark restored entries with `updateLedger(id, { rolledBackAt })` and record the
+rollback in the audit log. `undoScope(runEntries)` → `{ restorable, consequential, keptOpen, screens }` says what to pass it: call
+it with one run's entries. `formStillOpen(page, scope)` and `afterLeavingTheForm(scope)` keep the offer to the open form. `stepCannotBeUndone(step)` and `CANNOT_BE_UNDONE` are for the plan and the approval
+request. `verify/undo.spec.ts` covers the scope, the step mark, and the ledger and Undo of real runs over a fake application.
 
 ## Demonstration — `@/lib/synforma/engine/demonstration`
 
@@ -870,12 +899,13 @@ Presentational components (no store access) plus one hook:
 - `EvidencePanel({ claims, onValidate?, compact? })`: truth report by authority, contested claims first, confirm/reject.
 - `AutonomyContractTable({ contract, onChange?, onApprove?, readOnly? })`: per action class, person / Synforma (auto · ask · never); C and D can never be "auto".
 - `TrustDecisions({ workflow, contract, claims })`: per-step decision with risk bar and reasons.
-- `LedgerTable({ entries, stepTitle?, undo, onUndo?, undoing? })`: provenance rows with before → after, approval, result, undo capability. `undo` is the last run's `undoScope`; the button shows only when it has something restorable.
+- `LedgerTable({ entries, stepTitle?, undo, onUndo?, undoing? })`: provenance rows with before → after, approval, result, undo capability. `undo` is the last run's `undoScope`, narrowed to an open form; the button shows only when it has something restorable.
 - `UndoNote({ scope })`: what Undo will and will not restore for that run.
+- `ApprovalControl({ request })`: in both approval dialogs, the control's name now, the planned name when it differs, and its dialog.
 - `GovernanceBadge({ workflow })`: version + governance status with the changelog popover.
 - `DemonstrationPanel({ status, trace, reconstruction, answers, onStart, onStop, onAnswer, onAdopt, onDiscard })`: teach by doing.
 - `ToneBadge` and `trust-tone.ts`: consistent tones for trust states and decisions.
-- `useTrustLayer(program, getDriver)` → `{ claims, contract, ledger, refreshClaims(), applyRegroundings(events), validate(claim, ok), ensureContract(), setContract(next), approveContract(), undo(entries), undoing, demonstration: { status, trace, reconstruction, answers, start(), stop(), answer(), adopt(), discard(), busy } }`.
+- `useTrustLayer(program, getDriver)` → `{ claims, contract, ledger, refreshClaims(), applyRegroundings(events), validate(claim, ok), ensureContract(), setContract(next), approveContract(), undo(scope), undoing, demonstration: { status, trace, reconstruction, answers, start(), stop(), answer(), adopt(), discard(), busy } }`.
   Call `refreshClaims()` after planning or re-planning; `ensureContract()` when a workflow exists; pass
   `policy.trust: { contract, claims }`, `ledger: { runId, programId, intent, decidedBy }` and
   `hooks.onLedger: addLedger` to `runWorkflow`; call `applyRegroundings(runEvents)` after an Act run.

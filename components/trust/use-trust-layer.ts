@@ -2,7 +2,7 @@
 import * as React from "react";
 import { DemonstrationRecorder, reconstructWorkflow, type Reconstruction, type TraceEvent } from "@/lib/synforma/engine/demonstration";
 import { claimsFromProgram, claimsFromRegrounding, validateClaim } from "@/lib/synforma/engine/evidence";
-import { rollbackEntries } from "@/lib/synforma/engine/ledger";
+import { rollbackEntries, type UndoScope } from "@/lib/synforma/engine/ledger";
 import { defaultContract } from "@/lib/synforma/engine/trust";
 import { cloneGraph, nodeId, upsertEdge, upsertNode } from "@/lib/synforma/graph/work-graph";
 import type { IframeDriver } from "@/lib/synforma/interaction/driver";
@@ -31,7 +31,7 @@ export interface TrustLayerApi {
   setContract: (next: AutonomyContract) => void;
   approveContract: () => void;
   /** Put back the given fills in the live interface; says how many were restored and which were not. */
-  undo: (entries: LedgerEntry[]) => Promise<UndoResult>;
+  undo: (scope: Pick<UndoScope, "restorable" | "screens">) => Promise<UndoResult>;
   undoing: boolean;
   demonstration: {
     status: DemonstrationStatus;
@@ -150,13 +150,13 @@ export function useTrustLayer(program: Program | null, getDriver: () => IframeDr
     s.addAudit({ actor: "admin", action: "autonomy_contract_approved", target: contract.workflowId, detail: `v${contract.version}`, programId: programId ?? undefined });
   }, [contract, programId]);
 
-  const undo = React.useCallback(async (entries: LedgerEntry[]): Promise<UndoResult> => {
+  const undo = React.useCallback(async ({ restorable: entries, screens }: Pick<UndoScope, "restorable" | "screens">): Promise<UndoResult> => {
     const driver = getDriver();
     if (!driver || !programId || !entries.length) return { restored: 0, skipped: [] };
     const s = useSynforma.getState();
     setUndoing(true);
     try {
-      const { restored, skipped } = await rollbackEntries(driver, entries);
+      const { restored, skipped } = await rollbackEntries(driver, entries, screens);
       for (const e of restored) s.updateLedger(e.id, { rolledBackAt: e.rolledBackAt });
       s.addAudit({ actor: "admin", action: "ledger_rollback", detail: `${restored.length} of ${entries.length} fill(s) restored, ${skipped.length} could not be`, programId });
       return { restored: restored.length, skipped: skipped.map((e) => e.action.targetName ?? e.action.label) };

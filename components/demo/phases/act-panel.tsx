@@ -4,7 +4,7 @@ import { AlertTriangle, Check, CheckCircle2, Circle, ExternalLink, GitCompareArr
 import { Badge, Button, Label, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui";
 import { LedgerTable } from "@/components/trust";
 import { cn, formatDuration } from "@/lib/utils";
-import type { UndoScope } from "@/lib/synforma/engine/ledger";
+import { stepCannotBeUndone, type UndoScope } from "@/lib/synforma/engine/ledger";
 import type { LedgerEntry, Program, Run } from "@/lib/synforma/types";
 import type { RunnerResult } from "@/lib/synforma/engine/runner";
 import type { ChangeRecord, LogLine, TrustStop, UiVariant } from "../types";
@@ -230,8 +230,15 @@ export function ActPanel({ state, program, uiVariant, uiBusy, plannerName, requi
                   ) : (
                     <Circle className="h-4 w-4 shrink-0 text-mist" aria-hidden="true" />
                   )}
-                  <span className={cn("min-w-0 flex-1 truncate", st || current ? "text-ink" : "text-graphite")}>
-                    {s.index + 1}. {s.title}
+                  <span className="min-w-0 flex-1">
+                    <span className={cn("block truncate", st || current ? "text-ink" : "text-graphite")}>
+                      {s.index + 1}. {s.title}
+                    </span>
+                    {stepCannotBeUndone(s) ? (
+                      <span className="block text-[11px] text-slate" data-testid="step-no-undo">
+                        Cannot be undone here
+                      </span>
+                    ) : null}
                   </span>
                   <span className="text-[11px] uppercase tracking-wider text-slate">{s.mode}</span>
                 </li>

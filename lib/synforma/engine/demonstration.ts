@@ -3,6 +3,7 @@ import { generalizeRoute, pageStateLabel } from "../interaction/snapshot";
 import type { ElementRole, PageModel, ParsedObjective, PlannerKind, SemanticAnchor, Workflow, WorkflowStep } from "../types";
 import type { DiscoveredState } from "./explorer";
 import { requirementFieldScore } from "../planner/heuristic";
+import { sameControlName } from "./trust";
 
 /**
  * Shadow mode / demonstration capture — build the system by watching experts.
@@ -30,6 +31,12 @@ export interface TraceEvent {
   heading: string;
   stepHeading?: string;
   region?: string;
+  /** A link's href as written. */
+  href?: string;
+  /** Name of the dialog the control sat in. */
+  dialog?: string;
+  /** The control opens and closes a section: it had aria-expanded and no popup. */
+  discloses?: boolean;
 }
 
 export class DemonstrationRecorder {
@@ -124,6 +131,9 @@ export class DemonstrationRecorder {
       heading: page.heading,
       stepHeading: stepHeadingOf(page),
       region: model.region,
+      ...(model.href !== undefined ? { href: model.href } : {}),
+      ...(model.dialogName ? { dialog: model.dialogName } : {}),
+      ...(model.expanded !== undefined && !model.popup ? { discloses: true } : {}),
     });
   }
 
@@ -225,14 +235,16 @@ export function reconstructWorkflow(trace: TraceEvent[], opts: { objective?: Par
         actions.push({ kind, target: e.key, targetName: e.name, targetRole: e.role, targetRegion: e.region, value, label: req ? `${e.name} ← requirement ${req.replace("r", "")}` : `Fill ${e.name}` });
       } else if (e.kind === "click" && e.key) {
         const isNext = NEXT_RE.test(e.name ?? "");
-        if (e.role === "tab" || (e.role === "button" && !isNext && !e.commit && /advanced|additional|more|details|show/i.test(e.name ?? ""))) {
+        // A section is told by its aria-expanded, never by its name: "Add more seats" is not a disclosure.
+        if (e.role === "tab" || (e.role === "button" && !e.commit && e.discloses)) {
           actions.push({ kind: "expand", target: e.key, targetName: e.name, targetRole: e.role, label: `Expand ${e.name}` });
           if (e.name) reveals.push(e.name);
           continue;
         }
-        // A demonstration shows that the person clicked it, not what it changed: the evidence is discovery's, for the same control.
-        const evidence = opts.states?.flatMap((s) => s.path).find((a) => a.evidence && a.kind === "click" && a.target === e.key && a.targetName === e.name)?.evidence;
-        actions.push({ kind: "click", target: e.key, targetName: e.name, targetRole: e.role, targetCommit: Boolean(e.commit), ...(evidence ? { evidence } : {}), targetRegion: e.region, label: e.commit ? `Click ${e.name}` : `${e.name}` });
+        // A demonstration shows that the person clicked it, not what it changed: the evidence is discovery's, for the
+        // same control on the same screen.
+        const evidence = opts.states?.flatMap((s) => s.path).find((a) => a.evidence && a.kind === "click" && a.target === e.key && a.evidenceRoute === e.route && (a.targetDialog ?? "") === (e.dialog ?? "") && sameControlName(a.targetName, e.name))?.evidence;
+        actions.push({ kind: "click", target: e.key, targetName: e.name, targetRole: e.role, targetCommit: Boolean(e.commit), ...(evidence ? { evidence, evidenceRoute: e.route } : {}), ...(e.href !== undefined ? { targetHref: e.href } : {}), ...(e.dialog ? { targetDialog: e.dialog } : {}), targetRegion: e.region, label: e.commit ? `Click ${e.name}` : `${e.name}` });
         if (e.commit) commit = true;
         if (e.name && !plannedNames.has(e.name) && opts.planned) {
           deviations.push(`Clicked "${e.name}" on ${g.label}, which the planned workflow did not include.`);

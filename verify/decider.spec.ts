@@ -334,6 +334,7 @@ const sdkAnswer = { type: "choice", choice: "f1", confidence: 0.81, probabilitie
   check("groundedByEvidence: role and commit side alone are no evidence", !groundedByEvidence(["role button", "non-commit control"]) && !groundedByEvidence(["compatible role link", "same region"]));
   check("groundedByEvidence: a word, a hint, an acronym, the one commit control or the exact key is", groundedByEvidence(["role button", "name similar (45%)", "non-commit control"]) && groundedByEvidence(["hint overlap"]) && groundedByEvidence(["only commit control on this screen"]) && groundedByEvidence(["acronym of the old name"]) && groundedByEvidence(["exact semantic key"]));
   const guessWorkflow: Workflow = { ...menuWorkflow, steps: [{ ...menuWorkflow.steps[0], actions: [{ ...menuWorkflow.steps[0].actions[0], target: "button:lead-tools-gone", targetName: "Lead tools" }, menuWorkflow.steps[0].actions[1]] }] };
+  const located = (model?: SemanticElement) => (model ? { model, regrounded: false, reasons: ["exact semantic key"] } : null);
   async function runGuess(answer: FieldChoice | null) {
     const asked: ControlChoiceInput[] = [];
     const decider = fakeDecider({ control: answer, controlAsked: asked });
@@ -344,7 +345,7 @@ const sdkAnswer = { type: "choice", choice: "f1", confidence: 0.81, probabilitie
     const driver = {
       paceMs: 0,
       snapshot: () => ({ page, elements: new Map() }),
-      locate: (action: Action) => (action.target === "button:lead-tools-gone" ? { model: moreOptions, regrounded: true, reasons: ["role button", "non-commit control"] } : null),
+      locate: (action: Action) => (action.target === "button:lead-tools-gone" ? { model: moreOptions, regrounded: true, reasons: ["role button", "non-commit control"] } : located(page.actions.find((x) => x.key === action.target))),
       async waitForSettle() {},
       async goto() { return page; },
       async perform(action: Action): Promise<ActionResult> {

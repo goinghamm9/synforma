@@ -82,6 +82,20 @@ async function seedStore(page) {
   }, state);
 }
 
+/** Approves every request of a run and returns their texts: a control whose name now says it commits asks too, not only the step's commit. */
+async function approveAll(page, done) {
+  const dialog = page.getByRole("dialog", { name: /Approval required/ });
+  const asked = [];
+  await dialog.waitFor({ timeout: 120000 });
+  for (;;) {
+    asked.push((await dialog.innerText()).replace(/\s+/g, " "));
+    await dialog.getByRole("button", { name: "Approve", exact: true }).click();
+    await dialog.waitFor({ state: "hidden", timeout: 10000 });
+    await dialog.or(done).first().waitFor({ timeout: 120000 });
+    if (await done.count()) return asked;
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 
@@ -256,8 +270,7 @@ async function seedStore(page) {
       await page.getByTestId("simple-ui-variant").waitFor({ timeout: 15000 });
       await page.waitForTimeout(2500);
       await page.getByTestId("simple-run").click();
-      await approve("Approve");
-      await page.locator('[data-testid="simple-result"][data-outcome="completed"]').waitFor({ timeout: 120000 });
+      await approveAll(page, page.locator('[data-testid="simple-result"][data-outcome="completed"]')); // the renamed menu item, then the commit
       await page.getByTestId("simple-self-healed").waitFor({ timeout: 5000 });
       const healed = Number(await page.getByTestId("simple-self-healed").getAttribute("data-count"));
       record("(c) Vendor update → Run again self-healed the changes", healed >= 4, `${healed} changes`);
