@@ -1,4 +1,4 @@
-import { GoogleGenAI, type GenerateContentResponse } from "@google/genai";
+import { ApiError, GoogleGenAI, type GenerateContentResponse } from "@google/genai";
 import { ProviderError, redact, tokenUsage, type GenerateJSONInput, type GenerateJSONResult, type LLMProvider } from "./provider";
 
 /**
@@ -42,7 +42,7 @@ export class GeminiProvider implements LLMProvider {
       if (signal?.aborted) throw new ProviderError("request aborted", "aborted");
       const message = redact(e instanceof Error ? e.message : String(e), this.apiKey);
       const kind = /401|403|API key|permission|unauthenticated/i.test(message) ? "auth" : "transport";
-      throw new ProviderError(`Gemini request failed: ${message}`, kind);
+      throw new ProviderError(`Gemini request failed: ${message}`, kind, { status: e instanceof ApiError ? e.status : undefined });
     }
     const meta = response.usageMetadata;
     // Gemini counts thinking apart from the answer; both are generated output.

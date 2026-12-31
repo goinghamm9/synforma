@@ -17,7 +17,8 @@ import { plannerBudget, refuseForeignOrigin, RequestLimiter, tokensSpent, type R
  *   403    { error }                     neither a same-origin browser request nor an allowed origin
  *   413    { error }                     body too large
  *   429    { error, retryAfterSeconds }  rate limit (per client, and per process), or the daily budget is used up
- *   502    { error, issues? }            provider failed, or its output failed validation twice (schema or content)
+ *   502    { error, issues? }            provider failed ("planner provider rate limited" when the vendor answered 429),
+ *                                        or its output failed validation twice (schema or content)
  *   503    { error }                     no provider configured, or the daily budget could not be read or stored
  *                                        (client falls back to the heuristic planner)
  *   504    { error }                     deadline passed
@@ -96,17 +97,17 @@ export async function POST(request: Request) {
   let usage: TokenUsage | undefined;
   let attempts = 0;
   // For the budget only: `usage` stays what the vendor reported, this also holds estimates.
-  const spent = { tokens: 0, estimated: false };
+  const spent = { calls: 0, tokens: 0, estimated: false };
   const spend = ({ tokens, estimated }: { tokens: number; estimated: boolean }) => {
     spent.tokens += tokens;
     spent.estimated ||= estimated;
   };
   const account = () => ({ provider: provider.name, model: provider.model, attempts, latencyMs: Date.now() - startedAt, usage });
 
-  /** Every reply after a provider call goes through here: a call that could not be counted is not answered. */
+  /** Every reply after a provider call goes through here: a call that could not be counted is not answered. One that the vendor refused used nothing, so there is nothing to count. */
   const finish = async (status: number, body: Record<string, unknown>) => {
     const accounting = account();
-    const uncounted = await plannerBudget.add({ calls: attempts, ...spent });
+    const uncounted = spent.calls ? await plannerBudget.add(spent) : null;
     return uncounted ? refuse(uncounted, accounting) : reply(status, { ...body, ...accounting });
   };
 
@@ -119,17 +120,20 @@ export async function POST(request: Request) {
     try {
       output = await withDeadline(provider.generateJSON({ system: prompt.system, user, schema: prompt.schema, signal }), signal);
     } catch (e) {
-      const reported = e instanceof ProviderError ? e.usage : undefined;
+      const failure = e instanceof ProviderError ? e : null;
+      const reported = failure?.usage;
+      if (!failure?.refusedByVendor) spent.calls += 1;
       usage = addUsage(usage, reported);
-      const timedOut = signal.aborted || (e instanceof ProviderError && e.kind === "aborted");
+      const timedOut = signal.aborted || failure?.kind === "aborted";
       // An abandoned call was sent and may be billed, so its prompt counts. Any other failure without a
-      // count (a bad key, an unreachable host) used nothing we know of.
+      // count (an unreachable host) used nothing we know of.
       if (reported || timedOut) spend(tokensSpent(reported, promptChars, 0));
       if (timedOut) return finish(504, { error: "planner timed out" });
       const detail = e instanceof Error ? e.message : String(e);
-      if (e instanceof ProviderError && e.retryable && attempts < 2) continue;
-      return finish(502, { error: "planner provider error", detail });
+      if (failure?.retryable && attempts < 2) continue;
+      return finish(502, { error: failure?.rateLimited ? "planner provider rate limited" : "planner provider error", detail });
     }
+    spent.calls += 1;
     usage = addUsage(usage, output.usage);
     spend(tokensSpent(output.usage, promptChars, (JSON.stringify(output.value) ?? "").length));
     const validated = prompt.validator.safeParse(output.value);

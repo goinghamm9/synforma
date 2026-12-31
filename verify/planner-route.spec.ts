@@ -3,11 +3,15 @@
  *   npx --yes tsx@4 verify/planner-route.spec.ts
  * Verifies: the 200 body carries the reported model, usage over all attempts and latency; an answer that fails the
  * content checks gets one corrective retry and then 502 with the issues; an answer the vendor discarded for never
- * matching the schema is asked for again unchanged; a refusal is not retried; the key is in no body.
+ * matching the schema is asked for again unchanged; a refusal is not retried; a spliced or empty answer to a single
+ * sentence is rejected; the key is in no body.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { POST } from "../app/api/planner/route";
 import { HeuristicPlanner } from "../lib/synforma/planner/heuristic";
 import { TARGET_APPS } from "../lib/synforma/targets";
+import type { ParsedObjective } from "../lib/synforma/types";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = "") {
@@ -32,14 +36,15 @@ globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
 }) as typeof fetch;
 
 const target = TARGET_APPS[0];
-async function post(...prepared: Answer[]) {
+const post = (...prepared: Answer[]) => postObjective(target.objective, ...prepared);
+async function postObjective(objectiveText: string, ...prepared: Answer[]) {
   answers = prepared;
   sent = [];
   const res = await POST(
     new Request("http://localhost/api/planner", {
       method: "POST",
       headers: { "content-type": "application/json", origin: "http://localhost", host: "localhost" },
-      body: JSON.stringify({ task: "parseObjective", objectiveText: target.objective, appName: target.name }),
+      body: JSON.stringify({ task: "parseObjective", objectiveText, appName: target.name }),
     }),
   );
   const text = await res.text();
@@ -69,6 +74,14 @@ async function post(...prepared: Answer[]) {
 
   const refused = await post({ stop_reason: "refusal" }, ok);
   check("a refusal → 502, not retried", refused.status === 502 && refused.body.attempts === 1 && sent.length === 1, refused.text);
+
+  const sentence = "Create a deal for Example Co worth 5000 dollars and set the close date within 30 days";
+  const recorded = (JSON.parse(readFileSync(path.join(__dirname, "fixtures", "planner-probe3.json"), "utf8")) as { result: ParsedObjective }).result;
+  const respliced = { ...recorded, requirements: recorded.requirements.map((r) => ({ ...r, text: r.text.replace(/,$/, "") })) };
+  const splice = await postObjective(sentence, { stop_reason: "end_turn", value: respliced }, { stop_reason: "end_turn", value: respliced });
+  check("a splice without the recorded tail → 502", splice.status === 502 && splice.body.attempts === 2 && (splice.body.issues ?? []).some((i) => /^requirements\.0\.text: goes on/.test(i)), splice.text);
+  const empty = { ...recorded, title: "", targetBehavior: "", requirements: [], successDefinition: "" };
+  check("an empty answer to a single sentence → 502", (await postObjective(sentence, { stop_reason: "end_turn", value: empty }, { stop_reason: "end_turn", value: empty })).status === 502);
 
   const bad = await post({ status: 400 });
   check("a vendor error → 502 without the key", bad.status === 502 && !bad.text.includes("FAKEKEY") && bad.text.includes("[redacted]"), bad.text);

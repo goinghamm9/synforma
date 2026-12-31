@@ -5,12 +5,13 @@
  * heuristic result and records why; the model's objective reading is merged additively (heuristic requirement
  * list kept, titles and judgment taken, model requirements used only when the heuristic found none); a model
  * field mapping fills a gap but never overrides a confident heuristic mapping; a model step mode can lower a
- * step's automation but never raise it above the rule-based mode; every call leaves one record with its model,
+ * step's automation but never raise it above the mode the rules give without the model, neither directly nor by moving
+ * a judgment requirement to another step; every call leaves one record with its model,
  * tokens and latency, or the reason for the fallback, and never any text of the objective.
  */
 import type { DiscoveredState } from "../lib/synforma/engine/explorer";
 import { createGraph } from "../lib/synforma/graph/work-graph";
-import { HeuristicPlanner } from "../lib/synforma/planner/heuristic";
+import { HeuristicPlanner, requirementFieldScore } from "../lib/synforma/planner/heuristic";
 import type { PlannerRequest } from "../lib/synforma/planner/protocol";
 import { applyMappings, mergeParsed, RemotePlanner } from "../lib/synforma/planner/remote";
 import type { PageModel, ParsedObjective, SemanticElement } from "../lib/synforma/types";
@@ -150,6 +151,32 @@ function mockFetch(answer: (req: PlannerRequest) => { result: unknown; delayMs?:
   check("the model cannot raise a judgment step to assist", (await formSteps({ s2: "assist" })).qualification?.mode === "guide");
   const lowered = await formSteps({ s1: "guide" });
   check("the model can lower assist to guide", lowered.basics?.mode === "guide" && /model says so \(language model\)/.test(lowered.basics.modeRationale), lowered.basics?.modeRationale);
+
+  // 4c. Nor through the back door. The judgment requirement scores between 0.3 and 0.5 on its field, so the rules place it, without confidence.
+  const owner = { ...basics, page: { ...basics.page, fields: [el("f:owner", "Decision owner", "textbox")] } };
+  const notes = { ...s2, page: { ...s2.page, fields: [el("f:remarks", "Remarks", "textbox")], actions: [el("a:next2", "Next", "button")] } };
+  const weak: ParsedObjective = { ...base, requirements: [{ id: "r1", text: "The economic buyer is named", kind: "field", keywords: ["buyer"], judgment: true, expectation: { fieldHint: "Decision-maker owner of the purchase" } }] };
+  const score = requirementFieldScore(weak.requirements[0], owner.page.fields[0]);
+  check("fixture: the rules place the judgment requirement without confidence", score >= 0.3 && score < 0.5, score.toFixed(2));
+  const moved = async (parsed: ParsedObjective, mappings: Record<string, unknown>[], over: DiscoveredState[] = [list, owner, notes, review]) => {
+    mockFetch((req) => (req.task === "mapFields" ? { result: { mappings: mappings.map((m) => ({ confidence: 0.6, rationale: "the label says so", ...m })), stepModes: over.map((s) => ({ stateId: s.id, mode: "act", rationale: "model says so" })) } } : null));
+    const graph = createGraph("g_test_moved");
+    const w = await remote.inferWorkflow({ parsed, states: over, graph, startUrl: "/app" });
+    return { w, graph, at: (id: string) => w.steps.find((s) => s.screenId === `screen:${id}` && !s.commit) };
+  };
+  const kept = await moved(weak, [{ requirementId: "r1", fieldKey: "f:remarks", stateId: "s2" }]);
+  check("the model cannot move a judgment requirement off the step the rules put it on", kept.at("s1")?.mode === "guide" && kept.at("s1")?.judgment === true && kept.at("s1")?.requirementIds.join() === "r1" && !kept.at("s2")?.requirementIds.length, kept.w.steps.map((s) => `${s.title} ${s.mode} ${s.judgment} ${s.requirementIds}`).join(" | "));
+  const routine: ParsedObjective = { ...weak, requirements: [{ ...weak.requirements[0], judgment: false }] };
+  const emptied = await moved(routine, [{ requirementId: "r1", fieldKey: "f:remarks", stateId: "s2" }]);
+  check("a step whose requirement the model moved keeps the rules' mode as its ceiling", emptied.at("s2")?.requirementIds.join() === "r1" && emptied.at("s1")?.mode === "assist", `${emptied.at("s1")?.mode}: ${emptied.at("s1")?.modeRationale}`);
+  const stepNode = emptied.graph.nodes.find((n) => n.type === "step" && n.id.endsWith(`/${emptied.at("s1")?.id}`));
+  check("the graph shows the mode that holds", stepNode?.data?.mode === "assist", JSON.stringify(stepNode?.data));
+  const elsewhere = { ...stateOf("s9", "/app/cases/new", "Case", [el("f:case", "Case reference", "textbox"), el("f:topic", "Topic", "textbox")], [el("a:send", "Send case", "button", { commit: true })], 1), route: "/app/cases/new" };
+  const twoReqs: ParsedObjective = { ...weak, requirements: [weak.requirements[0], { id: "r2", text: "Zebra", kind: "field", keywords: [], judgment: false, expectation: { fieldHint: "Zebra" } }] };
+  const rerouted = await moved(twoReqs, [{ requirementId: "r2", fieldKey: "f:case", stateId: "s9" }], [list, owner, notes, review, elsewhere]);
+  check("nor make another form win and take the judgment requirement with it", rerouted.at("s1")?.mode === "guide" && rerouted.at("s1")?.requirementIds.join() === "r1", rerouted.w.steps.map((s) => `${s.route} ${s.mode} ${s.requirementIds}`).join(" | "));
+  const unflagged = mergeParsed(prose, llmParsed({ requirements: [{ id: "r1", text: "Decision maker identified", kind: "field", keywords: [], judgment: false }, { id: "r2", text: "Amount recorded", kind: "field", keywords: [], judgment: false }] }));
+  check("a requirement only the model found is a judgment when the rules say so", unflagged.requirements.map((r) => r.judgment).join() === "true,false");
 
   // 5. A 503 (no provider) is a clean fallback.
   mockFetch(() => null);

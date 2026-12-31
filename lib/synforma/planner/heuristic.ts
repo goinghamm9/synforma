@@ -65,6 +65,10 @@ export function routeNoun(route: string): string | undefined {
 const NEXT_RE = /^(next|continue|proceed)\b/i;
 const DISMISS_RE = /^(i understand|got it|ok|okay|close|dismiss|acknowledge|continue|done)\b/i;
 const JUDGMENT_RE = /\b(decision[- ]?maker|economic buyer|buyer|stakeholder|champion|sponsor|budget|funding|verify|verified|review|judg|assess|approve|approval|accurate|appropriate|confirm)\b/i;
+/** True when the wording names something only a person can know or decide. */
+export function needsJudgment(text: string): boolean {
+  return JUDGMENT_RE.test(text);
+}
 const POPULATION_RE = /\b(account executives?|sales reps?|reps?|employees?|recruiters?|managers?|analysts?|agents?|team members?|users?|staff|engineers?|sellers?|support agents?|customer success managers?)\b/i;
 const OBJECT_RE = /\b(?:create|creating|submit|submitting|open|log|file|register|record|complete|book|raise)\s+(?:an?\s+|the\s+)?(?:[\w-]+\s+){0,3}?(opportunity|opportunities|expense report|expense|ticket|case|lead|request|order|invoice|record|entry|account|contact|project|task|report|deal)\b/i;
 const ENTRY_RE = /\bfrom\s+(?:an?\s+|the\s+)?(?:[\w-]+\s+){0,2}?(lead|prospect|inquiry|ticket|email|request|case|record)\b/i;
@@ -127,7 +131,7 @@ export function parseRequirements(text: string): Requirement[] {
       text,
       kind,
       keywords: keywordsOf(text),
-      judgment: JUDGMENT_RE.test(text),
+      judgment: needsJudgment(text),
       expectation: {
         fieldHint: fieldHint || text,
         acceptedValues,

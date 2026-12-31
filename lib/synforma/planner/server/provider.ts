@@ -54,16 +54,28 @@ export class ProviderError extends Error {
   readonly retryable: boolean;
   /** Tokens the failed call still used, when the vendor reported them. */
   readonly usage?: TokenUsage;
+  /** The HTTP status of a vendor's error answer. */
+  readonly status?: number;
 
   constructor(
     message: string,
     readonly kind: "transport" | "auth" | "output" | "aborted" = "transport",
-    options: { retryable?: boolean; usage?: TokenUsage } = {},
+    options: { retryable?: boolean; usage?: TokenUsage; status?: number } = {},
   ) {
     super(message);
     this.name = "ProviderError";
     this.retryable = options.retryable ?? false;
     this.usage = options.usage;
+    this.status = options.status;
+  }
+
+  get rateLimited(): boolean {
+    return this.status === 429;
+  }
+
+  /** True when the vendor turned the request away (rate limit, key, bad request, overload) before any model ran, so it used nothing. */
+  get refusedByVendor(): boolean {
+    return this.status !== undefined && ((this.status >= 400 && this.status < 500) || this.status === 529);
   }
 }
 

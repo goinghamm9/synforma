@@ -6,8 +6,10 @@ import { getUsageStore, NO_USAGE, type DailyUsage, type UsageStore } from "./usa
  *
  * The totals are read, added to and written back; that is not atomic. A burst can pass the limit by the calls that
  * are in flight when it is reached, and two instances that write at the same moment can lose one of the two
- * additions, so under parallel load the total can run low. The budget bounds a day's cost, it does not meter it: the
- * hard cap is the spend limit set at the provider.
+ * additions, so under parallel load the total can run low. One instance writes one total at a time, always its latest,
+ * so its own writes cannot overtake each other; the exception is a write given up on after STORE_TIMEOUT_MS that the
+ * server had already received, which can put back a lower total until this instance's next write. The budget bounds a
+ * day's cost, it does not meter it: the hard cap is the spend limit set at the provider.
  *
  * When the store does not answer, the request is refused (503) rather than let through uncounted: the client then
  * uses its rule-based planner or its lexical rules.
@@ -56,9 +58,18 @@ export function tokensSpent(usage: { inputTokens?: number; outputTokens?: number
 
 const highest = (a: DailyUsage, b: DailyUsage): DailyUsage => ({ calls: Math.max(a.calls, b.calls), tokens: Math.max(a.tokens, b.tokens), estimated: a.estimated || b.estimated });
 
+/** One day's totals in one store, as this instance knows them. */
+interface Day {
+  /** The highest total this instance has seen or written, so that its own parallel calls do not overwrite each other. */
+  usage: DailyUsage;
+  /** The write under way, settled when it ends; a write that waits for it, shared by every addition made meanwhile. */
+  writing?: Promise<void>;
+  waiting?: Promise<void>;
+}
+
 export class DailyBudget {
-  /** The highest total this instance has seen or written today, so that its own parallel calls do not overwrite each other. */
-  private known: { id: string; usage: DailyUsage } | null = null;
+  /** By store and key. Two at most: around midnight UTC a call that started yesterday is still being counted. */
+  private readonly days = new Map<string, Day>();
 
   constructor(
     /** "planner" or "decision": part of the store key and of the error text. */
@@ -103,20 +114,72 @@ export class DailyBudget {
       const before = this.merge(store, key, read);
       const after = { calls: before.calls + spent.calls, tokens: before.tokens + (spent.tokens ?? 0), estimated: before.estimated || (spent.estimated ?? false) };
       this.merge(store, key, after);
-      await store.write(key, after, signal);
+      await this.write(store, key);
     });
     return written.ok ? null : written.refusal;
+  }
+
+  /**
+   * Store the day's latest total, after any write that is under way: a slow earlier write must not land after a later
+   * one. Additions made while one waits go out with it, so a burst costs two writes and not one behind the other.
+   */
+  private write(store: UsageStore, key: string): Promise<void> {
+    const day = this.day(store, key);
+    if (day.waiting) return day.waiting;
+    const send = async () => {
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        // Its own deadline: a write that hangs must not hold up the next one for good.
+        await Promise.race([store.write(key, day.usage, controller.signal), this.timeout(controller, (t) => (timer = t))]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    const start = () => {
+      day.waiting = undefined;
+      const writing = send().finally(() => {
+        if (day.writing === writing) day.writing = undefined;
+      });
+      day.writing = writing;
+      return writing;
+    };
+    if (!day.writing) return start();
+    day.waiting = day.writing.then(start, start);
+    return day.waiting;
+  }
+
+  /** Rejects and aborts after `timeoutMs`. */
+  private timeout(controller: AbortController, started: (timer: ReturnType<typeof setTimeout>) => void): Promise<never> {
+    return new Promise((_, reject) => {
+      started(
+        setTimeout(() => {
+          controller.abort();
+          reject(Object.assign(new Error("timed out"), { name: "TimeoutError" }));
+        }, this.timeoutMs),
+      );
+    });
   }
 
   private async current(store: UsageStore, key: string, signal: AbortSignal): Promise<DailyUsage> {
     return this.merge(store, key, (await store.read(key, signal)) ?? NO_USAGE);
   }
 
-  private merge(store: UsageStore, key: string, usage: DailyUsage): DailyUsage {
+  private day(store: UsageStore, key: string): Day {
     const id = `${store.name}:${key}`;
-    const merged = this.known?.id === id ? highest(this.known.usage, usage) : usage;
-    this.known = { id, usage: merged };
-    return merged;
+    let day = this.days.get(id);
+    if (!day) {
+      day = { usage: NO_USAGE };
+      this.days.set(id, day);
+      if (this.days.size > 2) this.days.delete(this.days.keys().next().value as string);
+    }
+    return day;
+  }
+
+  private merge(store: UsageStore, key: string, usage: DailyUsage): DailyUsage {
+    const day = this.day(store, key);
+    day.usage = highest(day.usage, usage);
+    return day.usage;
   }
 
   private async attempt<T>(what: "read" | "update", work: (store: UsageStore, signal: AbortSignal) => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; refusal: Refusal }> {
@@ -124,13 +187,7 @@ export class DailyBudget {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          controller.abort();
-          reject(Object.assign(new Error("timed out"), { name: "TimeoutError" }));
-        }, this.timeoutMs);
-      });
-      return { ok: true, value: await Promise.race([work(store, controller.signal), timeout]) };
+      return { ok: true, value: await Promise.race([work(store, controller.signal), this.timeout(controller, (t) => (timer = t))]) };
     } catch (e) {
       // The error's name only: a message can carry a signed address.
       console.error(`[synforma] usage store "${store.name}" failed to ${what} the ${this.name} budget: ${e instanceof Error ? e.name : "unknown error"}`);

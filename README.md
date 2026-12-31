@@ -67,7 +67,7 @@ format; `OPENAI_BASE_URL` / `XAI_BASE_URL` point it at a compatible gateway). Ke
 only on the server (`app/api/planner`). The browser sees `{ configured, provider, model }` from
 `/api/planner/status` and nothing else. The model routes answer the site's own pages only and stop at a daily
 budget (`docs/OPERATIONS.md`, "Protecting the model routes"). Every reply is validated against fixed Zod schemas and checked for
-garbled text, invented identifiers and missing requirements; a refused or malformed reply makes the route answer 502 and the client falls back to the heuristic planner, as does
+the known marks of garbled text, invented identifiers and missing requirements; a refused or malformed reply makes the route answer 502 and the client falls back to the heuristic planner, as does
 any call that has not answered within ten seconds. The model's answer is additive: the heuristic's
 requirement list stays the executable contract, the model adds titles, constraints, judgment flags and
 fills mapping gaps. It can improve understanding but cannot invent techniques, citations or statistics. Settings → Planner

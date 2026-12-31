@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { ProviderError, redact, tokenUsage, type GenerateJSONInput, type GenerateJSONResult, type LLMProvider } from "./provider";
+import { ProviderError, redact, tokenUsage, type GenerateJSONInput, type GenerateJSONResult, type LLMProvider, type TokenUsage } from "./provider";
 
 /**
  * Claude provider (Anthropic API) using @anthropic-ai/sdk.
@@ -47,8 +47,8 @@ export class AnthropicProvider implements LLMProvider {
     this.apiKey = apiKey;
     this.model = model;
     this.fallbacks = options.fallbacks ?? true;
-    // One retry: the route has its own deadline and its own corrective retry.
-    this.client = new Anthropic({ apiKey, maxRetries: 1, fetch: options.fetchImpl });
+    // No retry in the SDK: it sleeps for as long as Retry-After says, which turned a rate limit into the route's timeout.
+    this.client = new Anthropic({ apiKey, maxRetries: 0, fetch: options.fetchImpl });
   }
 
   async generateJSON({ system, user, schema, signal }: GenerateJSONInput): Promise<GenerateJSONResult> {
@@ -69,11 +69,11 @@ export class AnthropicProvider implements LLMProvider {
       );
     } catch (e) {
       if (signal?.aborted) throw new ProviderError("planner timed out", "aborted");
-      if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new ProviderError("Anthropic rejected the API key", "auth");
-      if (e instanceof Anthropic.APIError) throw new ProviderError(redact(`Anthropic API ${e.status ?? ""}: ${e.message}`, this.apiKey), "transport");
+      if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new ProviderError("Anthropic rejected the API key", "auth", { status: e.status });
+      if (e instanceof Anthropic.APIError) throw new ProviderError(redact(`Anthropic API ${e.status ?? ""}: ${e.message}`, this.apiKey), "transport", { status: e.status });
       throw new ProviderError(redact(e instanceof Error ? e.message : String(e), this.apiKey), "transport");
     }
-    const usage = tokenUsage(response.usage?.input_tokens, response.usage?.output_tokens);
+    const usage = billedUsage(response.usage);
     // The stop reason decides whether the content means anything, so it is read first.
     if (response.stop_reason === "refusal") throw new ProviderError("the model declined this request", "output", { usage });
     if (response.stop_reason === "max_tokens" || response.stop_reason === "model_context_window_exceeded") throw new ProviderError("the model's output was cut off", "output", { usage });
@@ -86,6 +86,19 @@ export class AnthropicProvider implements LLMProvider {
       throw new ProviderError("the model returned output that is not JSON", "output", { usage });
     }
   }
+}
+
+/**
+ * Tokens of every attempt inside one call. After a refusal fallback the top-level counts cover only the attempt that
+ * produced the message; `iterations` lists each one, the declined attempt included.
+ */
+function billedUsage(usage: Anthropic.Beta.BetaUsage | undefined): TokenUsage | undefined {
+  const attempts = Array.isArray(usage?.iterations) ? usage.iterations : [];
+  const sum = (key: "input_tokens" | "output_tokens") => {
+    const counts = attempts.map((a) => a[key]).filter((n) => typeof n === "number");
+    return counts.length ? counts.reduce((a, b) => a + b, 0) : usage?.[key];
+  };
+  return tokenUsage(sum("input_tokens"), sum("output_tokens"));
 }
 
 /** Keywords that describe values rather than structure. Zod checks them after the fact. */

@@ -1,3 +1,4 @@
+import { onNetlify } from "./host";
 import type { Refusal } from "./types";
 
 /**
@@ -12,14 +13,29 @@ const MAX_CLIENTS = 2_000;
 /** Longer than any address; a longer value is somebody's invention and must not become a large key. */
 const MAX_KEY_LENGTH = 64;
 
+/** Requests whose address nobody vouches for share one window. */
+const UNKNOWN_CLIENT = "unknown";
+
+/** Which header the host in front of this process writes the client's address into. */
+function addressHeader(): string {
+  // Netlify sets this one itself and removes a caller's own. No other host does, so elsewhere it is anybody's word.
+  if (onNetlify()) return "x-nf-client-connection-ip";
+  return (process.env.SYNFORMA_CLIENT_IP_HEADER ?? "").trim() || "x-forwarded-for";
+}
+
 /**
- * The client's address as the host reports it. Netlify sets its own header; elsewhere the first hop of
- * x-forwarded-for is used, which a caller can invent when no proxy overwrites it. Such a caller escapes the
- * per-client window but not the instance's window or the daily budget.
+ * The client's address, from the one header the host vouches for: Netlify's own on Netlify, else the header named by
+ * SYNFORMA_CLIENT_IP_HEADER, else x-forwarded-for. Of a list the last entry counts, because a proxy appends the address
+ * it saw and what comes before it can be the caller's invention. No other header is tried when that one is missing.
+ *
+ * Where no proxy stands in front, x-forwarded-for is the caller's own; behind two proxies its last entry is the inner
+ * proxy, and everyone shares one window until the variable names a better header.
  */
 export function clientKey(headers: Headers): string {
-  const address = headers.get("x-nf-client-connection-ip")?.trim() || headers.get("x-forwarded-for")?.split(",")[0].trim();
-  return address ? address.slice(0, MAX_KEY_LENGTH) : "unknown";
+  const name = addressHeader();
+  // A name that is not a header name would make Headers.get throw.
+  const address = /^[\w-]+$/.test(name) ? headers.get(name)?.split(",").at(-1)?.trim() : undefined;
+  return address ? address.slice(0, MAX_KEY_LENGTH) : UNKNOWN_CLIENT;
 }
 
 export class SlidingWindow {

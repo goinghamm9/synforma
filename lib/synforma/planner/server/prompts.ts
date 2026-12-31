@@ -176,9 +176,12 @@ function neutralise(content: string): string {
   return content.replace(/<{3,}|>{3,}/g, (run) => run.split("").join(" "));
 }
 
-/** A name quoted in the task line, outside any block: one line, no quote or delimiter to break out with. */
-function inline(name: string): string {
-  return neutralise(name.replace(/\s+/g, " ").replace(/"/g, "'"));
+/** Longer than any name; what is longer is somebody's text. */
+const MAX_NAME_LENGTH = 120;
+
+/** A name is one line of bounded length. It only ever appears inside a block, where rule 2 declares it data. */
+function nameLine(name: string): string {
+  return Array.from(name.replace(/[\s\p{Cc}]+/gu, " ").trim()).slice(0, MAX_NAME_LENGTH).join("");
 }
 
 function block(label: string, content: string): string {
@@ -206,11 +209,14 @@ export function buildUserPrompt(req: PlannerRequest): string {
   switch (req.task) {
     case "parseObjective":
       return [
-        `Task: parseObjective. Turn an adoption objective written by an administrator into a structured program for the application "${inline(req.appName)}".`,
+        "Task: parseObjective. Turn an adoption objective written by an administrator into a structured program for the application named below.",
+        "",
+        block("Application name", nameLine(req.appName)),
         "",
         block("Objective text", req.objectiveText),
         "",
         "Instructions:",
+        "- Answer in the language of the objective.",
         "- population: the group the text names as expected to perform the behavior.",
         "- targetBehavior: the behavior in one sentence, stated as the text states it.",
         "- requirements: one entry per stated requirement, ids r1, r2, ... in order of appearance. kind is 'field' when it must appear as data in the application, 'policy' when it prohibits or restricts, 'process' when it describes how work is sequenced, 'outcome' when it describes a result to measure. Set judgment true when satisfying it needs human knowledge (who decides, what is funded, whether something is accurate or appropriate). expectation.fieldHint is the short noun phrase a form label would use; add acceptedValues only when the text lists explicit acceptable values, rejectedValues only when it excludes explicit values, withinDays only when it states a horizon in days, atMostDays only when it caps a duration in days.",
@@ -265,7 +271,7 @@ export function buildUserPrompt(req: PlannerRequest): string {
     case "composeAssistance": {
       const reqs = req.requirements.filter((r) => req.step.requirementIds.includes(r.id)).map((r) => ({ id: r.id, text: r.text, judgment: r.judgment, expectation: r.expectation }));
       return [
-        `Task: composeAssistance. Write the content of one piece of in-application assistance using the technique "${inline(req.technique.name)}".`,
+        "Task: composeAssistance. Write the content of one piece of in-application assistance using the technique under Technique below.",
         "",
         block("Step", json({ id: req.step.id, title: req.step.title, needsJudgment: req.step.judgment, commitsData: req.step.commit, fieldNames: req.step.fieldNames, fieldsHiddenBehind: req.step.reveals ?? [] })),
         "",
@@ -275,7 +281,7 @@ export function buildUserPrompt(req: PlannerRequest): string {
         "",
         block("Current hypothesis about the barrier", json({ barrier: req.hypothesis.barrier, confidence: req.hypothesis.confidence, evidence: req.hypothesis.evidence })),
         "",
-        block("Technique", json({ name: req.technique.name, mode: req.technique.mode, mechanism: req.technique.mechanism, description: req.technique.description, example: req.technique.example, cautions: req.technique.cautions })),
+        block("Technique", json({ name: nameLine(req.technique.name), mode: req.technique.mode, mechanism: req.technique.mechanism, description: req.technique.description, example: req.technique.example, cautions: req.technique.cautions })),
         "",
         "Instructions:",
         "- title: under 60 characters, names what to do or what to know. body: at most two sentences. Both in the technique's spirit and respecting its cautions.",

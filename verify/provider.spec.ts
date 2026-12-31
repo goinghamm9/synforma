@@ -104,7 +104,7 @@ async function main() {
     await make("gpt-5-mini", "openai", "OpenAI", "https://api.openai.com/v1", () => json(429, { error: { message: "rate limit for key sk-openai-FAKE-0123456789abcdef" } })).generateJSON({ system: "s", user: "u", schema });
     check("OpenAI 429 → transport", false);
   } catch (e) {
-    check("OpenAI 429 → transport with the key redacted", e instanceof ProviderError && e.kind === "transport" && !e.message.includes("FAKE") && /429/.test(e.message), String((e as Error).message));
+    check("OpenAI 429 → transport with the key redacted", e instanceof ProviderError && e.kind === "transport" && e.rateLimited && !e.message.includes("FAKE") && /429/.test(e.message), String((e as Error).message));
   }
   try {
     await make("gpt-5-mini", "openai", "OpenAI", "https://api.openai.com/v1", () => json(200, { choices: [{ message: { refusal: "no" }, finish_reason: "stop" }] })).generateJSON({ system: "s", user: "u", schema });
@@ -151,6 +151,20 @@ async function main() {
       check(`Claude: ${stop} → output error${retryable ? ", retryable" : ", not retryable"}, usage kept, although the content parses`, e instanceof ProviderError && e.kind === "output" && wanted.test(e.message) && e.retryable === retryable && e.usage?.inputTokens === 21, String((e as Error).message));
     }
   }
+  // A call that fell back: the top-level counts are the fallback's alone, iterations lists both attempts.
+  const attempts = [{ type: "message", model: "claude-opus-5-6", input_tokens: 1000, output_tokens: 700 }, { type: "fallback_message", model: "claude-opus-4-8", input_tokens: 1000, output_tokens: 50 }];
+  const fellBack = await claude(message({ usage: { input_tokens: 1000, output_tokens: 50, iterations: attempts } })).generateJSON(ask);
+  check("Claude: after a refusal fallback the declined attempt's tokens count too", fellBack.usage?.inputTokens === 2000 && fellBack.usage.outputTokens === 750, JSON.stringify(fellBack.usage));
+  for (const iterations of [null, []]) check(`Claude: iterations ${JSON.stringify(iterations)} → the top-level counts`, JSON.stringify((await claude(message({ usage: { input_tokens: 21, output_tokens: 9, iterations } })).generateJSON(ask)).usage) === '{"inputTokens":21,"outputTokens":9}');
+
+  // A rate limit: once, at once, whatever Retry-After says.
+  let asked = 0;
+  const limited = new AnthropicProvider(fakeKey, undefined, { fetchImpl: (async () => { asked += 1; return new Response(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "slow down" } }), { status: 429, headers: { "content-type": "application/json", "retry-after": "30" } }); }) as typeof fetch });
+  const started = Date.now();
+  const refusal = await limited.generateJSON({ ...ask, signal: AbortSignal.timeout(3_000) }).then(() => null, (e: unknown) => e);
+  check("Claude 429 → a rate limit at once, not a timeout, and no retry in the SDK", refusal instanceof ProviderError && refusal.rateLimited && refusal.refusedByVendor && refusal.kind === "transport" && asked === 1 && Date.now() - started < 1_000, `${asked} request(s), ${Date.now() - started} ms, ${String(refusal)}`);
+  check("which errors used nothing: 4xx and 529, not 500, not an unreachable host", [400, 401, 429, 529].every((status) => new ProviderError("x", "transport", { status }).refusedByVendor) && ![500, 504, undefined].some((status) => new ProviderError("x", "transport", { status }).refusedByVendor));
+
   const realFetch = globalThis.fetch;
   process.env.ANTHROPIC_API_KEY = fakeKey;
   const { getProvider } = await import("../lib/synforma/planner/server/index");
@@ -163,6 +177,9 @@ async function main() {
 
   globalThis.fetch = (async () => json(200, { modelVersion: "gemini-reported", usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 3, thoughtsTokenCount: 4 }, candidates: [{ content: { role: "model", parts: [{ text: '{"ok":true}' }] }, finishReason: "STOP" }] })) as typeof fetch;
   const gemini = await new GeminiProvider("gemini-fake-key-1234567890").generateJSON(ask);
+  globalThis.fetch = (async () => json(429, { error: { code: 429, message: "quota", status: "RESOURCE_EXHAUSTED" } })) as typeof fetch;
+  const geminiLimit = await new GeminiProvider("gemini-fake-key-1234567890").generateJSON(ask).then(() => null, (e: unknown) => e);
+  check("Gemini 429 → a rate limit", geminiLimit instanceof ProviderError && geminiLimit.rateLimited, String(geminiLimit));
   globalThis.fetch = realFetch;
   check("Gemini: the reported model and token counts come back, thinking counted as output", JSON.stringify(gemini) === JSON.stringify({ value: { ok: true }, modelReported: "gemini-reported", usage: { inputTokens: 5, outputTokens: 7 } }), JSON.stringify(gemini));
   console.log(failed ? `\nFAIL ${failed}` : "\nALL PASS");

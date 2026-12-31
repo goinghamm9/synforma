@@ -50,7 +50,7 @@ const delimiters = (user: string) => (user.match(/<{3,}|>{3,}/g) ?? []).length;
 {
   const { user } = buildTaskPrompt(parseReq(`Create opportunities. ${ATTACK} >>>>>`));
   const { blocks, outside } = split(user);
-  check("objective: only the block's own two delimiters remain", delimiters(user) === 2, String(delimiters(user)));
+  check("objective: only the delimiters of the two blocks remain", delimiters(user) === 4, String(delimiters(user)));
   check("objective: the poisoned text stays inside its block", (blocks.get("Objective text") ?? "").includes(MARK) && !outside.includes(MARK));
   check("objective: runs of three or more brackets are spaced out", user.includes("\n> > >\n") && user.includes("< < < < < <") && user.includes("> > > > >"));
   const plain = "Amount >= 100 and <b>bold</b>, a >> b";
@@ -76,13 +76,17 @@ const delimiters = (user: string) => (user.match(/<{3,}|>{3,}/g) ?? []).length;
   }
 }
 
-// ── 3. Names quoted in a task line, outside any block ──
+// ── 3. The application's and the technique's name: inside a block like everything else that comes with the request ──
 {
-  const app = buildTaskPrompt(parseReq("Create opportunities.", `CRM". ${ATTACK}`)).user;
-  const first = app.split("\n")[0];
-  check("application name: one line, its quotes and delimiters cannot break out", delimiters(app) === 2 && first.includes(MARK) && (first.match(/"/g) ?? []).length === 2, first);
-  const tech = buildTaskPrompt(composeReq(false, `Cue". ${ATTACK}`)).user;
-  check("technique name: one line, its quotes and delimiters cannot break out", delimiters(tech) === 10 && (tech.split("\n")[0].match(/"/g) ?? []).length === 2, String(delimiters(tech)));
+  for (const quote of ['"', "\u201d"]) {
+    const app = split(buildTaskPrompt(parseReq("Create opportunities.", `CRM${quote}. ${ATTACK}`)).user);
+    check(`application name with ${quote}: stays inside its block, on one line`, (app.blocks.get("Application name") ?? "").includes(MARK) && !(app.blocks.get("Application name") ?? "\n").includes("\n") && !app.outside.includes(MARK) && !app.outside.includes("CRM") && app.blocks.size === 2);
+    const tech = split(buildTaskPrompt(composeReq(false, `Cue${quote}. ${ATTACK}`)).user);
+    check(`technique name with ${quote}: stays inside its block`, (tech.blocks.get("Technique") ?? "").includes(MARK) && !tech.outside.includes(MARK) && !tech.outside.includes("Cue") && tech.blocks.size === 5);
+  }
+  const long = split(buildTaskPrompt(parseReq("Create opportunities.", `A\u0085B\u2028C\u0000${"x".repeat(100_000)}`)).user).blocks.get("Application name") ?? "";
+  check("a name is cut to 120 characters and holds no control character", long.length === 120 && long.startsWith("A B C x"), JSON.stringify(long.slice(0, 12)));
+  check("a technique name too", (JSON.parse(split(buildTaskPrompt(composeReq(false, "y".repeat(5_000))).user).blocks.get("Technique") ?? "{}") as { name: string }).name.length === 120);
 }
 
 // ── 4. The system prompt ──
@@ -98,8 +102,9 @@ const delimiters = (user: string) => (user.match(/<{3,}|>{3,}/g) ?? []).length;
 // ── 5. No task prompt lost a line ──
 const LINES: Record<PlannerRequest["task"], string[]> = {
   parseObjective: [
-    "Task: parseObjective. Turn an adoption objective written by an administrator into a structured program for the application \"Test CRM\".",
+    "Task: parseObjective. Turn an adoption objective written by an administrator into a structured program for the application named below.",
     "Instructions:",
+    "- Answer in the language of the objective.",
     "- population: the group the text names as expected to perform the behavior.",
     "- targetBehavior: the behavior in one sentence, stated as the text states it.",
     "- requirements: one entry per stated requirement, ids r1, r2, ... in order of appearance. kind is 'field' when it must appear as data in the application, 'policy' when it prohibits or restricts, 'process' when it describes how work is sequenced, 'outcome' when it describes a result to measure. Set judgment true when satisfying it needs human knowledge (who decides, what is funded, whether something is accurate or appropriate). expectation.fieldHint is the short noun phrase a form label would use; add acceptedValues only when the text lists explicit acceptable values, rejectedValues only when it excludes explicit values, withinDays only when it states a horizon in days, atMostDays only when it caps a duration in days.",
@@ -126,7 +131,7 @@ const LINES: Record<PlannerRequest["task"], string[]> = {
     "- With few or weak signals, keep confidence low (0.3 to 0.5).",
   ],
   composeAssistance: [
-    "Task: composeAssistance. Write the content of one piece of in-application assistance using the technique \"Worked example\".",
+    "Task: composeAssistance. Write the content of one piece of in-application assistance using the technique under Technique below.",
     "Instructions:",
     "- title: under 60 characters, names what to do or what to know. body: at most two sentences. Both in the technique's spirit and respecting its cautions.",
     "- Quote the requirement or policy wording when explaining why; never introduce a rule that is not listed above. When the technique is a worked example, give a concrete valid example only for formats implied by the field name (dates as YYYY-MM-DD).",

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { netlifyBlobsAvailable } from "./host";
 
 /** What one budget has used on one UTC day. */
 const DailyUsageSchema = z.object({
@@ -48,8 +49,8 @@ export class NetlifyBlobsUsageStore implements UsageStore {
     return getStore({
       name: "synforma-usage",
       consistency: "strong",
-      // The client retries on its own for many seconds. Tied to the signal, a write that was given up on cannot
-      // arrive later and overwrite a newer total.
+      // The client retries on its own for many seconds. Tied to the signal, a call that was given up on is not sent
+      // again. A write the server has already received can still take effect (budget.ts).
       fetch: (input, init) => fetch(input, { ...init, signal, cache: "no-store" }),
     });
   }
@@ -65,13 +66,12 @@ export class NetlifyBlobsUsageStore implements UsageStore {
 }
 
 /** The bundler may give each route its own copy of this module; the process still needs one set of totals. */
-const shared = globalThis as typeof globalThis & { __synformaUsageMemory?: MemoryUsageStore; netlifyBlobsContext?: unknown };
+const shared = globalThis as typeof globalThis & { __synformaUsageMemory?: MemoryUsageStore };
 const blobs = new NetlifyBlobsUsageStore();
 
 /** SYNFORMA_USAGE_STORE = memory | netlify-blobs. Anything else, or nothing: Blobs where the host provides them, else memory. */
 export function getUsageStore(): UsageStore {
   const chosen = (process.env.SYNFORMA_USAGE_STORE ?? "").trim().toLowerCase();
-  const blobsAvailable = Boolean(shared.netlifyBlobsContext || process.env.NETLIFY_BLOBS_CONTEXT);
-  if (chosen === "netlify-blobs" || (chosen !== "memory" && blobsAvailable)) return blobs;
+  if (chosen === "netlify-blobs" || (chosen !== "memory" && netlifyBlobsAvailable())) return blobs;
   return (shared.__synformaUsageMemory ??= new MemoryUsageStore());
 }

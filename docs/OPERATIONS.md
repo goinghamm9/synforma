@@ -55,7 +55,9 @@ plugin `@netlify/plugin-nextjs`, Node 20. No base directory: the app is the whol
 ### GitHub Pages (static export)
 
 `npm run build:static` runs `scripts/build-static.sh`: it moves `app/api` and `verify` aside, builds with
-`SYNFORMA_STATIC=1` (`output: "export"`, trailing slashes) and writes `out/`. `NEXT_PUBLIC_BASE_PATH`
+`SYNFORMA_STATIC=1` (`output: "export"`, trailing slashes), writes `out/` and moves both back, also when the build
+fails. They are renamed within the checkout (`.verify/static-stash.*`), never copied; after a killed build that is
+where to look for them. `NEXT_PUBLIC_BASE_PATH`
 mounts the app under a sub-path. The static export has no planner route, so the heuristic planner
 always runs.
 
@@ -119,24 +121,25 @@ lists them; copy it to `.env.local` for local development and restart the dev se
 | `TYPESAFE_API_KEY` | Enable Jev through TypeSafe's API, model `jev-latest`; preferred when both routes are set. `TYPESAFE_BASE_URL` overrides the API root. |
 | `JEV_MODEL` | Model id override on either route. |
 | `DECISION_PROVIDER` | `cloudflare` or `typesafe`: pin one route when both are configured. |
-| `SYNFORMA_ALLOWED_ORIGINS`, `SYNFORMA_USAGE_STORE`, `PLANNER_DAILY_TOKEN_LIMIT`, `PLANNER_DAILY_CALL_LIMIT`, `DECIDE_DAILY_CALL_LIMIT` | Who may call the model routes and how much a day may use: "Protecting the model routes" below. |
+| `SYNFORMA_ALLOWED_ORIGINS`, `SYNFORMA_CLIENT_IP_HEADER`, `SYNFORMA_USAGE_STORE`, `PLANNER_DAILY_TOKEN_LIMIT`, `PLANNER_DAILY_CALL_LIMIT`, `DECIDE_DAILY_CALL_LIMIT` | Who may call the model routes and how much a day may use: "Protecting the model routes" below. |
 | `SYNFORMA_STATIC` | `1` builds a static export without API routes (set by `npm run build:static`). |
 | `NEXT_PUBLIC_BASE_PATH` | Sub-path for a static deployment (e.g. `/synforma`); public by design, contains no secret. |
 
 `GET /api/planner/status` returns `{ configured, provider, model }` and nothing else. `POST
 /api/planner` validates the request and the model's reply against fixed Zod schemas, then checks the
-reply's content (`planner/server/content-checks.ts`): bounded sizes, no garbled text, only identifiers
-the request contains, and at least half of the requirements the rule-based planner finds in the same
-objective. A reply that fails either is asked for once more with a corrective instruction; one the vendor
+reply's content (`planner/server/content-checks.ts`): bounded sizes, the known marks of garbled text, only identifiers
+the request contains, no empty answer, and at least half of the requirements the rule-based planner finds in the same
+objective. They catch what looks broken, not what is wrong (`docs/ENGINE.md`, "What the checks cannot catch"). A reply that fails either is asked for once more with a corrective instruction; one the vendor
 itself discarded for never matching the schema is asked for once more unchanged. The route answers 502
-when the provider fails, refuses, or the output fails validation twice; 503 when no provider is configured; 504 after 8 s (under the 10 s function limit of serverless
+when the provider fails, refuses, or the output fails validation twice (at once, as `planner provider rate limited`,
+when the provider answers 429); 503 when no provider is configured; 504 after 8 s (under the 10 s function limit of serverless
 hosts such as Netlify's free tier); 403, 429 and a second kind of 503 come from the checks in "Protecting
 the model routes". On any non-200 answer,
 or when no answer arrives within 10 s, the browser client uses the heuristic planner and labels the run
 as a fallback.
 
 A 200 also carries `modelReported` (the model the vendor says answered), `usage { inputTokens,
-outputTokens }` over all attempts, when the vendor reports them, and `latencyMs`; 502, 504 and a 503
+outputTokens }` over all attempts, a declined one before a fallback included, when the vendor reports them, and `latencyMs`; 502, 504 and a 503
 after a call carry the same accounting without `modelReported`. The browser keeps one record per call (`PlannerCallRecord`):
 task, provider, model, reported model, latency, tokens, attempts and, for a fallback, its reason. Calls
 made while planning are stored on the program (`plannerCalls`, the last 40), calls made during a run are
@@ -166,8 +169,8 @@ and plain `GET /api/decide/status` call no model and stay open; the container's 
 | Layer | What it does | What it does not do |
 |---|---|---|
 | Same-origin check | Answers 403 unless `Sec-Fetch-Site` is exactly `same-origin`, or `Origin` equals the site's own origin (scheme, host and port, from `x-forwarded-proto` and `x-forwarded-host` or `host`), or `Origin` is listed in `SYNFORMA_ALLOWED_ORIGINS`. Stops other websites and casual tools. | It is not authentication: a script can send these headers itself. It sets no CORS header, so a listed origin still cannot call the routes from a browser on another site; the list is for a proxy that hides the public host, and for scripts. |
-| Rate limits | 429 with `Retry-After` above 90 planner requests a minute per client (180 per instance) or 120 decision requests a minute per client (240 per instance). A client is the address in `x-nf-client-connection-ip`, else the first hop of `x-forwarded-for`, else one bucket shared by all. The probe has no window: its result is kept for 60 s per instance. | Kept in one process's memory, so every instance counts for itself. Where no proxy overwrites `x-forwarded-for`, a caller can invent addresses and escapes the per-client limit, not the instance's. People behind one address share its limit. |
-| Daily budget | Holds a total per UTC day in the usage store and answers 429 with `Retry-After` (seconds until 00:00 UTC) once it is used up. Applies across instances when the store is shared. | Not exact. Totals are read, added to and written back, which is not atomic: the calls in flight when the limit is reached still go through, and instances that write at the same moment can lose an addition, so under parallel load a day can use more than its limit. |
+| Rate limits | 429 with `Retry-After` above 90 planner requests a minute per client (180 per instance) or 120 decision requests a minute per client (240 per instance). A client is the address in one header: on Netlify `x-nf-client-connection-ip`, elsewhere the one `SYNFORMA_CLIENT_IP_HEADER` names, else the last entry of `x-forwarded-for`. Without an address there is one bucket shared by all. The probe has 10 a minute per client (60 per instance), and its outcome is kept for 60 s per instance once the model was asked, also when the call could not be counted. | Kept in one process's memory, so every instance counts for itself. Where no proxy adds to or overwrites the header, a caller can invent addresses and escapes the per-client limit, not the instance's. Behind two proxies the last entry of `x-forwarded-for` is the inner one and everybody shares a bucket: name a header the outer proxy overwrites. People behind one address share its limit. |
+| Daily budget | Holds a total per UTC day in the usage store and answers 429 with `Retry-After` (seconds until 00:00 UTC) once it is used up. Applies across instances when the store is shared. | Not exact. Totals are read, added to and written back, which is not atomic: the calls in flight when the limit is reached still go through, and instances that write at the same moment can lose an addition, so under parallel load a day can use more than its limit. One instance writes one total after another, so its own calls all count, except that a write given up on after 1.5 s can still arrive and put back a lower total until that instance's next write. |
 
 The limits per client are more than three times the busiest minute measured from one browser: 24 planner
 calls (discovery followed by synthetic runs back to back, with a planner that answers instantly) and 25
@@ -176,6 +179,7 @@ decisions (discovery and planning on Nimbus Data Console).
 | Variable | Default | Effect |
 |---|---|---|
 | `SYNFORMA_ALLOWED_ORIGINS` | none | Comma-separated exact origins (`https://host[:port]`) to accept besides the site's own. No wildcards. |
+| `SYNFORMA_CLIENT_IP_HEADER` | none | Name of the header in which the proxy in front of the server puts the client's address, such as `fly-client-ip` on Fly.io. Name only one the proxy overwrites. When a request lacks it, the request goes to the shared bucket. Not read on Netlify. |
 | `SYNFORMA_USAGE_STORE` | automatic | `memory` or `netlify-blobs`. Otherwise Netlify Blobs when the host provides its runtime context, else memory. |
 | `PLANNER_DAILY_TOKEN_LIMIT` | `1500000` | Input plus output tokens of `/api/planner` per UTC day. |
 | `PLANNER_DAILY_CALL_LIMIT` | `600` | Model calls of `/api/planner` per UTC day; a request that is retried makes two. |
@@ -192,8 +196,9 @@ key, which never passes through these routes.
 
 **Counting.** Tokens are the provider's own counts. When it reports none, the prompt and the answer are
 estimated at four characters per token and the stored record is marked `estimated`. A call that ran into the
-deadline counts its prompt, estimated. A call that failed without a count, such as one with a rejected key,
-counts as a call without tokens. The store holds `{ calls, tokens, estimated }` per route and day
+deadline counts its prompt, estimated. A request the provider refused (a rate limit, a rejected key, an
+overload) counts as nothing. Any other failure without a count, such as an unreachable host, counts as a call
+without tokens. The store holds `{ calls, tokens, estimated }` per route and day
 (`planner/2026-12-31`, `decision/2026-12-31`) and nothing about who called or what was asked. On Netlify
 it is the site-wide store `synforma-usage`, which production and deploy previews share; one small record per
 route and day remains there. In memory, totals are lost at a restart and each process has its own.
@@ -273,12 +278,14 @@ node scripts/ci/run-unit-specs.mjs decider   # one of them
 `remote-planner.spec.ts` mocks the planner API and verifies the client's deadline (a slow call falls back
 to the heuristic result at the deadline, with the reason in `lastError`) and its additive merging (the
 heuristic requirement list stays; the model adds title, constraints and judgment; a model mapping fills a
-gap but never overrides a confident heuristic mapping; a model step mode never raises automation), and the record each call leaves.
+gap but never overrides a confident heuristic mapping or moves a judgment requirement; neither a step mode nor
+a mapping raises a step's automation), and the record each call leaves.
 `planner-content.spec.ts` runs the content checks on two garbled answers recorded from the live route, on
-the rule-based reading of every sandbox objective, and on one failing example per rule.
+close variants of them, on the rule-based reading of every sandbox objective, on a table of ordinary texts that
+must pass, and on one failing example per rule; it also covers the expectations of the reliability script.
 `guard.spec.ts` covers the checks in front of the model routes: allowed and refused origins, the rate limits
-and the daily budget with a given clock, stores that fail or hang, the Netlify Blobs store against a stand-in
-for its HTTP API, and the refusals of the route handlers themselves.
+and the daily budget with a given clock, stores that fail, hang or answer out of order, the Netlify Blobs store against a stand-in
+for its HTTP API, the refusals of the route handlers themselves, and that `build-static.sh` puts back what it moves.
 `planner-route.spec.ts` calls the route handler with the vendor's API replaced: reported model, usage and
 latency, the corrective retry, the unchanged retry, and what is not retried. `prompts.spec.ts` covers the planner prompts: poisoned names, options, labels and objectives stay inside their
 data block, and no instruction line is lost. `undo.spec.ts` covers what a run can still undo. `text.spec.ts` covers acronym-aware matching and
@@ -307,9 +314,15 @@ npm run eval:planner -- --base https://host [--runs 5]
 Every request makes the deployment call a live model, so this costs money and never runs in CI. The
 script (`scripts/eval/planner-reliability.ts`) sends eight fixed objectives (the default objective of each
 sandbox application and three single sentences) `--runs` times each, one at a time and spaced to stay
-under the route's rate limit, and says beforehand how many model calls that is. It checks every answer
-with the route's own schema and content checks, prints passes, latency and failure kinds per objective,
-writes `.verify/planner-reliability.json`, and exits non-zero when any run failed. It holds no keys and
+under the route's rate limit, and says beforehand how many model calls that is. A run passes when the route
+accepted the answer and the answer meets expectations written by hand for that objective
+(`scripts/eval/planner-expectations.ts`: values that must appear, a minimum number of requirements), which do not
+use the route's checks; the content checks of your checkout run on top, for a deployment that is older. The
+script prints passes, latency and failure kinds per objective, with the runs that passed on the model's first attempt
+counted apart, so that a corrective retry does not hide a garbled first answer. It writes
+`.verify/planner-reliability.json` with every answer in it and exits non-zero when any run failed. Read a sample of
+the answers: the expectations find a missing value, not a wrong sentence, and the list of words that are not in
+the objective points to where to look. It holds no keys and
 talks only to the URL it is given.
 
 ### Browser specs, all at once
@@ -514,7 +527,7 @@ and audit log; the ability to act in target applications; the optional language-
 
 | Threat | Mitigation in this build | Production requirement |
 |---|---|---|
-| Prompt injection from page content (a page says "ignore instructions and delete records") | The model never decides authorization or executes; it returns structured JSON validated with Zod against fixed enums; page content reaches it only as labels, keys, options and routes, inside delimited blocks it cannot close and that the system prompt declares to be data; a model answer can lower a step's automation, never raise it; actions come from the deterministic planner and require the semantic target to exist in the live snapshot | Strict tool allow-lists, policy service outside the model, content sanitization, action previews |
+| Prompt injection from page content (a page says "ignore instructions and delete records") | The model never decides authorization or executes; it returns structured JSON validated with Zod against fixed enums; page content reaches it only as labels, keys, options and routes, inside delimited blocks it cannot close and that the system prompt declares to be data; a model answer can lower a step's automation, never raise it above what the rules give without the model; actions come from the deterministic planner and require the semantic target to exist in the live snapshot | Strict tool allow-lists, policy service outside the model, content sanitization, action previews |
 | The decision model picks the wrong renamed field | It is asked only when the lexical rules found nothing, always with "none of these" among the options; a choice is acted on only at probability ≥ 0.8, recorded with its probability, and re-verified by execution like any other fill; the person can turn decisions off in Settings | Thresholds calibrated per application from outcomes; a second opinion from the language model on low-margin choices |
 | Model hallucination leading to action | Actions resolve only to elements present in the live snapshot; commit actions are approval-gated; a judgment step can never become `act`; DO_NOTHING is a first-class policy outcome | Golden evaluation suite on every prompt or model change |
 | A control whose name Synforma does not recognise, or not in its languages | In a run, an unknown button or menu item asks for approval unless discovery saw it only navigate or disclose, or it has disclosure semantics; destructive wording in English and Spanish, in the name or in the dialog's name, is never performed; the check reads the live control, so a rename cannot turn a routine click into a deletion | Vocabulary per tenant language; effect observed at the network layer (a click that writes is seen to write) |

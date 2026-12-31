@@ -3,9 +3,14 @@
  *   npx --yes tsx@4 verify/guard.spec.ts
  * Verifies: which request origins are allowed; the per-client and per-instance windows with a given clock; the daily
  * budget under, at and over its limits, at midnight UTC, with estimated tokens, under parallel calls and with a store
- * that fails or hangs; the Netlify Blobs store against a stand-in for its HTTP API; and the refusals of
- * POST /api/planner, POST /api/decide and GET /api/decide/status?probe=1 themselves.
+ * that fails, hangs or answers out of order; the Netlify Blobs store against a stand-in for its HTTP API; the
+ * refusals of POST /api/planner, POST /api/decide and GET /api/decide/status?probe=1 themselves; and that the static
+ * build, which moves those routes aside, puts everything back however it ends.
  */
+import { spawnSync } from "node:child_process";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { POST as postPlanner } from "../app/api/planner/route";
 import { POST as postDecide } from "../app/api/decide/route";
 import { GET as getDecideStatus } from "../app/api/decide/status/route";
@@ -23,7 +28,7 @@ function check(name: string, ok: boolean, detail = "") {
   if (!ok) failed += 1;
 }
 
-const VARIABLES = ["SYNFORMA_ALLOWED_ORIGINS", "SYNFORMA_USAGE_STORE", "NETLIFY_BLOBS_CONTEXT", "PLANNER_DAILY_TOKEN_LIMIT", "PLANNER_DAILY_CALL_LIMIT", "DECIDE_DAILY_CALL_LIMIT", "PLANNER_PROVIDER", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "OPENAI_API_KEY", "GEMINI_API_KEY", "XAI_API_KEY", "GROK_API_KEY", "DECISION_PROVIDER", "JEV_MODEL", "TYPESAFE_API_KEY", "TYPESAFE_BASE_URL", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"];
+const VARIABLES = ["SYNFORMA_CLIENT_IP_HEADER", "NETLIFY", "SYNFORMA_ALLOWED_ORIGINS", "SYNFORMA_USAGE_STORE", "NETLIFY_BLOBS_CONTEXT", "PLANNER_DAILY_TOKEN_LIMIT", "PLANNER_DAILY_CALL_LIMIT", "DECIDE_DAILY_CALL_LIMIT", "PLANNER_PROVIDER", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "OPENAI_API_KEY", "GEMINI_API_KEY", "XAI_API_KEY", "GROK_API_KEY", "DECISION_PROVIDER", "JEV_MODEL", "TYPESAFE_API_KEY", "TYPESAFE_BASE_URL", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"];
 /** The environment is exactly these variables. */
 function env(values: Record<string, string> = {}) {
   for (const name of VARIABLES) delete process.env[name];
@@ -64,7 +69,25 @@ function rateLimits() {
   check("window: tracked keys are bounded and the least recently seen goes first", w.trackedKeys === 2 && w.take("a", 60_004) > 0 && w.trackedKeys === 2);
 
   const key = (h: Record<string, string>) => clientKey(new Headers(h));
-  check("client: Netlify's address, then the first forwarded hop, then one shared bucket", key({ "x-nf-client-connection-ip": "1.1.1.1", "x-forwarded-for": "2.2.2.2" }) === "1.1.1.1" && key({ "x-forwarded-for": "2.2.2.2, 3.3.3.3" }) === "2.2.2.2" && key({}) === key({ "x-forwarded-for": "" }));
+  env();
+  const both = { "x-nf-client-connection-ip": "1.1.1.1", "x-forwarded-for": "2.2.2.2, 3.3.3.3" };
+  check("client: off Netlify its header is ignored, and the last forwarded hop counts, not one the caller wrote", key(both) === "3.3.3.3" && key({ "x-forwarded-for": "2.2.2.2" }) === "2.2.2.2");
+  check("client: without an address, one shared bucket", key({}) === key({ "x-forwarded-for": "" }) && key({}) === key({ "x-nf-client-connection-ip": "1.1.1.1" }));
+  for (const [name, value] of [["NETLIFY_BLOBS_CONTEXT", "e30="], ["NETLIFY", "true"]]) {
+    env({ [name]: value });
+    check(`client: on Netlify (${name}) its own header is read`, key(both) === "1.1.1.1");
+  }
+  check("client: on Netlify a request without its header is in the shared bucket, not in one it names itself", key({ "x-forwarded-for": "2.2.2.2" }) === key({}));
+  env({ SYNFORMA_CLIENT_IP_HEADER: "Fly-Client-IP" });
+  check("client: a configured header is read, and nothing else when it is missing", key({ ...both, "fly-client-ip": "4.4.4.4" }) === "4.4.4.4" && key(both) === key({}));
+  env({ SYNFORMA_CLIENT_IP_HEADER: "not a header:" });
+  check("client: a configured name that is not a header name does not throw", key(both) === key({}));
+  env();
+  const spoofed = new RequestLimiter({ perClient: 3, perInstance: 1000 });
+  const claim = (own: string, claimed: string) => spoofed.refuse(new Request("https://app.example/", { headers: { "x-forwarded-for": own, "x-nf-client-connection-ip": claimed } }), 0)?.status ?? 200;
+  check("limiter: a caller that invents Netlify's header does not escape its window", [1, 2, 3, 4, 5, 6].map((i) => claim("5.5.5.5", `9.0.0.${i}`)).join() === "200,200,200,429,429,429");
+  for (let i = 0; i < 3; i++) claim("6.6.6.6", "7.7.7.7");
+  check("limiter: nor can it fill somebody else's", claim("7.7.7.7", "7.7.7.7") === 200);
   check("client: an invented long address is cut", key({ "x-forwarded-for": "9".repeat(5_000) }).length === 64);
 
   const limiter = new RequestLimiter({ perClient: 2, perInstance: 3 });
@@ -87,10 +110,13 @@ class TestStore implements UsageStore {
     await new Promise((r) => setTimeout(r, 5));
     return this.records.get(key) ?? null;
   }
+  /** Milliseconds the next writes take; 5 when used up. */
+  delays: number[] = [];
   async write(key: string, usage: DailyUsage) {
     this.writes += 1;
+    const delay = this.delays.shift() ?? 5;
     if (this.mode === "write fails") throw new Error("https://signed.example/?token=SECRET");
-    await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, delay));
     this.records.set(key, usage);
   }
 }
@@ -128,7 +154,26 @@ async function budgets() {
   const cheap = make({ calls: 100 });
   const passes = await Promise.all(Array.from({ length: 5 }, () => cheap.budget.check(noon)));
   await Promise.all(passes.map((p) => (p.refusal ? null : cheap.budget.addTo(p, { calls: 1 }))));
-  check("budget: addTo costs one read and one write per call and counts parallel calls", cheap.store.reads === 5 && cheap.store.writes === 5 && cheap.store.records.get(today)?.calls === 5, JSON.stringify(cheap.store.records.get(today)));
+  check("budget: addTo costs no read, counts parallel calls, and a burst shares its second write", cheap.store.reads === 5 && cheap.store.writes === 2 && cheap.store.records.get(today)?.calls === 5, `${cheap.store.writes} writes, ${JSON.stringify(cheap.store.records.get(today))}`);
+  const later = await cheap.budget.check(noon);
+  if (!later.refusal) await cheap.budget.addTo(later, { calls: 1 });
+  check("budget: a call on its own costs one write", cheap.store.writes === 3 && cheap.store.records.get(today)?.calls === 6);
+
+  const uneven = make({ calls: 100 });
+  uneven.store.delays = [40, 1, 1];
+  const slowFirst = await Promise.all([1, 2, 3].map(() => uneven.budget.add({ calls: 1 }, noon)));
+  await new Promise((r) => setTimeout(r, 60));
+  check("budget: a slow earlier write does not land after a later one", slowFirst.every((r) => r === null) && uneven.store.records.get(today)?.calls === 3, JSON.stringify(uneven.store.records.get(today)));
+  const stuck = make({ calls: 100 });
+  stuck.store.delays = [100_000];
+  logged.length = 0;
+  check("budget: a write that hangs is given up on", (await stuck.budget.add({ calls: 1 }, noon))?.status === 503 && logged.length === 1);
+  check("budget: and does not hold up the next one, which carries both", (await stuck.budget.add({ calls: 1 }, noon)) === null && stuck.store.records.get(today)?.calls === 2, JSON.stringify(stuck.store.records.get(today)));
+  const twoDays = make({ calls: 100 });
+  twoDays.store.delays = [30];
+  const lastSecond = Date.UTC(2026, 11, 31, 23, 59, 59);
+  await Promise.all([twoDays.budget.add({ calls: 1 }, lastSecond), twoDays.budget.add({ calls: 1 }, lastSecond), twoDays.budget.add({ calls: 1 }, midnight)]);
+  check("budget: calls that end around midnight count on their own day", twoDays.store.records.get(today)?.calls === 2 && twoDays.store.records.get("planner/2027-01-01")?.calls === 1, JSON.stringify([...twoDays.store.records]));
 
   for (const mode of ["read fails", "hangs"] as const) {
     const broken = make({ calls: 5 });
@@ -217,9 +262,11 @@ async function routes() {
   const good = await new HeuristicPlanner().parseObjective({ objectiveText: target.objective, appName: target.name });
   let vendorCalls: string[] = [];
   let withUsage = true;
+  let vendorStatus = 200;
   globalThis.fetch = (async (input: unknown) => {
     const url = String(input instanceof Request ? input.url : input);
     vendorCalls.push(url);
+    if (url.startsWith("https://api.anthropic.com/") && vendorStatus !== 200) return new Response(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "slow down" } }), { status: vendorStatus, headers: { "content-type": "application/json", "retry-after": "30" } });
     if (url.startsWith("https://api.anthropic.com/")) {
       return json(200, { id: "msg_1", type: "message", role: "assistant", model: "m", content: [{ type: "text", text: JSON.stringify(good), citations: null }], stop_reason: "end_turn", stop_sequence: null, ...(withUsage ? { usage: { input_tokens: 100, output_tokens: 20 } } : {}) });
     }
@@ -259,6 +306,14 @@ async function routes() {
   const decided = await decide();
   check("/api/decide: a call is answered and counted", decided.status === 200 && (await totals("decision"))?.calls === 1, decided.text);
 
+  vendorStatus = 429;
+  const t0 = Date.now();
+  const limited = await planner();
+  const uncharged = await totals("planner");
+  check("/api/planner: a vendor's 429 is answered at once as a rate limit, whatever its Retry-After", limited.status === 502 && limited.body.error === "planner provider rate limited" && limited.body.attempts === 1 && Date.now() - t0 < 2_000, `${Date.now() - t0} ms ${limited.text}`);
+  check("/api/planner: and charges nothing to the budget", JSON.stringify(uncharged) === JSON.stringify(after), JSON.stringify(uncharged));
+  vendorStatus = 200;
+
   vendorCalls = [];
   env({ ...keys, PLANNER_DAILY_CALL_LIMIT: "2", DECIDE_DAILY_CALL_LIMIT: "1" });
   const spentPlanner = await planner();
@@ -282,17 +337,82 @@ async function routes() {
   const unprobed = await status("?probe=1");
   check("status?probe=1 without a provider still says why", unprobed.status === 200 && unprobed.body.probe?.ok === false);
 
+  // The store can be read and not written: the call is paid for all the same, so it must not be repeated.
+  env(keys);
+  const memory = getUsageStore();
+  const realWrite = memory.write;
+  memory.write = async () => {
+    throw new Error("read-only");
+  };
+  // Another route name, so that this outcome is not the one the checks below find.
+  process.env.JEV_MODEL = "jev-readonly";
+  const unwritable: number[] = [];
+  for (let i = 0; i < 5; i++) unwritable.push((await status("?probe=1")).status);
+  check("status?probe=1: a call that could not be counted is refused, and not made again within the minute", unwritable.every((s) => s === 503) && vendorCalls.length === 1, `${unwritable.join()}; ${vendorCalls.length} vendor call(s)`);
+  memory.write = realWrite;
+  vendorCalls = [];
+
   env(keys);
   const before = (await totals("decision"))?.calls ?? 0;
   const probes = await Promise.all([status("?probe=1"), status("?probe=1")]);
   const again = await status("?probe=1");
-  check("status?probe=1: one paid call a minute, counted once and shared", [...probes, again].every((p) => p.status === 200 && p.body.probe?.ok === true) && vendorCalls.length === 1 && (await totals("decision"))?.calls === before + 1, `${vendorCalls.length} vendor call(s)`);
+  check("status?probe=1: one paid call a minute, counted once and shared; the one that could not be stored before is stored with it", [...probes, again].every((p) => p.status === 200 && p.body.probe?.ok === true) && vendorCalls.length === 1 && (await totals("decision"))?.calls === before + 2, `${vendorCalls.length} vendor call(s)`);
 
   // Last, because the route's windows stay full afterwards.
+  const probed: number[] = [];
+  for (let i = 0; i < 12; i++) probed.push((await status("?probe=1", { origin: "https://app.example", "x-forwarded-for": "8.8.8.8" })).status);
+  check("status?probe=1: one client that keeps asking → 429", probed.slice(0, 10).every((s) => s === 200) && probed.slice(10).every((s) => s === 429), probed.join());
+  check("plain status has no rate limit", (await status("", { "x-forwarded-for": "8.8.8.8" })).status === 200);
   const flood: number[] = [];
-  for (let i = 0; i < 500 && flood.at(-1) !== 429; i++) flood.push((await decide({ origin: "https://app.example", "x-nf-client-connection-ip": "9.9.9.9" }, "{not json")).status);
+  for (let i = 0; i < 500 && flood.at(-1) !== 429; i++) flood.push((await decide({ origin: "https://app.example", "x-forwarded-for": "9.9.9.9" }, "{not json")).status);
   check("/api/decide: one client that keeps asking → 429", flood.at(-1) === 429, `after ${flood.length - 1} requests`);
   check("/api/decide: another client is still served", (await decide(undefined, "{not json")).status === 400);
+}
+
+/** scripts/build-static.sh in a scratch checkout, with stand-ins for the build and for a copy that stops halfway. */
+function staticBuild() {
+  const root = mkdtempSync(path.join(tmpdir(), "synforma-static-"));
+  const bin = path.join(root, "bin");
+  const command = (name: string, body: string) => {
+    writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`);
+    chmodSync(path.join(bin, name), 0o755);
+  };
+  const reset = () => {
+    for (const dir of ["app", "verify", ".verify", "bin", "scripts"]) rmSync(path.join(root, dir), { recursive: true, force: true });
+    for (const dir of ["app/api", "verify", "bin", "scripts"]) mkdirSync(path.join(root, dir), { recursive: true });
+    cpSync(path.join(__dirname, "..", "scripts", "build-static.sh"), path.join(root, "scripts", "build-static.sh"));
+    writeFileSync(path.join(root, "app/api/route.ts"), "route");
+    for (const n of [1, 2, 3]) writeFileSync(path.join(root, `verify/${n}.spec.ts`), "x".repeat(1_000));
+  };
+  const run = () => spawnSync("bash", [path.join(root, "scripts/build-static.sh")], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  const intact = () => existsSync(path.join(root, "app/api/route.ts")) && [1, 2, 3].every((n) => existsSync(path.join(root, `verify/${n}.spec.ts`)) && readFileSync(path.join(root, `verify/${n}.spec.ts`), "utf8").length === 1_000);
+  const leftovers = () => (existsSync(path.join(root, ".verify")) ? readdirSync(path.join(root, ".verify")) : []);
+
+  reset();
+  command("npx", "[ ! -e app/api ] && [ ! -e verify ] && [ \"$SYNFORMA_STATIC\" = 1 ]");
+  const built = run();
+  check("static build: the routes and the specs are away while it runs and back afterwards", built.status === 0 && intact() && leftovers().length === 0, built.stderr);
+  reset();
+  command("npx", "exit 7");
+  check("static build: a build that fails puts them back and keeps its exit code", run().status === 7 && intact() && leftovers().length === 0);
+  reset();
+  command("npx", "kill -TERM $PPID; sleep 0.2");
+  check("static build: one that is terminated does too", run().status !== 0 && intact() && leftovers().length === 0);
+  reset();
+  command("npx", "exit 0");
+  // What mv does across filesystems when the space runs out: part of the copy, the source untouched, exit 1.
+  command("mv", 'if [ "$1" = verify ]; then mkdir -p "$2"; head -c 10 verify/1.spec.ts > "$2/1.spec.ts"; exit 1; fi; exec /bin/mv "$@"');
+  run();
+  check("static build: a move that stops halfway never replaces a complete original", intact());
+  reset();
+  command("npx", "mkdir verify; echo new > verify/new.spec.ts");
+  const recreated = run();
+  check("static build: a directory that appeared meanwhile is not removed, and the original is kept and named", existsSync(path.join(root, "verify/new.spec.ts")) && leftovers().length === 1 && existsSync(path.join(root, ".verify", leftovers()[0], "verify/3.spec.ts")) && recreated.stderr.includes(leftovers()[0]), recreated.stderr);
+  reset();
+  rmSync(path.join(root, "verify"), { recursive: true });
+  const missing = run();
+  check("static build: with a directory already missing nothing is moved, and the message says where to look", missing.status === 1 && existsSync(path.join(root, "app/api/route.ts")) && missing.stderr.includes("static-stash"), missing.stderr);
+  rmSync(root, { recursive: true, force: true });
 }
 
 (async () => {
@@ -301,6 +421,7 @@ async function routes() {
   await budgets();
   await blobsStore();
   await routes();
+  staticBuild();
   console.log(failed ? `\n${failed} check(s) failed` : "\nAll checks passed");
   process.exit(failed ? 1 : 0);
 })();

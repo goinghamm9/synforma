@@ -85,8 +85,8 @@ export class OpenAICompatibleProvider implements LLMProvider {
       json = null;
     }
     const detail = redact(errorMessage(json) || text.slice(0, 200), this.apiKey);
-    if (res.status === 401 || res.status === 403) throw new ProviderError(`${this.vendor} rejected the API key (${res.status})`, "auth");
-    if (!res.ok) throw new ProviderError(`${this.vendor} API ${res.status}: ${detail}`, "transport");
+    if (res.status === 401 || res.status === 403) throw new ProviderError(`${this.vendor} rejected the API key (${res.status})`, "auth", { status: res.status });
+    if (!res.ok) throw new ProviderError(`${this.vendor} API ${res.status}: ${detail}`, "transport", { status: res.status });
     const envelope = json as { model?: unknown; usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } | null } | null;
     const usage = tokenUsage(envelope?.usage?.prompt_tokens, envelope?.usage?.completion_tokens);
     const choice = (json as { choices?: { message?: { content?: unknown; refusal?: unknown }; finish_reason?: string }[] } | null)?.choices?.[0];

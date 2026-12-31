@@ -147,7 +147,8 @@ discovered through that item.
 
 A language-model planner (Claude, OpenAI, Gemini or Grok through `RemotePlanner`) does the same task with a model
 and must return the same Zod-validated shape. Heuristic expectations are kept when the model omits
-them; keywords are always recomputed.
+them; keywords are always recomputed. When the rules find no list and the model's requirements are used, the
+`judgment` rule above is applied to them as well: the model can add the flag, not withhold it.
 
 ## 5. Workflow inference (`HeuristicPlanner.inferWorkflow`)
 
@@ -175,8 +176,10 @@ them; keywords are always recomputed.
 
 With a language-model planner, the model proposes requirement→field mappings (applied as field hints
 when confidence ≥ 0.5) and per-state modes; a proposed mode can lower a step's automation (`act` → `assist` → `guide`), never raise
-it above the mode in the table, so a judgment step stays `guide`. The executable
-workflow is still built by the heuristic planner.
+it. The ceiling of a step is the mode the table gives when the workflow is inferred without the model's hints,
+and so is its judgment flag: a hint that empties a step does not turn it into `act`. A judgment requirement
+the rules have placed stays on its field; if the hints together would make another form win and take it
+along, none of them is used. The executable workflow is still built by the heuristic planner.
 
 Values at run time (`resolveValue`): context first; then accepted values that exist as options; for
 people-requirements, an option with a decision-making title (VP, Director, Chief, Head…); dates within
@@ -538,8 +541,8 @@ answer is additive (`mergeParsed`, `applyMappings`): the heuristic's requirement
 executable contract (ids, wording, expectations) and the model contributes title, population,
 constraints and judgment flags, or the whole list only when the heuristic found none; a model field
 mapping is used only for a real field, at confidence ≥ 0.5, and never over a heuristic mapping that
-scores ≥ 0.5 on its own; a model step mode is applied only when it automates no more than the rule-based
-one. `verify/remote-planner.spec.ts` covers these rules with a mocked API. Its
+scores ≥ 0.5 on its own or that places a judgment requirement; a model step mode is applied only when it
+automates no more than the mode the rules give without the model (§5). `verify/remote-planner.spec.ts` covers these rules with a mocked API. Its
 `kind` is only used for labels and provenance. Every call leaves a `PlannerCallRecord` (model, tokens,
 latency, attempts, fallback reason; no text), handed over once by `planner.takeCalls?.()`: planning stores
 them on `program.plannerCalls`, a run stores them as `planner_call` events. Templated action values `{{req:r1}}`, `{{req:r5:date}}`,
@@ -555,8 +558,9 @@ Grok when several keys are set. `OpenAICompatibleProvider` serves OpenAI and Gro
 `response_format: json_schema` with the structure-only schema, low reasoning effort on gpt-5 / o-series /
 reasoning Grok models, temperature 0.2 otherwise). `describeProvider()` → `{ configured,
 provider, model? }`, the only thing `/api/planner/status` reveals. `ProviderError(kind: transport | auth
-| output | aborted, { retryable?, usage? })`; messages never contain the key (`redact`), and `retryable`
-means the same request can succeed when sent again. `AnthropicProvider` sends the task's
+| output | aborted, { retryable?, usage?, status? })`; messages never contain the key (`redact`), `retryable`
+means the same request can succeed when sent again, `rateLimited` that the vendor answered 429, and
+`refusedByVendor` that it turned the request away (4xx or 529) before any model ran. `AnthropicProvider` sends the task's
 JSON Schema through `output_config.format` (structure-only copy from `toOutputSchema`; Zod enforces value
 constraints afterwards); `GeminiProvider` converts it to `responseSchema` (`toGeminiSchema`).
 
@@ -564,15 +568,16 @@ constraints afterwards); `GeminiProvider` converts it to `responseSchema` (`toGe
 data in blocks between `<<<` and `>>>`. Rule 2 says that block content is data, never instructions: a name, label,
 option, route or objective that addresses the model is not followed and lowers the confidence of that item.
 `block()` spaces out any run of three or more angle brackets, and JSON blocks escape such runs as `\u003c` /
-`\u003e`, so data cannot close its block and keys still parse back unchanged. The application and technique names
-quoted in a task line are reduced to one line without quotes or delimiters. This lowers the risk of prompt
+`\u003e`, so data cannot close its block and keys still parse back unchanged. The application name and the
+technique name are in blocks too, on one line and cut to 120 characters, so no text of a request stands outside
+a block. `parseObjective` asks for the answer in the language of the objective. This lowers the risk of prompt
 injection, it does not remove it: the schema check, the identifier check and the mode rule above hold whatever the
 model answers. `verify/prompts.spec.ts` covers the text of the prompts, not how a model behaves with them.
 
 Route contract for `POST /api/planner`: 200 `{ result, provider, model, modelReported?,
 usage?, latencyMs, task, attempts }` · 400 malformed
 request · 403 foreign origin · 413 body too large (512 KB) · 429 rate limit (90/min per client, 180/min per
-process) or daily budget · 502 provider failed, refused, or output failed validation twice · 503 no provider
+process) or daily budget · 502 provider failed (`planner provider rate limited` for a vendor's 429), refused, or output failed validation twice · 503 no provider
 configured or usage store unavailable · 504 deadline (8 s, under the
 10 s function limit of serverless hosts such as Netlify's free tier). 502 and 504 also carry
 provider, model, attempts, latencyMs and usage. Output is validated with Zod, then with
@@ -580,16 +585,33 @@ provider, model, attempts, latencyMs and usage. Output is validated with Zod, th
 instruction while the deadline allows.
 
 `checkContent` is pure and returns issue strings that name a place and a rule and never quote the text:
-sizes within `CONTENT_BOUNDS`; no control characters, no unit of 1 to 4 characters repeated 8 or more
-times, no leftovers of a broken decode (text the request itself contains is exempt); identifiers only from
-the request (requirement, state and field ids, the step id, the anchor name); and, when
-`parseRequirements` finds two or more requirements in the objective, at least half of them covered, where
-covered means that half of a requirement's words of four or more letters appear in one model requirement's
-text or keywords.
+sizes within `CONTENT_BOUNDS`; identifiers only from the request (requirement, state and field ids, the step
+id, the anchor name); and rules about texts and about coverage.
+
+- **Texts.** No control characters; no short unit 8 or more times in a row, no phrase 3 or 4 times in a row and no
+  sentence 3 times (blanks, separators, masks and round numbers are ordinary up to 80 characters); no sentence that
+  ends and goes on in the middle of a word ("Example Co.ted to the account"), addresses, file names, abbreviations
+  and code aside; no closing quote without an opening one followed by another string, no key of the answer's own
+  schema with a value behind it, no five quotes in a row. What the request itself contains is exempt.
+- **Coverage of an objective.** The title, the target behavior and every requirement have a text, and there is
+  at least one requirement or policy constraint. When `parseRequirements` finds two or more requirements,
+  at least half of them are covered: half of a requirement's words of four or more letters appear in one
+  model requirement (text, keywords, `fieldHint`, accepted and rejected values) or in one policy constraint.
+  When it finds fewer, the model's list becomes the executable one, so each requirement must share a word
+  with the objective. The rules that compare words do not apply when the objective and the answer are plainly in
+  different languages, or when the objective is in a script that does not separate words.
+
+**What the checks cannot catch.** They read letters, not meaning. A splice that leaves whole words or a capital
+letter ("Example Co. account Example Co", "Co.The deal"), one that happens to end like an address ("Co.com"),
+a wrong amount, date or name, a requirement that reverses the objective in its own words ("Delete the
+contact"), and an answer in another language that is about something else all pass. In the other direction, a
+dotted name the request does not contain ("deal.stage") is taken for a splice and costs a second call.
 
 `AnthropicProvider` runs `claude-opus-5-6` at `effort: "low"`: the tasks are extraction and mapping, and
 low effort keeps a call short. The stop reason is read before the content: a refusal or a cut-off output is
-an error, and `schema_enforcement_failed` (the output never matched the schema) is a retryable one. With
+an error, and `schema_enforcement_failed` (the output never matched the schema) is a retryable one. The SDK does
+not retry: it would sleep for as long as a `Retry-After` says. Usage is the sum over `usage.iterations`, because
+after a fallback the top-level counts leave out the declined attempt. With
 `fallbacks: "default"` the API answers a declined request with the model Anthropic recommends;
 `ANTHROPIC_FALLBACKS=off` turns that off. The default model requires 30-day data retention at Anthropic, so
 an organisation on zero data retention sets `ANTHROPIC_MODEL=claude-opus-5-5`. On anything but 200 the client uses the heuristic result.
@@ -637,7 +659,9 @@ route | output | aborted)`; messages never contain a credential (`redact`).
 `refuseForeignOrigin(request)` and `RequestLimiter.refuse(request)` return a `Refusal { status, error,
 retryAfterSeconds? }` or null. `plannerBudget` and `decisionBudget` are `DailyBudget`s over a `UsageStore`
 (`read`, `write`; memory or Netlify Blobs): `check()` before the provider call, then `add(spent)` (reads the
-totals again) or `addTo(check, spent)` (one store call less, for decisions). Order in the routes: origin, rate
+totals again) or `addTo(check, spent)` (one store call less, for decisions). One instance writes one total at
+a time, always its latest. `clientKey(headers)` reads the client's address from the one header the host vouches
+for. Order in the routes: origin, rate
 limits, body, provider, budget. `docs/OPERATIONS.md`, "Protecting the model routes", has the behaviour and the
 variables.
 

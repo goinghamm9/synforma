@@ -4,36 +4,30 @@
  *
  *   npm run eval:planner -- --base https://host [--runs 5]
  *
- * Sends a fixed set of parseObjective requests, one at a time and spaced to stay under the route's rate limit, checks
- * every 200 answer with the schema and content checks the route uses, prints a table and a summary, and writes
- * .verify/planner-reliability.json. Exits 1 when any run failed, 2 on bad arguments. Holds no keys and talks only to
- * the base URL it is given.
+ * Sends a fixed set of parseObjective requests, one at a time and spaced to stay under the route's rate limit. A run
+ * passes when the route accepted the answer AND the answer holds what is expected of that objective
+ * (planner-expectations.ts), which does not depend on the route's own checks. This checkout's content checks run as
+ * well, because the deployment can be an older version. Prints a table and a summary, with the share of runs that
+ * passed on the model's first attempt apart, and writes .verify/planner-reliability.json with every answer in it:
+ * read them, no check here understands what an answer means. Exits 1 when any run failed, 2 on bad arguments. Holds
+ * no keys and talks only to the base URL it is given.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ParsedObjectiveSchema, PlannerCallMetaSchema, type PlannerRequest } from "../../lib/synforma/planner/protocol";
 import { checkContent } from "../../lib/synforma/planner/server/content-checks";
 import { summarizeIssues } from "../../lib/synforma/planner/server/prompts";
-import { TARGET_APPS } from "../../lib/synforma/targets";
-
-type ObjectiveRequest = Extract<PlannerRequest, { task: "parseObjective" }>;
+import { OBJECTIVES, unexpected, unfamiliarWords, type FixedObjective } from "./planner-expectations";
 
 /** One start every 2.2 s, about 27 a minute, stays well under the route's limit of 90 a minute per client. */
 const SPACING_MS = 2_200;
 /** Well past the route's own deadline: when this fires, the host is not answering at all. */
 const REQUEST_TIMEOUT_MS = 30_000;
 
-const OBJECTIVES: { id: string; appName: string; objectiveText: string }[] = [
-  ...TARGET_APPS.map((t) => ({ id: `default-${t.id}`, appName: t.name, objectiveText: t.objective })),
-  { id: "sentence-contact", appName: "Meridian CRM", objectiveText: "Add a new contact named Test Person at Example Co with the email test@example.com" },
-  { id: "sentence-deal", appName: "Meridian CRM", objectiveText: "Create a deal for Example Co worth 5000 dollars and set the close date within 30 days" },
-  { id: "sentence-refund", appName: "Ledgerline Billing", objectiveText: "Issue a refund of 120 dollars for a duplicate charge and leave a note for the customer" },
-];
-
 interface RunResult {
   ok: boolean;
   /** Absent when the run passed. */
-  failure?: "timeout" | "rejected by the route" | "rejected by this script" | "provider error" | "rate limited" | "unreachable" | `HTTP ${number}`;
+  failure?: "timeout" | "rejected by the route" | "rejected by the content checks here" | "expectations not met" | "provider error" | "rate limited" | "unreachable" | `HTTP ${number}`;
   issues?: string[];
   status?: number;
   /** Round trip as seen from here. */
@@ -46,6 +40,9 @@ interface RunResult {
   attempts?: number;
   inputTokens?: number;
   outputTokens?: number;
+  /** For reading: the words of its requirements that the objective does not use, and the answer itself. */
+  unfamiliarWords?: string[];
+  answer?: unknown;
 }
 
 function usage(message: string): never {
@@ -76,11 +73,12 @@ function parseArgs(argv: string[]): { base: URL; runs: number } {
 function failureOf(status: number, error: unknown): RunResult["failure"] {
   if (status === 504) return "timeout";
   if (status === 429) return "rate limited";
-  if (status === 502) return error === "planner output failed validation" ? "rejected by the route" : "provider error";
+  if (status === 502) return error === "planner output failed validation" ? "rejected by the route" : error === "planner provider rate limited" ? "rate limited" : "provider error";
   return `HTTP ${status}`;
 }
 
-async function runOnce(endpoint: string, origin: string, request: ObjectiveRequest): Promise<RunResult> {
+async function runOnce(endpoint: string, origin: string, objective: FixedObjective): Promise<RunResult> {
+  const request: PlannerRequest = { task: "parseObjective", appName: objective.appName, objectiveText: objective.objectiveText };
   const startedAt = Date.now();
   let status: number;
   let text: string;
@@ -102,15 +100,24 @@ async function runOnce(endpoint: string, origin: string, request: ObjectiveReque
   const common = { status, elapsedMs, routeLatencyMs: meta?.latencyMs, provider: meta?.provider, model: meta?.model, modelReported: meta?.modelReported, attempts: meta?.attempts, inputTokens: meta?.usage?.inputTokens, outputTokens: meta?.usage?.outputTokens };
   if (status !== 200) return { ok: false, failure: failureOf(status, body.error), issues: Array.isArray(body.issues) ? body.issues.map(String) : undefined, ...common };
   const parsed = ParsedObjectiveSchema.safeParse(body.result);
-  const issues = parsed.success ? checkContent(request, parsed.data) : summarizeIssues(parsed.error);
-  return issues.length ? { ok: false, failure: "rejected by this script", issues, ...common } : { ok: true, ...common };
+  if (!parsed.success) return { ok: false, failure: "rejected by the content checks here", issues: summarizeIssues(parsed.error), ...common, answer: body.result };
+  const read = { ...common, unfamiliarWords: unfamiliarWords(objective, parsed.data), answer: parsed.data };
+  const wrong = unexpected(objective, parsed.data);
+  if (wrong.length) return { ok: false, failure: "expectations not met", issues: wrong, ...read };
+  const issues = checkContent(request, parsed.data);
+  return issues.length ? { ok: false, failure: "rejected by the content checks here", issues, ...read } : { ok: true, ...read };
 }
+
+/** Passed without the corrective retry. A route that does not report its attempts cannot claim this. */
+const firstAttempt = (r: RunResult) => r.ok && r.attempts === 1;
 
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
+
+const percent = (n: number, of: number) => `${Math.round((100 * n) / of)}%`;
 
 function tally(values: string[]): string {
   const counts = new Map<string, number>();
@@ -127,21 +134,24 @@ async function main() {
   const startedAt = new Date().toISOString();
   const results: { id: string; runs: RunResult[] }[] = [];
   let lastStart = 0;
-  for (const { id, ...input } of OBJECTIVES) {
+  for (const objective of OBJECTIVES) {
+    const { id } = objective;
     const row = { id, runs: [] as RunResult[] };
     results.push(row);
     for (let i = 0; i < runs; i++) {
       await new Promise((resolve) => setTimeout(resolve, Math.max(0, lastStart + SPACING_MS - Date.now())));
       lastStart = Date.now();
-      const r = await runOnce(endpoint, base.origin, { task: "parseObjective", ...input });
+      const r = await runOnce(endpoint, base.origin, objective);
       row.runs.push(r);
       console.log(`${id} ${i + 1}/${runs}: ${r.ok ? "ok" : r.failure} in ${r.elapsedMs} ms${r.issues?.length ? ` (${r.issues.slice(0, 3).join(" | ")})` : ""}`);
+      if (r.unfamiliarWords?.length) console.log(`  words not in the objective: ${r.unfamiliarWords.join(", ")}`);
     }
   }
 
   const rows = results.map((o) => ({
     objective: o.id,
     passed: `${o.runs.filter((r) => r.ok).length}/${runs}`,
+    passedAtFirstAttempt: `${o.runs.filter(firstAttempt).length}/${runs}`,
     allPassed: o.runs.every((r) => r.ok),
     medianMs: Math.round(median(o.runs.map((r) => r.elapsedMs))),
     maxMs: Math.max(...o.runs.map((r) => r.elapsedMs)),
@@ -158,15 +168,19 @@ async function main() {
     objectivesWhereEveryRunPassed: rows.filter((r) => r.allPassed).length,
     requests: total,
     failedRuns: failed,
+    passedRuns: total - failed,
+    passedAtFirstAttempt: all.filter(firstAttempt).length,
     timeouts: all.filter((r) => r.failure === "timeout").length,
-    rejectedAnswers: all.filter((r) => r.failure === "rejected by the route" || r.failure === "rejected by this script").length,
+    rejectedAnswers: all.filter((r) => r.failure === "rejected by the route" || r.failure === "rejected by the content checks here").length,
+    expectationsNotMet: all.filter((r) => r.failure === "expectations not met").length,
     inputTokens: all.reduce((sum, r) => sum + (r.inputTokens ?? 0), 0),
     outputTokens: all.reduce((sum, r) => sum + (r.outputTokens ?? 0), 0),
     requestsReportingTokens: reported.length,
     models: [...new Set(all.flatMap((r) => r.modelReported ?? r.model ?? []))],
   };
-  console.log(`Objectives where every run passed: ${summary.objectivesWhereEveryRunPassed} of ${summary.objectives} (${Math.round((100 * summary.objectivesWhereEveryRunPassed) / summary.objectives)}%)`);
-  console.log(`Failed runs: ${failed} of ${total} · timeouts: ${summary.timeouts} · rejected answers: ${summary.rejectedAnswers}`);
+  console.log(`Objectives where every run passed: ${summary.objectivesWhereEveryRunPassed} of ${summary.objectives} (${percent(summary.objectivesWhereEveryRunPassed, summary.objectives)})`);
+  console.log(`Passed runs: ${summary.passedRuns} of ${total} (${percent(summary.passedRuns, total)}) · on the first attempt: ${summary.passedAtFirstAttempt} of ${total} (${percent(summary.passedAtFirstAttempt, total)})`);
+  console.log(`Failed runs: ${failed} · timeouts: ${summary.timeouts} · rejected answers: ${summary.rejectedAnswers} · expectations not met: ${summary.expectationsNotMet}`);
   console.log(`Tokens: ${summary.inputTokens} in, ${summary.outputTokens} out, as reported by ${summary.requestsReportingTokens} of ${total} requests; a call that timed out reports none`);
   console.log(`Models: ${summary.models.join(", ") || "none reported"}`);
 
@@ -174,7 +188,7 @@ async function main() {
   const file = path.join(root, ".verify", "planner-reliability.json");
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify({ startedAt, endpoint, runs, summary, rows, results }, null, 2)}\n`);
-  console.log(`Written to ${path.relative(process.cwd(), file)}`);
+  console.log(`Written to ${path.relative(process.cwd(), file)}, with every answer: read a sample of them before trusting the percentages`);
   process.exit(failed ? 1 : 0);
 }
 
