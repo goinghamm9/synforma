@@ -1,5 +1,8 @@
 import type { ActionActor, ActionClass, ActionKind, AutonomyContract, AutonomyPolicy, ElementRole, TrustDecision } from "../types";
-import { classifyControl, classifyName, endingAmong, explainVerdict, hasDestination, isDismissal, isInterfaceTitle, namesAPlace, type NameVerdict } from "../interaction/vocabulary";
+import {
+  actsOnMany, ambiguousAnswer, classifyControl, classifyName, endedRecord, endingAmong, endsWhateverFollows, explainVerdict, hasDestination, isDismissal,
+  isInterfaceTitle, isPlaceWord, isProofOfNoun, joinedVerb, namesAPlace, saysMore, wordsAfterMenu, type NameVerdict,
+} from "../interaction/vocabulary";
 import { CLASS_PROFILE, classifyAction, decideTrust, policyFor } from "./trust";
 
 /**
@@ -54,10 +57,12 @@ const STRICTNESS: ActionClass[] = [A, B, C, D];
 /** The stricter of two judgments; the first when they are equal. There is deliberately no way to get the looser one. */
 const stricter = (a: Judged, b: Judged): Judged => (STRICTNESS.indexOf(b.cls) > STRICTNESS.indexOf(a.cls) ? b : a);
 
-/** Roles whose activation is a click, whatever verb the caller uses for it: "select the Delete menu item". */
-const ACTIVATED_ROLES = new Set<ElementRole>(["button", "link", "tab", "menuitem"]);
+/** Roles whose activation is a click even when the caller says that it types there. */
+const ACTIVATED_ROLES = new Set<ElementRole>(["button", "link", "tab", "menuitem", "switch"]);
 /** Roles that take text or a value of their own: what they are called says what is entered, not what happens. */
 const TEXT_ROLES = new Set<ElementRole>(["textbox", "textarea", "combobox"]);
+/** Roles that hold a value. Selecting, ticking or opening anything else is a click on it: "select the Delete menu item". */
+const holdsValue = (role: ElementRole, kind: ProposedKind) => TEXT_ROLES.has(role) || role === "checkbox" || role === "radio" || (role === "option" && kind === "select");
 
 // ── Words ──
 
@@ -82,46 +87,89 @@ function judgeWords(v: NameVerdict): Judged | undefined {
 /** The words read as a button's: the engine trusts a tab, a link or a menu item because it sees one, and this is only described. */
 const readAsButton = (a: ProposedAction) => classifyControl({ name: a.name ?? "", role: "button", dialogName: a.dialogName, submit: a.submitsForm === true });
 
+const worst = (all: (Judged | undefined)[]): Judged | undefined => all.reduce((w, j) => (w && j ? stricter(w, j) : w ?? j), undefined);
+const atMostC = (j: Judged | undefined): Judged | undefined => j && { ...j, cls: C };
+
+/** What a text ends without the vocabulary seeing it: "Cancel PO-1042", where the identifier is not read as a word. */
+function endsRecord(text: string, from: "name" | "dialog"): Judged | undefined {
+  const word = endedRecord(text);
+  return word ? { cls: D, by: { from, word }, why: `external or destructive: "${word}" ends the record that ${from === "dialog" ? "the dialog's name" : "its name"} gives` } : undefined;
+}
+
 /**
  * Words the vocabulary passes over because they usually belong to a record: what follows the punctuation in "More options
- * for this order: submit and pay", and the letters of an identifier when they can only be a verb ("DELETE-42", not "PAY-3020").
+ * for this order: submit and pay", what follows "for" there, and the letters of an identifier when they can only be a verb
+ * ("DELETE-42", not "PAY-3020"). Also a verb it takes for part of a noun ("Transfer orders").
  */
 function passedOver(name: string): Judged | undefined {
   const [, ...clauses] = name.split(/[:;,.!?()|\u2013\u2014]+|\s-+\s/);
   const letters = [...name.matchAll(/\b([A-Z]{1,6})-\d+\b/g)].map((m) => `record ${m[1]}`).filter((t) => classifyName(t).class === "destructive");
-  return [...clauses, ...letters].map((t) => judgeWords(classifyName(t))).reduce((worst, j) => (worst && j ? stricter(worst, j) : worst ?? j), undefined);
+  const many = actsOnMany(piecesOf(name).flat());
+  return worst([
+    endsRecord(name, "name"),
+    ...[...clauses, ...letters].map((t) => judgeWords(classifyName(t))),
+    ...wordsAfterMenu(name).map(({ text, certain }) => (certain ? judgeWords(classifyName(text)) : atMostC(judgeWords(classifyName(text))))),
+    many ? { cls: C, by: { from: "name", word: many }, why: `a commit: "${many}" in its name` } : undefined,
+  ]);
 }
+
+/**
+ * Whether an address says where an unknown link leads. Only one that opens another page of the same site, and not one
+ * that repeats the link's own unknown word: "Block user" at /users/7/block and "Unpublish" at /unpublish name an action.
+ */
+function leadsElsewhere(a: ProposedAction): boolean {
+  if ((a.role !== "link" && a.role !== "tab") || !a.url?.trim()) return false;
+  const current = parse(a.currentUrl);
+  const url = current && parse(a.url, current.href);
+  if (!url || url.origin !== current.origin || (url.pathname === current.pathname && url.search === current.search)) return false;
+  const parts = `${url.pathname}${url.search}`.split(/[/;=&?]+/).map((p) => unescapeAll(p) ?? "").filter((p) => !/^v\d+$/i.test(p));
+  const said = parts.filter((p) => !/\d/.test(p)).flatMap((p) => piecesOf(p).flat()).map(sound);
+  const words = wordsOf(a.name ?? "");
+  // The address of an article repeats its title, which is longer than the name of an action.
+  if (words.length > 3 && !parts.some((p) => /\d/.test(p))) return true;
+  const named = words.filter((w) => !isPlaceWord(w)).map(sound);
+  return !named.some((n) => said.some((w) => w === n || (Math.min(w.length, n.length) >= 4 && (w.startsWith(n) || n.startsWith(w)))));
+}
+/** "löschen" is written "loeschen" in an address. */
+const sound = (w: string) => w.replace(/([aou])e/g, "$1").replace(/ß/g, "ss");
 
 // ── Kinds ──
 
 /** What activating a control does. `opens`: the caller expands it, so a name that is only a place says enough. */
 function judgeClick(a: ProposedAction, opens = false): Judged {
   const name = a.name ?? "";
-  const control = { name, role: a.role, dialogName: a.dialogName, href: a.role === "link" ? a.url : undefined };
+  // The vocabulary takes a click on an option for a draft. In a menu of actions it is one of them, so its name has to be known.
+  const role = a.role === "option" ? "button" : a.role;
+  const control = { name, role, dialogName: a.dialogName, href: role === "link" ? a.url : undefined };
   const cls = classifyAction({ kind: "click", label: name, targetName: name, targetRole: control.role, targetDialog: control.dialogName, targetHref: control.href });
   // The engine's class does not know about type="submit"; the vocabulary makes it count when the name says nothing.
   const read = classifyControl({ ...control, submit: a.submitsForm === true });
-  const known = classifyName(name).class === "safe";
+  const known = classifyName(name).class === "safe" && !saysMore(name);
   let judged = judgeWords(read);
   if (!judged && opens && cls === C && read.from !== "dialog" && namesAPlace(name)) judged = { cls: A, by: { from: "kind" }, why: "opening a section is reversible" };
   if (!judged) {
     const draft = cls === B && read.from !== "dialog";
     const by: GateResult["decidedBy"] = { from: draft ? "role" : read.from ?? "name", word: read.word };
-    const why = draft ? "a control that holds a value takes a draft input" : cls !== A ? explainVerdict(read) : read.from === "role" ? "a control of this role moves to another view" : `navigation or disclosure: "${read.word}" in its name`;
+    const why = draft ? "a control that holds a value takes a draft input, as long as it is in a form that is not sent yet" : cls !== A ? explainVerdict(read) : read.from === "role" ? "a control of this role moves to another view" : `navigation or disclosure: "${read.word}" in its name`;
     // "Cancel" in "Cancel subscription?" may do what the dialog proposes, whatever role it is said to have.
     judged = { cls: cls === B && !draft ? C : cls, by, why };
   }
   if (judged.cls === A) {
     const words = judgeWords(readAsButton(a)) ?? judgeWords(classifyName(name));
     if (words) judged = stricter(judged, { ...words, cls: C, why: `${words.why}, although a ${a.role ?? "control"} normally only navigates` });
-    // An address says where it leads, and is judged with every address; without one the name has to say it.
-    else if (!known && !namesAPlace(name) && !hasDestination(a.url)) judged = { cls: C, by: { from: "name" }, why: "nothing in its name says where it leads" };
+    // An address is judged with every address; without one the name has to say where it leads.
+    else if (!known && !namesAPlace(name) && !leadsElsewhere(a)) judged = { cls: C, by: { from: "name" }, why: saysMore(name) ? "its name holds more than words about the interface, such as an amount, an identifier or a symbol" : "nothing in its name says where it leads" };
   }
   const words = passedOver(name);
   if (words) judged = stricter(judged, words);
-  // "OK" in "Are you sure?" agrees to something. Only a way out, or a dialog about the interface itself, is known.
-  if (judged.cls === A && a.dialogName?.trim() && !isInterfaceTitle(a.dialogName) && !isDismissal(name, a.dialogName)) {
-    judged = { cls: C, by: { from: "dialog" }, why: "nothing in the dialog's name says what going ahead does" };
+  if (a.role === "switch") judged = stricter(judged, { cls: C, by: { from: "role" }, why: "a switch usually takes effect at once, and nothing says that this one waits for a form to be sent" });
+  if (a.dialogName?.trim()) {
+    const leaves = isDismissal(name, a.dialogName) && !saysMore(name);
+    if (leaves && ambiguousAnswer(name, a.dialogName)) judged = stricter(judged, { cls: C, by: { from: "dialog" }, why: "it may leave the dialog or do what the dialog proposes" });
+    // "OK" in "Are you sure?" agrees to something. Only a way out, or a dialog about the interface itself, is known.
+    if (!leaves && judged.cls === A && !isInterfaceTitle(a.dialogName)) judged = { cls: C, by: { from: "dialog" }, why: "nothing in the dialog's name says what going ahead does" };
+    const ends = isDismissal(name) ? undefined : endsRecord(a.dialogName, "dialog");
+    if (ends) judged = stricter(judged, ends);
   }
   if (!name.trim()) {
     const nameless: Judged = { cls: C, by: { from: "name" }, why: "the control has no name, so nothing says what it does" };
@@ -152,13 +200,13 @@ function judgeKind(a: ProposedAction): Judged {
     case "select":
     case "check":
     case "expand": {
-      const input = byKind(base(), a.kind === "expand" ? "opening a section is reversible" : "a draft input, reversible until something is submitted");
+      const input = byKind(base(), a.kind === "expand" ? "opening a section is reversible" : a.kind === "check" ? "a draft input, as long as it is in a form that is not sent yet" : "a draft input, reversible until something is submitted");
       if ((a.kind === "type" || a.kind === "select") && a.role && TEXT_ROLES.has(a.role)) return input;
       // The words first, as a button's: whether it submits is judged for every kind alike.
-      const words = judgeWords(readAsButton({ ...a, submitsForm: undefined })) ?? passedOver(a.name ?? "");
+      const words = worst([judgeWords(readAsButton({ ...a, submitsForm: undefined })), passedOver(a.name ?? "")]);
       const judged = words ? stricter(input, words) : input;
-      // Without a role, choosing, ticking or opening is a click on something nobody described. Typing activates nothing.
-      const clicks = words || activated || (a.kind !== "type" && (a.role === undefined || a.role === "unknown"));
+      // Choosing, ticking or opening what holds no value, or what nobody described, is a click on it. Typing activates nothing.
+      const clicks = words || activated || (a.kind !== "type" && !(a.role && holdsValue(a.role, a.kind)));
       return clicks ? stricter(judged, judgeClick(a, a.kind === "expand")) : judged;
     }
     default:
@@ -204,10 +252,20 @@ function unescapeAll(s: string): string | undefined {
 const JOINED = /delete|remove|destroy|purge|erase|unsubscribe|deactivate|revoke|uninstall|eliminar|borrar/;
 /** Abbreviations that stand alone; "del" inside a Spanish phrase is an article. */
 const SHORT = new Set(["del", "rm"]);
-/** Opening one of these can already do it. "create", "register" or "order" usually open a form. */
-const ADDRESS_COMMITS = /^(confirm|accept|submit|resubmit|save|activate|enable|restore|merge|assign|logout|logoff|signout|confirmar|aceptar|guardar|activar|restaurar)$|^(log|sign) (out|off)$/;
+const set = (words: string) => new Set(words.trim().split(/\s+/));
+/** Opening one of these can already do it. "create", "register", "order" or "checkout" usually open a form. */
+const ADDRESS_COMMITS = set(`
+  confirm accept submit resubmit save activate enable restore merge assign logout logoff signout
+  clear apply grant finish complete generate authorize
+  confirmar aceptar guardar activar restaurar limpiar aplicar autorizar finalizar completar terminar generar asignar habilitar
+`);
+const LEAVING = /^(log|sign) (out|off)$/;
+/** Query keys that commit by being there, whatever their value: "?commit=1", "?confirmed=true". */
+const COMMITTING_KEYS = set(`commit commits confirmed confirmado`);
 /** Query keys whose value is an instruction rather than something to look for. */
-const INSTRUCTING_KEY = /^(action|act|do|op|operation|cmd|command|method|task|event|accion|operacion)$/;
+const INSTRUCTING_KEYS = set(`action act do op operation cmd command method task event step btn button verb func function fn perform accion operacion`);
+/** "?end=2026-01-31" is a date; "?end=1" ends something. */
+const SWITCHED_ON = /^(|1|true|yes|on|si)$/i;
 
 /** The words of an address, one path segment, query key or query value at a time. */
 function piecesOf(text: string): string[][] {
@@ -222,28 +280,63 @@ function destructivePiece(piece: string[]): string | undefined {
     const from = [...piece.slice(i, i + 4), ...(i + 4 < piece.length ? [last] : [])].join(" ");
     const verdict = classifyName(from);
     if (verdict.class === "destructive") return ownWord(verdict.word);
-    const joined = JOINED.exec(piece[i]);
-    if (joined) return joined[0];
+    const joined = JOINED.exec(piece[i])?.[0] ?? joinedVerb(piece[i], ADDRESS_COMMITS) ?? actsOnMany(piece.slice(i));
+    if (joined) return joined;
   }
   return undefined;
 }
 
-/** The word in an address that says it does more than show a page. */
-function actingWord(path: string[][], query: [string[][], string[][]][]): string | undefined {
-  const pieces = [...path, ...query.flatMap(([key, value]) => [...key, ...value])];
-  for (const piece of pieces) {
-    const word = destructivePiece(piece);
-    if (word) return word;
-  }
-  // "/subscriptions/42/cancel", "/cancel/order/42" and "/orders/42?action=cancel" all cancel something.
-  const ending = endingAmong(pieces.flat());
-  if (ending) return ending;
-  const instructions = [...path, ...query.flatMap(([key, value]) => (key.flat().some((w) => INSTRUCTING_KEY.test(w)) ? [...key, ...value] : key))];
-  for (const piece of instructions) {
-    const word = piece.flatMap((w, i) => [w, `${w} ${piece[i + 1] ?? ""}`]).find((w) => ADDRESS_COMMITS.test(w));
-    if (word) return word;
+/** "/requests/7/cancel", "/stop/9", "/bulk-close": nothing is dismissed by opening an address, so it ends something. */
+function endingPiece(piece: string[], isKey = false): string | undefined {
+  if (piece.length > 1 && isProofOfNoun(piece[piece.length - 1])) return undefined;
+  const alone = !isKey && !(piece.length > 1 && /^(date|dates|time|day|user|users|words)$/.test(piece[1]));
+  return piece.find((w, i) => endsWhateverFollows(w, i === 0 && alone));
+}
+
+const committingWord = (piece: string[]) => piece.flatMap((w, i) => [w, `${w} ${piece[i + 1] ?? ""}`]).find((w) => ADDRESS_COMMITS.has(w) || LEAVING.test(w));
+/** Any commit word of the vocabulary, for a place in an address where only an instruction can stand. */
+/** What an application does to one record without a word from the vocabulary: "/users/7/block", "?action=restart". */
+const DONE_TO_RECORD = set(`
+  unpublish block unblock lock unlock mute restart reboot start pause resume run execute process trigger launch release ship
+  upgrade downgrade renew subscribe follow unfollow deny decline escalate reopen retry sync mark unlink unassign leave kick
+  bloquear desbloquear pausar reiniciar iniciar ejecutar procesar renovar rechazar marcar
+`);
+const instructionIn = (piece: string[]) => {
+  const all = [classifyName(piece.join(" ")), ...piece.map((w) => classifyName(w))];
+  return all.find((v) => v.class === "commit")?.word ?? endingPiece(piece) ?? piece.find((w, i) => i === 0 && DONE_TO_RECORD.has(w)) ?? (piece.length === 1 && /^(put|patch)$/.test(piece[0]) ? piece[0] : undefined);
+};
+
+interface Address {
+  path: string[][];
+  /** The last path segment, when a segment before it names a record ("/orders/42/complete"). */
+  onRecord: string[][];
+  query: { key: string[][]; value: string[][]; switchedOn: boolean }[];
+}
+
+/** The last segment of a path, behind one with a number in it. A version ("/v1/") is not a record. */
+function afterRecord(path: string): string[][] {
+  const segments = path.split(/[/;?]+/).filter(Boolean);
+  const last = segments.pop() ?? "";
+  return !/\d/.test(last) && segments.some((p) => /\d/.test(p) && !/^v\d+$/i.test(p)) ? piecesOf(last) : [];
+}
+
+const first = <T>(all: T[], word: (one: T) => string | undefined): string | undefined => {
+  for (const one of all) {
+    const found = word(one);
+    if (found) return found;
   }
   return undefined;
+};
+
+/** The word in an address that says it does more than show a page. */
+function actingWord({ path, onRecord, query }: Address): string | undefined {
+  const keys = query.flatMap((q) => q.key);
+  const pieces = [...path, ...query.flatMap((q) => [...q.key, ...q.value])];
+  // "/subscriptions/42/cancel", "/cancel/order/42" and "/orders/42?action=cancel" all cancel something.
+  return first(pieces, destructivePiece) ?? endingAmong(pieces.flat())
+    ?? first(path, (p) => endingPiece(p)) ?? first(keys, (p) => endingPiece(p, true)) ?? first(query.filter((q) => q.switchedOn).flatMap((q) => q.key), (p) => endingPiece(p))
+    ?? first([...path, ...keys], committingWord) ?? keys.flat().find((w) => COMMITTING_KEYS.has(w))
+    ?? first(onRecord, instructionIn) ?? first(query.filter((q) => q.key.flat().some((w) => INSTRUCTING_KEYS.has(w))).flatMap((q) => q.value), instructionIn);
 }
 
 function judgeAddress(a: ProposedAction): Judged {
@@ -261,7 +354,11 @@ function judgeAddress(a: ProposedAction): Judged {
   const texts = [url.pathname, route, ...pairs.flat()].map(unescapeAll);
   if (texts.some((t) => t === undefined)) return at(C, "the address cannot be read");
   const [path, hash, ...rest] = texts.map((t) => piecesOf(t!));
-  const word = actingWord([...path, ...hash], pairs.map((_, i) => [rest[2 * i], rest[2 * i + 1]]));
+  const word = actingWord({
+    path: [...path, ...hash],
+    onRecord: [...afterRecord(texts[0]!), ...afterRecord(texts[1]!)],
+    query: pairs.map(([, value], i) => ({ key: rest[2 * i], value: rest[2 * i + 1], switchedOn: SWITCHED_ON.test(value.trim()) })),
+  });
   if (word) return at(C, `the address says "${word}"`, word);
   if (a.currentUrl !== undefined && current?.origin !== url.origin) return at(C, "the address is on another site");
   return at(A, "opening a page reads it");
@@ -292,8 +389,19 @@ function judgeAction(a: ProposedAction): Judged {
   return judged;
 }
 
-const SECRETS = new Set(["password", "passwords", "passphrase", "passcode", "pwd", "pin", "otp", "cvv", "cvc", "secret", "token", "contrasena", "contrasenas", "clave", "claves"]);
-const SECRET_PHRASES = /\b(api key|private key|access key|security code|verification code|one time code|codigo de seguridad|codigo de verificacion)\b/;
+/** As `piecesOf` gives them: without accents, a plural "s" allowed. English and Spanish, and "password" in other common languages. */
+const wordsOf = (name: string) => piecesOf(name).flat();
+const SECRETS = new Set(wordsOf(`
+  password passphrase passcode pwd passwd pin otp totp mfa cvv cvc csc ssn secret token credential contraseña clave bearer
+  passwort kennwort motdepasse senha wachtwoord hasło пароль 密码 密碼 パスワード 비밀번호
+`));
+const SECRET_PHRASES = new RegExp(`\\b(${[
+  "pass (?:word|phrase|code)", "(?:api|private|access|secret|signing|encryption|ssh|recovery) key", "(?:security|verification|recovery|backup|authentication|authenticator|login|access|one time) code",
+  "(?:seed|recovery) phrase", "security answer", "answer to (?:the|your) security question", "(?:credit |debit )?card (?:number|no)", "social security", "mot de passe", "code pin",
+  "codigo de (?:seguridad|verificacion|acceso|recuperacion|autenticacion)", "respuesta de seguridad", "numero de (?:la )?tarjeta",
+].join("|")})s?\\b`);
+/** "2FA" and "2-factor" begin with a digit, which the words of a name leave out. */
+const SECOND_FACTOR = /(?:^|\P{L})(2[\s-]?fa|(?:2|two)[\s-]?factor (?:code|token))(?!\p{L})/iu;
 
 /** What a person decides about although it is only a draft: a secret, and a file, which many applications upload at once. */
 function sensitiveInput(a: ProposedAction): { by: GateResult["decidedBy"]; reason: string } | undefined {
@@ -303,8 +411,8 @@ function sensitiveInput(a: ProposedAction): { by: GateResult["decidedBy"]; reaso
   if (type === "file") return { by: { from: "input_type" }, reason: "A file field: a person decides which file is handed over, and choosing one often sends it at once." };
   if (a.kind !== "type" && a.kind !== "select" && a.kind !== "check") return undefined;
   // An accessibility tree does not give the input's type, so the name has to do.
-  const words = piecesOf(a.name ?? "").flat();
-  const word = words.find((w) => SECRETS.has(w)) ?? SECRET_PHRASES.exec(words.join(" "))?.[0];
+  const words = [...wordsOf(a.name ?? ""), ...wordsOf((a.name ?? "").toLowerCase())]; // "PINs" would come apart
+  const word = words.find((w) => SECRETS.has(w) || SECRETS.has(w.replace(/s$/, ""))) ?? SECRET_PHRASES.exec(words.join(" "))?.[0] ?? SECOND_FACTOR.exec(visible(a.name ?? ""))?.[1].toLowerCase();
   return word ? { by: { from: "name", word }, reason: `The field's name says "${word}": a person decides whether a secret is entered here.` } : undefined;
 }
 
