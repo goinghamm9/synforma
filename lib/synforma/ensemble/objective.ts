@@ -69,17 +69,18 @@ function overRulesList(base: ParsedObjective, readings: Reading[]): Listed[] {
 /** The rules found nothing: the first model's list, then what later models add to it. */
 function fromModels(readings: Reading[]): Listed[] {
   const listed: Listed[] = [];
-  readings.forEach(({ member, parsed }, reader) => {
+  for (const { member, parsed } of readings) {
+    // The first list there is, is taken as it is; only later ones are compared with what is there.
+    const first = !listed.length;
     for (const r of parsed.requirements) {
       // Blank, or longer than any objective: not a requirement anyone could have read there.
       if (!r.text.trim() || hintText(r).length > 2 * LONGEST_OBJECTIVE) continue;
-      // The first model's list is taken as it is; only later ones are compared with what is there.
-      const known = reader === 0 ? -1 : sameAs(r.text, listed.map((l) => l.requirement.text));
+      const known = first ? -1 : sameAs(r.text, listed.map((l) => l.requirement.text));
       const entry = known >= 0 ? listed[known] : { requirement: r, flags: needsJudgment(hintText(r)) ? [flag("rules")] : [] };
       if (known < 0) listed.push(entry);
       if (r.judgment && !entry.flags.some((f) => f.member === member)) entry.flags.push(flag(member));
     }
-  });
+  }
   return listed.map((l, i) => ({ ...l, requirement: { ...l.requirement, id: `r${i + 1}`, keywords: keywordsOf(l.requirement.text) } }));
 }
 
