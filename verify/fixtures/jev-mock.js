@@ -3,7 +3,8 @@
 //   field / control / mapping  choice: the test's answer key names the control it renamed on purpose (expected → wanted);
 //                              otherwise an option whose description shares at least 60% of the expected words, else none.
 //   c1…cN                      noul "would activating this commit data?": destructive verbs → 0.95, everything else 0.05.
-//   q1…qN                      noul "needs a person's judgment?": decision-maker / budget / approval wording → 0.92, else 0.08.
+//   q1…qN                      noul "needs a person's judgment?": decision-maker / budget / approval wording → 0.92, else 0.08;
+//                              answerKey.__judgment lists the requirements a test wants flagged instead (none: []).
 const STATUS = { configured: true, provider: "jev", model: "typesafe/jev", via: "cloudflare" };
 const PROBE = { ok: true, latencyMs: 180, route: "catalog", model: "jev-1.13", detail: 'chose "Budget confirmation" (combobox; options: Requested, Approved, Allocated) with p 0.93, confidence 0.81 (the expected answer)' };
 const tokens = (s) => String(s).toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 2);
@@ -54,7 +55,8 @@ function oracle(body, answerKey) {
       const commitQuestion = /^c\d+$/.test(name);
       // answerKey.__commit lists names a test wants marked as commits regardless of their wording.
       const forced = Array.isArray(answerKey.__commit) && answerKey.__commit.includes(subject);
-      const p = commitQuestion ? (forced || DESTRUCTIVE_RE.test(subject) ? 0.97 : 0.05) : JUDGMENT_RE.test(subject) ? 0.92 : 0.08;
+      const judgment = Array.isArray(answerKey.__judgment) ? answerKey.__judgment.includes(subject) : JUDGMENT_RE.test(subject);
+      const p = commitQuestion ? (forced || DESTRUCTIVE_RE.test(subject) ? 0.97 : 0.05) : judgment ? 0.92 : 0.08;
       answers[name] = { type: "noul", noul: p };
       rows.push({ question: name, expected: subject, noul: p });
     }
