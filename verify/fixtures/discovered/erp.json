@@ -1,0 +1,4783 @@
+{
+ "target": "erp",
+ "appName": "Atlas ERP",
+ "startUrl": "/sandbox/erp",
+ "objective": "I want requesters to create a purchase requisition for office equipment in this system that procurement can approve without sending it back.\n\nAn approvable requisition must have:\n1. A cost center assigned\n2. A quantity and unit price for each item\n3. A requested delivery date at least 10 days out\n4. A business justification of at least two sentences\n5. The material group Office equipment selected\n\nRequesters must not split orders to stay under approval limits. Success is every requisition approved on the first review.",
+ "states": [
+  {
+   "id": "bxhprw",
+   "label": "Home",
+   "route": "/sandbox/erp",
+   "url": "/sandbox/erp",
+   "page": {
+    "url": "/sandbox/erp",
+    "title": "Home · Atlas ERP",
+    "heading": "Home",
+    "headings": [
+     "Home",
+     "Procurement",
+     "Supplier Management",
+     "Finance",
+     "Settings",
+     "Recent activity"
+    ],
+    "landmarks": [
+     "main"
+    ],
+    "elements": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:my-purchase-requisitions",
+      "role": "link",
+      "name": "My Purchase Requisitions",
+      "visible": true,
+      "path": [
+       "Home",
+       "Procurement"
+      ],
+      "region": "Procurement",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "link:create-purchase-requisition",
+      "role": "link",
+      "name": "Create Purchase Requisition",
+      "visible": true,
+      "path": [
+       "Home",
+       "Procurement"
+      ],
+      "region": "Procurement",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/new"
+     },
+     {
+      "key": "link:approve-requisitions",
+      "role": "link",
+      "name": "Approve Requisitions",
+      "visible": true,
+      "path": [
+       "Home",
+       "Procurement"
+      ],
+      "region": "Procurement",
+      "inDialog": false,
+      "href": "/sandbox/erp/approvals"
+     },
+     {
+      "key": "link:manage-suppliers",
+      "role": "link",
+      "name": "Manage Suppliers",
+      "visible": true,
+      "path": [
+       "Procurement",
+       "Supplier Management"
+      ],
+      "region": "Supplier Management",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers"
+     },
+     {
+      "key": "link:cost-centers",
+      "role": "link",
+      "name": "Cost Centers",
+      "visible": true,
+      "path": [
+       "Supplier Management",
+       "Finance"
+      ],
+      "region": "Finance",
+      "inDialog": false,
+      "href": "/sandbox/erp/cost-centers"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Finance",
+       "Settings"
+      ],
+      "region": "Settings",
+      "inDialog": false,
+      "href": "/sandbox/erp/settings"
+     },
+     {
+      "key": "link:pr-8012",
+      "role": "link",
+      "name": "PR-8012",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8012"
+     },
+     {
+      "key": "link:pr-8011",
+      "role": "link",
+      "name": "PR-8011",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8011"
+     },
+     {
+      "key": "link:pr-8011@recent-activity",
+      "role": "link",
+      "name": "PR-8011",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8011"
+     },
+     {
+      "key": "link:pr-8008",
+      "role": "link",
+      "name": "PR-8008",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8008"
+     },
+     {
+      "key": "link:pr-8007",
+      "role": "link",
+      "name": "PR-8007",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8007"
+     },
+     {
+      "key": "link:pr-8007@recent-activity",
+      "role": "link",
+      "name": "PR-8007",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8007"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:my-purchase-requisitions",
+      "role": "link",
+      "name": "My Purchase Requisitions",
+      "visible": true,
+      "path": [
+       "Home",
+       "Procurement"
+      ],
+      "region": "Procurement",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "link:create-purchase-requisition",
+      "role": "link",
+      "name": "Create Purchase Requisition",
+      "visible": true,
+      "path": [
+       "Home",
+       "Procurement"
+      ],
+      "region": "Procurement",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/new"
+     },
+     {
+      "key": "link:approve-requisitions",
+      "role": "link",
+      "name": "Approve Requisitions",
+      "visible": true,
+      "path": [
+       "Home",
+       "Procurement"
+      ],
+      "region": "Procurement",
+      "inDialog": false,
+      "href": "/sandbox/erp/approvals"
+     },
+     {
+      "key": "link:manage-suppliers",
+      "role": "link",
+      "name": "Manage Suppliers",
+      "visible": true,
+      "path": [
+       "Procurement",
+       "Supplier Management"
+      ],
+      "region": "Supplier Management",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers"
+     },
+     {
+      "key": "link:cost-centers",
+      "role": "link",
+      "name": "Cost Centers",
+      "visible": true,
+      "path": [
+       "Supplier Management",
+       "Finance"
+      ],
+      "region": "Finance",
+      "inDialog": false,
+      "href": "/sandbox/erp/cost-centers"
+     },
+     {
+      "key": "link:settings",
+      "role": "link",
+      "name": "Settings",
+      "visible": true,
+      "path": [
+       "Finance",
+       "Settings"
+      ],
+      "region": "Settings",
+      "inDialog": false,
+      "href": "/sandbox/erp/settings"
+     },
+     {
+      "key": "link:pr-8012",
+      "role": "link",
+      "name": "PR-8012",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8012"
+     },
+     {
+      "key": "link:pr-8011",
+      "role": "link",
+      "name": "PR-8011",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8011"
+     },
+     {
+      "key": "link:pr-8011@recent-activity",
+      "role": "link",
+      "name": "PR-8011",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8011"
+     },
+     {
+      "key": "link:pr-8008",
+      "role": "link",
+      "name": "PR-8008",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8008"
+     },
+     {
+      "key": "link:pr-8007",
+      "role": "link",
+      "name": "PR-8007",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8007"
+     },
+     {
+      "key": "link:pr-8007@recent-activity",
+      "role": "link",
+      "name": "PR-8007",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Recent activity"
+      ],
+      "region": "Recent activity",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8007"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "bxhprw",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/erp",
+     "label": "Open Atlas ERP"
+    }
+   ],
+   "depth": 0,
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-erp/x/x"
+  },
+  {
+   "id": "guhffx",
+   "label": "My Purchase Requisitions",
+   "route": "/sandbox/erp/requisitions",
+   "url": "/sandbox/erp/requisitions",
+   "page": {
+    "url": "/sandbox/erp/requisitions",
+    "title": "My Purchase Requisitions · Atlas ERP",
+    "heading": "My Purchase Requisitions",
+    "headings": [
+     "My Purchase Requisitions"
+    ],
+    "landmarks": [
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:create-purchase-requisition",
+      "role": "link",
+      "name": "Create Purchase Requisition",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/new"
+     },
+     {
+      "key": "textbox:search",
+      "role": "textbox",
+      "name": "Search",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     },
+     {
+      "key": "combobox:status",
+      "role": "combobox",
+      "name": "Status",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "options": [
+       "All statuses",
+       "Draft",
+       "Submitted",
+       "Approved",
+       "Returned"
+      ],
+      "value": "All statuses"
+     },
+     {
+      "key": "combobox:cost-center",
+      "role": "combobox",
+      "name": "Cost center",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "options": [
+       "All cost centers",
+       "CC-1000 Executive Office",
+       "CC-1100 Human Resources",
+       "CC-1200 Facilities",
+       "CC-1300 IT Operations",
+       "CC-1400 Marketing",
+       "CC-1500 Sales",
+       "CC-1600 Research & Development",
+       "CC-1700 Customer Support"
+      ],
+      "value": "All cost centers"
+     },
+     {
+      "key": "link:pr-8012",
+      "role": "link",
+      "name": "PR-8012",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8012"
+     },
+     {
+      "key": "link:pr-8011",
+      "role": "link",
+      "name": "PR-8011",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8011"
+     },
+     {
+      "key": "link:pr-8008",
+      "role": "link",
+      "name": "PR-8008",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8008"
+     },
+     {
+      "key": "link:pr-8007",
+      "role": "link",
+      "name": "PR-8007",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8007"
+     },
+     {
+      "key": "link:pr-8005",
+      "role": "link",
+      "name": "PR-8005",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8005"
+     },
+     {
+      "key": "link:pr-8004",
+      "role": "link",
+      "name": "PR-8004",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8004"
+     },
+     {
+      "key": "link:pr-8009",
+      "role": "link",
+      "name": "PR-8009",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8009"
+     },
+     {
+      "key": "link:pr-8003",
+      "role": "link",
+      "name": "PR-8003",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8003"
+     },
+     {
+      "key": "link:pr-8010",
+      "role": "link",
+      "name": "PR-8010",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8010"
+     },
+     {
+      "key": "link:pr-8006",
+      "role": "link",
+      "name": "PR-8006",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8006"
+     },
+     {
+      "key": "link:pr-8002",
+      "role": "link",
+      "name": "PR-8002",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8002"
+     },
+     {
+      "key": "link:pr-8001",
+      "role": "link",
+      "name": "PR-8001",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8001"
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:search",
+      "role": "textbox",
+      "name": "Search",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     },
+     {
+      "key": "combobox:status",
+      "role": "combobox",
+      "name": "Status",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "options": [
+       "All statuses",
+       "Draft",
+       "Submitted",
+       "Approved",
+       "Returned"
+      ],
+      "value": "All statuses"
+     },
+     {
+      "key": "combobox:cost-center",
+      "role": "combobox",
+      "name": "Cost center",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "options": [
+       "All cost centers",
+       "CC-1000 Executive Office",
+       "CC-1100 Human Resources",
+       "CC-1200 Facilities",
+       "CC-1300 IT Operations",
+       "CC-1400 Marketing",
+       "CC-1500 Sales",
+       "CC-1600 Research & Development",
+       "CC-1700 Customer Support"
+      ],
+      "value": "All cost centers"
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:create-purchase-requisition",
+      "role": "link",
+      "name": "Create Purchase Requisition",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/new"
+     },
+     {
+      "key": "link:pr-8012",
+      "role": "link",
+      "name": "PR-8012",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8012"
+     },
+     {
+      "key": "link:pr-8011",
+      "role": "link",
+      "name": "PR-8011",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8011"
+     },
+     {
+      "key": "link:pr-8008",
+      "role": "link",
+      "name": "PR-8008",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8008"
+     },
+     {
+      "key": "link:pr-8007",
+      "role": "link",
+      "name": "PR-8007",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8007"
+     },
+     {
+      "key": "link:pr-8005",
+      "role": "link",
+      "name": "PR-8005",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8005"
+     },
+     {
+      "key": "link:pr-8004",
+      "role": "link",
+      "name": "PR-8004",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8004"
+     },
+     {
+      "key": "link:pr-8009",
+      "role": "link",
+      "name": "PR-8009",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8009"
+     },
+     {
+      "key": "link:pr-8003",
+      "role": "link",
+      "name": "PR-8003",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8003"
+     },
+     {
+      "key": "link:pr-8010",
+      "role": "link",
+      "name": "PR-8010",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8010"
+     },
+     {
+      "key": "link:pr-8006",
+      "role": "link",
+      "name": "PR-8006",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8006"
+     },
+     {
+      "key": "link:pr-8002",
+      "role": "link",
+      "name": "PR-8002",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8002"
+     },
+     {
+      "key": "link:pr-8001",
+      "role": "link",
+      "name": "PR-8001",
+      "visible": true,
+      "path": [
+       "My Purchase Requisitions"
+      ],
+      "region": "My Purchase Requisitions",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8001"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "My Purchase Requisitions",
+      "headers": [
+       "Requisition",
+       "Description",
+       "Cost center",
+       "Material group",
+       "Total value",
+       "Status",
+       "Requested by",
+       "Created"
+      ],
+      "rows": 12
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "guhffx",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/erp",
+     "label": "Open Atlas ERP"
+    },
+    {
+     "kind": "click",
+     "target": "link:my-purchase-requisitions",
+     "targetName": "My Purchase Requisitions",
+     "targetRole": "link",
+     "label": "Open My Purchase Requisitions"
+    }
+   ],
+   "depth": 1,
+   "parentId": "bxhprw",
+   "via": {
+    "kind": "click",
+    "target": "link:my-purchase-requisitions",
+    "targetName": "My Purchase Requisitions",
+    "targetRole": "link",
+    "label": "Open My Purchase Requisitions"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-erp-requisitions/x/x"
+  },
+  {
+   "id": "10q2sxb",
+   "label": "Create Purchase Requisition · Step 1 of 4 · General",
+   "route": "/sandbox/erp/requisitions/new",
+   "url": "/sandbox/erp/requisitions/new",
+   "page": {
+    "url": "/sandbox/erp/requisitions/new",
+    "title": "Create Purchase Requisition · Atlas ERP",
+    "heading": "Create Purchase Requisition",
+    "headings": [
+     "Create Purchase Requisition",
+     "General"
+    ],
+    "landmarks": [
+     "main",
+     "Breadcrumb",
+     "Step 1 of 4 · General"
+    ],
+    "elements": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:my-purchase-requisitions",
+      "role": "link",
+      "name": "My Purchase Requisitions",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "textbox:description",
+      "role": "textbox",
+      "name": "Description",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 1 of 4 · General",
+       "General"
+      ],
+      "region": "General",
+      "inDialog": false,
+      "inForm": true,
+      "required": true,
+      "inputType": "text",
+      "value": ""
+     },
+     {
+      "key": "combobox:cost-center",
+      "role": "combobox",
+      "name": "Cost center",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 1 of 4 · General",
+       "General"
+      ],
+      "region": "General",
+      "inDialog": false,
+      "inForm": true,
+      "required": true,
+      "options": [
+       "Select a cost center",
+       "CC-1000 Executive Office",
+       "CC-1100 Human Resources",
+       "CC-1200 Facilities",
+       "CC-1300 IT Operations",
+       "CC-1400 Marketing",
+       "CC-1500 Sales",
+       "CC-1600 Research & Development",
+       "CC-1700 Customer Support"
+      ],
+      "value": "Select a cost center"
+     },
+     {
+      "key": "combobox:material-group",
+      "role": "combobox",
+      "name": "Material group",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 1 of 4 · General",
+       "General"
+      ],
+      "region": "General",
+      "inDialog": false,
+      "inForm": true,
+      "required": true,
+      "options": [
+       "Select a material group",
+       "Office equipment",
+       "IT hardware",
+       "Software",
+       "Services",
+       "Consumables"
+      ],
+      "value": "Select a material group"
+     },
+     {
+      "key": "link:cancel",
+      "role": "link",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 1 of 4 · General",
+       "General"
+      ],
+      "region": "General",
+      "inDialog": false,
+      "inForm": true,
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 1 of 4 · General",
+       "General"
+      ],
+      "region": "General",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:description",
+      "role": "textbox",
+      "name": "Description",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 1 of 4 · General",
+       "General"
+      ],
+      "region": "General",
+      "inDialog": false,
+      "inForm": true,
+      "required": true,
+      "inputType": "text",
+      "value": ""
+     },
+     {
+      "key": "combobox:cost-center",
+      "role": "combobox",
+      "name": "Cost center",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 1 of 4 · General",
+       "General"
+      ],
+      "region": "General",
+      "inDialog": false,
+      "inForm": true,
+      "required": true,
+      "options": [
+       "Select a cost center",
+       "CC-1000 Executive Office",
+       "CC-1100 Human Resources",
+       "CC-1200 Facilities",
+       "CC-1300 IT Operations",
+       "CC-1400 Marketing",
+       "CC-1500 Sales",
+       "CC-1600 Research & Development",
+       "CC-1700 Customer Support"
+      ],
+      "value": "Select a cost center"
+     },
+     {
+      "key": "combobox:material-group",
+      "role": "combobox",
+      "name": "Material group",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 1 of 4 · General",
+       "General"
+      ],
+      "region": "General",
+      "inDialog": false,
+      "inForm": true,
+      "required": true,
+      "options": [
+       "Select a material group",
+       "Office equipment",
+       "IT hardware",
+       "Software",
+       "Services",
+       "Consumables"
+      ],
+      "value": "Select a material group"
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:my-purchase-requisitions",
+      "role": "link",
+      "name": "My Purchase Requisitions",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "link:cancel",
+      "role": "link",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 1 of 4 · General",
+       "General"
+      ],
+      "region": "General",
+      "inDialog": false,
+      "inForm": true,
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 1 of 4 · General",
+       "General"
+      ],
+      "region": "General",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "10q2sxb",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/erp",
+     "label": "Open Atlas ERP"
+    },
+    {
+     "kind": "click",
+     "target": "link:create-purchase-requisition",
+     "targetName": "Create Purchase Requisition",
+     "targetRole": "link",
+     "label": "Open Create Purchase Requisition"
+    }
+   ],
+   "depth": 1,
+   "parentId": "bxhprw",
+   "via": {
+    "kind": "click",
+    "target": "link:create-purchase-requisition",
+    "targetName": "Create Purchase Requisition",
+    "targetRole": "link",
+    "label": "Open Create Purchase Requisition"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-erp-requisitions-new/x/step-1-of-4-general"
+  },
+  {
+   "id": "18jhkvf",
+   "label": "Create Purchase Requisition · Step 2 of 4 · Items",
+   "route": "/sandbox/erp/requisitions/new",
+   "url": "/sandbox/erp/requisitions/new",
+   "page": {
+    "url": "/sandbox/erp/requisitions/new",
+    "title": "Create Purchase Requisition · Atlas ERP",
+    "heading": "Create Purchase Requisition",
+    "headings": [
+     "Create Purchase Requisition",
+     "Items"
+    ],
+    "landmarks": [
+     "main",
+     "Breadcrumb",
+     "Step 2 of 4 · Items"
+    ],
+    "elements": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:my-purchase-requisitions",
+      "role": "link",
+      "name": "My Purchase Requisitions",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "textbox:item-description",
+      "role": "textbox",
+      "name": "Item description",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 2 of 4 · Items",
+       "Items"
+      ],
+      "region": "Items",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "text",
+      "value": ""
+     },
+     {
+      "key": "textbox:quantity",
+      "role": "textbox",
+      "name": "Quantity",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 2 of 4 · Items",
+       "Items"
+      ],
+      "region": "Items",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "number",
+      "value": ""
+     },
+     {
+      "key": "textbox:unit-price",
+      "role": "textbox",
+      "name": "Unit price",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 2 of 4 · Items",
+       "Items"
+      ],
+      "region": "Items",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "number",
+      "value": ""
+     },
+     {
+      "key": "textbox:requested-delivery-date",
+      "role": "textbox",
+      "name": "Requested delivery date",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 2 of 4 · Items",
+       "Items"
+      ],
+      "region": "Items",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "date",
+      "value": ""
+     },
+     {
+      "key": "button:remove-line-1",
+      "role": "button",
+      "name": "Remove line 1",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 2 of 4 · Items",
+       "Items"
+      ],
+      "region": "Items",
+      "inDialog": false,
+      "inForm": true,
+      "disabled": true,
+      "commit": true,
+      "commitReason": {
+       "class": "destructive",
+       "why": "external or destructive: \"remove\" in its name"
+      }
+     },
+     {
+      "key": "button:add-item",
+      "role": "button",
+      "name": "Add item",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 2 of 4 · Items",
+       "Items"
+      ],
+      "region": "Items",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Total value €0.00",
+      "commit": false
+     },
+     {
+      "key": "button:previous",
+      "role": "button",
+      "name": "Previous",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 2 of 4 · Items",
+       "Items"
+      ],
+      "region": "Items",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 2 of 4 · Items",
+       "Items"
+      ],
+      "region": "Items",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:item-description",
+      "role": "textbox",
+      "name": "Item description",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 2 of 4 · Items",
+       "Items"
+      ],
+      "region": "Items",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "text",
+      "value": ""
+     },
+     {
+      "key": "textbox:quantity",
+      "role": "textbox",
+      "name": "Quantity",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 2 of 4 · Items",
+       "Items"
+      ],
+      "region": "Items",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "number",
+      "value": ""
+     },
+     {
+      "key": "textbox:unit-price",
+      "role": "textbox",
+      "name": "Unit price",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 2 of 4 · Items",
+       "Items"
+      ],
+      "region": "Items",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "number",
+      "value": ""
+     },
+     {
+      "key": "textbox:requested-delivery-date",
+      "role": "textbox",
+      "name": "Requested delivery date",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 2 of 4 · Items",
+       "Items"
+      ],
+      "region": "Items",
+      "inDialog": false,
+      "inForm": true,
+      "inputType": "date",
+      "value": ""
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:my-purchase-requisitions",
+      "role": "link",
+      "name": "My Purchase Requisitions",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "button:remove-line-1",
+      "role": "button",
+      "name": "Remove line 1",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 2 of 4 · Items",
+       "Items"
+      ],
+      "region": "Items",
+      "inDialog": false,
+      "inForm": true,
+      "disabled": true,
+      "commit": true,
+      "commitReason": {
+       "class": "destructive",
+       "why": "external or destructive: \"remove\" in its name"
+      }
+     },
+     {
+      "key": "button:add-item",
+      "role": "button",
+      "name": "Add item",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 2 of 4 · Items",
+       "Items"
+      ],
+      "region": "Items",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Total value €0.00",
+      "commit": false
+     },
+     {
+      "key": "button:previous",
+      "role": "button",
+      "name": "Previous",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 2 of 4 · Items",
+       "Items"
+      ],
+      "region": "Items",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 2 of 4 · Items",
+       "Items"
+      ],
+      "region": "Items",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Requisition items",
+      "headers": [
+       "Line",
+       "Item description",
+       "Quantity",
+       "Unit price",
+       "Requested delivery date",
+       "Actions"
+      ],
+      "rows": 1
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "18jhkvf",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/erp",
+     "label": "Open Atlas ERP"
+    },
+    {
+     "kind": "click",
+     "target": "link:create-purchase-requisition",
+     "targetName": "Create Purchase Requisition",
+     "targetRole": "link",
+     "label": "Open Create Purchase Requisition"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:description",
+     "targetName": "Description",
+     "targetRole": "textbox",
+     "value": "Synforma discovery",
+     "label": "Fill Description (discovery value)"
+    },
+    {
+     "kind": "select",
+     "target": "combobox:cost-center",
+     "targetName": "Cost center",
+     "targetRole": "combobox",
+     "value": "CC-1000 Executive Office",
+     "label": "Fill Cost center (discovery value)"
+    },
+    {
+     "kind": "select",
+     "target": "combobox:material-group",
+     "targetName": "Material group",
+     "targetRole": "combobox",
+     "value": "Office equipment",
+     "label": "Fill Material group (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/erp/requisitions/new"
+    }
+   ],
+   "depth": 2,
+   "parentId": "10q2sxb",
+   "via": {
+    "kind": "click",
+    "target": "button:next",
+    "targetName": "Next",
+    "targetRole": "button",
+    "label": "Click Next",
+    "evidence": "navigates",
+    "evidenceRoute": "/sandbox/erp/requisitions/new"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-erp-requisitions-new/x/step-2-of-4-items"
+  },
+  {
+   "id": "avv9w1",
+   "label": "Create Purchase Requisition · Step 3 of 4 · Justification",
+   "route": "/sandbox/erp/requisitions/new",
+   "url": "/sandbox/erp/requisitions/new",
+   "page": {
+    "url": "/sandbox/erp/requisitions/new",
+    "title": "Create Purchase Requisition · Atlas ERP",
+    "heading": "Create Purchase Requisition",
+    "headings": [
+     "Create Purchase Requisition",
+     "Justification"
+    ],
+    "landmarks": [
+     "main",
+     "Breadcrumb",
+     "Step 3 of 4 · Justification"
+    ],
+    "elements": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:my-purchase-requisitions",
+      "role": "link",
+      "name": "My Purchase Requisitions",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "textarea:business-justification",
+      "role": "textarea",
+      "name": "Business justification",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 3 of 4 · Justification",
+       "Justification"
+      ],
+      "region": "Justification",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Explain the need and how the quantity was determined.",
+      "required": true,
+      "value": ""
+     },
+     {
+      "key": "button:previous",
+      "role": "button",
+      "name": "Previous",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 3 of 4 · Justification",
+       "Justification"
+      ],
+      "region": "Justification",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 3 of 4 · Justification",
+       "Justification"
+      ],
+      "region": "Justification",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "fields": [
+     {
+      "key": "textarea:business-justification",
+      "role": "textarea",
+      "name": "Business justification",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 3 of 4 · Justification",
+       "Justification"
+      ],
+      "region": "Justification",
+      "inDialog": false,
+      "inForm": true,
+      "description": "Explain the need and how the quantity was determined.",
+      "required": true,
+      "value": ""
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:my-purchase-requisitions",
+      "role": "link",
+      "name": "My Purchase Requisitions",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "button:previous",
+      "role": "button",
+      "name": "Previous",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 3 of 4 · Justification",
+       "Justification"
+      ],
+      "region": "Justification",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:next",
+      "role": "button",
+      "name": "Next",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 3 of 4 · Justification",
+       "Justification"
+      ],
+      "region": "Justification",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "avv9w1",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/erp",
+     "label": "Open Atlas ERP"
+    },
+    {
+     "kind": "click",
+     "target": "link:create-purchase-requisition",
+     "targetName": "Create Purchase Requisition",
+     "targetRole": "link",
+     "label": "Open Create Purchase Requisition"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:description",
+     "targetName": "Description",
+     "targetRole": "textbox",
+     "value": "Synforma discovery",
+     "label": "Fill Description (discovery value)"
+    },
+    {
+     "kind": "select",
+     "target": "combobox:cost-center",
+     "targetName": "Cost center",
+     "targetRole": "combobox",
+     "value": "CC-1000 Executive Office",
+     "label": "Fill Cost center (discovery value)"
+    },
+    {
+     "kind": "select",
+     "target": "combobox:material-group",
+     "targetName": "Material group",
+     "targetRole": "combobox",
+     "value": "Office equipment",
+     "label": "Fill Material group (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/erp/requisitions/new"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:item-description",
+     "targetName": "Item description",
+     "targetRole": "textbox",
+     "value": "Synforma discovery 2",
+     "label": "Fill Item description (discovery value, retry 1)"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:quantity",
+     "targetName": "Quantity",
+     "targetRole": "textbox",
+     "value": "10",
+     "label": "Fill Quantity (discovery value, retry 1)"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:unit-price",
+     "targetName": "Unit price",
+     "targetRole": "textbox",
+     "value": "10",
+     "label": "Fill Unit price (discovery value, retry 1)"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:requested-delivery-date",
+     "targetName": "Requested delivery date",
+     "targetRole": "textbox",
+     "value": "2027-01-22",
+     "label": "Fill Requested delivery date (discovery value, retry 1)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/erp/requisitions/new"
+    }
+   ],
+   "depth": 3,
+   "parentId": "18jhkvf",
+   "via": {
+    "kind": "click",
+    "target": "button:next",
+    "targetName": "Next",
+    "targetRole": "button",
+    "label": "Click Next",
+    "evidence": "navigates",
+    "evidenceRoute": "/sandbox/erp/requisitions/new"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-erp-requisitions-new/x/step-3-of-4-justification"
+  },
+  {
+   "id": "13ap6xi",
+   "label": "Create Purchase Requisition · Step 4 of 4 · Review",
+   "route": "/sandbox/erp/requisitions/new",
+   "url": "/sandbox/erp/requisitions/new",
+   "page": {
+    "url": "/sandbox/erp/requisitions/new",
+    "title": "Create Purchase Requisition · Atlas ERP",
+    "heading": "Create Purchase Requisition",
+    "headings": [
+     "Create Purchase Requisition",
+     "Review"
+    ],
+    "landmarks": [
+     "main",
+     "Breadcrumb",
+     "Step 4 of 4 · Review"
+    ],
+    "elements": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:my-purchase-requisitions",
+      "role": "link",
+      "name": "My Purchase Requisitions",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "checkbox:this-requisition-is-not-split-to-stay-under-an-a",
+      "role": "checkbox",
+      "name": "This requisition is not split to stay under an approval limit",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 4 of 4 · Review",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "description": "This requisition is not split to stay under an approval limit",
+      "inputType": "checkbox",
+      "checked": false
+     },
+     {
+      "key": "button:previous",
+      "role": "button",
+      "name": "Previous",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 4 of 4 · Review",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:submit",
+      "role": "button",
+      "name": "Submit",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 4 of 4 · Review",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"submit\" in its name"
+      }
+     }
+    ],
+    "fields": [
+     {
+      "key": "checkbox:this-requisition-is-not-split-to-stay-under-an-a",
+      "role": "checkbox",
+      "name": "This requisition is not split to stay under an approval limit",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 4 of 4 · Review",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "description": "This requisition is not split to stay under an approval limit",
+      "inputType": "checkbox",
+      "checked": false
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:my-purchase-requisitions",
+      "role": "link",
+      "name": "My Purchase Requisitions",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "button:previous",
+      "role": "button",
+      "name": "Previous",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 4 of 4 · Review",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:submit",
+      "role": "button",
+      "name": "Submit",
+      "visible": true,
+      "path": [
+       "Create Purchase Requisition",
+       "Step 4 of 4 · Review",
+       "Review"
+      ],
+      "region": "Review",
+      "inDialog": false,
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"submit\" in its name"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [
+     {
+      "label": "Description",
+      "value": "Synforma discovery"
+     },
+     {
+      "label": "Cost center",
+      "value": "CC-1000 Executive Office"
+     },
+     {
+      "label": "Material group",
+      "value": "Office equipment"
+     },
+     {
+      "label": "Items",
+      "value": "Synforma discovery 2 · 10 × €10.00 · 2027-01-22"
+     },
+     {
+      "label": "Total value",
+      "value": "€100.00"
+     },
+     {
+      "label": "Business justification",
+      "value": "Entered during Synforma discovery. Discovery values are placeholders and are never committed."
+     }
+    ],
+    "fingerprint": "13ap6xi",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/erp",
+     "label": "Open Atlas ERP"
+    },
+    {
+     "kind": "click",
+     "target": "link:create-purchase-requisition",
+     "targetName": "Create Purchase Requisition",
+     "targetRole": "link",
+     "label": "Open Create Purchase Requisition"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:description",
+     "targetName": "Description",
+     "targetRole": "textbox",
+     "value": "Synforma discovery",
+     "label": "Fill Description (discovery value)"
+    },
+    {
+     "kind": "select",
+     "target": "combobox:cost-center",
+     "targetName": "Cost center",
+     "targetRole": "combobox",
+     "value": "CC-1000 Executive Office",
+     "label": "Fill Cost center (discovery value)"
+    },
+    {
+     "kind": "select",
+     "target": "combobox:material-group",
+     "targetName": "Material group",
+     "targetRole": "combobox",
+     "value": "Office equipment",
+     "label": "Fill Material group (discovery value)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/erp/requisitions/new"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:item-description",
+     "targetName": "Item description",
+     "targetRole": "textbox",
+     "value": "Synforma discovery 2",
+     "label": "Fill Item description (discovery value, retry 1)"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:quantity",
+     "targetName": "Quantity",
+     "targetRole": "textbox",
+     "value": "10",
+     "label": "Fill Quantity (discovery value, retry 1)"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:unit-price",
+     "targetName": "Unit price",
+     "targetRole": "textbox",
+     "value": "10",
+     "label": "Fill Unit price (discovery value, retry 1)"
+    },
+    {
+     "kind": "type",
+     "target": "textbox:requested-delivery-date",
+     "targetName": "Requested delivery date",
+     "targetRole": "textbox",
+     "value": "2027-01-22",
+     "label": "Fill Requested delivery date (discovery value, retry 1)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/erp/requisitions/new"
+    },
+    {
+     "kind": "type",
+     "target": "textarea:business-justification",
+     "targetName": "Business justification",
+     "targetRole": "textarea",
+     "value": "Entered during Synforma discovery.",
+     "label": "Fill Business justification (discovery value)"
+    },
+    {
+     "kind": "type",
+     "target": "textarea:business-justification",
+     "targetName": "Business justification",
+     "targetRole": "textarea",
+     "value": "Entered during Synforma discovery. Discovery values are placeholders and are never committed.",
+     "label": "Fill Business justification (discovery value, retry 1)"
+    },
+    {
+     "kind": "click",
+     "target": "button:next",
+     "targetName": "Next",
+     "targetRole": "button",
+     "label": "Click Next",
+     "evidence": "navigates",
+     "evidenceRoute": "/sandbox/erp/requisitions/new"
+    }
+   ],
+   "depth": 4,
+   "parentId": "avv9w1",
+   "via": {
+    "kind": "click",
+    "target": "button:next",
+    "targetName": "Next",
+    "targetRole": "button",
+    "label": "Click Next",
+    "evidence": "navigates",
+    "evidenceRoute": "/sandbox/erp/requisitions/new"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-erp-requisitions-new/x/step-4-of-4-review"
+  },
+  {
+   "id": "ldsmzj",
+   "label": "Approve Requisitions",
+   "route": "/sandbox/erp/approvals",
+   "url": "/sandbox/erp/approvals",
+   "page": {
+    "url": "/sandbox/erp/approvals",
+    "title": "Approve Requisitions · Atlas ERP",
+    "heading": "Approve Requisitions",
+    "headings": [
+     "Approve Requisitions",
+     "Waiting for approval",
+     "Recently decided"
+    ],
+    "landmarks": [
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:pr-8003",
+      "role": "link",
+      "name": "PR-8003",
+      "visible": true,
+      "path": [
+       "Approve Requisitions",
+       "Waiting for approval"
+      ],
+      "region": "Waiting for approval",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8003"
+     },
+     {
+      "key": "button:actions-for-pr-8003",
+      "role": "button",
+      "name": "Actions for PR-8003",
+      "visible": true,
+      "path": [
+       "Approve Requisitions",
+       "Waiting for approval"
+      ],
+      "region": "Waiting for approval",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:pr-8004",
+      "role": "link",
+      "name": "PR-8004",
+      "visible": true,
+      "path": [
+       "Approve Requisitions",
+       "Waiting for approval"
+      ],
+      "region": "Waiting for approval",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8004"
+     },
+     {
+      "key": "button:actions-for-pr-8004",
+      "role": "button",
+      "name": "Actions for PR-8004",
+      "visible": true,
+      "path": [
+       "Approve Requisitions",
+       "Waiting for approval"
+      ],
+      "region": "Waiting for approval",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:pr-8007",
+      "role": "link",
+      "name": "PR-8007",
+      "visible": true,
+      "path": [
+       "Approve Requisitions",
+       "Waiting for approval"
+      ],
+      "region": "Waiting for approval",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8007"
+     },
+     {
+      "key": "button:actions-for-pr-8007",
+      "role": "button",
+      "name": "Actions for PR-8007",
+      "visible": true,
+      "path": [
+       "Approve Requisitions",
+       "Waiting for approval"
+      ],
+      "region": "Waiting for approval",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:pr-8011",
+      "role": "link",
+      "name": "PR-8011",
+      "visible": true,
+      "path": [
+       "Approve Requisitions",
+       "Waiting for approval"
+      ],
+      "region": "Waiting for approval",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8011"
+     },
+     {
+      "key": "button:actions-for-pr-8011",
+      "role": "button",
+      "name": "Actions for PR-8011",
+      "visible": true,
+      "path": [
+       "Approve Requisitions",
+       "Waiting for approval"
+      ],
+      "region": "Waiting for approval",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:pr-8005",
+      "role": "link",
+      "name": "PR-8005",
+      "visible": true,
+      "path": [
+       "Waiting for approval",
+       "Recently decided"
+      ],
+      "region": "Recently decided",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8005"
+     },
+     {
+      "key": "link:pr-8009",
+      "role": "link",
+      "name": "PR-8009",
+      "visible": true,
+      "path": [
+       "Waiting for approval",
+       "Recently decided"
+      ],
+      "region": "Recently decided",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8009"
+     },
+     {
+      "key": "link:pr-8010",
+      "role": "link",
+      "name": "PR-8010",
+      "visible": true,
+      "path": [
+       "Waiting for approval",
+       "Recently decided"
+      ],
+      "region": "Recently decided",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8010"
+     },
+     {
+      "key": "link:pr-8006",
+      "role": "link",
+      "name": "PR-8006",
+      "visible": true,
+      "path": [
+       "Waiting for approval",
+       "Recently decided"
+      ],
+      "region": "Recently decided",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8006"
+     },
+     {
+      "key": "link:pr-8002",
+      "role": "link",
+      "name": "PR-8002",
+      "visible": true,
+      "path": [
+       "Waiting for approval",
+       "Recently decided"
+      ],
+      "region": "Recently decided",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8002"
+     },
+     {
+      "key": "link:pr-8001",
+      "role": "link",
+      "name": "PR-8001",
+      "visible": true,
+      "path": [
+       "Waiting for approval",
+       "Recently decided"
+      ],
+      "region": "Recently decided",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8001"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:pr-8003",
+      "role": "link",
+      "name": "PR-8003",
+      "visible": true,
+      "path": [
+       "Approve Requisitions",
+       "Waiting for approval"
+      ],
+      "region": "Waiting for approval",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8003"
+     },
+     {
+      "key": "button:actions-for-pr-8003",
+      "role": "button",
+      "name": "Actions for PR-8003",
+      "visible": true,
+      "path": [
+       "Approve Requisitions",
+       "Waiting for approval"
+      ],
+      "region": "Waiting for approval",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:pr-8004",
+      "role": "link",
+      "name": "PR-8004",
+      "visible": true,
+      "path": [
+       "Approve Requisitions",
+       "Waiting for approval"
+      ],
+      "region": "Waiting for approval",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8004"
+     },
+     {
+      "key": "button:actions-for-pr-8004",
+      "role": "button",
+      "name": "Actions for PR-8004",
+      "visible": true,
+      "path": [
+       "Approve Requisitions",
+       "Waiting for approval"
+      ],
+      "region": "Waiting for approval",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:pr-8007",
+      "role": "link",
+      "name": "PR-8007",
+      "visible": true,
+      "path": [
+       "Approve Requisitions",
+       "Waiting for approval"
+      ],
+      "region": "Waiting for approval",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8007"
+     },
+     {
+      "key": "button:actions-for-pr-8007",
+      "role": "button",
+      "name": "Actions for PR-8007",
+      "visible": true,
+      "path": [
+       "Approve Requisitions",
+       "Waiting for approval"
+      ],
+      "region": "Waiting for approval",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:pr-8011",
+      "role": "link",
+      "name": "PR-8011",
+      "visible": true,
+      "path": [
+       "Approve Requisitions",
+       "Waiting for approval"
+      ],
+      "region": "Waiting for approval",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8011"
+     },
+     {
+      "key": "button:actions-for-pr-8011",
+      "role": "button",
+      "name": "Actions for PR-8011",
+      "visible": true,
+      "path": [
+       "Approve Requisitions",
+       "Waiting for approval"
+      ],
+      "region": "Waiting for approval",
+      "inDialog": false,
+      "expanded": false,
+      "commit": false,
+      "popup": true
+     },
+     {
+      "key": "link:pr-8005",
+      "role": "link",
+      "name": "PR-8005",
+      "visible": true,
+      "path": [
+       "Waiting for approval",
+       "Recently decided"
+      ],
+      "region": "Recently decided",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8005"
+     },
+     {
+      "key": "link:pr-8009",
+      "role": "link",
+      "name": "PR-8009",
+      "visible": true,
+      "path": [
+       "Waiting for approval",
+       "Recently decided"
+      ],
+      "region": "Recently decided",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8009"
+     },
+     {
+      "key": "link:pr-8010",
+      "role": "link",
+      "name": "PR-8010",
+      "visible": true,
+      "path": [
+       "Waiting for approval",
+       "Recently decided"
+      ],
+      "region": "Recently decided",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8010"
+     },
+     {
+      "key": "link:pr-8006",
+      "role": "link",
+      "name": "PR-8006",
+      "visible": true,
+      "path": [
+       "Waiting for approval",
+       "Recently decided"
+      ],
+      "region": "Recently decided",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8006"
+     },
+     {
+      "key": "link:pr-8002",
+      "role": "link",
+      "name": "PR-8002",
+      "visible": true,
+      "path": [
+       "Waiting for approval",
+       "Recently decided"
+      ],
+      "region": "Recently decided",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8002"
+     },
+     {
+      "key": "link:pr-8001",
+      "role": "link",
+      "name": "PR-8001",
+      "visible": true,
+      "path": [
+       "Waiting for approval",
+       "Recently decided"
+      ],
+      "region": "Recently decided",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions/PR-8001"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Requisitions waiting for approval",
+      "headers": [
+       "Requisition",
+       "Description",
+       "Cost center",
+       "Material group",
+       "Total value",
+       "Requested by",
+       "Submitted",
+       "Actions"
+      ],
+      "rows": 4
+     },
+     {
+      "name": "Recently decided requisitions",
+      "headers": [
+       "Requisition",
+       "Description",
+       "Status",
+       "Decided by",
+       "Comment"
+      ],
+      "rows": 6
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "ldsmzj",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/erp",
+     "label": "Open Atlas ERP"
+    },
+    {
+     "kind": "click",
+     "target": "link:approve-requisitions",
+     "targetName": "Approve Requisitions",
+     "targetRole": "link",
+     "label": "Open Approve Requisitions"
+    }
+   ],
+   "depth": 1,
+   "parentId": "bxhprw",
+   "via": {
+    "kind": "click",
+    "target": "link:approve-requisitions",
+    "targetName": "Approve Requisitions",
+    "targetRole": "link",
+    "label": "Open Approve Requisitions"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-erp-approvals/x/x"
+  },
+  {
+   "id": "1cx8fo9",
+   "label": "Approve Requisitions · Return requisition",
+   "route": "/sandbox/erp/approvals",
+   "url": "/sandbox/erp/approvals",
+   "page": {
+    "url": "/sandbox/erp/approvals",
+    "title": "Approve Requisitions · Atlas ERP",
+    "heading": "Approve Requisitions",
+    "headings": [
+     "Approve Requisitions",
+     "Waiting for approval",
+     "Recently decided",
+     "Return requisition"
+    ],
+    "landmarks": [
+     "main",
+     "Breadcrumb",
+     "Return requisition"
+    ],
+    "elements": [
+     {
+      "key": "textarea:return-comment",
+      "role": "textarea",
+      "name": "Return comment",
+      "visible": true,
+      "path": [
+       "Return requisition"
+      ],
+      "region": "Return requisition",
+      "inDialog": true,
+      "dialogName": "Return requisition",
+      "inForm": true,
+      "description": "Tell the requester what to change before resubmitting.",
+      "required": true,
+      "value": ""
+     },
+     {
+      "key": "button:cancel",
+      "role": "button",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Return requisition"
+      ],
+      "region": "Return requisition",
+      "inDialog": true,
+      "dialogName": "Return requisition",
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:return",
+      "role": "button",
+      "name": "Return",
+      "visible": true,
+      "path": [
+       "Return requisition"
+      ],
+      "region": "Return requisition",
+      "inDialog": true,
+      "dialogName": "Return requisition",
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: it submits a form"
+      }
+     }
+    ],
+    "fields": [
+     {
+      "key": "textarea:return-comment",
+      "role": "textarea",
+      "name": "Return comment",
+      "visible": true,
+      "path": [
+       "Return requisition"
+      ],
+      "region": "Return requisition",
+      "inDialog": true,
+      "dialogName": "Return requisition",
+      "inForm": true,
+      "description": "Tell the requester what to change before resubmitting.",
+      "required": true,
+      "value": ""
+     }
+    ],
+    "actions": [
+     {
+      "key": "button:cancel",
+      "role": "button",
+      "name": "Cancel",
+      "visible": true,
+      "path": [
+       "Return requisition"
+      ],
+      "region": "Return requisition",
+      "inDialog": true,
+      "dialogName": "Return requisition",
+      "inForm": true,
+      "commit": false
+     },
+     {
+      "key": "button:return",
+      "role": "button",
+      "name": "Return",
+      "visible": true,
+      "path": [
+       "Return requisition"
+      ],
+      "region": "Return requisition",
+      "inDialog": true,
+      "dialogName": "Return requisition",
+      "inForm": true,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: it submits a form"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [
+     "Return requisition"
+    ],
+    "tables": [],
+    "definitions": [],
+    "fingerprint": "1cx8fo9",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/erp",
+     "label": "Open Atlas ERP"
+    },
+    {
+     "kind": "click",
+     "target": "link:approve-requisitions",
+     "targetName": "Approve Requisitions",
+     "targetRole": "link",
+     "label": "Open Approve Requisitions"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions-for-pr-8003",
+     "targetName": "Actions for PR-8003",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/erp/approvals",
+     "label": "Open menu Actions for PR-8003"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:return-with-comment",
+     "targetName": "Return with comment",
+     "targetRole": "menuitem",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/erp/approvals",
+     "label": "Actions for PR-8003 → Return with comment"
+    }
+   ],
+   "depth": 2,
+   "parentId": "ldsmzj",
+   "via": {
+    "kind": "click",
+    "target": "menuitem:return-with-comment",
+    "targetName": "Return with comment",
+    "targetRole": "menuitem",
+    "evidence": "discloses",
+    "evidenceRoute": "/sandbox/erp/approvals",
+    "label": "Actions for PR-8003 → Return with comment"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-erp-approvals/return-requisition/x"
+  },
+  {
+   "id": "ki3v1d",
+   "label": "Purchase Requisition PR-8003",
+   "route": "/sandbox/erp/requisitions/:id",
+   "url": "/sandbox/erp/requisitions/PR-8003",
+   "page": {
+    "url": "/sandbox/erp/requisitions/PR-8003",
+    "title": "PR-8003 Design suite licences for the product team · Atlas ERP",
+    "heading": "Purchase Requisition PR-8003",
+    "headings": [
+     "Purchase Requisition PR-8003",
+     "Details"
+    ],
+    "landmarks": [
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:my-purchase-requisitions",
+      "role": "link",
+      "name": "My Purchase Requisitions",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "tab:general",
+      "role": "tab",
+      "name": "General",
+      "visible": true,
+      "path": [
+       "Purchase Requisition PR-8003"
+      ],
+      "region": "Purchase Requisition PR-8003",
+      "inDialog": false,
+      "expanded": true
+     },
+     {
+      "key": "tab:items",
+      "role": "tab",
+      "name": "Items",
+      "visible": true,
+      "path": [
+       "Purchase Requisition PR-8003"
+      ],
+      "region": "Purchase Requisition PR-8003",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "tab:justification",
+      "role": "tab",
+      "name": "Justification",
+      "visible": true,
+      "path": [
+       "Purchase Requisition PR-8003"
+      ],
+      "region": "Purchase Requisition PR-8003",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "tab:approval-history",
+      "role": "tab",
+      "name": "Approval history",
+      "visible": true,
+      "path": [
+       "Purchase Requisition PR-8003"
+      ],
+      "region": "Purchase Requisition PR-8003",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "link:back-to-list",
+      "role": "link",
+      "name": "Back to list",
+      "visible": true,
+      "path": [
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "button:return-with-comment",
+      "role": "button",
+      "name": "Return with comment",
+      "visible": true,
+      "path": [
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "commit": false
+     },
+     {
+      "key": "button:approve",
+      "role": "button",
+      "name": "Approve",
+      "visible": true,
+      "path": [
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "commit": true,
+      "commitReason": {
+       "class": "destructive",
+       "why": "external or destructive: \"approve\" in its name"
+      }
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:my-purchase-requisitions",
+      "role": "link",
+      "name": "My Purchase Requisitions",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "tab:general",
+      "role": "tab",
+      "name": "General",
+      "visible": true,
+      "path": [
+       "Purchase Requisition PR-8003"
+      ],
+      "region": "Purchase Requisition PR-8003",
+      "inDialog": false,
+      "expanded": true
+     },
+     {
+      "key": "tab:items",
+      "role": "tab",
+      "name": "Items",
+      "visible": true,
+      "path": [
+       "Purchase Requisition PR-8003"
+      ],
+      "region": "Purchase Requisition PR-8003",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "tab:justification",
+      "role": "tab",
+      "name": "Justification",
+      "visible": true,
+      "path": [
+       "Purchase Requisition PR-8003"
+      ],
+      "region": "Purchase Requisition PR-8003",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "tab:approval-history",
+      "role": "tab",
+      "name": "Approval history",
+      "visible": true,
+      "path": [
+       "Purchase Requisition PR-8003"
+      ],
+      "region": "Purchase Requisition PR-8003",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "link:back-to-list",
+      "role": "link",
+      "name": "Back to list",
+      "visible": true,
+      "path": [
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "button:return-with-comment",
+      "role": "button",
+      "name": "Return with comment",
+      "visible": true,
+      "path": [
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "commit": false
+     },
+     {
+      "key": "button:approve",
+      "role": "button",
+      "name": "Approve",
+      "visible": true,
+      "path": [
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "commit": true,
+      "commitReason": {
+       "class": "destructive",
+       "why": "external or destructive: \"approve\" in its name"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Requisition items",
+      "headers": [
+       "Line",
+       "Item description",
+       "Quantity",
+       "Unit price",
+       "Requested delivery date",
+       "Line total"
+      ],
+      "rows": 1
+     }
+    ],
+    "definitions": [
+     {
+      "label": "Requisition",
+      "value": "PR-8003"
+     },
+     {
+      "label": "Description",
+      "value": "Design suite licences for the product team"
+     },
+     {
+      "label": "Cost center",
+      "value": "CC-1600 Research & Development"
+     },
+     {
+      "label": "Material group",
+      "value": "Software"
+     },
+     {
+      "label": "Items",
+      "value": "Design suite annual licence · 5 × €720.00 · 2026-10-01"
+     },
+     {
+      "label": "Business justification",
+      "value": "Five product designers need the design suite for the new mobile app. The licences replace expiring individual subscriptions."
+     },
+     {
+      "label": "Total value",
+      "value": "€3,600.00"
+     },
+     {
+      "label": "Split declaration",
+      "value": "Confirmed not split"
+     },
+     {
+      "label": "Requested by",
+      "value": "Mei Lin"
+     },
+     {
+      "label": "Status",
+      "value": "Submitted"
+     },
+     {
+      "label": "Created",
+      "value": "2026-09-10"
+     },
+     {
+      "label": "Submitted",
+      "value": "2026-09-10"
+     }
+    ],
+    "fingerprint": "ki3v1d",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/erp",
+     "label": "Open Atlas ERP"
+    },
+    {
+     "kind": "click",
+     "target": "link:approve-requisitions",
+     "targetName": "Approve Requisitions",
+     "targetRole": "link",
+     "label": "Open Approve Requisitions"
+    },
+    {
+     "kind": "click",
+     "target": "button:actions-for-pr-8003",
+     "targetName": "Actions for PR-8003",
+     "targetRole": "button",
+     "evidence": "discloses",
+     "evidenceRoute": "/sandbox/erp/approvals",
+     "label": "Open menu Actions for PR-8003"
+    },
+    {
+     "kind": "click",
+     "target": "menuitem:open-requisition",
+     "targetName": "Open requisition",
+     "targetRole": "menuitem",
+     "label": "Actions for PR-8003 → Open requisition"
+    }
+   ],
+   "depth": 2,
+   "parentId": "ldsmzj",
+   "via": {
+    "kind": "click",
+    "target": "menuitem:open-requisition",
+    "targetName": "Open requisition",
+    "targetRole": "menuitem",
+    "label": "Actions for PR-8003 → Open requisition"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-erp-requisitions-id/x/x"
+  },
+  {
+   "id": "1li5xr0",
+   "label": "Manage Suppliers",
+   "route": "/sandbox/erp/suppliers",
+   "url": "/sandbox/erp/suppliers",
+   "page": {
+    "url": "/sandbox/erp/suppliers",
+    "title": "Manage Suppliers · Atlas ERP",
+    "heading": "Manage Suppliers",
+    "headings": [
+     "Manage Suppliers"
+    ],
+    "landmarks": [
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "textbox:search",
+      "role": "textbox",
+      "name": "Search",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     },
+     {
+      "key": "combobox:category",
+      "role": "combobox",
+      "name": "Category",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "options": [
+       "All categories",
+       "Office equipment",
+       "IT hardware",
+       "Software",
+       "Services",
+       "Consumables"
+      ],
+      "value": "All categories"
+     },
+     {
+      "key": "link:sup-1001",
+      "role": "link",
+      "name": "SUP-1001",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1001"
+     },
+     {
+      "key": "link:sup-1002",
+      "role": "link",
+      "name": "SUP-1002",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1002"
+     },
+     {
+      "key": "link:sup-1003",
+      "role": "link",
+      "name": "SUP-1003",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1003"
+     },
+     {
+      "key": "link:sup-1004",
+      "role": "link",
+      "name": "SUP-1004",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1004"
+     },
+     {
+      "key": "link:sup-1005",
+      "role": "link",
+      "name": "SUP-1005",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1005"
+     },
+     {
+      "key": "link:sup-1006",
+      "role": "link",
+      "name": "SUP-1006",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1006"
+     },
+     {
+      "key": "link:sup-1007",
+      "role": "link",
+      "name": "SUP-1007",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1007"
+     },
+     {
+      "key": "link:sup-1008",
+      "role": "link",
+      "name": "SUP-1008",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1008"
+     },
+     {
+      "key": "link:sup-1009",
+      "role": "link",
+      "name": "SUP-1009",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1009"
+     },
+     {
+      "key": "link:sup-1010",
+      "role": "link",
+      "name": "SUP-1010",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1010"
+     }
+    ],
+    "fields": [
+     {
+      "key": "textbox:search",
+      "role": "textbox",
+      "name": "Search",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "inputType": "search",
+      "value": ""
+     },
+     {
+      "key": "combobox:category",
+      "role": "combobox",
+      "name": "Category",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "options": [
+       "All categories",
+       "Office equipment",
+       "IT hardware",
+       "Software",
+       "Services",
+       "Consumables"
+      ],
+      "value": "All categories"
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:sup-1001",
+      "role": "link",
+      "name": "SUP-1001",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1001"
+     },
+     {
+      "key": "link:sup-1002",
+      "role": "link",
+      "name": "SUP-1002",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1002"
+     },
+     {
+      "key": "link:sup-1003",
+      "role": "link",
+      "name": "SUP-1003",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1003"
+     },
+     {
+      "key": "link:sup-1004",
+      "role": "link",
+      "name": "SUP-1004",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1004"
+     },
+     {
+      "key": "link:sup-1005",
+      "role": "link",
+      "name": "SUP-1005",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1005"
+     },
+     {
+      "key": "link:sup-1006",
+      "role": "link",
+      "name": "SUP-1006",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1006"
+     },
+     {
+      "key": "link:sup-1007",
+      "role": "link",
+      "name": "SUP-1007",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1007"
+     },
+     {
+      "key": "link:sup-1008",
+      "role": "link",
+      "name": "SUP-1008",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1008"
+     },
+     {
+      "key": "link:sup-1009",
+      "role": "link",
+      "name": "SUP-1009",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1009"
+     },
+     {
+      "key": "link:sup-1010",
+      "role": "link",
+      "name": "SUP-1010",
+      "visible": true,
+      "path": [
+       "Manage Suppliers"
+      ],
+      "region": "Manage Suppliers",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers/SUP-1010"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Suppliers",
+      "headers": [
+       "Supplier",
+       "Name",
+       "Category",
+       "Location",
+       "Payment terms",
+       "Status"
+      ],
+      "rows": 10
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "1li5xr0",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/erp",
+     "label": "Open Atlas ERP"
+    },
+    {
+     "kind": "click",
+     "target": "link:manage-suppliers",
+     "targetName": "Manage Suppliers",
+     "targetRole": "link",
+     "label": "Open Manage Suppliers"
+    }
+   ],
+   "depth": 1,
+   "parentId": "bxhprw",
+   "via": {
+    "kind": "click",
+    "target": "link:manage-suppliers",
+    "targetName": "Manage Suppliers",
+    "targetRole": "link",
+    "label": "Open Manage Suppliers"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-erp-suppliers/x/x"
+  },
+  {
+   "id": "1c2udbs",
+   "label": "Cost Centers",
+   "route": "/sandbox/erp/cost-centers",
+   "url": "/sandbox/erp/cost-centers",
+   "page": {
+    "url": "/sandbox/erp/cost-centers",
+    "title": "Cost Centers · Atlas ERP",
+    "heading": "Cost Centers",
+    "headings": [
+     "Cost Centers"
+    ],
+    "landmarks": [
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Cost Centers",
+      "headers": [
+       "Cost center",
+       "Name",
+       "Owner",
+       "Budget",
+       "Committed",
+       "Available",
+       "Utilisation",
+       "Requisitions"
+      ],
+      "rows": 8
+     }
+    ],
+    "definitions": [],
+    "fingerprint": "1c2udbs",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/erp",
+     "label": "Open Atlas ERP"
+    },
+    {
+     "kind": "click",
+     "target": "link:cost-centers",
+     "targetName": "Cost Centers",
+     "targetRole": "link",
+     "label": "Open Cost Centers"
+    }
+   ],
+   "depth": 1,
+   "parentId": "bxhprw",
+   "via": {
+    "kind": "click",
+    "target": "link:cost-centers",
+    "targetName": "Cost Centers",
+    "targetRole": "link",
+    "label": "Open Cost Centers"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-erp-cost-centers/x/x"
+  },
+  {
+   "id": "1y1514k",
+   "label": "Settings",
+   "route": "/sandbox/erp/settings",
+   "url": "/sandbox/erp/settings",
+   "page": {
+    "url": "/sandbox/erp/settings",
+    "title": "Settings · Atlas ERP",
+    "heading": "Settings",
+    "headings": [
+     "Settings",
+     "Release",
+     "Demo data",
+     "About Atlas ERP"
+    ],
+    "landmarks": [
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "switch:simulate-vendor-update-release-24-2-preview",
+      "role": "switch",
+      "name": "Simulate vendor update (Release 24.2 preview)",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Release"
+      ],
+      "region": "Release",
+      "inDialog": false,
+      "description": "Previews the next Atlas ERP release: renamed fields, the justification moved into the review step, a renamed order button and a new item table layout. Currently showing Release 24.1.",
+      "checked": false
+     },
+     {
+      "key": "button:reset-demo-data",
+      "role": "button",
+      "name": "Reset demo data",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Release",
+       "Demo data"
+      ],
+      "region": "Demo data",
+      "inDialog": false,
+      "commit": true,
+      "commitReason": {
+       "class": "destructive",
+       "why": "external or destructive: \"reset\" in its name"
+      }
+     }
+    ],
+    "fields": [
+     {
+      "key": "switch:simulate-vendor-update-release-24-2-preview",
+      "role": "switch",
+      "name": "Simulate vendor update (Release 24.2 preview)",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Release"
+      ],
+      "region": "Release",
+      "inDialog": false,
+      "description": "Previews the next Atlas ERP release: renamed fields, the justification moved into the review step, a renamed order button and a new item table layout. Currently showing Release 24.1.",
+      "checked": false
+     }
+    ],
+    "actions": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "button:reset-demo-data",
+      "role": "button",
+      "name": "Reset demo data",
+      "visible": true,
+      "path": [
+       "Settings",
+       "Release",
+       "Demo data"
+      ],
+      "region": "Demo data",
+      "inDialog": false,
+      "commit": true,
+      "commitReason": {
+       "class": "destructive",
+       "why": "external or destructive: \"reset\" in its name"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [
+     {
+      "label": "Product",
+      "value": "Atlas ERP"
+     },
+     {
+      "label": "Release",
+      "value": "24.1 (sandbox edition)"
+     },
+     {
+      "label": "Storage",
+      "value": "Records are kept in this browser's local storage. Nothing is sent to a server."
+     },
+     {
+      "label": "Purpose",
+      "value": "Replica of an enterprise-ERP pattern built for demonstration. Not affiliated with any vendor."
+     }
+    ],
+    "fingerprint": "1y1514k",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/erp",
+     "label": "Open Atlas ERP"
+    },
+    {
+     "kind": "click",
+     "target": "link:settings",
+     "targetName": "Settings",
+     "targetRole": "link",
+     "label": "Open Settings"
+    }
+   ],
+   "depth": 1,
+   "parentId": "bxhprw",
+   "via": {
+    "kind": "click",
+    "target": "link:settings",
+    "targetName": "Settings",
+    "targetRole": "link",
+    "label": "Open Settings"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-erp-settings/x/x"
+  },
+  {
+   "id": "1unhftl",
+   "label": "Purchase Requisition PR-8012",
+   "route": "/sandbox/erp/requisitions/:id",
+   "url": "/sandbox/erp/requisitions/PR-8012",
+   "page": {
+    "url": "/sandbox/erp/requisitions/PR-8012",
+    "title": "PR-8012 Project management tool, team licences · Atlas ERP",
+    "heading": "Purchase Requisition PR-8012",
+    "headings": [
+     "Purchase Requisition PR-8012",
+     "Details"
+    ],
+    "landmarks": [
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:my-purchase-requisitions",
+      "role": "link",
+      "name": "My Purchase Requisitions",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "tab:general",
+      "role": "tab",
+      "name": "General",
+      "visible": true,
+      "path": [
+       "Purchase Requisition PR-8012"
+      ],
+      "region": "Purchase Requisition PR-8012",
+      "inDialog": false,
+      "expanded": true
+     },
+     {
+      "key": "tab:items",
+      "role": "tab",
+      "name": "Items",
+      "visible": true,
+      "path": [
+       "Purchase Requisition PR-8012"
+      ],
+      "region": "Purchase Requisition PR-8012",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "tab:justification",
+      "role": "tab",
+      "name": "Justification",
+      "visible": true,
+      "path": [
+       "Purchase Requisition PR-8012"
+      ],
+      "region": "Purchase Requisition PR-8012",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "tab:approval-history",
+      "role": "tab",
+      "name": "Approval history",
+      "visible": true,
+      "path": [
+       "Purchase Requisition PR-8012"
+      ],
+      "region": "Purchase Requisition PR-8012",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "link:back-to-list",
+      "role": "link",
+      "name": "Back to list",
+      "visible": true,
+      "path": [
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "button:submit",
+      "role": "button",
+      "name": "Submit",
+      "visible": true,
+      "path": [
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"submit\" in its name"
+      }
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:my-purchase-requisitions",
+      "role": "link",
+      "name": "My Purchase Requisitions",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "tab:general",
+      "role": "tab",
+      "name": "General",
+      "visible": true,
+      "path": [
+       "Purchase Requisition PR-8012"
+      ],
+      "region": "Purchase Requisition PR-8012",
+      "inDialog": false,
+      "expanded": true
+     },
+     {
+      "key": "tab:items",
+      "role": "tab",
+      "name": "Items",
+      "visible": true,
+      "path": [
+       "Purchase Requisition PR-8012"
+      ],
+      "region": "Purchase Requisition PR-8012",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "tab:justification",
+      "role": "tab",
+      "name": "Justification",
+      "visible": true,
+      "path": [
+       "Purchase Requisition PR-8012"
+      ],
+      "region": "Purchase Requisition PR-8012",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "tab:approval-history",
+      "role": "tab",
+      "name": "Approval history",
+      "visible": true,
+      "path": [
+       "Purchase Requisition PR-8012"
+      ],
+      "region": "Purchase Requisition PR-8012",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "link:back-to-list",
+      "role": "link",
+      "name": "Back to list",
+      "visible": true,
+      "path": [
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "href": "/sandbox/erp/requisitions"
+     },
+     {
+      "key": "button:submit",
+      "role": "button",
+      "name": "Submit",
+      "visible": true,
+      "path": [
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "commit": true,
+      "commitReason": {
+       "class": "commit",
+       "why": "a commit: \"submit\" in its name"
+      }
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [
+     {
+      "name": "Requisition items",
+      "headers": [
+       "Line",
+       "Item description",
+       "Quantity",
+       "Unit price",
+       "Requested delivery date",
+       "Line total"
+      ],
+      "rows": 1
+     }
+    ],
+    "definitions": [
+     {
+      "label": "Requisition",
+      "value": "PR-8012"
+     },
+     {
+      "label": "Description",
+      "value": "Project management tool, team licences"
+     },
+     {
+      "label": "Cost center",
+      "value": "CC-1300 IT Operations"
+     },
+     {
+      "label": "Material group",
+      "value": "Software"
+     },
+     {
+      "label": "Items",
+      "value": "Project tool team licence (annual) · 25 × €96.00 · 2026-10-05"
+     },
+     {
+      "label": "Business justification",
+      "value": "The delivery teams standardise on one project tool."
+     },
+     {
+      "label": "Total value",
+      "value": "€2,400.00"
+     },
+     {
+      "label": "Split declaration",
+      "value": "Not confirmed"
+     },
+     {
+      "label": "Requested by",
+      "value": "Lena Hoffmann"
+     },
+     {
+      "label": "Status",
+      "value": "Draft"
+     },
+     {
+      "label": "Created",
+      "value": "2026-09-18"
+     },
+     {
+      "label": "Submitted",
+      "value": "—"
+     }
+    ],
+    "fingerprint": "1unhftl",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/erp",
+     "label": "Open Atlas ERP"
+    },
+    {
+     "kind": "click",
+     "target": "link:pr-8012",
+     "targetName": "PR-8012",
+     "targetRole": "link",
+     "label": "Open PR-8012"
+    }
+   ],
+   "depth": 1,
+   "parentId": "bxhprw",
+   "via": {
+    "kind": "click",
+    "target": "link:pr-8012",
+    "targetName": "PR-8012",
+    "targetRole": "link",
+    "label": "Open PR-8012"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-erp-requisitions-id/x/x"
+  },
+  {
+   "id": "1tle7kl",
+   "label": "Nordlicht Büromöbel GmbH",
+   "route": "/sandbox/erp/suppliers/:id",
+   "url": "/sandbox/erp/suppliers/SUP-1001",
+   "page": {
+    "url": "/sandbox/erp/suppliers/SUP-1001",
+    "title": "Nordlicht Büromöbel GmbH · Atlas ERP",
+    "heading": "Nordlicht Büromöbel GmbH",
+    "headings": [
+     "Nordlicht Büromöbel GmbH",
+     "Details"
+    ],
+    "landmarks": [
+     "main",
+     "Breadcrumb"
+    ],
+    "elements": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:manage-suppliers",
+      "role": "link",
+      "name": "Manage Suppliers",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp/suppliers"
+     },
+     {
+      "key": "tab:general",
+      "role": "tab",
+      "name": "General",
+      "visible": true,
+      "path": [
+       "Nordlicht Büromöbel GmbH"
+      ],
+      "region": "Nordlicht Büromöbel GmbH",
+      "inDialog": false,
+      "expanded": true
+     },
+     {
+      "key": "tab:payment-terms",
+      "role": "tab",
+      "name": "Payment terms",
+      "visible": true,
+      "path": [
+       "Nordlicht Büromöbel GmbH"
+      ],
+      "region": "Nordlicht Büromöbel GmbH",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "tab:change-log",
+      "role": "tab",
+      "name": "Change log",
+      "visible": true,
+      "path": [
+       "Nordlicht Büromöbel GmbH"
+      ],
+      "region": "Nordlicht Büromöbel GmbH",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "link:back-to-list",
+      "role": "link",
+      "name": "Back to list",
+      "visible": true,
+      "path": [
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers"
+     },
+     {
+      "key": "button:edit-payment-terms",
+      "role": "button",
+      "name": "Edit payment terms",
+      "visible": true,
+      "path": [
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "commit": false
+     }
+    ],
+    "fields": [],
+    "actions": [
+     {
+      "key": "link:atlas-erp-home",
+      "role": "link",
+      "name": "Atlas ERP home",
+      "visible": true,
+      "path": [],
+      "inDialog": false,
+      "description": "Signed in as Lena Hoffmann · Purchasing",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:home",
+      "role": "link",
+      "name": "Home",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp"
+     },
+     {
+      "key": "link:manage-suppliers",
+      "role": "link",
+      "name": "Manage Suppliers",
+      "visible": true,
+      "path": [
+       "Breadcrumb"
+      ],
+      "region": "Breadcrumb",
+      "inDialog": false,
+      "description": "/",
+      "href": "/sandbox/erp/suppliers"
+     },
+     {
+      "key": "tab:general",
+      "role": "tab",
+      "name": "General",
+      "visible": true,
+      "path": [
+       "Nordlicht Büromöbel GmbH"
+      ],
+      "region": "Nordlicht Büromöbel GmbH",
+      "inDialog": false,
+      "expanded": true
+     },
+     {
+      "key": "tab:payment-terms",
+      "role": "tab",
+      "name": "Payment terms",
+      "visible": true,
+      "path": [
+       "Nordlicht Büromöbel GmbH"
+      ],
+      "region": "Nordlicht Büromöbel GmbH",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "tab:change-log",
+      "role": "tab",
+      "name": "Change log",
+      "visible": true,
+      "path": [
+       "Nordlicht Büromöbel GmbH"
+      ],
+      "region": "Nordlicht Büromöbel GmbH",
+      "inDialog": false,
+      "expanded": false
+     },
+     {
+      "key": "link:back-to-list",
+      "role": "link",
+      "name": "Back to list",
+      "visible": true,
+      "path": [
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "href": "/sandbox/erp/suppliers"
+     },
+     {
+      "key": "button:edit-payment-terms",
+      "role": "button",
+      "name": "Edit payment terms",
+      "visible": true,
+      "path": [
+       "Details"
+      ],
+      "region": "Details",
+      "inDialog": false,
+      "commit": false
+     }
+    ],
+    "alerts": [],
+    "statuses": [],
+    "dialogs": [],
+    "tables": [],
+    "definitions": [
+     {
+      "label": "Supplier",
+      "value": "SUP-1001"
+     },
+     {
+      "label": "Name",
+      "value": "Nordlicht Büromöbel GmbH"
+     },
+     {
+      "label": "Category",
+      "value": "Office equipment"
+     },
+     {
+      "label": "City",
+      "value": "Hamburg"
+     },
+     {
+      "label": "Country",
+      "value": "Germany"
+     },
+     {
+      "label": "Contact",
+      "value": "Birgit Lange"
+     },
+     {
+      "label": "Email",
+      "value": "orders@nordlicht-bueromoebel.example"
+     },
+     {
+      "label": "Status",
+      "value": "Active"
+     },
+     {
+      "label": "Supplier since",
+      "value": "2019-03-12"
+     },
+     {
+      "label": "Payment terms",
+      "value": "Net 30"
+     },
+     {
+      "label": "Last changed",
+      "value": "—"
+     },
+     {
+      "label": "Last change reason",
+      "value": "—"
+     }
+    ],
+    "fingerprint": "1tle7kl",
+    "capturedAt": 0
+   },
+   "path": [
+    {
+     "kind": "navigate",
+     "url": "/sandbox/erp",
+     "label": "Open Atlas ERP"
+    },
+    {
+     "kind": "click",
+     "target": "link:manage-suppliers",
+     "targetName": "Manage Suppliers",
+     "targetRole": "link",
+     "label": "Open Manage Suppliers"
+    },
+    {
+     "kind": "click",
+     "target": "link:sup-1001",
+     "targetName": "SUP-1001",
+     "targetRole": "link",
+     "label": "Open SUP-1001"
+    }
+   ],
+   "depth": 2,
+   "parentId": "1li5xr0",
+   "via": {
+    "kind": "click",
+    "target": "link:sup-1001",
+    "targetName": "SUP-1001",
+    "targetRole": "link",
+    "label": "Open SUP-1001"
+   },
+   "revealed": {},
+   "screenNodeId": "screen:sandbox-erp-suppliers-id/x/x"
+  }
+ ]
+}
