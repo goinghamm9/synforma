@@ -2,6 +2,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { CLASS_SHORT, DECISION_LABEL } from "@/components/trust";
+import { plannerWord } from "@/lib/synforma/planner";
 import { useSynforma } from "@/lib/synforma/store";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
 import { runWorkflow } from "@/lib/synforma/engine/runner";
@@ -87,7 +88,7 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
     const run: Run = { id: runId, programId: prog.id, workflowId: workflow.id, actor: "agent", mode: "act", startedAt, interventionIds: [], uiVariant: variant, requirementsMet: [], regroundings: 0 };
     s.addRun(run);
     s.addEvent({ runId, type: "run_started", data: { actor: "agent", uiVariant: variant, planner: prog.planner } });
-    s.addAudit({ actor: "agent", action: "Run started", runId, programId: prog.id, detail: `Act mode · UI ${variant} · workflow by ${prog.planner} planner${decider ? ` · decisions by ${decider.name}` : ""}` });
+    s.addAudit({ actor: "agent", action: "Run started", runId, programId: prog.id, detail: `Act mode · UI ${variant} · workflow by ${plannerWord(prog.planner)} planner${decider ? ` · decisions by ${decider.name}` : ""}` });
     setAct({ ...INITIAL_ACT, status: "running", runId, startedAt, uiVariant: variant });
     driver.paceMs = 350;
     decider?.reset();

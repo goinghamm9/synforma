@@ -268,7 +268,7 @@ async function routes() {
     vendorCalls.push(url);
     if (url.startsWith("https://api.anthropic.com/") && vendorStatus !== 200) return new Response(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "slow down" } }), { status: vendorStatus, headers: { "content-type": "application/json", "retry-after": "30" } });
     if (url.startsWith("https://api.anthropic.com/")) {
-      return json(200, { id: "msg_1", type: "message", role: "assistant", model: "m", content: [{ type: "text", text: JSON.stringify(good), citations: null }], stop_reason: "end_turn", stop_sequence: null, ...(withUsage ? { usage: { input_tokens: 100, output_tokens: 20 } } : {}) });
+      return json(200, { id: "msg_1", type: "message", role: "assistant", model: "m", content: [{ type: "text", text: JSON.stringify(good), citations: null }], stop_reason: "end_turn", stop_sequence: null, ...(withUsage ? { usage: { input_tokens: 1000, output_tokens: 200 } } : {}) });
     }
     return json(200, { model: "jev-1", answers: { field: { type: "choice", choice: "f1", confidence: 0.8, probabilities: { f1: 0.93, f2: 0.03, f3: 0.02, none_of_these: 0.02 } } } });
   }) as typeof fetch;
@@ -298,11 +298,11 @@ async function routes() {
 
   const answered = await planner({ "sec-fetch-site": "same-origin" });
   const counted = await totals("planner");
-  check("/api/planner: a same-origin call is answered and its reported tokens are counted", answered.status === 200 && counted?.calls === 1 && counted.tokens === 120 && counted.estimated === false, JSON.stringify(counted));
+  check("/api/planner: a same-origin call is answered and its reported tokens are counted", answered.status === 200 && counted?.calls === 1 && counted.tokens === 1200 && counted.estimated === false, JSON.stringify(counted));
   withUsage = false;
   const unreported = await planner();
   const after = await totals("planner");
-  check("/api/planner: tokens the vendor does not report are estimated and marked; the reply does not claim them", unreported.status === 200 && unreported.body.usage === undefined && after?.calls === 2 && after.tokens > 220 && after.estimated === true, JSON.stringify(after));
+  check("/api/planner: tokens the vendor does not report are estimated and marked; the reply does not claim them", unreported.status === 200 && unreported.body.usage === undefined && after?.calls === 2 && after.tokens > 1300 && after.estimated === true, JSON.stringify(after));
   const decided = await decide();
   check("/api/decide: a call is answered and counted", decided.status === 200 && (await totals("decision"))?.calls === 1, decided.text);
 

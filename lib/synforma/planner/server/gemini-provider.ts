@@ -53,7 +53,7 @@ export class GeminiProvider implements LLMProvider {
     try {
       return { value: JSON.parse(stripFences(text)) as unknown, modelReported: response.modelVersion, usage };
     } catch {
-      throw new ProviderError("Gemini returned text that is not valid JSON", "output", { usage });
+      throw new ProviderError("Gemini returned text that is not valid JSON", "output", { usage, answerChars: text.length });
     }
   }
 }

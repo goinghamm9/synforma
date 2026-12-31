@@ -1,4 +1,5 @@
 import type { DiscoveredState } from "../engine/explorer";
+import type { PlannerTask } from "../models/jobs";
 import type {
   Hypothesis,
   InterventionTechnique,
@@ -18,7 +19,7 @@ import type {
  *
  * Two implementations exist:
  *  - HeuristicPlanner: deterministic, lexical, runs without any API key.
- *  - RemotePlanner: server-side LLM (Claude, OpenAI, Gemini or Grok) with structured JSON output validated by Zod.
+ *  - RemotePlanner: server-side LLM (Claude, OpenAI, Gemini, Grok or a named endpoint, chosen per job on the server) with structured JSON output validated by Zod.
  *
  * Both consume the same inputs and produce the same typed outputs, so the
  * rest of the system (explorer, runner, observer, adoption engine, UI) does not
@@ -85,6 +86,8 @@ export interface Planner {
   takeCalls?(): PlannerCallRecord[];
   /** Set by whoever shows progress: called with the wait when a server call starts and with null when it ends. */
   onWait?: (wait: PlannerWait | null) => void;
+  /** What does a job: the kind that answered its last call ("heuristic" after a fallback, and after a field mapping that held nothing to use), before any call the one configured for it. Absent on planners where `kind` does every job. */
+  kindFor?(task: PlannerTask): PlannerKind;
 }
 
 /** Capabilities that can be switched off to simulate less capable (synthetic) users. */

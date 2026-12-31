@@ -4,7 +4,9 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { ArrowUpRight, CircleDashed, Layers, Play, Search, Square, X } from "lucide-react";
 import type { GraphNode, NodeType, Program, WorkGraph } from "@/lib/synforma/types";
+import { ACTIVITY_SOURCES, modelActivity, type ActivitySource, type ModelActivityRow } from "@/lib/synforma/engine/model-activity";
 import { useSynforma } from "@/lib/synforma/store";
+import { ModelActivityPanel } from "@/components/models/model-activity-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -131,6 +133,22 @@ function Segmented<T extends string>({ label, value, options, onChange, testId, 
   );
 }
 
+const SOURCE_SHORT: Record<ActivitySource, string> = { planning: "while planning", human: "in people's runs", synthetic: "in simulated runs", agent: "in agent runs" };
+
+/**
+ * One line about the stored model calls of a program, counted per source and never over all of them. Without a usable
+ * record it says only that: a call can have been made before calls were recorded, or its event dropped since.
+ */
+function modelCallLine(rows: ModelActivityRow[]): string {
+  if (!rows.length) return "No model calls are stored for this program.";
+  const parts = ACTIVITY_SOURCES.flatMap((source) => {
+    const own = rows.filter((r) => r.source === source);
+    const sum = (field: "calls" | "answered" | "fellBack") => own.reduce((n, r) => n + r[field], 0);
+    return own.length ? [`${sum("calls")} ${SOURCE_SHORT[source]} (${sum("answered")} answered, ${sum("fellBack")} replaced by rules)`] : [];
+  });
+  return `Model calls for this program: ${parts.join(" · ")}`;
+}
+
 interface FlowState {
   index: number;
   playing: boolean;
@@ -204,6 +222,11 @@ export function GraphWorkbench() {
     }
     return m;
   }, [viewGraph, nodeById]);
+
+  // ── Which model did what: from the stored call records, on the two lenses about what happened ──
+  const showModelCalls = hydrated && view === "map" && (lens === "runs" || lens === "evidence");
+  const activity = React.useMemo(() => (program && showModelCalls ? modelActivity(program, runs, events) : []), [program, showModelCalls, runs, events]);
+  const [activityOpen, setActivityOpen] = React.useState(false);
 
   // ── Selection and focus ──
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
@@ -473,6 +496,17 @@ export function GraphWorkbench() {
         </div>
       </header>
 
+      {program && showModelCalls ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface px-4 py-1.5 text-xs text-graphite sm:px-6" data-testid="graph-model-calls">
+          <span>{modelCallLine(activity)}</span>
+          {activity.length ? (
+            <button type="button" onClick={() => setActivityOpen(true)} className="text-ink underline decoration-line-strong underline-offset-2 hover:decoration-ink cursor-pointer">
+              Which model did what
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {inferredActive ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-signal-soft/50 px-4 py-1.5 text-xs text-signal sm:px-6" data-testid="graph-inferred-banner">
           <span className="font-medium">
@@ -571,6 +605,14 @@ export function GraphWorkbench() {
           )}
         </aside>
       </div>
+
+      <Dialog open={activityOpen && activity.length > 0} onOpenChange={setActivityOpen}>
+        <DialogContent side="right" className="max-w-3xl">
+          <DialogTitle>Which model did what</DialogTitle>
+          <DialogDescription className="mb-5 mt-2">Calls to language models stored for this program, by where they were made. An answer is only used after it passes the server&rsquo;s checks; otherwise the rules do the job.</DialogDescription>
+          <ModelActivityPanel rows={activity} />
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={Boolean(selectedNode) && !isLarge} onOpenChange={(open) => (!open ? setSelectedId(null) : undefined)}>
         <DialogContent side="right" className="max-w-sm p-0 pt-10">

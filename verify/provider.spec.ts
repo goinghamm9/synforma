@@ -163,7 +163,7 @@ async function main() {
   const started = Date.now();
   const refusal = await limited.generateJSON({ ...ask, signal: AbortSignal.timeout(3_000) }).then(() => null, (e: unknown) => e);
   check("Claude 429 → a rate limit at once, not a timeout, and no retry in the SDK", refusal instanceof ProviderError && refusal.rateLimited && refusal.refusedByVendor && refusal.kind === "transport" && asked === 1 && Date.now() - started < 1_000, `${asked} request(s), ${Date.now() - started} ms, ${String(refusal)}`);
-  check("which errors used nothing: 4xx and 529, not 500, not an unreachable host", [400, 401, 429, 529].every((status) => new ProviderError("x", "transport", { status }).refusedByVendor) && ![500, 504, undefined].some((status) => new ProviderError("x", "transport", { status }).refusedByVendor));
+  check("which errors used nothing: a rejected key, no access, no such model, too large, rate limit, overload; not a 400 or 422, which can follow a run", [401, 402, 403, 404, 413, 429, 529].every((status) => new ProviderError("x", "transport", { status }).refusedByVendor) && ![400, 408, 422, 500, 504, undefined].some((status) => new ProviderError("x", "transport", { status }).refusedByVendor));
 
   const realFetch = globalThis.fetch;
   process.env.ANTHROPIC_API_KEY = fakeKey;

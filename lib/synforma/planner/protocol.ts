@@ -1,9 +1,10 @@
 import { z } from "zod";
+import type { PlannerKind } from "../types";
 
 /**
  * Wire protocol between the browser and the server-side LLM planner.
  * Shared by the client (RemotePlanner) and the route handler so that every
- * provider (Claude, OpenAI, Gemini, Grok) must produce the same validated shapes.
+ * provider (Claude, OpenAI, Gemini, Grok, a named endpoint) must produce the same validated shapes.
  */
 
 export const RequirementSchema = z.object({
@@ -126,9 +127,22 @@ export const PlannerCallMetaSchema = z.object({
   usage: z.object({ inputTokens: count, outputTokens: count }).optional().catch(undefined),
 });
 
-export const PlannerStatusSchema = z.object({
-  configured: z.boolean(),
-  provider: z.string(),
-  model: z.string().optional(),
+/** All the browser learns about a model. */
+export const ModelStatusSchema = z.object({ configured: z.boolean(), provider: z.string(), model: z.string().optional() });
+export type ModelStatus = z.infer<typeof ModelStatusSchema>;
+
+const jobStatus = ModelStatusSchema.optional();
+
+/** `jobs` and `models` are absent from an older server: every task then uses the overall provider. */
+export const PlannerStatusSchema = ModelStatusSchema.extend({
+  jobs: z.object({ parseObjective: jobStatus, mapFields: jobStatus, diagnose: jobStatus, composeAssistance: jobStatus }).optional(),
+  models: z.array(ModelStatusSchema).optional(),
 });
 export type PlannerStatus = z.infer<typeof PlannerStatusSchema>;
+export type PlannerJobs = NonNullable<PlannerStatus["jobs"]>;
+
+/** The planner kind a provider name stands for. A name that is none of the four vendors is an endpoint's. */
+export function plannerKindOf(provider: string): PlannerKind {
+  if (provider === "claude" || provider === "openai" || provider === "gemini" || provider === "grok") return provider;
+  return provider === "heuristic" || provider === "none" ? "heuristic" : "open";
+}

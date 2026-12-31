@@ -4,6 +4,7 @@ import { Download, FileJson, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Badge, Button, Progress } from "@/components/ui";
+import { plannerWord } from "@/lib/synforma/planner";
 import { useSynforma } from "@/lib/synforma/store";
 import { TARGET_APPS } from "@/lib/synforma/targets";
 import type { Program } from "@/lib/synforma/types";
@@ -282,7 +283,7 @@ export function DataSection() {
                     <span>·</span>
                     <span className="mono-data">{runsByProgram(p.id)} runs</span>
                     <span>·</span>
-                    <span>{p.planner} planner</span>
+                    <span>{plannerWord(p.planner)} planner</span>
                   </p>
                 </div>
                 <Button variant="outline" size="sm" onClick={() => setPending({ kind: "delete", program: p })}>

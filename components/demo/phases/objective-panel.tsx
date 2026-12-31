@@ -26,7 +26,7 @@ export function ObjectivePanel({ objective, context, contextFields, hasDiscovery
         eyebrow="Phase 2 · Objective"
         title="Describe the outcome in plain language"
         description="Synforma turns this into a program: a population, a target behavior, observable requirements and policy constraints. It then finds the workflow that satisfies them in the application."
-        aside={<Badge variant="outline">{plannerLabel}</Badge>}
+        aside={<Badge variant="outline" className="max-w-full rounded-xl [overflow-wrap:anywhere]" data-testid="objective-planner">{plannerLabel}</Badge>}
       />
 
       <div className="space-y-2">

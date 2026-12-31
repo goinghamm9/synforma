@@ -39,6 +39,7 @@ export interface AnthropicProviderOptions {
 export class AnthropicProvider implements LLMProvider {
   readonly name = "claude";
   readonly model: string;
+  readonly maxOutputTokens: number;
   private readonly client: Anthropic;
   private readonly apiKey: string;
   private readonly fallbacks: boolean;
@@ -47,6 +48,8 @@ export class AnthropicProvider implements LLMProvider {
     this.apiKey = apiKey;
     this.model = model;
     this.fallbacks = options.fallbacks ?? true;
+    // After a declined request the fallback writes under a limit of its own, and the usage covers both.
+    this.maxOutputTokens = MAX_OUTPUT_TOKENS * (this.fallbacks ? 2 : 1);
     // No retry in the SDK: it sleeps for as long as Retry-After says, which turned a rate limit into the route's timeout.
     this.client = new Anthropic({ apiKey, maxRetries: 0, fetch: options.fetchImpl });
   }
@@ -74,16 +77,16 @@ export class AnthropicProvider implements LLMProvider {
       throw new ProviderError(redact(e instanceof Error ? e.message : String(e), this.apiKey), "transport");
     }
     const usage = billedUsage(response.usage);
-    // The stop reason decides whether the content means anything, so it is read first.
-    if (response.stop_reason === "refusal") throw new ProviderError("the model declined this request", "output", { usage });
-    if (response.stop_reason === "max_tokens" || response.stop_reason === "model_context_window_exceeded") throw new ProviderError("the model's output was cut off", "output", { usage });
-    if (response.stop_reason === "schema_enforcement_failed") throw new ProviderError("the model's output never matched the schema", "output", { retryable: true, usage });
     // The answer is the last text block: thinking and fallback blocks can come before it.
     const text = response.content.filter((block): block is Anthropic.Beta.BetaTextBlock => block.type === "text").at(-1)?.text ?? "";
+    // The stop reason decides whether the content means anything, so it is read first.
+    if (response.stop_reason === "refusal") throw new ProviderError("the model declined this request", "output", { usage });
+    if (response.stop_reason === "max_tokens" || response.stop_reason === "model_context_window_exceeded") throw new ProviderError("the model's output was cut off", "output", { usage, answerChars: text.length });
+    if (response.stop_reason === "schema_enforcement_failed") throw new ProviderError("the model's output never matched the schema", "output", { retryable: true, usage, answerChars: text.length });
     try {
       return { value: JSON.parse(text) as unknown, modelReported: response.model, usage };
     } catch {
-      throw new ProviderError("the model returned output that is not JSON", "output", { usage });
+      throw new ProviderError("the model returned output that is not JSON", "output", { usage, answerChars: text.length });
     }
   }
 }

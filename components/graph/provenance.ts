@@ -1,4 +1,5 @@
 import { AUTHORITY_ORDER, TRUST_LABEL } from "@/lib/synforma/engine/evidence";
+import { plannerWord } from "@/lib/synforma/planner";
 import type { PlannerKind, Provenance, TrustState } from "@/lib/synforma/types";
 
 /**
@@ -79,7 +80,7 @@ export function describeSource(p: Provenance, fallbackPlanner?: PlannerKind): st
   const base = SOURCE_LABEL[p.source] ?? String(p.source);
   if (p.source !== "planner_inference") return base;
   const by = p.by ?? fallbackPlanner;
-  return by ? `${base} (${by})` : base;
+  return by ? `${base} (${plannerWord(by)})` : base;
 }
 
 /** Tolerates values outside the known set (imported data): the raw string is shown rather than nothing. */

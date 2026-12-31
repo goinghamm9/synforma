@@ -328,7 +328,7 @@ export async function decide(signal: StruggleSignal, deps: AdoptionDeps): Promis
     status: "testing",
     createdAt: Date.now(),
     experiment: { treatmentShare: 0.5, minRunsPerArm: 3 },
-    generatedBy: planner.kind,
+    generatedBy: planner.kindFor?.("composeAssistance") ?? planner.kind,
   };
   deps.saveIntervention(intervention);
   return { selected: intervention.techniqueId, candidates, hypothesis, intervention, reason: top.score.explanation.join("; ") };

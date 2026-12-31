@@ -62,9 +62,10 @@ The default Claude model requires 30-day data retention at Anthropic, so an orga
 retention sets `ANTHROPIC_MODEL=claude-opus-5-5`.
 
 When several keys are set the first of Claude, OpenAI, Gemini, Grok wins; `PLANNER_PROVIDER=claude|openai|gemini|grok`
-pins one. OpenAI and Grok share one provider (OpenAI-compatible chat completions with a JSON-schema response
+pins one. Each of the four planner jobs can have its own model, and open-weight models on a server with an OpenAI-compatible API
+can be added by name (`docs/OPERATIONS.md`, "Models per job and named endpoints"). OpenAI and Grok share one provider (OpenAI-compatible chat completions with a JSON-schema response
 format; `OPENAI_BASE_URL` / `XAI_BASE_URL` point it at a compatible gateway). Keys are read
-only on the server (`app/api/planner`). The browser sees `{ configured, provider, model }` from
+only on the server (`app/api/planner`). The browser sees `{ configured, provider, model }` per job from
 `/api/planner/status` and nothing else. The model routes answer the site's own pages only and stop at a daily
 budget (`docs/OPERATIONS.md`, "Protecting the model routes"). Every reply is validated against fixed Zod schemas and checked for
 the known marks of garbled text, invented identifiers and missing requirements; a refused or malformed reply makes the route answer 502 and the client falls back to the heuristic planner, as does

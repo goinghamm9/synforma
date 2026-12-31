@@ -39,6 +39,7 @@ const MANIFEST = [
   { name: "friction", file: "friction.spec.js", minutes: 2, expect: [/DECISION for FLUENT: do_nothing/, /after 3 unassisted successes: do_nothing/, /privacy check — events containing typed values: 0/], forbid: [/\[pageerror\]/] },
   { name: "demo-trust-extra", file: "demo-trust-extra.spec.js", minutes: 2 },
   { name: "graph", file: "graph.spec.js", minutes: 1 },
+  { name: "model-mesh-browser", file: "model-mesh-browser.spec.js", minutes: 3, expect: [/^ALL PASS/m] },
   { name: "stimulus", file: "stimulus.spec.js", minutes: 1 },
   { name: "sandbox-assistant", file: "sandbox-assistant.spec.js", minutes: 1 },
   { name: "sandbox-billing", file: "sandbox-billing.spec.js", minutes: 1 },

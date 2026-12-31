@@ -89,8 +89,8 @@ browser ──► /demo, /employee, /graph (React client components)
               ├─ lib/synforma (engine, pure TypeScript)
               │     └─ IframeDriver ──► <iframe src="/sandbox/crm/…">  (any semantic web app on the same origin)
               │
-              └─ fetch /api/planner ──► Next.js route (Node runtime) ──► provider registry ──► Claude or Gemini
-                                        keys live here only; the browser sees { configured, provider, model }
+              └─ fetch /api/planner ──► Next.js route (Node runtime) ──► model for the job ──► a vendor or a named endpoint
+                                        keys live here only; the browser sees { configured, provider, model } per job
 ```
 
 The `Planner` interface has two implementations. `HeuristicPlanner` is deterministic and needs no key.
@@ -98,11 +98,14 @@ The `Planner` interface has two implementations. `HeuristicPlanner` is determini
 heuristic planner, asks the model for the parts a model is good at (objective parsing, requirement to
 field mapping, diagnosis, assistance wording) and validates every reply with Zod. Structure (paths,
 actions, anchors, graph edges) always comes from the heuristic planner. Any failure returns the
-heuristic result. The server side (`planner/server`) holds an `LLMProvider` abstraction with two
-providers, `AnthropicProvider` (`ANTHROPIC_API_KEY`, structured outputs via `output_config.format`
-json_schema) and `GeminiProvider` (`GEMINI_API_KEY`, `responseSchema`). Claude is preferred when both
-keys are set; `PLANNER_PROVIDER` pins one. `PlannerKind` is `"heuristic" | "claude" | "gemini"`, and the
-UI labels which one made each decision (`plannerLabel` in `planner/index.ts`).
+heuristic result. The server side holds an `LLMProvider` abstraction with three providers:
+`AnthropicProvider` (structured outputs via `output_config.format` json_schema), `GeminiProvider` (`responseSchema`)
+and `OpenAICompatibleProvider` (OpenAI, Grok and any named endpoint, for open-weight models). The registry
+(`models/server/registry.ts`) reads their configuration; Claude, OpenAI, Gemini, Grok, then the endpoints is the default
+order and `PLANNER_PROVIDER` pins one. The planner has four jobs (read an objective, map requirements to fields, name a barrier,
+phrase assistance) and each can have its own model (`models/server/routing.ts`); a job whose route is wrong uses the
+rules and never another vendor. The browser never sends a model name. `PlannerKind` is `"heuristic"`, one of the four vendors, or `"open"` for an endpoint, and the
+UI labels which one made each decision (`plannerLabel` in `planner/index.ts`). Settings shows which model does which job.
 
 Hosting: production runs on Netlify's Next.js runtime so the planner route works (see
 `docs/OPERATIONS.md`). A static export (`npm run build:static`) has no planner route and always runs
@@ -148,6 +151,11 @@ minimap. Nodes are buttons with accessible names. Four lenses read the same grap
   (observed on the live instance, organization-approved, observed, model-inferred), plus "contested"
   for a requirement no field fulfils or a node with a contested claim.
 
+On the Runs and Evidence lenses a line under the header counts the stored model calls of the program, per source (answered, replaced
+by rules), or says that none are stored. "Which model did what" opens a side panel with one table per source (planning, people's runs, simulated
+runs, agent runs), which are never added together in a row: calls, answered, asked again, replaced by rules, median time and the tokens
+that were reported. The sample graph and the 3D view do not have the line.
+
 Search pans to a node (or to the screen containing an action or field), the intent-flow playback
 steps through objective → workflow → steps → screens → outcome, and layer chips hide node types. The
 force-directed 3D scene (`work-graph-3d.tsx`, WebGL) remains behind a "Map | 3D" toggle remembered
@@ -171,8 +179,10 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `planner/heuristic.ts` | Objective parsing, form-chain selection, requirement→field mapping, Guide/Assist/Act policy, diagnosis rules, assistance templates, value resolution |
 | `planner/remote.ts` + `planner/protocol.ts` | Browser client for the server planner, and the Zod wire contract (requests, responses, status) |
 | `planner/deadlines.ts` | How long a planner call may take: route, browser, host limit |
-| `planner/index.ts` | `fetchPlannerStatus`, `resolvePlannerKind`, `createPlanner`, `configuredLlmKind`, `plannerLabel`, `plannerVendor` |
-| `planner/server/*` + `app/api/planner` | Provider registry (`getProvider`, `describeProvider`), `AnthropicProvider`, `GeminiProvider`, prompts and response schemas, content checks on model answers, the route handler with validation, retry, rate limit and deadline |
+| `planner/index.ts` | `fetchPlannerStatus`, `resolvePlannerKind`, `createPlanner`, `configuredLlmKind`, `plannerKindOf`, `programPlannerKind`, `plannerLabel`, `plannerVendor` |
+| `models/jobs.ts`, `models/matrix.ts` | The planner's four jobs; the Settings matrix of which model does which job |
+| `models/server/*` | Registry of the four vendors and the named endpoints; the route that gives each job its model; what may be shown as a model id |
+| `planner/server/*` + `app/api/planner` | `getProvider`, `describePlanner`, `AnthropicProvider`, `GeminiProvider`, `OpenAICompatibleProvider`, prompts and response schemas, content checks on model answers, the route handler with validation, retry, rate limit and deadline |
 | `server/guard/*` | What stands in front of the model routes: same-origin check, rate limits per client and per instance, daily budget over a usage store (memory or Netlify Blobs) |
 | `engine/runner.ts` | Executes a workflow or selected steps under a `RunPolicy` (commits ask/auto, scope all/routine, trust gate) with an approval gate in front of every commit and every click of unknown effect, validation repair, outcome verification and optional ledger entries |
 | `engine/observer.ts` | Watches a human: step inference from anchors, live requirement checklist, struggle signals, friction inference, completion |
@@ -180,6 +190,7 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `engine/adoption.ts` | Diagnose → score techniques (DO_NOTHING included) → compose → cohort assignment → evaluate |
 | `engine/proficiency.ts` | Fading, skill status with decay and staleness after workflow change, intervention budget, modes, teach-after recap |
 | `engine/metrics.ts` | Intent-to-Outcome Rate, per-step friction, cohorts; computed from events only |
+| `engine/model-activity.ts` | Which model did what for a program: counts per source, job and model from the stored call records |
 | `engine/recommend.ts` | System-vs-human diagnosis for administrators |
 | `engine/synthetic.ts` | Synthetic personas: the runner with capabilities switched off |
 | `engine/evidence.ts` | Claims (source, authority, freshness, confidence, scope, validator, contradictions), belief resolution, truth report |

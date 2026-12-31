@@ -6,7 +6,7 @@ import { useTrustLayer, type TrustLayerApi } from "@/components/trust";
 import { useSynforma } from "@/lib/synforma/store";
 import { MINIMUM_RUNS } from "@/lib/synforma/engine/metrics";
 import type { DecisionStatus } from "@/lib/synforma/decisions";
-import { fetchPlannerStatus, plannerVendor, resolvePlannerKind } from "@/lib/synforma/planner";
+import { fetchPlannerStatus, plannerVendor, plannerWord, resolvePlannerKind } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import { contextFor, DEMO_TARGETS, targetById, targetForProgram, TARGET_APPS, type TargetApp } from "@/lib/synforma/targets";
 import { afterLeavingTheForm, formStillOpen, NOTHING_TO_UNDO, undoScope, type UndoScope } from "@/lib/synforma/engine/ledger";
@@ -160,7 +160,7 @@ export function useMissionSession(): MissionSession {
 
   const connected = connection.connected;
   const plannerKind: PlannerKind | null = program ? program.planner : plannerStatus ? resolvePlannerKind(settings.plannerPreference, plannerStatus) : null;
-  const plannerLabel = plannerLabelFor(plannerKind, plannerStatus);
+  const plannerLabel = plannerLabelFor(plannerKind, plannerStatus, program);
   const plannerName = plannerKind === "heuristic" ? "heuristic planner" : `${plannerVendor(plannerKind)} planner`;
 
   React.useEffect(() => {
@@ -391,7 +391,7 @@ export function useMissionSession(): MissionSession {
     if (!prog) return;
     if (prog.status !== "active") {
       patchProgram(prog.id, { status: "active" });
-      s.addAudit({ actor: "admin", action: "Program approved", programId: prog.id, target: prog.title, detail: `${prog.workflow?.steps.length ?? 0} steps · ${prog.planner} planner` });
+      s.addAudit({ actor: "admin", action: "Program approved", programId: prog.id, target: prog.title, detail: `${prog.workflow?.steps.length ?? 0} steps · ${plannerWord(prog.planner)} planner` });
       toast.success("Program approved");
     }
     setPhase("act");

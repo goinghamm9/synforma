@@ -6,7 +6,7 @@ prompt. **Part 2** is the API reference per module, for building UI on the engin
 
 Everything lives under `lib/synforma`; import paths use the `@/` alias. The engine is browser-side (it
 drives a same-origin iframe). Only the planner route (`app/api/planner`) and the provider registry
-(`lib/synforma/planner/server`) run on the server.
+(`lib/synforma/models/server`, `lib/synforma/planner/server`) run on the server.
 
 ---
 
@@ -497,7 +497,7 @@ computed from events: what Synforma handled, what the person decided, approvals.
 `PageModel`, `SemanticElement`, `Action`, `ActionResult`, `WorkGraph`, `GraphNode`, `GraphEdge`,
 `NodeType`, `Provenance`, `TrustState`, `Program`, `ParsedObjective`, `Requirement`, `Workflow`,
 `WorkflowStep`, `ExecutionMode` ("guide" | "assist" | "act"), `PlannerKind` ("heuristic" | "claude" |
-"gemini"), `Run`, `RunEvent`, `RunEventType`, `StruggleSignal`, `FrictionState`, `Hypothesis`,
+"openai" | "gemini" | "grok" | "open", a named endpoint), `Run`, `RunEvent`, `RunEventType`, `StruggleSignal`, `FrictionState`, `Hypothesis`,
 `Intervention`, `InterventionScore`, `InterventionTechnique`, `Claim`, `AutonomyContract`, `ActionClass`,
 `LedgerEntry`, `ProficiencyState`, `AssistancePreference`, `AuditEntry`, `ApprovalRequest`,
 `ProgramMetrics`, `StepMetrics`, `SynformaSettings`, `DEFAULT_SETTINGS`.
@@ -573,13 +573,15 @@ Takes about 10–20 s on the sandbox. `discoveryValue(field)` is the never-commi
 ## Planner — `@/lib/synforma/planner`
 
 ```ts
-import { fetchPlannerStatus, resolvePlannerKind, createPlanner, configuredLlmKind, plannerLabel, plannerVendor } from "@/lib/synforma/planner";
-const status = await fetchPlannerStatus();               // { configured, provider, model? } from /api/planner/status (cached; { configured: false, provider: "none" } when unreachable)
-const kind = resolvePlannerKind(settings.plannerPreference, status); // "heuristic" | "claude" | "gemini"
-const planner = createPlanner(kind);                     // HeuristicPlanner, or RemotePlanner(kind)
-configuredLlmKind(status);                               // "claude" | "gemini" | null
-plannerVendor(kind);                                     // "Claude" | "OpenAI" | "Gemini" | "Grok" | "Heuristic"
-plannerLabel(kind, status);                              // "Claude planner · claude-opus-5-6", "Heuristic planner"
+import { fetchPlannerStatus, resolvePlannerKind, createPlanner, configuredLlmKind, plannerKindOf, plannerLabel, plannerVendor } from "@/lib/synforma/planner";
+const status = await fetchPlannerStatus();               // { configured, provider, model?, jobs?, models? } from /api/planner/status (cached; { configured: false, provider: "none" } when unreachable)
+const kind = resolvePlannerKind(settings.plannerPreference, status); // "heuristic", a vendor, or "open"
+const planner = createPlanner(kind);                     // HeuristicPlanner, or RemotePlanner(kind) with the jobs of the cached status
+configuredLlmKind(status);                               // the kind of the overall provider, or null
+plannerKindOf(provider);                                 // the four vendor names map to themselves, "heuristic" and "none" to "heuristic", any other name to "open"
+plannerVendor(kind);                                     // "Claude" | "OpenAI" | "Gemini" | "Grok" | "Open model" | "Heuristic"
+plannerLabel(kind, status);                              // "Claude planner · claude-opus-5-6", "Open model planner · local · qwen3", "Heuristic planner"
+planner.kindFor?.("mapFields") ?? planner.kind;          // what did that job
 
 const parsed = await planner.parseObjective({ objectiveText, appName });
 const workflow = await planner.inferWorkflow({ parsed, states, graph, startUrl }); // also adds requirement/workflow/step nodes to graph
@@ -591,7 +593,8 @@ const content = await planner.composeAssistance({ step, workflow, requirements, 
 "composeAssistance", ... }` to `/api/planner`, validates the reply with the schemas in
 `planner/protocol.ts`, and returns the heuristic result on any failure (`lastError` says why). Every
 call has a client deadline (`REMOTE_DEADLINE_MS`, 28 s): a slow host never stalls a run. `planner.onWait`, when set, is
-called with `{ kind, task, since, deadlineMs }` when a call starts and with null when it ends; `PlannerWaitLine`
+called with `{ kind, task, since, deadlineMs }` when a call starts and with null when it ends (`kind` is that of the job's own model; a
+job without a model makes no call and announces nothing); `PlannerWaitLine`
 (`components/planner`) shows it. The model's
 answer is additive (`mergeParsed`, `applyMappings`): the heuristic's requirement list stays the
 executable contract (ids, wording, expectations) and the model contributes title, population,
@@ -599,24 +602,58 @@ constraints and judgment flags, or the whole list only when the heuristic found 
 mapping is used only for a real field, at confidence ≥ 0.5, and never over a heuristic mapping that
 scores ≥ 0.5 on its own or that places a judgment requirement; a model step mode is applied only when it
 automates no more than the mode the rules give without the model (§5). `verify/remote-planner.spec.ts` covers these rules with a mocked API. Its
-`kind` is only used for labels and provenance. Every call leaves a `PlannerCallRecord` (model, tokens,
+`kind` is only used for labels and provenance.
+
+**A model per job.** The server decides which model does each task and says so in `status.jobs`; a request never
+names a model. `RemotePlanner` sends no request for a job the status calls not configured: the rules do it, `lastError`
+stays as it was and no record is written. Without `jobs` (an older server) every task is sent. `kindFor(task)` is the
+kind of the provider that answered the last call of that task, `"heuristic"` when that call fell back, when a `mapFields` answer left the plan step for step as the rules make it (nothing usable, overruled, refused, or in agreement
+with them), or when the job has no model, and before any call the kind configured for the job. Provenance uses it: `program.planner` is what mapped the
+fields, `intervention.generatedBy` what phrased the text. So a program can say `"heuristic"` only because the rules
+have that one job, or because a model's answer changed nothing; `programPlannerKind(program, preference)` gives the kind to go on with, for simulated runs and a
+new discovery: always the rules under Heuristic only, whatever planned the program. Mission Control labels a plan from its own call record (`mappingCall(program)`), not from the models the server has now.
+
+Every call leaves a `PlannerCallRecord` (model, tokens,
 latency, attempts, fallback reason; no text), handed over once by `planner.takeCalls?.()`: planning stores
 them on `program.plannerCalls`, a run stores them as `planner_call` events. Templated action values `{{req:r1}}`, `{{req:r5:date}}`,
 `{{field:key}}` are resolved at run time by `resolveValue(action, requirements, context, field)` from
 `@/lib/synforma/planner/heuristic`.
 
-### Server side — `@/lib/synforma/planner/server` and `app/api/planner` (never import from client code)
+### Models — `@/lib/synforma/models` and `.../engine/model-activity`
 
-`getProvider()` reads `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` / `XAI_API_KEY` (and the
+`PLANNER_JOBS` (`models/jobs.ts`) lists the four jobs with label and purpose. `buildModelMatrix(status, preference)`
+(`models/matrix.ts`) → `{ columns, rows }` for Settings: the rules first, then the server's models; each cell is
+`active`, `fallback` (the rules, where a model does the job) or `none`. It holds no scores, because no model has been measured.
+
+`modelActivity(program, runs, events)` → one row per source (`planning`, or the run's actor: `human`, `synthetic`,
+`agent`), job, provider and model asked for: `calls`, `answered`, `askedAgain` (answered at the second attempt), `fellBack` (`answered + fellBack = calls`),
+`rejected` (fell back because the answer failed validation twice), `medianMs` over answered calls, `inputTokens` and
+`outputTokens` (null when nobody reported that side), `callsReportingTokens`, `modelsReported` (only ids that differ from the one asked
+for). It reads `program.plannerCalls` and the `planner_call` events of the program's runs, skips records that do not
+fit the schema and events whose run is gone, and never mixes sources in a row. Counts only, no rates. `mappingCall(program)` → the call that
+mapped the fields for the plan the program has now, if one is stored: made since the version before it and since the last crawl began.
+
+### Server side — `@/lib/synforma/models/server`, `.../planner/server` and `app/api/planner` (never import from client code)
+
+`models/server/registry.ts` holds every model the server can call: `providerFor({ provider, model? })`,
+`defaultProvider()` and `registeredModels()`, over the four vendors and the endpoints in `MODEL_ENDPOINTS`.
+`models/server/routing.ts` reads the `PLANNER_ROUTE_` variables: `providerForTask(task)` gives a job its model, or null
+when its route says `rules` or is wrong; never another provider. `docs/OPERATIONS.md`, "Models per job and named
+endpoints", has the variables. `verify/model-mesh.spec.ts` covers registry, routes, status, `kindFor`, matrix and activity.
+
+`getProvider(task?)` is the route's way in: with a task `providerForTask`, without one `defaultProvider`. The registry reads `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` / `XAI_API_KEY` (and the
 `*_MODEL` overrides, `OPENAI_BASE_URL`, `XAI_BASE_URL`, `PLANNER_PROVIDER`) and returns an `LLMProvider {
-name, model, generateJSON({ system, user, schema, signal }) → { value, modelReported?, usage? } }` or null; the first of Claude, OpenAI, Gemini,
-Grok when several keys are set. `OpenAICompatibleProvider` serves OpenAI and Grok alike (chat completions,
+name, model, maxOutputTokens?, generateJSON({ system, user, schema, signal }) → { value, modelReported?, usage? } }` or null; the first of Claude, OpenAI, Gemini,
+Grok, then the endpoints as listed, when several are configured. `OpenAICompatibleProvider` serves OpenAI, Grok and the endpoints alike (chat completions,
 `response_format: json_schema` with the structure-only schema, low reasoning effort on gpt-5 / o-series /
-reasoning Grok models, temperature 0.2 otherwise). `describeProvider()` → `{ configured,
-provider, model? }`, the only thing `/api/planner/status` reveals. `ProviderError(kind: transport | auth
-| output | aborted, { retryable?, usage?, status? })`; messages never contain the key (`redact`), `retryable`
-means the same request can succeed when sent again, `rateLimited` that the vendor answered 429, and
-`refusedByVendor` that it turned the request away (4xx or 529) before any model ran. `AnthropicProvider` sends the task's
+reasoning Grok models, temperature 0.2 otherwise, and always on an endpoint, whose redirects are refused and whose errors carry only its
+name and the HTTP status). `describeProvider()` → `{ configured, provider, model? }` of the default provider; `describePlanner()` adds `jobs` and
+`models`, whose entries hold the same three fields, and is all `/api/planner/status` reveals. `models/server/model-id.ts` says what may pass for a
+model id in a variable (`isModelId`) and in a server's answer (`reportedModelId`), because both are shown in the browser; `isOwnHostOrKey` refuses an endpoint's own host or key as its model. `ProviderError(kind: transport | auth
+| output | aborted, { retryable?, usage?, answerChars?, status? })`; messages never contain the key (`redact`), `retryable`
+means the same request can succeed when sent again, `answerChars` is the length of an answer of no use (for the estimate), `rateLimited` that the vendor answered 429, and
+`refusedByVendor` that it turned the request away before any model ran (401, 402, 403, 404, 413, 429, 529; not every 4xx, because some servers answer 400 after a run). `credibleUsage` drops token
+counts that cannot be true of a call with that prompt, answer and `maxOutputTokens`. `AnthropicProvider` sends the task's
 JSON Schema through `output_config.format` (structure-only copy from `toOutputSchema`; Zod enforces value
 constraints afterwards); `GeminiProvider` converts it to `responseSchema` (`toGeminiSchema`).
 
@@ -633,8 +670,8 @@ model answers. `verify/prompts.spec.ts` covers the text of the prompts, not how 
 Route contract for `POST /api/planner`: 200 `{ result, provider, model, modelReported?,
 usage?, latencyMs, task, attempts }` · 400 malformed
 request · 403 foreign origin · 413 body too large (512 KB) · 429 rate limit (90/min per client, 180/min per
-process) or daily budget · 502 provider failed (`planner provider rate limited` for a vendor's 429), refused, or output failed validation twice · 503 no provider
-configured or usage store unavailable · 504 deadline
+process) or daily budget · 502 provider failed (`planner provider rate limited` for a vendor's 429), refused, or output failed validation twice · 503 no model for the
+task or usage store unavailable · 504 deadline
 (`PLANNER_TIMEOUT_MS`, 20 s by default, at most 25 s). 502 and 504 also carry
 provider, model, attempts, latencyMs and usage. Output is validated with Zod, then with
 `checkContent(request, answer)` (`planner/server/content-checks.ts`), and retried once with a corrective

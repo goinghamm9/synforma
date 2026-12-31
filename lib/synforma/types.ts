@@ -357,8 +357,8 @@ export interface ParsedObjective {
   confidence: number;
 }
 
-/** Which reasoning engine produced a plan or a piece of assistance. "claude", "openai", "gemini" and "grok" are the server-side language models behind /api/planner; "heuristic" is the deterministic planner. */
-export type PlannerKind = "heuristic" | "claude" | "openai" | "gemini" | "grok";
+/** Which reasoning engine produced a plan or a piece of assistance. "claude", "openai", "gemini" and "grok" are the server-side language models behind /api/planner; "open" is an open-weight or other model behind a named endpoint; "heuristic" is the deterministic planner. */
+export type PlannerKind = "heuristic" | "claude" | "openai" | "gemini" | "grok" | "open";
 
 /**
  * One call to the server-side planner: which model answered, what it used, or why the heuristic planner answered
