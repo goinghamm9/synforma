@@ -86,7 +86,7 @@ function spanishForms(infinitives: string[]): Forms {
 }
 
 /** The two halves of a class: verbs that decide anywhere in a name, and words that are also nouns (see `verbPosition`). */
-interface VerbList { anywhere: Forms; whereAVerbStands: Forms }
+interface VerbList { anywhere: Forms; whereAVerbStands: Forms; /** As listed, before inflection. */ base: string[] }
 
 /** Spanish imperatives that are also everyday nouns or adjectives: "Firma", "Página pública", "Lista vacía". */
 const NOUNISH_ES = words(`compra reserva firma programa publica completa vacia limpia activa invite archive reserve`);
@@ -98,7 +98,7 @@ function verbList(english: string, englishAlsoNouns: string, spanish: string): V
     if (whereAVerbStands.has(form) || anywhere.has(form)) continue;
     (NOUNISH_ES.has(form) ? whereAVerbStands : anywhere).set(form, as);
   }
-  return { anywhere, whereAVerbStands };
+  return { anywhere, whereAVerbStands, base: [...list(english), ...list(englishAlsoNouns), ...list(spanish)] };
 }
 
 // ── Word lists ──
@@ -456,4 +456,19 @@ export function explainVerdict(v: NameVerdict): string {
   const what = v.class === "destructive" ? "external or destructive" : "a commit";
   if (v.from === "submit") return `${what}: it submits a form`;
   return `${what}: "${v.word}" in ${v.from === "dialog" ? "the dialog's name" : "its name"}`;
+}
+
+/**
+ * The word lists, for a reader outside the engine: base forms, the words that are also nouns and the phrases included.
+ * They are not the whole rule: inflected forms count too, and position, objects ("cancel order") and dialogs matter.
+ */
+export function describeVocabulary(): { destructive: string[]; commit: string[]; safe: string[]; dismiss: string[]; languages: string[] } {
+  const once = (...parts: Iterable<string>[]) => [...new Set(parts.flatMap((p) => [...p]))];
+  return {
+    destructive: once(DESTRUCTIVE.base, DESTRUCTIVE_PHRASES),
+    commit: once(COMMIT.base),
+    safe: once(SAFE, ACKNOWLEDGE, SAFE_PHRASES),
+    dismiss: once(DISMISS, DISMISS_PHRASES),
+    languages: ["English", "Spanish"],
+  };
 }
