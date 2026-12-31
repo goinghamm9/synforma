@@ -3,7 +3,8 @@
 Deploy, environment, verification, and the privacy, threat and event contracts that operators and
 reviewers need. The product itself is described in `docs/ARCHITECTURE.md` and `docs/ENGINE.md`.
 
-Contents: [Deploy](#deploy) · [Environment variables](#environment-variables) · [Pipeline](#pipeline) ·
+Contents: [Deploy](#deploy) · [Environment variables](#environment-variables) ·
+[Protecting the model routes](#protecting-the-model-routes) · [Pipeline](#pipeline) ·
 [Verification](#verification) · [Privacy model](#privacy-model) · [Threat model](#threat-model) ·
 [Event schema](#event-schema)
 
@@ -43,7 +44,8 @@ plugin `@netlify/plugin-nextjs`, Node 20. No base directory: the app is the whol
    `OPENAI_API_KEY` (OpenAI), `GEMINI_API_KEY` (Gemini) or `XAI_API_KEY` (Grok). Redeploy. `/api/planner/status` then reports the provider and model; the
    Settings page shows it. Without a key the heuristic planner runs and the UI says so. For Jev decisions
    set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (or `TYPESAFE_API_KEY`) the same way;
-   `/api/decide/status?probe=1` then asks the model one fixed question live (Settings → Decisions has a button).
+   `/api/decide/status?probe=1` then asks the model one fixed question live (Settings → Decisions has a button;
+   from a terminal it needs an `Origin` header, see "Protecting the model routes").
    Give every key the **Functions** and **Runtime** scopes only, not **Builds**: Synforma reads keys at
    request time, and a build-scoped value ends up in the Next.js Turbopack cache, where Netlify's secrets
    scanner finds it and fails the build ("Exposed secrets detected"). `netlify.toml` sets
@@ -52,7 +54,7 @@ plugin `@netlify/plugin-nextjs`, Node 20. No base directory: the app is the whol
 
 ### GitHub Pages (static export)
 
-`npm run build:static` runs `scripts/build-static.sh`: it moves `app/api` aside, builds with
+`npm run build:static` runs `scripts/build-static.sh`: it moves `app/api` and `verify` aside, builds with
 `SYNFORMA_STATIC=1` (`output: "export"`, trailing slashes) and writes `out/`. `NEXT_PUBLIC_BASE_PATH`
 mounts the app under a sub-path. The static export has no planner route, so the heuristic planner
 always runs.
@@ -117,6 +119,7 @@ lists them; copy it to `.env.local` for local development and restart the dev se
 | `TYPESAFE_API_KEY` | Enable Jev through TypeSafe's API, model `jev-latest`; preferred when both routes are set. `TYPESAFE_BASE_URL` overrides the API root. |
 | `JEV_MODEL` | Model id override on either route. |
 | `DECISION_PROVIDER` | `cloudflare` or `typesafe`: pin one route when both are configured. |
+| `SYNFORMA_ALLOWED_ORIGINS`, `SYNFORMA_USAGE_STORE`, `PLANNER_DAILY_TOKEN_LIMIT`, `PLANNER_DAILY_CALL_LIMIT`, `DECIDE_DAILY_CALL_LIMIT` | Who may call the model routes and how much a day may use: "Protecting the model routes" below. |
 | `SYNFORMA_STATIC` | `1` builds a static export without API routes (set by `npm run build:static`). |
 | `NEXT_PUBLIC_BASE_PATH` | Sub-path for a static deployment (e.g. `/synforma`); public by design, contains no secret. |
 
@@ -127,13 +130,14 @@ the request contains, and at least half of the requirements the rule-based plann
 objective. A reply that fails either is asked for once more with a corrective instruction; one the vendor
 itself discarded for never matching the schema is asked for once more unchanged. The route answers 502
 when the provider fails, refuses, or the output fails validation twice; 503 when no provider is configured; 504 after 8 s (under the 10 s function limit of serverless
-hosts such as Netlify's free tier); 429 above 30 requests per minute per process. On any non-200 answer,
+hosts such as Netlify's free tier); 403, 429 and a second kind of 503 come from the checks in "Protecting
+the model routes". On any non-200 answer,
 or when no answer arrives within 10 s, the browser client uses the heuristic planner and labels the run
 as a fallback.
 
 A 200 also carries `modelReported` (the model the vendor says answered), `usage { inputTokens,
-outputTokens }` over all attempts, when the vendor reports them, and `latencyMs`; 502 and 504 carry the
-same accounting without `modelReported`. The browser keeps one record per call (`PlannerCallRecord`):
+outputTokens }` over all attempts, when the vendor reports them, and `latencyMs`; 502, 504 and a 503
+after a call carry the same accounting without `modelReported`. The browser keeps one record per call (`PlannerCallRecord`):
 task, provider, model, reported model, latency, tokens, attempts and, for a fallback, its reason. Calls
 made while planning are stored on the program (`plannerCalls`, the last 40), calls made during a run are
 `planner_call` events of that run. A record never contains the objective or any other text.
@@ -143,8 +147,8 @@ model one fixed question and adds `probe: { ok, latencyMs, route, model, detail 
 takes `{ state, questions }` (one to eight typed questions: `choice` with two to 48 labelled options, or
 `noul` for yes / no), validates it and the model's reply against fixed Zod schemas, and answers 200
 `{ answers, provider, model, via, latencyMs }`; 502 `{ error, kind }` when the provider fails (`auth`,
-`billing`, `route`, `transport`, `output`); 503 when no credentials are set; 504 after 6 s; 429 above
-120 requests per minute per process. On Cloudflare the provider tries the catalog form (`/ai/run` with
+`billing`, `route`, `transport`, `output`); 503 when no credentials are set; 504 after 6 s; 403,
+429 and a second kind of 503 as described in "Protecting the model routes". On Cloudflare the provider tries the catalog form (`/ai/run` with
 `{ model, input }`) and then the classic form (`/ai/run/{model}`), and remembers the one that answers.
 The browser decider drops a call that has not answered within 4 s, stops asking after three consecutive
 failures, and never acts on a choice below probability 0.8; every question and answer is a `decision`
@@ -152,6 +156,64 @@ event in the run's trail. Four questions exist: which field or control on the sc
 knew (runs), which items of a menu would commit data (discovery, marked at 0.95 and above), where a
 requirement goes when no field matches its words (planning, 0.8) and whether it needs a person's judgment
 (planning, flag added at 0.9, never removed).
+
+## Protecting the model routes
+
+`POST /api/planner`, `POST /api/decide` and `GET /api/decide/status?probe=1` spend money at a model
+provider. Three layers in `lib/synforma/server/guard` stand in front of them. `GET /api/planner/status`
+and plain `GET /api/decide/status` call no model and stay open; the container's health check uses the first.
+
+| Layer | What it does | What it does not do |
+|---|---|---|
+| Same-origin check | Answers 403 unless `Sec-Fetch-Site` is exactly `same-origin`, or `Origin` equals the site's own origin (scheme, host and port, from `x-forwarded-proto` and `x-forwarded-host` or `host`), or `Origin` is listed in `SYNFORMA_ALLOWED_ORIGINS`. Stops other websites and casual tools. | It is not authentication: a script can send these headers itself. It sets no CORS header, so a listed origin still cannot call the routes from a browser on another site; the list is for a proxy that hides the public host, and for scripts. |
+| Rate limits | 429 with `Retry-After` above 90 planner requests a minute per client (180 per instance) or 120 decision requests a minute per client (240 per instance). A client is the address in `x-nf-client-connection-ip`, else the first hop of `x-forwarded-for`, else one bucket shared by all. The probe has no window: its result is kept for 60 s per instance. | Kept in one process's memory, so every instance counts for itself. Where no proxy overwrites `x-forwarded-for`, a caller can invent addresses and escapes the per-client limit, not the instance's. People behind one address share its limit. |
+| Daily budget | Holds a total per UTC day in the usage store and answers 429 with `Retry-After` (seconds until 00:00 UTC) once it is used up. Applies across instances when the store is shared. | Not exact. Totals are read, added to and written back, which is not atomic: the calls in flight when the limit is reached still go through, and instances that write at the same moment can lose an addition, so under parallel load a day can use more than its limit. |
+
+The limits per client are more than three times the busiest minute measured from one browser: 24 planner
+calls (discovery followed by synthetic runs back to back, with a planner that answers instantly) and 25
+decisions (discovery and planning on Nimbus Data Console).
+
+| Variable | Default | Effect |
+|---|---|---|
+| `SYNFORMA_ALLOWED_ORIGINS` | none | Comma-separated exact origins (`https://host[:port]`) to accept besides the site's own. No wildcards. |
+| `SYNFORMA_USAGE_STORE` | automatic | `memory` or `netlify-blobs`. Otherwise Netlify Blobs when the host provides its runtime context, else memory. |
+| `PLANNER_DAILY_TOKEN_LIMIT` | `1500000` | Input plus output tokens of `/api/planner` per UTC day. |
+| `PLANNER_DAILY_CALL_LIMIT` | `600` | Model calls of `/api/planner` per UTC day; a request that is retried makes two. |
+| `DECIDE_DAILY_CALL_LIMIT` | `6000` | Requests of `/api/decide`, and probes, per UTC day. |
+
+A limit is a whole number; `off` removes it, `0` refuses every call, and anything else means the default.
+With every limit of a route off, its budget does not use the store.
+
+**What a day can cost.** With the defaults the planner stops at 1,500,000 tokens or 600 model calls,
+whichever comes first, plus what was in flight. Decisions stop at 6,000 calls; their tokens are not
+counted. Multiply by your model's price. These limits live in the application, so they are not the
+last line: **set a spend limit at the provider as well. That is the hard cap**, and it also covers a leaked
+key, which never passes through these routes.
+
+**Counting.** Tokens are the provider's own counts. When it reports none, the prompt and the answer are
+estimated at four characters per token and the stored record is marked `estimated`. A call that ran into the
+deadline counts its prompt, estimated. A call that failed without a count, such as one with a rejected key,
+counts as a call without tokens. The store holds `{ calls, tokens, estimated }` per route and day
+(`planner/2026-12-31`, `decision/2026-12-31`) and nothing about who called or what was asked. On Netlify
+it is the site-wide store `synforma-usage`, which production and deploy previews share; one small record per
+route and day remains there. In memory, totals are lost at a restart and each process has its own.
+
+**When the budget is used up or the store is unavailable.** A store call that fails or takes longer than
+1.5 s answers 503 instead of letting an uncounted call through, and writes one server log line that starts
+with `[synforma] usage store`. If that happens after the model has answered, the answer is withheld. For 403,
+429 and 503 alike the browser falls back as it does without a key: the rule-based planner, or the lexical
+rules alone, with the reason in the run's record. Nothing else in the app stops working. To run without the shared
+store, set `SYNFORMA_USAGE_STORE=memory`.
+
+**The probe from a terminal** needs the site's own origin; without the header the answer is 403:
+
+```bash
+curl -H "Origin: https://your-host" "https://your-host/api/decide/status?probe=1"
+```
+
+Browsers send `Sec-Fetch-Site` only to HTTPS addresses and to localhost, and no `Origin` with a same-origin
+GET. On a plain-HTTP address such as `http://192.168.1.20:3000` the probe button in Settings therefore gets a
+403; the planner and the decisions work there, because a POST carries `Origin`.
 
 ## Pipeline
 
@@ -214,6 +276,9 @@ heuristic requirement list stays; the model adds title, constraints and judgment
 gap but never overrides a confident heuristic mapping), and the record each call leaves.
 `planner-content.spec.ts` runs the content checks on two garbled answers recorded from the live route, on
 the rule-based reading of every sandbox objective, and on one failing example per rule.
+`guard.spec.ts` covers the checks in front of the model routes: allowed and refused origins, the rate limits
+and the daily budget with a given clock, stores that fail or hang, the Netlify Blobs store against a stand-in
+for its HTTP API, and the refusals of the route handlers themselves.
 `planner-route.spec.ts` calls the route handler with the vendor's API replaced: reported model, usage and
 latency, the corrective retry, the unchanged retry, and what is not retried. `text.spec.ts` covers acronym-aware matching and
 requirement kinds. `decider.spec.ts` covers the decision model without credentials: reply normalisation
@@ -316,7 +381,7 @@ CHROMIUM_PATH=/path/to/chrome node verify/decider-browser.spec.js
 | `stimulus.spec.js` | Science → stimulus analysis import, chart and table, disclaimer wording; Record screen control in the advanced Act panel |
 | `sandbox-billing.spec.js`, `sandbox-data.spec.js`, `sandbox-erp.spec.js`, `sandbox-assistant.spec.js` | Each replica application by hand: its workflow on both UI versions, validation, the two small workflows, reset, mobile |
 | `targets.spec.js [ids]` | The engine on every target application: discover → plan → Act on v1 → vendor update → Act on v2 (self-healing); prints a summary row per app and exits non-zero unless every app completes both runs with all requirements verified. `DECIDER_MOCK=1` serves a stand-in decision model from the browser (`verify/fixtures/jev-mock.js`) so the runs also show how often the rules were unsure and what a "none" answer does |
-| `decider-browser.spec.js` | The decision model end to end with the real routes unconfigured (status, 503, 400, the Settings section) and with a stand-in served from the browser: the Settings section and its probe, the harness acting on a confident choice for a control renamed beyond the rules' reach, and the Lumen Workspace demo on both UI versions with the decision counters in the result card and the audit |
+| `decider-browser.spec.js` | The decision model end to end with the real routes unconfigured (the origin check on both model routes, status, 503, 400, the Settings section) and with a stand-in served from the browser: the Settings section and its probe, the harness acting on a confident choice for a control renamed beyond the rules' reach, and the Lumen Workspace demo on both UI versions with the decision counters in the result card and the audit |
 | `stimulus.spec.js` | The Science page's stimulus-analysis section: disclaimer wording, import of `verify/fixtures/stimulus-analysis.example.json` (synthetic values), list entry, small multiples, per-step table, persistence across a reload, removal, an invalid file rejected; then the advanced Act panel's Record screen button, present and either enabled or disabled with a stated reason (headless Chromium has no screen to share) |
 
 The advanced-view scripts seed `settings.demoView = "advanced"` in `localStorage` before loading, because
@@ -454,7 +519,7 @@ and audit log; the ability to act in target applications; the optional language-
 | Cross-tenant leakage | Single-tenant local store | `org_id` on every row, row-level security, per-user private collections |
 | Compromised extension / supply chain | Not applicable (no extension yet); dependencies pinned in the lockfile | Signed releases, dependency scanning, controlled CI/CD, security review of the extension permission model |
 | Key theft | No durable secrets in the browser; keys are read only inside the server-side provider registry; error messages are redacted; the status endpoint reveals provider and model only | Short-lived OAuth/OIDC tokens, managed secret store |
-| Planner route abuse | Request schema and body size limits, per-process rate limit, deadline; no user content is stored server-side | Authenticated route, per-tenant quotas, shared rate limiter |
+| Abuse of the model routes (planner, decisions, probe) by anyone who has the URL | Same-origin check, rate limits per client and per instance, a daily budget across instances that fails closed, request schema and body size limits, deadlines; no user content is stored server-side. A script that forges browser headers can still use up the day's budget ("Protecting the model routes") | Authenticated routes, per-tenant quotas, an atomic shared counter; the provider's own spend limit in every deployment |
 | Poisoned workflow learning | Nodes carry provenance and trust state; inferred nodes never overwrite observed facts; claims record contradictions and the runner stops on conflict | Human confirmation edges; drift verification before promotion; owner review of demonstrated workflows (governance lifecycle) |
 | Over-broad autonomy | Autonomy Contract per workflow: consequential writes ask, destructive never; the UI cannot set classes C/D to automatic; the runner abandons a whole-workflow agent run on a class the contract forbids | Approval tokens bound to parameter hashes; permission and authority graph (can technically / is authorized / Synforma may / always ask) |
 | Unrecoverable agent mistakes | Provenance ledger with before/after state; reversible fills can be undone in the live interface | Compensating actions through connectors; time-range rollback |

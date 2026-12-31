@@ -18,6 +18,7 @@
     "@anthropic-ai/sdk": "^1.25.0",
     "@dagrejs/dagre": "^3.1.1",
     "@google/genai": "^2.21.0",
+    "@netlify/blobs": "^10.7.13",
     "@netlify/plugin-nextjs": "^5.16.0",
     "@react-three/drei": "^10.7.8",
     "@react-three/fiber": "^9.7.0",

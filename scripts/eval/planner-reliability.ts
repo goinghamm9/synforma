@@ -18,7 +18,7 @@ import { TARGET_APPS } from "../../lib/synforma/targets";
 
 type ObjectiveRequest = Extract<PlannerRequest, { task: "parseObjective" }>;
 
-/** The route allows 30 requests a minute; one start every 2.2 s stays under it. */
+/** One start every 2.2 s, about 27 a minute, stays well under the route's limit of 90 a minute per client. */
 const SPACING_MS = 2_200;
 /** Well past the route's own deadline: when this fires, the host is not answering at all. */
 const REQUEST_TIMEOUT_MS = 30_000;

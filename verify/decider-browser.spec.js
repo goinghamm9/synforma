@@ -1,6 +1,6 @@
 // The decision model end to end (server on :3000; a production build for the honest numbers).
 // Run from synforma/: CHROMIUM_PATH=/path/to/chrome node verify/decider-browser.spec.js
-// Part A uses the real routes with no credentials: status, 503, 400 and the Settings section.
+// Part A uses the real routes with no credentials: the origin check (403), status, 503, 400 and the Settings section.
 // Part B serves a stand-in Jev from the browser (verify/fixtures/jev-mock.js): the Settings section and its probe,
 // the harness acting on a confident choice for a control renamed beyond the rules' reach, and the Lumen Workspace
 // demo on both UI versions with the decision counters in the result card and the audit.
@@ -20,13 +20,24 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
     const page = await context.newPage();
     const status = await (await page.request.get(`${BASE}/api/decide/status`)).json();
     check("A status: not configured", status.configured === false && status.provider === "none", JSON.stringify(status));
-    const probe = await (await page.request.get(`${BASE}/api/decide/status?probe=1`)).json();
+    // Playwright's request API sends no Origin and no Sec-Fetch-Site, like any script; the page itself sends both.
+    const origin = new URL(BASE).origin;
+    const objective = { task: "parseObjective", objectiveText: "Create a contact", appName: "Meridian CRM" };
+    const bare = await page.request.post(`${BASE}/api/planner`, { data: objective });
+    check("A POST /api/planner without an Origin → 403", bare.status() === 403, String(bare.status()));
+    const own = await page.request.post(`${BASE}/api/planner`, { headers: { origin }, data: objective });
+    check("A POST /api/planner with the site's own Origin passes the check → 503 (no provider)", own.status() === 503, String(own.status()));
+    const inPage = await page.goto(`${BASE}/settings`).then(() => page.evaluate(async (body) => [(await fetch("/api/planner", { method: "POST", headers: { "content-type": "application/json" }, body })).status, (await fetch("/api/decide/status?probe=1")).status], JSON.stringify(objective)));
+    check("A the page's own fetches pass the check: planner 503, probe 200", inPage.join() === "503,200", inPage.join());
+    const refused = [await page.request.post(`${BASE}/api/decide`, { data: validBody }), await page.request.get(`${BASE}/api/decide/status?probe=1`)].map((r) => r.status());
+    check("A POST /api/decide and the probe without an Origin → 403", refused.join() === "403,403", refused.join());
+    const probe = await (await page.request.get(`${BASE}/api/decide/status?probe=1`, { headers: { origin } })).json();
     check("A status?probe=1 without credentials: probe not ok, says why", probe.probe && probe.probe.ok === false && /no decision provider/.test(probe.probe.detail), JSON.stringify(probe.probe));
-    const r503 = await page.request.post(`${BASE}/api/decide`, { data: validBody });
+    const r503 = await page.request.post(`${BASE}/api/decide`, { headers: { origin }, data: validBody });
     check("A POST valid → 503 (no provider)", r503.status() === 503, String(r503.status()));
-    const r400 = await page.request.post(`${BASE}/api/decide`, { headers: { "content-type": "application/json" }, data: "{not json" });
+    const r400 = await page.request.post(`${BASE}/api/decide`, { headers: { "content-type": "application/json", origin }, data: "{not json" });
     check("A POST malformed JSON → 400", r400.status() === 400, String(r400.status()));
-    const r400b = await page.request.post(`${BASE}/api/decide`, { data: { state: "x", questions: { field: { type: "choice", criteria: { only: "one option" } } } } });
+    const r400b = await page.request.post(`${BASE}/api/decide`, { headers: { origin }, data: { state: "x", questions: { field: { type: "choice", criteria: { only: "one option" } } } } });
     const j400b = await r400b.json();
     check("A POST invalid question → 400 with issues", r400b.status() === 400 && Array.isArray(j400b.issues), JSON.stringify(j400b).slice(0, 120));
     await page.goto(`${BASE}/settings`, { waitUntil: "networkidle" });

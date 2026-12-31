@@ -505,8 +505,9 @@ constraints afterwards); `GeminiProvider` converts it to `responseSchema` (`toGe
 
 Route contract for `POST /api/planner`: 200 `{ result, provider, model, modelReported?,
 usage?, latencyMs, task, attempts }` · 400 malformed
-request · 413 body too large (512 KB) · 429 rate limit (30/min per process) · 502 provider failed,
-refused, or output failed validation twice · 503 no provider configured · 504 deadline (8 s, under the
+request · 403 foreign origin · 413 body too large (512 KB) · 429 rate limit (90/min per client, 180/min per
+process) or daily budget · 502 provider failed, refused, or output failed validation twice · 503 no provider
+configured or usage store unavailable · 504 deadline (8 s, under the
 10 s function limit of serverless hosts such as Netlify's free tier). 502 and 504 also carry
 provider, model, attempts, latencyMs and usage. Output is validated with Zod, then with
 `checkContent(request, answer)` (`planner/server/content-checks.ts`), and retried once with a corrective
@@ -563,6 +564,15 @@ answer. Both transports send the shape of TypeSafe's SDK and normalise the reply
 `normalizeAnswer`: a choice must be one of the question's own labels, probabilities in [0, 1], a labelled
 confidence such as "high" becomes a number). `DecisionProviderError(kind: transport | auth | billing |
 route | output | aborted)`; messages never contain a credential (`redact`).
+
+### Route protection — `@/lib/synforma/server/guard` (never import from client code)
+
+`refuseForeignOrigin(request)` and `RequestLimiter.refuse(request)` return a `Refusal { status, error,
+retryAfterSeconds? }` or null. `plannerBudget` and `decisionBudget` are `DailyBudget`s over a `UsageStore`
+(`read`, `write`; memory or Netlify Blobs): `check()` before the provider call, then `add(spent)` (reads the
+totals again) or `addTo(check, spent)` (one store call less, for decisions). Order in the routes: origin, rate
+limits, body, provider, budget. `docs/OPERATIONS.md`, "Protecting the model routes", has the behaviour and the
+variables.
 
 ## Runner (Act / Assist / Get It Done) — `@/lib/synforma/engine/runner`
 

@@ -135,6 +135,14 @@ function mockFetch(answer: (req: PlannerRequest) => { result: unknown; delayMs?:
   const parsed503 = await none.parseObjective({ objectiveText: objective, appName: "Test CRM" });
   check("a 503 falls back to the heuristic and records the status", parsed503.title === base.title && none.lastError === "Planner API 503", none.lastError ?? "null");
 
+  for (const [status, error] of [[403, "request origin not allowed"], [429, "daily planner budget reached"], [503, "usage store unavailable"]] as const) {
+    (globalThis as { fetch: unknown }).fetch = async () => new Response(JSON.stringify({ error }), { status, headers: { "content-type": "application/json" } });
+    const guarded = new RemotePlanner("claude", "/api/planner", 2_000);
+    const parsed = await guarded.parseObjective({ objectiveText: objective, appName: "Test CRM" });
+    const reason = guarded.takeCalls()[0]?.fallbackReason;
+    check(`a ${status} from the route's guard falls back to the heuristic and records why`, parsed.title === base.title && guarded.lastError === `Planner API ${status}` && reason === `Planner API ${status}: ${error}`, reason);
+  }
+
   // 6. Records: one per call, taken once, no text.
   const respond = (status: number, body: string) => {
     (globalThis as { fetch: unknown }).fetch = async () => new Response(body, { status, headers: { "content-type": "application/json" } });

@@ -175,6 +175,12 @@ const sdkAnswer = { type: "choice", choice: "f1", confidence: 0.81, probabilitie
   mockRoute(() => ({ status: 503, body: { error: "decision model not configured" } }));
   const d503 = new RemoteDecider("/api/decide", 300);
   check("503 → no answer, reason from the route", (await d503.chooseField(input)) === null && d503.lastError === "Decision API 503: decision model not configured", d503.lastError ?? "null");
+  for (const [status, error] of [[403, "request origin not allowed"], [429, "daily decision budget reached"]] as const) {
+    mockRoute(() => ({ status, body: { error } }));
+    const guarded = new RemoteDecider("/api/decide", 300);
+    check(`${status} from the route's guard → no answer, reason from the route`, (await guarded.chooseField(input)) === null && guarded.lastError === `Decision API ${status}: ${error}`, guarded.lastError ?? "null");
+  }
+  mockRoute(() => ({ status: 503, body: { error: "decision model not configured" } }));
   hits = 0;
   for (let i = 0; i < MAX_FAILURES + 2; i++) await d503.chooseField(input);
   check(`after ${MAX_FAILURES} consecutive failures the decider stops calling`, hits === MAX_FAILURES - 1 && d503.silenced && /not consulted after/.test(d503.lastError ?? ""), `${hits} more calls; ${d503.lastError}`);

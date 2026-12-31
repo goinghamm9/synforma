@@ -65,7 +65,8 @@ When several keys are set the first of Claude, OpenAI, Gemini, Grok wins; `PLANN
 pins one. OpenAI and Grok share one provider (OpenAI-compatible chat completions with a JSON-schema response
 format; `OPENAI_BASE_URL` / `XAI_BASE_URL` point it at a compatible gateway). Keys are read
 only on the server (`app/api/planner`). The browser sees `{ configured, provider, model }` from
-`/api/planner/status` and nothing else. Every reply is validated against fixed Zod schemas and checked for
+`/api/planner/status` and nothing else. The model routes answer the site's own pages only and stop at a daily
+budget (`docs/OPERATIONS.md`, "Protecting the model routes"). Every reply is validated against fixed Zod schemas and checked for
 garbled text, invented identifiers and missing requirements; a refused or malformed reply makes the route answer 502 and the client falls back to the heuristic planner, as does
 any call that has not answered within ten seconds. The model's answer is additive: the heuristic's
 requirement list stays the executable contract, the model adds titles, constraints, judgment flags and
