@@ -106,12 +106,14 @@ export function ApprovalDialog({ request, step, onDecide }: Props) {
                 </tbody>
               </table>
             </div>
-            <p className="text-xs text-ink" data-testid="approval-no-undo">
-              {CANNOT_BE_UNDONE}
-            </p>
-            <p className="text-xs text-slate">Every action in this run is audited. Denying stops the run before this action.</p>
           </div>
         ) : null}
+        <div className="-mx-4 space-y-1 border-t border-line px-4 pt-3 text-xs sm:-mx-6 sm:px-6">
+          <p className="text-ink" data-testid="approval-no-undo">
+            {CANNOT_BE_UNDONE}
+          </p>
+          <p className="text-slate">Every action in this run is audited. Denying stops the run before this action.</p>
+        </div>
         <DialogFooter className="mt-4 gap-2 sm:gap-0">
           <Button variant="outline" onClick={() => onDecide("denied")}>
             Deny

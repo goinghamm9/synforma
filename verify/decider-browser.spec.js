@@ -8,7 +8,7 @@ const { chromium } = require("playwright");
 const { mockJev } = require("./fixtures/jev-mock");
 const { CRM_PERSON, untilApproval } = require("./fixtures/judgment");
 /** The person's answers on the workspace target. */
-const ASSISTANT_PERSON = { r2: "Approved: Sales research" };
+const ASSISTANT_PERSON = { r5: "Daniel Okafor — Security lead" };
 const BASE = process.env.BASE_URL || "http://localhost:3000";
 let failed = 0;
 const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`); if (!ok) failed += 1; };
@@ -56,7 +56,8 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
     const log = [];
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     // The stand-in flags a requirement of the workspace objective that the rules do not: Mission Control then asks the person.
-    await mockJev(context, { "Deal deadline": "Expected close date" }, log);
+    // It is the one whose answer the review screen repeats; an answer that cannot be read back ends the run instead.
+    await mockJev(context, { "Deal deadline": "Expected close date", __judgment: ["A reviewer assigned"] }, log);
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(`pageerror: ${String(e).slice(0, 160)}`));
@@ -126,7 +127,7 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
       return { questions, statement, outcome: await card.getAttribute("data-outcome"), text: (await card.innerText()).replace(/\s+/g, " "), asked: (await dec.count()) ? Number(await dec.getAttribute("data-asked")) : 0, accepted: (await dec.count()) ? Number(await dec.getAttribute("data-accepted")) : 0 };
     };
     const v1 = await runAndRead(/^Run it/i);
-    check("B demo v1: the requirement the stand-in flagged is put to the person once, nothing selected", v1.questions.length === 1 && v1.questions[0].fields.every((f) => f.requirement === "r2" && f.checked === 0), JSON.stringify(v1.questions.map((q) => q.text)));
+    check("B demo v1: the requirement the stand-in flagged is put to the person once, nothing selected", v1.questions.length === 1 && v1.questions[0].fields.every((f) => f.requirement === "r5" && f.checked === 0), JSON.stringify(v1.questions.map((q) => q.text)));
     check("B demo v1: the approval says that the ticked confirmation is a statement the person makes", /You make this statement by approving/.test(v1.statement), v1.statement);
     check("B demo v1: completed 5/5", v1.outcome === "completed" && /5\/5/.test(v1.text), v1.text.slice(0, 100));
     await page.getByRole("button", { name: /Vendor update/i }).click();
