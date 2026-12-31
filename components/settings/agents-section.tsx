@@ -45,9 +45,9 @@ export function AgentsSection() {
   return (
     <SettingsSection
       id="agents"
-      eyebrow="Agent connections"
+      eyebrow="Agents"
       title="Agent connections"
-      lede="An agent that runs in another program can ask Synforma about an interface action before performing it. Synforma answers by the fixed rules its own runs use: proceed, ask a person, leave it to a person, or stop. No language model is involved."
+      lede="An agent that runs in another program can ask Synforma about an interface action before performing it. Synforma answers by fixed rules, at least as strict as those for its own runs: proceed, ask a person, leave it to a person, or stop. No language model is involved."
     >
       <Connection />
       <GateTrial />
