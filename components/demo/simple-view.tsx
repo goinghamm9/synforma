@@ -2,6 +2,7 @@
 import * as React from "react";
 import { ArrowRight, Check, CheckCircle2, ChevronDown, ChevronRight, Circle, Compass, Loader2, Play, RotateCcw, ShieldCheck, Square, Undo2, Wrench, XCircle } from "lucide-react";
 import { Badge, Button, Input, Label, Textarea } from "@/components/ui";
+import { PlannerWaitLine } from "@/components/planner/planner-wait-line";
 import { UndoNote } from "@/components/trust";
 import { stepCannotBeUndone } from "@/lib/synforma/engine/ledger";
 import type { Program } from "@/lib/synforma/types";
@@ -134,10 +135,13 @@ function ProgressLine({ program }: { program: Program | null }) {
     );
   if (d.status === "planning")
     return (
-      <p className="text-xs leading-relaxed text-graphite" data-testid="simple-progress" data-stage="planning">
-        {spinner}
-        {n(c.screens)} screens found · {n(c.actions)} actions · {n(c.fields)} fields · planning with the {plannerName}…
-      </p>
+      <div className="space-y-1">
+        <p className="text-xs leading-relaxed text-graphite" data-testid="simple-progress" data-stage="planning">
+          {spinner}
+          {n(c.screens)} screens found · {n(c.actions)} actions · {n(c.fields)} fields · planning with the {plannerName}…
+        </p>
+        <PlannerWaitLine wait={d.waiting} />
+      </div>
     );
   const workflow = program?.workflow;
   const disc = program?.discovery;

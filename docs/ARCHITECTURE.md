@@ -170,6 +170,7 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `planner/types.ts` | `Planner` interface and run capabilities |
 | `planner/heuristic.ts` | Objective parsing, form-chain selection, requirement→field mapping, Guide/Assist/Act policy, diagnosis rules, assistance templates, value resolution |
 | `planner/remote.ts` + `planner/protocol.ts` | Browser client for the server planner, and the Zod wire contract (requests, responses, status) |
+| `planner/deadlines.ts` | How long a planner call may take: route, browser, host limit |
 | `planner/index.ts` | `fetchPlannerStatus`, `resolvePlannerKind`, `createPlanner`, `configuredLlmKind`, `plannerLabel`, `plannerVendor` |
 | `planner/server/*` + `app/api/planner` | Provider registry (`getProvider`, `describeProvider`), `AnthropicProvider`, `GeminiProvider`, prompts and response schemas, content checks on model answers, the route handler with validation, retry, rate limit and deadline |
 | `server/guard/*` | What stands in front of the model routes: same-origin check, rate limits per client and per instance, daily budget over a usage store (memory or Netlify Blobs) |

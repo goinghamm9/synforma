@@ -27,7 +27,7 @@ export const dynamic = "force-dynamic";
 // Per minute. The busiest minute seen from one browser is 25 calls (discovery and planning on the application with the
 // most unfamiliar menus); an office behind one address shares the client window.
 const limiter = new RequestLimiter({ perClient: 120, perInstance: 240 });
-// Well under the synchronous function limit of serverless hosts (10 s on Netlify's free tier).
+// A decision takes milliseconds. Far below the time after which a host cuts a request (30 s measured on Netlify).
 const TIMEOUT_MS = 6_000;
 const MAX_BODY_BYTES = 64 * 1024;
 

@@ -1,5 +1,6 @@
 import type { ChecklistItem } from "@/lib/synforma/engine/observer";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
+import type { PlannerWait } from "@/lib/synforma/planner/types";
 import type {
   ApprovalRequest,
   AssistanceLevel,
@@ -112,6 +113,8 @@ export interface GuideRunState {
   friction: FrictionInference | null;
   /** Latest decision in which Synforma chose to stay quiet. */
   quiet: QuietDecision | null;
+  /** The planner call under way while Synforma decides whether and how to help. */
+  plannerWait: PlannerWait | null;
   /** Latest one-second interaction windows (aggregates only). */
   lastPointer: PointerWindow | null;
   lastKeyboard: KeyboardWindow | null;

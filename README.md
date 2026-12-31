@@ -68,7 +68,8 @@ only on the server (`app/api/planner`). The browser sees `{ configured, provider
 `/api/planner/status` and nothing else. The model routes answer the site's own pages only and stop at a daily
 budget (`docs/OPERATIONS.md`, "Protecting the model routes"). Every reply is validated against fixed Zod schemas and checked for
 the known marks of garbled text, invented identifiers and missing requirements; a refused or malformed reply makes the route answer 502 and the client falls back to the heuristic planner, as does
-any call that has not answered within ten seconds. The model's answer is additive: the heuristic's
+any call that has not answered in time (20 seconds on the server by default, 28 in the browser; `docs/OPERATIONS.md`,
+"Time limits of a planner call"). The model's answer is additive: the heuristic's
 requirement list stays the executable contract, the model adds titles, constraints, judgment flags and
 fills mapping gaps. It can improve understanding but cannot invent techniques, citations or statistics. Settings → Planner
 chooses Automatic, Heuristic only or Language model.

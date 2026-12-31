@@ -64,6 +64,7 @@ const fixture = (name: string) => JSON.parse(readFileSync(path.join(__dirname, "
   rejects("a full stop followed by a comma at the end is rejected", req, withTitle("Create a record.,"), /ends in a full stop followed by a comma/);
   rejects("a run of quotes and commas is rejected", req, withTitle('Create a record","","field'), /contains a run of quotes and commas/);
   rejects("a JSON key inside a text is rejected", req, withTitle('Create a record","kind":"field'), /contains a JSON key/);
+  rejects("a key the model is no longer asked for is still recognised", req, withTitle('Create a record","keywords":["record"'), /contains a JSON key/);
   rejects("text rules reach nested arrays", req, { ...base, requirements: base.requirements.map((r, i) => (i === 1 ? { ...r, keywords: ["ok", "budget.,"] } : r)) }, /^requirements\.1\.keywords\.1: ends in/);
   rejects("a text over its bound is rejected", req, withTitle("word ".repeat(100)), /^title: is longer than 300 characters/);
   rejects("an array over its bound is rejected", req, { ...base, objectHints: Array.from({ length: 21 }, (_, i) => `hint ${i}`) }, /^objectHints: is longer than 20 items/);

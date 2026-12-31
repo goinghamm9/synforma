@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { keywordsOf } from "../../interaction/grounding";
 import { AssistanceSchema, DiagnosisSchema, FieldMappingSchema, ParsedObjectiveSchema, type PlannerRequest } from "../protocol";
 
 /**
@@ -10,6 +11,12 @@ import { AssistanceSchema, DiagnosisSchema, FieldMappingSchema, ParsedObjectiveS
  * shapes in ../protocol.ts (the Zod schema remains the authority: the route
  * validates every response against it and retries once with a corrective
  * instruction).
+ *
+ * Two fields of the Zod shapes are left out on purpose, because output costs
+ * time and nobody reads them from the model: a requirement's `keywords` (the
+ * browser computes its own) and a mapping's `rationale` (shown nowhere).
+ * `completeAnswer` puts them back before validation, so the protocol between
+ * route and browser stays the same.
  */
 
 export type JsonSchema = Record<string, unknown>;
@@ -29,7 +36,10 @@ export const SYSTEM_PROMPT = [
   "9. Scientific claims are out of scope: do not cite research, name techniques beyond the one provided, or assert that anything is effective. Techniques and evidence come from a registry outside this call.",
 ].join("\n");
 
-// ─────────────────────────── JSON schemas (mirror ../protocol.ts) ───────────────────────────
+// ─────────────────────────── JSON schemas (mirror ../protocol.ts, less FILLED_KEYS) ───────────────────────────
+
+/** Keys of the protocol that the model is not asked for in at least one place; `completeAnswer` fills them. */
+export const FILLED_KEYS = ["keywords", "rationale"] as const;
 
 const REQUIREMENT_JSON_SCHEMA: JsonSchema = {
   type: "object",
@@ -38,7 +48,6 @@ const REQUIREMENT_JSON_SCHEMA: JsonSchema = {
     id: { type: "string", description: "r1, r2, ... in order of appearance." },
     text: { type: "string", description: "The requirement, close to the objective's own wording." },
     kind: { type: "string", enum: ["field", "policy", "outcome", "process"] },
-    keywords: { type: "array", items: { type: "string" }, description: "2 to 6 lowercase lexical anchors taken from the text." },
     judgment: { type: "boolean", description: "True when satisfying it needs human knowledge (who decides, what is funded, whether something is accurate)." },
     expectation: {
       type: "object",
@@ -53,7 +62,7 @@ const REQUIREMENT_JSON_SCHEMA: JsonSchema = {
       required: ["fieldHint"],
     },
   },
-  required: ["id", "text", "kind", "keywords", "judgment"],
+  required: ["id", "text", "kind", "judgment"],
 };
 
 export const PARSED_OBJECTIVE_JSON_SCHEMA: JsonSchema = {
@@ -85,9 +94,8 @@ export const FIELD_MAPPING_JSON_SCHEMA: JsonSchema = {
           fieldKey: { type: "string", description: "A field key from the input, verbatim." },
           stateId: { type: "string", description: "The id of the state that contains the field, verbatim." },
           confidence: { type: "number", minimum: 0, maximum: 1 },
-          rationale: { type: "string", description: "One sentence." },
         },
-        required: ["requirementId", "fieldKey", "stateId", "confidence", "rationale"],
+        required: ["requirementId", "fieldKey", "stateId", "confidence"],
       },
     },
     stepModes: {
@@ -158,6 +166,23 @@ export const RESPONSE_VALIDATORS: Record<PlannerRequest["task"], z.ZodType> = {
   composeAssistance: AssistanceSchema,
 };
 
+/** Apply `change` to every object in the array at `key`. What does not have that shape is left for Zod to report. */
+function mapItems(answer: unknown, key: string, change: (item: Record<string, unknown>) => Record<string, unknown>): unknown {
+  const items = (answer as Record<string, unknown> | null | undefined)?.[key];
+  if (!Array.isArray(items)) return answer;
+  return { ...(answer as Record<string, unknown>), [key]: items.map((item: unknown) => (typeof item === "object" && item !== null && !Array.isArray(item) ? change(item as Record<string, unknown>) : item)) };
+}
+
+/**
+ * The model's answer with the fields it is not asked for, as the protocol needs them. What a model writes there anyway
+ * is replaced. Keywords come from the function the browser uses, so the content checks see what the browser will see.
+ */
+export function completeAnswer(task: PlannerRequest["task"], answer: unknown): unknown {
+  if (task === "parseObjective") return mapItems(answer, "requirements", (r) => ({ ...r, keywords: typeof r.text === "string" ? keywordsOf(r.text) : [] }));
+  if (task === "mapFields") return mapItems(answer, "mappings", (m) => ({ ...m, rationale: "" }));
+  return answer;
+}
+
 // ─────────────────────────── user prompt builders ───────────────────────────
 
 const BARRIER_GLOSSARY = [
@@ -198,11 +223,13 @@ export interface TaskPrompt {
   system: string;
   user: string;
   schema: JsonSchema;
+  /** Adds the fields the schema leaves out; run it on the model's answer before `validator`. */
+  complete: (answer: unknown) => unknown;
   validator: z.ZodType;
 }
 
 export function buildTaskPrompt(req: PlannerRequest): TaskPrompt {
-  return { task: req.task, system: SYSTEM_PROMPT, user: buildUserPrompt(req), schema: RESPONSE_JSON_SCHEMAS[req.task], validator: RESPONSE_VALIDATORS[req.task] };
+  return { task: req.task, system: SYSTEM_PROMPT, user: buildUserPrompt(req), schema: RESPONSE_JSON_SCHEMAS[req.task], complete: (answer) => completeAnswer(req.task, answer), validator: RESPONSE_VALIDATORS[req.task] };
 }
 
 export function buildUserPrompt(req: PlannerRequest): string {
@@ -241,7 +268,7 @@ export function buildUserPrompt(req: PlannerRequest): string {
         "Instructions:",
         "- mappings: for each requirement of kind 'field', choose at most one field. Copy fieldKey and stateId exactly from the input; a mapping with a key or id that does not appear above is invalid. Skip requirements that no field can hold, and requirements of other kinds.",
         "- Prefer a field whose name, options, or region match the requirement's expectation. When the requirement lists acceptedValues, a field whose options contain those values is strong evidence. When a requirement implies a date, prefer a date field.",
-        "- confidence: 0.9 or more only when name and options both match; 0.5 to 0.8 for a plausible name match; below 0.5 when guessing. rationale: one sentence naming the matching evidence.",
+        "- confidence: 0.9 or more only when name and options both match; 0.5 to 0.8 for a plausible name match; below 0.5 when guessing.",
         "- stepModes: one entry per state listed above. 'guide' when the state holds a field mapped from a judgment requirement (the person must decide); 'assist' when values can be derived from the entry record or defaults but the person should review; 'act' when the state has no judgment content at all. Use the state ids verbatim.",
       ].join("\n");
     }

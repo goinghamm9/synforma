@@ -66,6 +66,7 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
       setDiscovery((d) => ({ ...d, status: "planning", error: null }));
       try {
         const planner = createPlanner(kind);
+        planner.onWait = (waiting) => setDiscovery((d) => ({ ...d, waiting }));
         const parsed0 = await planner.parseObjective({ objectiveText: prog.objectiveText, appName: target.name });
         // Planning decisions: where the rules are weak, the decision model places requirements and flags judgment, each with its probability.
         const { parsed, decisions } = await decidePlan(decider, parsed0, states, { objective: prog.objectiveText, appName: target.name });

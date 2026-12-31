@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { routeDeadlineMs } from "@/lib/synforma/planner/deadlines";
 import { PlannerRequestSchema } from "@/lib/synforma/planner/protocol";
 import { getProvider, ProviderError, type GenerateJSONResult, type TokenUsage } from "@/lib/synforma/planner/server";
 import { checkContent } from "@/lib/synforma/planner/server/content-checks";
@@ -21,7 +22,7 @@ import { plannerBudget, refuseForeignOrigin, RequestLimiter, tokensSpent, type R
  *                                        or its output failed validation twice (schema or content)
  *   503    { error }                     no provider configured, or the daily budget could not be read or stored
  *                                        (client falls back to the heuristic planner)
- *   504    { error }                     deadline passed
+ *   504    { error }                     deadline passed (PLANNER_TIMEOUT_MS, for all attempts together)
  *   502, 504 and a 503 after a call also carry provider, model, attempts, latencyMs and usage?, so that a failed
  *   call can be accounted for.
  * Checks run in this order: origin, rate limits, body, provider, budget (lib/synforma/server/guard).
@@ -33,10 +34,6 @@ export const dynamic = "force-dynamic";
 // Per minute. The busiest minute seen from one browser is 24 calls (discovery, then synthetic runs back to back on an
 // instant planner); an office behind one address shares the client window.
 const limiter = new RequestLimiter({ perClient: 90, perInstance: 180 });
-// Under the synchronous function limit of serverless hosts (10 s on Netlify's free tier): the route answers 504 itself
-// and the client falls back to the heuristic planner, instead of the platform cutting the connection. The budget is
-// read inside this deadline and updated after it, which takes at most STORE_TIMEOUT_MS more.
-const TIMEOUT_MS = 8_000;
 const MAX_BODY_BYTES = 512 * 1024;
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
@@ -87,7 +84,10 @@ export async function POST(request: Request) {
   const provider = getProvider();
   if (!provider) return reply(503, { error: "planner not configured" });
 
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  // One deadline for everything up to the last answer: the budget read, the first attempt and the corrective retry, which
+  // gets what the first attempt left. The route answers 504 itself instead of the host cutting the connection. The budget
+  // is updated after the deadline, which takes at most STORE_TIMEOUT_MS more; the largest deadline leaves room for it.
+  const signal = AbortSignal.timeout(routeDeadlineMs(process.env.PLANNER_TIMEOUT_MS));
   const budget = await plannerBudget.check();
   if (budget.refusal) return refuse(budget.refusal);
 
@@ -136,7 +136,7 @@ export async function POST(request: Request) {
     spent.calls += 1;
     usage = addUsage(usage, output.usage);
     spend(tokensSpent(output.usage, promptChars, (JSON.stringify(output.value) ?? "").length));
-    const validated = prompt.validator.safeParse(output.value);
+    const validated = prompt.validator.safeParse(prompt.complete(output.value));
     issues = validated.success ? checkContent(parsed.data, validated.data) : summarizeIssues(validated.error);
     if (validated.success && !issues.length) {
       return finish(200, { result: validated.data, modelReported: output.modelReported, task: prompt.task });

@@ -8,12 +8,14 @@
  * passes when the route accepted the answer AND the answer holds what is expected of that objective
  * (planner-expectations.ts), which does not depend on the route's own checks. This checkout's content checks run as
  * well, because the deployment can be an older version. Prints a table and a summary, with the share of runs that
- * passed on the model's first attempt apart, and writes .verify/planner-reliability.json with every answer in it:
+ * passed on the model's first attempt apart, the output tokens and whether the judgment flags were the same in every
+ * passing run (to be read, never a verdict), and writes .verify/planner-reliability.json with every answer in it:
  * read them, no check here understands what an answer means. Exits 1 when any run failed, 2 on bad arguments. Holds
  * no keys and talks only to the base URL it is given.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { HOST_LIMIT_MS } from "../../lib/synforma/planner/deadlines";
 import { ParsedObjectiveSchema, PlannerCallMetaSchema, type PlannerRequest } from "../../lib/synforma/planner/protocol";
 import { checkContent } from "../../lib/synforma/planner/server/content-checks";
 import { summarizeIssues } from "../../lib/synforma/planner/server/prompts";
@@ -21,8 +23,8 @@ import { OBJECTIVES, unexpected, unfamiliarWords, type FixedObjective } from "./
 
 /** One start every 2.2 s, about 27 a minute, stays well under the route's limit of 90 a minute per client. */
 const SPACING_MS = 2_200;
-/** Well past the route's own deadline: when this fires, the host is not answering at all. */
-const REQUEST_TIMEOUT_MS = 30_000;
+/** Past the route's largest deadline and the host's own cut, so that either is recorded as what it is: when this fires, nothing answers at all. */
+const REQUEST_TIMEOUT_MS = HOST_LIMIT_MS + 10_000;
 
 interface RunResult {
   ok: boolean;
@@ -40,6 +42,8 @@ interface RunResult {
   attempts?: number;
   inputTokens?: number;
   outputTokens?: number;
+  /** The judgment flag of each requirement, in the answer's order. */
+  judgmentFlags?: boolean[];
   /** For reading: the words of its requirements that the objective does not use, and the answer itself. */
   unfamiliarWords?: string[];
   answer?: unknown;
@@ -101,7 +105,7 @@ async function runOnce(endpoint: string, origin: string, objective: FixedObjecti
   if (status !== 200) return { ok: false, failure: failureOf(status, body.error), issues: Array.isArray(body.issues) ? body.issues.map(String) : undefined, ...common };
   const parsed = ParsedObjectiveSchema.safeParse(body.result);
   if (!parsed.success) return { ok: false, failure: "rejected by the content checks here", issues: summarizeIssues(parsed.error), ...common, answer: body.result };
-  const read = { ...common, unfamiliarWords: unfamiliarWords(objective, parsed.data), answer: parsed.data };
+  const read = { ...common, judgmentFlags: parsed.data.requirements.map((r) => r.judgment), unfamiliarWords: unfamiliarWords(objective, parsed.data), answer: parsed.data };
   const wrong = unexpected(objective, parsed.data);
   if (wrong.length) return { ok: false, failure: "expectations not met", issues: wrong, ...read };
   const issues = checkContent(request, parsed.data);
@@ -115,6 +119,12 @@ function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/** Whether every passing run flagged the same requirements, by position; an answer with more or fewer requirements differs. */
+function sameFlags(runs: RunResult[]): "yes" | "no" | "no passing run" {
+  const flags = runs.filter((r) => r.ok).map((r) => JSON.stringify(r.judgmentFlags));
+  return !flags.length ? "no passing run" : new Set(flags).size === 1 ? "yes" : "no";
 }
 
 const percent = (n: number, of: number) => `${Math.round((100 * n) / of)}%`;
@@ -148,6 +158,7 @@ async function main() {
     }
   }
 
+  const outputTokens = (o: { runs: RunResult[] }) => o.runs.flatMap((r) => r.outputTokens ?? []);
   const rows = results.map((o) => ({
     objective: o.id,
     passed: `${o.runs.filter((r) => r.ok).length}/${runs}`,
@@ -155,6 +166,10 @@ async function main() {
     allPassed: o.runs.every((r) => r.ok),
     medianMs: Math.round(median(o.runs.map((r) => r.elapsedMs))),
     maxMs: Math.max(...o.runs.map((r) => r.elapsedMs)),
+    // Over the runs that reported tokens; a call that timed out reports none.
+    medianOutputTokens: outputTokens(o).length ? Math.round(median(outputTokens(o))) : null,
+    maxOutputTokens: outputTokens(o).length ? Math.max(...outputTokens(o)) : null,
+    sameJudgmentFlags: sameFlags(o.runs),
     failures: tally(o.runs.flatMap((r) => (r.failure ? [r.failure] : []))),
   }));
   console.log("");

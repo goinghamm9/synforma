@@ -3,10 +3,13 @@
  *   npx --yes tsx@4 verify/prompts.spec.ts
  * Verifies that application text cannot leave its data block (delimiters inside a field name, an option, a state
  * label or the objective are neutralised), that JSON blocks still parse back to the exact input, that the system
- * prompt says block content is data, and that no task prompt lost an instruction line.
+ * prompt says block content is data, that no task prompt lost an instruction line, and that the model is not asked
+ * for the two fields nobody reads (requirement keywords, mapping rationale), which are filled in before validation.
  */
 import type { PlannerRequest } from "../lib/synforma/planner/protocol";
-import { buildTaskPrompt, SYSTEM_PROMPT } from "../lib/synforma/planner/server/prompts";
+import { keywordsOf } from "../lib/synforma/interaction/grounding";
+import { checkContent } from "../lib/synforma/planner/server/content-checks";
+import { buildTaskPrompt, completeAnswer, FIELD_MAPPING_JSON_SCHEMA, PARSED_OBJECTIVE_JSON_SCHEMA, SYSTEM_PROMPT } from "../lib/synforma/planner/server/prompts";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = "") {
@@ -118,7 +121,7 @@ const LINES: Record<PlannerRequest["task"], string[]> = {
     "Instructions:",
     "- mappings: for each requirement of kind 'field', choose at most one field. Copy fieldKey and stateId exactly from the input; a mapping with a key or id that does not appear above is invalid. Skip requirements that no field can hold, and requirements of other kinds.",
     "- Prefer a field whose name, options, or region match the requirement's expectation. When the requirement lists acceptedValues, a field whose options contain those values is strong evidence. When a requirement implies a date, prefer a date field.",
-    "- confidence: 0.9 or more only when name and options both match; 0.5 to 0.8 for a plausible name match; below 0.5 when guessing. rationale: one sentence naming the matching evidence.",
+    "- confidence: 0.9 or more only when name and options both match; 0.5 to 0.8 for a plausible name match; below 0.5 when guessing.",
     "- stepModes: one entry per state listed above. 'guide' when the state holds a field mapped from a judgment requirement (the person must decide); 'assist' when values can be derived from the entry record or defaults but the person should review; 'act' when the state has no judgment content at all. Use the state ids verbatim.",
   ],
   diagnose: [
@@ -153,6 +156,34 @@ const LINES: Record<PlannerRequest["task"], string[]> = {
     check(`${task}: the task line and every instruction line are present, in order`, JSON.stringify(outside) === JSON.stringify(LINES[task]), `${outside.length} of ${LINES[task].length} lines`);
   }
   check("composeAssistance: a judgment step gets offerAssist false", buildTaskPrompt(composeReq(true)).user.includes("- offerAssist: false, because this step needs human judgment."));
+}
+
+// ── 6. What the model is not asked for ──
+{
+  type Schema = { properties: Record<string, { items: { properties: object; required: string[] } }> };
+  const item = (schema: unknown, key: string) => (schema as Schema).properties[key].items;
+  const requirementSchema = item(PARSED_OBJECTIVE_JSON_SCHEMA, "requirements");
+  const mappingSchema = item(FIELD_MAPPING_JSON_SCHEMA, "mappings");
+  check("a requirement is asked for without keywords", !("keywords" in requirementSchema.properties) && requirementSchema.required.join() === "id,text,kind,judgment");
+  check("a mapping is asked for without a rationale", !("rationale" in mappingSchema.properties) && mappingSchema.required.join() === "requirementId,fieldKey,stateId,confidence");
+  check("a step mode keeps its rationale, which is shown", item(FIELD_MAPPING_JSON_SCHEMA, "stepModes").required.includes("rationale"));
+  check("no prompt mentions keywords", !buildTaskPrompt(parseReq("Create opportunities.")).user.includes("keyword"));
+
+  const asked = { ...mapReq().parsed, requirements: [{ id: "r1", text: "Budget status confirmed", kind: "field", judgment: false }] };
+  const parse = buildTaskPrompt(parseReq("Create opportunities."));
+  const completed = parse.validator.safeParse(parse.complete(asked));
+  check("the completed answer has the browser's keywords and fits the protocol", !parse.validator.safeParse(asked).success && completed.success && JSON.stringify((completed.data as typeof asked & { requirements: { keywords: string[] }[] }).requirements[0].keywords) === JSON.stringify(keywordsOf("Budget status confirmed")));
+  const written = completeAnswer("parseObjective", { ...asked, requirements: [{ ...asked.requirements[0], keywords: ["made", "up"] }] }) as { requirements: { keywords: string[] }[] };
+  check("keywords a model writes anyway are replaced", JSON.stringify(written.requirements[0].keywords) === JSON.stringify(keywordsOf("Budget status confirmed")));
+  const long = { ...asked, title: "Create opportunities", requirements: [{ ...asked.requirements[0], text: `Create opportunities with ${Array.from({ length: 150 }, (_, i) => `value${i}`).join(", ")} and ${"z9".repeat(3)}${Array.from({ length: 60 }, (_, i) => `part${i}`).join("_")}` }] };
+  const longAnswer = parse.validator.parse(parse.complete(long)) as { requirements: { keywords: string[] }[] };
+  const longIssues = checkContent(parseReq("Create opportunities."), longAnswer);
+  check("a long text within its bound is not rejected for the keywords computed from it", longAnswer.requirements[0].keywords.length > 60 && longAnswer.requirements[0].keywords.some((k) => k.length > 120) && longIssues.length === 0, longIssues.join(" | "));
+  const map = buildTaskPrompt(mapReq());
+  const mapping = { mappings: [{ requirementId: "r1", fieldKey: "f:stage", stateId: "s1", confidence: 0.9 }], stepModes: [{ stateId: "s1", mode: "assist", rationale: "Values can be reviewed." }] };
+  const mapped = map.validator.safeParse(map.complete(mapping));
+  check("a completed mapping fits the protocol; the step mode's rationale is untouched", mapped.success && JSON.stringify(mapped.data) === JSON.stringify({ mappings: [{ ...mapping.mappings[0], rationale: "" }], stepModes: mapping.stepModes }));
+  check("an answer of another shape is left for the validator", [null, "x", {}, [], { requirements: "x" }].every((a) => JSON.stringify(completeAnswer("parseObjective", a)) === JSON.stringify(a)) && !parse.validator.safeParse(parse.complete({ requirements: [null, 1] })).success);
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nAll checks passed");

@@ -536,7 +536,9 @@ const content = await planner.composeAssistance({ step, workflow, requirements, 
 `RemotePlanner` (`planner/remote.ts`) POSTs `{ task: "parseObjective" | "mapFields" | "diagnose" |
 "composeAssistance", ... }` to `/api/planner`, validates the reply with the schemas in
 `planner/protocol.ts`, and returns the heuristic result on any failure (`lastError` says why). Every
-call has a client deadline (`REMOTE_DEADLINE_MS`, 10 s): a slow host never stalls a run. The model's
+call has a client deadline (`REMOTE_DEADLINE_MS`, 28 s): a slow host never stalls a run. `planner.onWait`, when set, is
+called with `{ kind, task, since, deadlineMs }` when a call starts and with null when it ends; `PlannerWaitLine`
+(`components/planner`) shows it. The model's
 answer is additive (`mergeParsed`, `applyMappings`): the heuristic's requirement list stays the
 executable contract (ids, wording, expectations) and the model contributes title, population,
 constraints and judgment flags, or the whole list only when the heuristic found none; a model field
@@ -578,11 +580,20 @@ Route contract for `POST /api/planner`: 200 `{ result, provider, model, modelRep
 usage?, latencyMs, task, attempts }` · 400 malformed
 request · 403 foreign origin · 413 body too large (512 KB) · 429 rate limit (90/min per client, 180/min per
 process) or daily budget · 502 provider failed (`planner provider rate limited` for a vendor's 429), refused, or output failed validation twice · 503 no provider
-configured or usage store unavailable · 504 deadline (8 s, under the
-10 s function limit of serverless hosts such as Netlify's free tier). 502 and 504 also carry
+configured or usage store unavailable · 504 deadline
+(`PLANNER_TIMEOUT_MS`, 20 s by default, at most 25 s). 502 and 504 also carry
 provider, model, attempts, latencyMs and usage. Output is validated with Zod, then with
 `checkContent(request, answer)` (`planner/server/content-checks.ts`), and retried once with a corrective
-instruction while the deadline allows.
+instruction. Both attempts share the one deadline: the retry gets what the first attempt left. The deadlines of
+route and browser and the host's limit are constants in `planner/deadlines.ts`; `docs/OPERATIONS.md`, "Time limits
+of a planner call", has the measurement behind them.
+
+**What the model is not asked for.** Output costs time, so the schemas the model gets leave out two fields of the
+protocol that no code reads from it: a requirement's `keywords` (the browser recomputes them or keeps the
+heuristic's) and a mapping's `rationale` (used and shown nowhere; the rationale of a step mode is shown and stays).
+`completeAnswer` (`prompts.ts`) fills them before validation, `keywords` with the browser's own `keywordsOf(text)` and
+`rationale` with an empty string, and replaces whatever a model writes there anyway. The body of a 200 has
+the shape it always had.
 
 `checkContent` is pure and returns issue strings that name a place and a rule and never quote the text:
 sizes within `CONTENT_BOUNDS`; identifiers only from the request (requirement, state and field ids, the step
@@ -596,7 +607,7 @@ id, the anchor name); and rules about texts and about coverage.
 - **Coverage of an objective.** The title, the target behavior and every requirement have a text, and there is
   at least one requirement or policy constraint. When `parseRequirements` finds two or more requirements,
   at least half of them are covered: half of a requirement's words of four or more letters appear in one
-  model requirement (text, keywords, `fieldHint`, accepted and rejected values) or in one policy constraint.
+  model requirement (text, the keywords computed from it, `fieldHint`, accepted and rejected values) or in one policy constraint.
   When it finds fewer, the model's list becomes the executable one, so each requirement must share a word
   with the objective. The rules that compare words do not apply when the objective and the answer are plainly in
   different languages, or when the objective is in a script that does not separate words.

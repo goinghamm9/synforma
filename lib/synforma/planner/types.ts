@@ -64,6 +64,17 @@ export interface AssistanceContent {
   source?: string;
 }
 
+/** A call to the server-side planner that has not been answered yet. */
+export interface PlannerWait {
+  /** Whose answer is awaited. */
+  kind: PlannerKind;
+  task: PlannerCallRecord["task"];
+  /** When the call was sent. */
+  since: number;
+  /** The rules take over this long after `since` at the latest. */
+  deadlineMs: number;
+}
+
 export interface Planner {
   readonly kind: PlannerKind;
   parseObjective(input: ParseObjectiveInput): Promise<ParsedObjective>;
@@ -72,6 +83,8 @@ export interface Planner {
   composeAssistance(input: ComposeAssistanceInput): Promise<AssistanceContent>;
   /** Records of the server calls made since the last time this was asked, for whoever persists them. Absent on planners that make none. */
   takeCalls?(): PlannerCallRecord[];
+  /** Set by whoever shows progress: called with the wait when a server call starts and with null when it ends. */
+  onWait?: (wait: PlannerWait | null) => void;
 }
 
 /** Capabilities that can be switched off to simulate less capable (synthetic) users. */

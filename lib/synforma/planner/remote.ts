@@ -4,8 +4,9 @@ import { annotateNode, createGraph, nodeId } from "../graph/work-graph";
 import { keywordsOf } from "../interaction/grounding";
 import type { ParsedObjective, PlannerCallRecord, PlannerKind, Requirement, Workflow } from "../types";
 import { HeuristicPlanner, needsJudgment, requirementFieldScore } from "./heuristic";
+import { REMOTE_DEADLINE_MS } from "./deadlines";
 import { AssistanceSchema, DiagnosisSchema, FieldMappingSchema, ParsedObjectiveSchema, PlannerCallMetaSchema, type PlannerRequest } from "./protocol";
-import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, DiagnoseOutput, InferWorkflowInput, ParseObjectiveInput, Planner } from "./types";
+import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, DiagnoseOutput, InferWorkflowInput, ParseObjectiveInput, Planner, PlannerWait } from "./types";
 
 /**
  * RemotePlanner — browser-side client for the server-side LLM planner (Claude, OpenAI, Gemini or Grok).
@@ -16,10 +17,11 @@ import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, Diagnose
  * heuristic planner: the LLM improves understanding, it does not replace the
  * deterministic machinery. Two rules keep a live demo fast and predictable:
  *
- *  - Every call has a deadline (REMOTE_DEADLINE_MS). Serverless hosts cut a
- *    function at about ten seconds; a call that has not answered by then is
- *    abandoned and the heuristic result is used, with the reason recorded in
- *    `lastError` so the UI can label the fallback.
+ *  - Every call has a deadline (REMOTE_DEADLINE_MS, ./deadlines.ts), a little
+ *    longer than the route's own and shorter than the host's limit. A call that
+ *    has not answered by then is abandoned and the heuristic result is used,
+ *    with the reason recorded in `lastError` so the UI can label the fallback.
+ *    `onWait` says when a call starts and ends, so the UI can show the wait.
  *  - The model's answer is additive. The heuristic's requirement list is the
  *    executable contract (ids, wording, expectations); the model contributes
  *    titles, population, constraints, judgment flags and fills mapping gaps,
@@ -28,9 +30,6 @@ import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, Diagnose
  * Every call leaves a PlannerCallRecord (`takeCalls`): the caller stores it with
  * the program or the run it belongs to.
  */
-
-/** Longest wait for one planner call. The route's own deadline is shorter, so a slow host answers 504 before this fires. */
-export const REMOTE_DEADLINE_MS = 10_000;
 
 /** A heuristic mapping at or above this score is kept even when the model prefers another field. */
 const CONFIDENT_HEURISTIC = 0.5;
@@ -117,6 +116,7 @@ function placements(wf: Workflow): Map<string, string | undefined> {
 export class RemotePlanner implements Planner {
   private readonly heuristic = new HeuristicPlanner();
   lastError: string | null = null;
+  onWait?: (wait: PlannerWait | null) => void;
   private calls: PlannerCallRecord[] = [];
 
   constructor(
@@ -152,6 +152,7 @@ export class RemotePlanner implements Planner {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.deadlineMs);
     const at = Date.now();
+    this.onWait?.({ kind: this.kind, task: req.task, since: at, deadlineMs: this.deadlineMs });
     let body: unknown;
     try {
       const res = await fetch(this.endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req), signal: controller.signal });
@@ -175,6 +176,7 @@ export class RemotePlanner implements Planner {
       return null;
     } finally {
       clearTimeout(timer);
+      this.onWait?.(null);
     }
   }
 

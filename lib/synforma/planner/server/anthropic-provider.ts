@@ -60,8 +60,8 @@ export class AnthropicProvider implements LLMProvider {
           max_tokens: MAX_OUTPUT_TOKENS,
           system,
           messages: [{ role: "user", content: user }],
-          // Planning tasks are extraction and mapping, not open-ended reasoning. Low effort keeps a call inside the
-          // route's deadline, which on serverless hosts sits under the platform's function limit (10 s on Netlify's free tier).
+          // Planning tasks are extraction and mapping, not open-ended reasoning. Low effort keeps a call well
+          // inside the route's deadline (planner/deadlines.ts), so that a corrective retry still fits.
           output_config: { effort: "low", format: { type: "json_schema", schema: toOutputSchema(schema) } },
           ...(this.fallbacks ? { betas: [FALLBACK_BETA], fallbacks: "default" as const } : {}),
         },

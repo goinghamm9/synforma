@@ -3,8 +3,10 @@ import * as React from "react";
 import Link from "next/link";
 import { ExternalLink, Eye, Loader2, Play, Square, Users } from "lucide-react";
 import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui";
+import { PlannerWaitLine } from "@/components/planner/planner-wait-line";
 import { DemonstrationPanel, GovernanceBadge, type TrustLayerApi } from "@/components/trust";
 import { PERSONAS } from "@/lib/synforma/engine/synthetic";
+import type { PlannerWait } from "@/lib/synforma/planner/types";
 import type { Program, Run, RunEvent } from "@/lib/synforma/types";
 import { runDecisionCounts, summarizeDecisions } from "../decisions";
 import { PREFERENCE_LABEL } from "../types";
@@ -15,6 +17,8 @@ export interface SynthState {
   currentPersonaId: string | null;
   completed: number;
   error: string | null;
+  /** The planner call under way: signals are decided one after another, also after the last run has ended. */
+  waiting?: PlannerWait | null;
 }
 
 const STRUGGLE_EVENTS = new Set<RunEvent["type"]>(["hesitation", "validation_error", "action_failed", "run_abandoned", "backtrack", "wrong_screen"]);
@@ -73,6 +77,7 @@ export function GuidePanel({ state, program, runs, events, demonstration, onRunS
           {running ? "Simulating…" : synthetic.length ? "Run synthetic users again" : "Run synthetic users"}
         </Button>
       </div>
+      {running ? <PlannerWaitLine wait={state.waiting} /> : null}
       <Note>The employee view opens in a new tab and shares this program. A human run recorded there appears below with the assistance that was shown, the decisions Synforma withheld, and the person&rsquo;s assistance preference.</Note>
 
       <section className="space-y-2" data-testid="teach-section">

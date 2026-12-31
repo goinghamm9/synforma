@@ -117,6 +117,7 @@ lists them; copy it to `.env.local` for local development and restart the dev se
 | `XAI_MODEL` | Grok model id; default `grok-4-fast-non-reasoning` (`GROK_MODEL` is accepted too). |
 | `XAI_BASE_URL` | API root; default `https://api.x.ai/v1`. |
 | `PLANNER_PROVIDER` | `claude`, `openai`, `gemini` or `grok`: pin one vendor when several keys are present; otherwise the first configured in that order. |
+| `PLANNER_TIMEOUT_MS` | Deadline of one planner request in milliseconds, all attempts together; default `20000`. A whole number is clamped to 5000 to 25000, anything else means the default: "Time limits of a planner call" below. |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Enable Jev (TypeSafe's System One decision model) through Cloudflare Workers AI, model `typesafe/jev`. The token needs Workers AI read + edit and nothing else. |
 | `TYPESAFE_API_KEY` | Enable Jev through TypeSafe's API, model `jev-latest`; preferred when both routes are set. `TYPESAFE_BASE_URL` overrides the API root. |
 | `JEV_MODEL` | Model id override on either route. |
@@ -132,10 +133,10 @@ the request contains, no empty answer, and at least half of the requirements the
 objective. They catch what looks broken, not what is wrong (`docs/ENGINE.md`, "What the checks cannot catch"). A reply that fails either is asked for once more with a corrective instruction; one the vendor
 itself discarded for never matching the schema is asked for once more unchanged. The route answers 502
 when the provider fails, refuses, or the output fails validation twice (at once, as `planner provider rate limited`,
-when the provider answers 429); 503 when no provider is configured; 504 after 8 s (under the 10 s function limit of serverless
-hosts such as Netlify's free tier); 403, 429 and a second kind of 503 come from the checks in "Protecting
+when the provider answers 429); 503 when no provider is configured; 504 when its deadline passes
+("Time limits of a planner call"); 403, 429 and a second kind of 503 come from the checks in "Protecting
 the model routes". On any non-200 answer,
-or when no answer arrives within 10 s, the browser client uses the heuristic planner and labels the run
+or when no answer arrives within 28 s, the browser client uses the heuristic planner and labels the run
 as a fallback.
 
 A 200 also carries `modelReported` (the model the vendor says answered), `usage { inputTokens,
@@ -144,6 +145,40 @@ after a call carry the same accounting without `modelReported`. The browser keep
 task, provider, model, reported model, latency, tokens, attempts and, for a fallback, its reason. Calls
 made while planning are stored on the program (`plannerCalls`, the last 40), calls made during a run are
 `planner_call` events of that run. A record never contains the objective or any other text.
+
+### Time limits of a planner call
+
+**What the host allows.** Netlify cuts a request after 30 seconds. Measured on 2026-12-31 on a deploy preview of this
+repository, with a temporary route (removed since) that waited for a requested time and then answered: waits of 9, 12,
+20 and 28 s were answered with 200; waits of 35, 45, 58 and 66 s were all cut after 30.2 to 30.4 s, with a 502 and a
+body that is not Synforma's (`{"errorType":"Error","errorMessage":"An unknown error has occurred"}`). Other hosts
+have limits of their own; measure before relying on more or less.
+
+**What a call needs.** The same day, 40 `parseObjective` requests to `claude-opus-5-6` at low effort ran under the
+earlier deadline of 8 s: 37 were answered on the first attempt, and three of the five requests with the longest objective
+(Atlas ERP) ran into the deadline. Its two answers took 5.0 and 7.7 s. Time follows the length of the answer, at about 130
+output tokens a second. So 8 s left no margin for the longest answers; how long the three abandoned calls would have
+taken is not known.
+
+**The deadlines**, in `lib/synforma/planner/deadlines.ts`; `verify/planner-route.spec.ts` checks their order:
+
+| Limit | Time | What happens |
+|---|---|---|
+| Route | 20 s, or `PLANNER_TIMEOUT_MS` between 5 and 25 s | The route gives up on the model, updates the daily budget (1.5 s at most) and answers 504 `planner timed out` itself: after 21.5 s at the latest with the default, 26.5 s with the largest value. |
+| Browser | 28 s | The browser stops waiting. This fires only when the route's own answer did not arrive. |
+| Host | 30 s (Netlify, measured) | Not reached. |
+
+One route deadline covers the budget read, the first attempt and the corrective retry. The retry has no share reserved:
+it gets what the first attempt left. With the default, two attempts as slow as the slowest answer measured (7.7 s) fit;
+after a first attempt of 15 s the retry has 5 s, and when it does not finish the answer is 504. The clock starts when
+the request's body has been read, so a slow upload or a cold start comes on top.
+
+**What a person sees.** While a model is asked, Mission Control (both views, and the synthetic runs) and the employee guide
+show a line such as "Waiting for Claude to read the objective · 7 s. Without an answer the built-in rules take over,
+after 28 s at the latest." The browser does not know the server's setting, so the line names the browser's own
+deadline; with the default the rules usually take over after about 20 s. The time is per call. Planning makes two calls,
+one after the other, and so can a decision about help, so a model that never answers costs two waits. Without a
+language model there is no such line.
 
 `GET /api/decide/status` returns `{ configured, provider, model, via }`; with `?probe=1` it also asks the
 model one fixed question and adds `probe: { ok, latencyMs, route, model, detail }`. `POST /api/decide`
@@ -287,8 +322,9 @@ must pass, and on one failing example per rule; it also covers the expectations 
 and the daily budget with a given clock, stores that fail, hang or answer out of order, the Netlify Blobs store against a stand-in
 for its HTTP API, the refusals of the route handlers themselves, and that `build-static.sh` puts back what it moves.
 `planner-route.spec.ts` calls the route handler with the vendor's API replaced: reported model, usage and
-latency, the corrective retry, the unchanged retry, and what is not retried. `prompts.spec.ts` covers the planner prompts: poisoned names, options, labels and objectives stay inside their
-data block, and no instruction line is lost. `undo.spec.ts` covers what a run can still undo. `text.spec.ts` covers acronym-aware matching and
+latency, the corrective retry, the unchanged retry, what is not retried, the fields the route fills in, and the
+deadlines. `prompts.spec.ts` covers the planner prompts: poisoned names, options, labels and objectives stay inside their
+data block, no instruction line is lost, and the model is not asked for the fields the route fills in. `undo.spec.ts` covers what a run can still undo. `text.spec.ts` covers acronym-aware matching and
 requirement kinds. `trust.spec.ts` covers the control-name vocabulary in English and Spanish, dialog context,
 the action classes with and without evidence, and the runner's approval gate. `decider.spec.ts` covers the decision model without credentials: reply normalisation
 across the shapes the two hosts return, the Cloudflare transport's two request forms and its auth and
@@ -318,8 +354,11 @@ under the route's rate limit, and says beforehand how many model calls that is. 
 accepted the answer and the answer meets expectations written by hand for that objective
 (`scripts/eval/planner-expectations.ts`: values that must appear, a minimum number of requirements), which do not
 use the route's checks; the content checks of your checkout run on top, for a deployment that is older. The
-script prints passes, latency and failure kinds per objective, with the runs that passed on the model's first attempt
-counted apart, so that a corrective retry does not hide a garbled first answer. It writes
+script waits 40 s for an answer, longer than the route's largest deadline and the host's limit, so that either shows as
+what it is. It prints passes, latency, the median and highest output tokens and failure kinds per objective, with the runs that passed on the model's first attempt
+counted apart, so that a corrective retry does not hide a garbled first answer. `sameJudgmentFlags` says whether every
+passing run flagged the same requirements as judgments, by position; it is there to be read and fails nothing, and the
+output file has the flags of each run (`judgmentFlags`). It writes
 `.verify/planner-reliability.json` with every answer in it and exits non-zero when any run failed. Read a sample of
 the answers: the expectations find a missing value, not a wrong sentence, and the list of words that are not in
 the objective points to where to look. It holds no keys and

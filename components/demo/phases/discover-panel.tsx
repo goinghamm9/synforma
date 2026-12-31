@@ -2,9 +2,11 @@
 import * as React from "react";
 import { ArrowRight, Loader2, Play, Square } from "lucide-react";
 import { Badge, Button, Label, Progress, Switch } from "@/components/ui";
+import { PlannerWaitLine } from "@/components/planner/planner-wait-line";
 import { formatDuration } from "@/lib/utils";
 import type { Program, WorkGraph } from "@/lib/synforma/types";
 import type { ExploreStats } from "@/lib/synforma/engine/explorer";
+import type { PlannerWait } from "@/lib/synforma/planner/types";
 import type { LogLine } from "../types";
 import { ErrorNote, LogView, Note, PanelHeader, Stat } from "../bits";
 import { GraphCounts, GraphPreview } from "../graph-preview";
@@ -24,6 +26,8 @@ export interface DiscoveryState {
   stats: ExploreStats | null;
   error: string | null;
   startedAt: number | null;
+  /** The planner call under way while planning with a language model. */
+  waiting?: PlannerWait | null;
   planned: { mapped: number; total: number; steps: number; /** Requirements the decision model placed / flagged for judgment. */ decided?: number; flagged?: number } | null;
 }
 
@@ -104,6 +108,7 @@ export function DiscoverPanel({ state, program, liveGraph, plannerLabel, planner
           Parsing the objective and mapping requirements to fields with the {plannerName}…
         </div>
       ) : null}
+      {planning ? <PlannerWaitLine wait={state.waiting} className="px-3" /> : null}
 
       {state.status === "error" ? <ErrorNote title="Discovery failed" body={state.error} action={<Button size="sm" variant="outline" onClick={onRestart}>Retry discovery</Button>} /> : null}
 

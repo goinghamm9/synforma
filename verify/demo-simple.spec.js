@@ -6,6 +6,7 @@
    advanced Understand at the evidence panel → back to Simple keeps the program → reload keeps it → mobile: no overflow. */
 const path = require("path");
 const { chromium } = require("playwright");
+const { mockSlowPlanner } = require("./fixtures/slow-planner-mock");
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
 const OUT = path.join(__dirname, "..", ".verify");
@@ -195,6 +196,33 @@ const oneLine = (t) => t.replace(/\s*\n\s*/g, " | ");
     await page.getByTestId("simple-connect-status").filter({ hasText: "Connected" }).waitFor({ timeout: 30000 });
     const s6 = await store(page);
     record("start over deletes the program and the simple view reconnects", Object.keys(s6.programs || {}).length === 0 && (await page.locator('[data-testid="simple-steps"]').count()) === 0, `${Object.keys(s6.programs || {}).length} programs`);
+
+    // 11. A slow language model: the wait is shown next to the progress text, in both views, and the rules take over
+    const slowContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const asked = [];
+    await mockSlowPlanner(slowContext, 4000, asked);
+    const slow = await slowContext.newPage();
+    await slow.goto(`${BASE}/demo`, { waitUntil: "networkidle", timeout: 120000 });
+    await slow.getByTestId("simple-connect-status").filter({ hasText: "Connected" }).waitFor({ timeout: 60000 });
+    await slow.getByTestId("simple-discover").click();
+    const wait = slow.getByTestId("planner-wait");
+    await slow.locator('[data-testid="planner-wait"][data-task="parseObjective"]').waitFor({ timeout: 120000 });
+    await slow.getByTestId("planner-wait-seconds").filter({ hasText: /[1-9] s/ }).waitFor({ timeout: 5000 });
+    const waitText = oneLine(await wait.innerText());
+    const besides = oneLine(await slow.getByTestId("simple-progress").innerText());
+    record("waiting for a model: says who, for how long, and when the rules take over", /Waiting for Claude to read the objective · [1-9] s\. Without an answer the built-in rules take over, after 28 s at the latest\./.test(waitText), waitText);
+    record("the progress text stays", /screens found · .* planning with the Claude planner…/.test(besides), besides);
+    await shot(slow, "06-waiting");
+    await slow.locator('[data-testid="planner-wait"][data-task="mapFields"]').waitFor({ timeout: 15000 });
+    await slow.getByTestId("demo-view-toggle").getByRole("radio", { name: "Advanced" }).click();
+    await wait.waitFor({ timeout: 3000 });
+    record("the advanced view shows the same wait", /Waiting for Claude to match the requirements to fields/.test(await wait.innerText()) && (await slow.getByText(/Parsing the objective and mapping requirements to fields with the Claude planner…/).count()) === 1, oneLine(await wait.innerText()));
+    await slow.getByTestId("demo-view-toggle").getByRole("radio", { name: "Simple" }).click();
+    await slow.locator('[data-testid="simple-progress"][data-stage="planned"]').waitFor({ timeout: 30000 });
+    const s7 = await store(slow);
+    const calls = Object.values(s7.programs || {})[0]?.plannerCalls ?? [];
+    record("the rules planned it, the line is gone and both calls are recorded as fallbacks", (await wait.count()) === 0 && (await slow.locator('[data-testid="simple-steps"] > li').count()) > 0 && asked.join() === "parseObjective,mapFields" && calls.length === 2 && calls.every((c) => c.fallbackReason === "Planner API 504: planner timed out"), JSON.stringify(calls.map((c) => c.fallbackReason)));
+    await slowContext.close();
   } catch (e) {
     record("script", false, e.stack || String(e));
     try {

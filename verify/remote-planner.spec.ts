@@ -14,6 +14,7 @@ import { createGraph } from "../lib/synforma/graph/work-graph";
 import { HeuristicPlanner, requirementFieldScore } from "../lib/synforma/planner/heuristic";
 import type { PlannerRequest } from "../lib/synforma/planner/protocol";
 import { applyMappings, mergeParsed, RemotePlanner } from "../lib/synforma/planner/remote";
+import type { PlannerWait } from "../lib/synforma/planner/types";
 import type { PageModel, ParsedObjective, SemanticElement } from "../lib/synforma/types";
 
 let failed = 0;
@@ -72,12 +73,16 @@ function mockFetch(answer: (req: PlannerRequest) => { result: unknown; delayMs?:
   // 1. Deadline: a slow planner API never stalls the demo.
   mockFetch(() => ({ result: {}, delayMs: 5_000 }));
   const slow = new RemotePlanner("claude", "/api/planner", 300);
+  const waits: (PlannerWait | null)[] = [];
+  slow.onWait = (wait) => waits.push(wait);
   const t0 = Date.now();
   const parsedSlow = await slow.parseObjective({ objectiveText: objective, appName: "Test CRM" });
   const elapsed = Date.now() - t0;
   check("a call past the deadline falls back to the heuristic result", parsedSlow.title === base.title && parsedSlow.requirements.length === 4, parsedSlow.title);
   check("the fallback happens at the deadline, not later", elapsed < 1_500, `${elapsed} ms`);
   check("lastError says the model did not answer in time", /no answer within/.test(slow.lastError ?? ""), slow.lastError ?? "null");
+
+  check("the wait is announced with its deadline when the call starts and ended when it is given up", waits.length === 2 && waits[0]?.task === "parseObjective" && waits[0].kind === "claude" && waits[0].deadlineMs === 300 && waits[0].since >= t0 && waits[1] === null, JSON.stringify(waits));
 
   // 2. Merge: the model's reading is additive.
   const llmParsed = (over: Partial<ParsedObjective>): ParsedObjective => ({

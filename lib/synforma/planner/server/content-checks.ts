@@ -1,7 +1,7 @@
 import { parseRequirements } from "../heuristic";
 import { tokenize } from "../../interaction/text";
 import type { AssistanceSchema, DiagnosisSchema, FieldMappingSchema, ParsedObjectiveSchema, PlannerRequest } from "../protocol";
-import { RESPONSE_JSON_SCHEMAS } from "./prompts";
+import { FILLED_KEYS, RESPONSE_JSON_SCHEMAS } from "./prompts";
 import type { z } from "zod";
 
 /**
@@ -34,8 +34,9 @@ export const CONTENT_BOUNDS: Record<Task, Record<string, number>> = {
     "requirements[].id": 40,
     "requirements[].text": 2000,
     "requirements[].kind": 40,
-    "requirements[].keywords": 60,
-    "requirements[].keywords[]": 120,
+    // Computed by the route from the text, so the text's own bound is what limits them; a long text must not fail here.
+    "requirements[].keywords": 2000,
+    "requirements[].keywords[]": 2000,
     "requirements[].expectation.fieldHint": 2000,
     "requirements[].expectation.acceptedValues": 60,
     "requirements[].expectation.acceptedValues[]": 300,
@@ -104,8 +105,8 @@ const LONG_LOOP_RE = /([\s\S]{5,11}?)\1{3,}|([\s\S]{12,300}?)\2{2,}/gu;
 const FILLER_RE = /^[\s\d_.·•*=~#xX…\-–—]+$/;
 const MAX_FILLER = 80;
 
-/** The property names of the answer schemas: what follows when a text runs on into the rest of the JSON. */
-const SCHEMA_KEYS = [...new Set(Object.values(RESPONSE_JSON_SCHEMAS).flatMap(propertyNames))];
+/** The property names of the answers, those the route fills in included: what follows when a text runs on into the rest of the JSON. */
+const SCHEMA_KEYS = [...new Set([...Object.values(RESPONSE_JSON_SCHEMAS).flatMap(propertyNames), ...FILLED_KEYS])];
 function propertyNames(schema: unknown): string[] {
   if (typeof schema !== "object" || schema === null) return [];
   const { properties } = schema as { properties?: object };
@@ -252,7 +253,7 @@ function languageOf(text: string): string | null {
 type ParsedAnswer = z.infer<typeof ParsedObjectiveSchema>;
 type RequirementAnswer = ParsedAnswer["requirements"][number];
 
-/** Everything a requirement says about itself, without its keywords. The prompt asks for explicit values in the expectation. */
+/** Everything a requirement says about itself, without its keywords, which the route computes from the text. The prompt asks for explicit values in the expectation. */
 function wording(r: RequirementAnswer): string {
   const e = r.expectation;
   return [r.text, e?.fieldHint ?? "", ...(e?.acceptedValues ?? []), ...(e?.rejectedValues ?? [])].join(" ");

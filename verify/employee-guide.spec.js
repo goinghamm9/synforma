@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright");
 const seed = require("./fixtures/employee-seed.json");
+const { mockSlowPlanner } = require("./fixtures/slow-planner-mock");
 const OUT = path.join(__dirname, "..", ".verify");
 const BASE = process.env.BASE_URL || "http://localhost:3000";
 const results = [];
@@ -199,6 +200,29 @@ const stepState = (page, id) => attr(page, `step-${id}`, "data-state");
   check("zero page errors during the whole run", pageErrors.length === 0, pageErrors.join(" | "));
 
   await ctx.close();
+
+  // A slow language model: the person sees that Synforma waits for it and that the rules take over.
+  const slowCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await mockSlowPlanner(slowCtx, 3000);
+  const slow = await slowCtx.newPage();
+  await seedStore(slow);
+  await slow.goto(`${BASE}/employee`, { waitUntil: "networkidle" });
+  await slow.waitForFunction(() => { const b = document.querySelector('[data-testid="start-run"]'); return b && !b.disabled; }, null, { timeout: 30000 });
+  await slow.getByTestId("start-run").click();
+  const sf = frameOf(slow);
+  await sf.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Leads" }).click();
+  await sf.getByRole("link", { name: /Acme Industrial/ }).first().click();
+  await sf.getByRole("button", { name: "Actions" }).waitFor({ state: "visible" });
+  await slow.mouse.move(5, 5);
+  const wait = slow.getByTestId("planner-wait");
+  await wait.waitFor({ state: "visible", timeout: 20000 }).catch(() => {});
+  const waitText = (await wait.count()) ? (await wait.innerText()).replace(/\s+/g, " ") : "";
+  check("a slow model: the guide says it is waiting for it and when the rules take over", /Waiting for Claude to assess what is in the way · \d+ s\. Without an answer the built-in rules take over, after 28 s at the latest\./.test(waitText), waitText);
+  await shot(slow, "07-waiting");
+  const slowDecision = () => slow.evaluate(() => (JSON.parse(localStorage.getItem("synforma-store-v1") || "{}").state?.events ?? []).filter((e) => e.type === "intervention_withheld" || e.type === "assistance_shown").length);
+  for (let i = 0; i < 40 && !(await slowDecision()); i++) await sleep(300);
+  check("a slow model: the rules decide, and the line is gone", (await slowDecision()) >= 1 && ((await count(slow, "quiet-line")) === 1 || (await count(slow, "assistance-card")) === 1), `decisions=${await slowDecision()} waiting=${await count(slow, "planner-wait")}`);
+  await slowCtx.close();
   await browser.close();
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);

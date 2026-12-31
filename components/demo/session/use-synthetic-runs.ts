@@ -103,6 +103,7 @@ export function useSyntheticRuns({ connection, programId, context }: Options): S
     abortRef.current = ac;
     const { workflow, parsed } = prog;
     const planner = createPlanner(prog.planner);
+    planner.onWait = (waiting) => setSynth((st) => ({ ...st, waiting }));
     driver.paceMs = 0;
     driverLogSinkRef.current = null;
     setSynth({ status: "running", currentPersonaId: null, completed: 0, error: null });
