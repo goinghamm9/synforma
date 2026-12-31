@@ -57,8 +57,8 @@ export function whyNotAsked(
 /** An objective is at most this long, so nothing stated in it is longer. */
 const MAX_TEXT = 8_000;
 /** Lists are compared pair by pair; these keep a hostile answer from holding the page up. */
-const MAX_LIST = 60;
-const MAX_LIST_TEXT = 4 * MAX_TEXT;
+const MAX_LIST = 40;
+const MAX_LIST_TEXT = 2 * MAX_TEXT;
 
 function boundedList(texts: string[]): boolean {
   return texts.length <= MAX_LIST && texts.every((t) => t.length <= MAX_TEXT) && texts.reduce((n, t) => n + t.length, 0) <= MAX_LIST_TEXT;
