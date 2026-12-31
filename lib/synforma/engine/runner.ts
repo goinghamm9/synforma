@@ -373,24 +373,24 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const reqId = requirementIdOfAction(planned);
     const consequential = Boolean(live && isGated(live.actionClass));
     const entry = makeLedgerEntry({
-        runId: opts.ledger?.runId ?? "",
-        programId: opts.ledger?.programId ?? "",
-        stepId: step.id,
-        requestedBy: opts.actor,
-        intent: opts.ledger?.intent ?? workflow.title,
-        reliedOn: ctx?.person ? ctx.person.field.requirements.map((q) => `requirement:${q.id}`) : reqId ? [`requirement:${reqId}`] : [],
-        decidedBy: ctx?.person ? "person" : (opts.ledger?.decidedBy ?? "rule"),
-        actionClass: live && (consequential || action.kind === "click") ? live.actionClass : classifyAction(action),
-        action: { ...action, targetName: planned.targetName ?? action.targetName },
-        liveName: live?.name ?? before.fields.find((f) => f.key === key)?.name,
-        screens: { before: before.url, after: after.url },
-        keptFormOpen: Boolean(consequential && r.ok && keptFormOpen(before, after, live!, ctx?.alertsBefore ?? before.alerts)),
-        before: was !== undefined && key ? { key, value: was } : undefined,
-        after: is !== undefined && key ? { key, value: is } : undefined,
-        approval: live && consequential && ctx?.approvals.some((a) => approvalCovers(a, live)) ? "granted" : "not_required",
-        result: r.ok ? "ok" : "failed",
-        regrounded: Boolean(r.regrounded) || Boolean(ctx?.decided),
-      });
+      runId: opts.ledger?.runId ?? "",
+      programId: opts.ledger?.programId ?? "",
+      stepId: step.id,
+      requestedBy: opts.actor,
+      intent: opts.ledger?.intent ?? workflow.title,
+      reliedOn: ctx?.person ? ctx.person.field.requirements.map((q) => `requirement:${q.id}`) : reqId ? [`requirement:${reqId}`] : [],
+      decidedBy: ctx?.person ? "person" : (opts.ledger?.decidedBy ?? "rule"),
+      actionClass: live && (consequential || action.kind === "click") ? live.actionClass : classifyAction(action),
+      action: { ...action, targetName: planned.targetName ?? action.targetName },
+      liveName: live?.name ?? before.fields.find((f) => f.key === key)?.name,
+      screens: { before: before.url, after: after.url },
+      keptFormOpen: Boolean(consequential && r.ok && keptFormOpen(before, after, live!, ctx?.alertsBefore ?? before.alerts)),
+      before: was !== undefined && key ? { key, value: was } : undefined,
+      after: is !== undefined && key ? { key, value: is } : undefined,
+      approval: live && consequential && ctx?.approvals.some((a) => approvalCovers(a, live)) ? "granted" : "not_required",
+      result: r.ok ? "ok" : "failed",
+      regrounded: Boolean(r.regrounded) || Boolean(ctx?.decided),
+    });
     attempts.push(entry);
     if (opts.ledger) hooks.onLedger?.(entry);
   };
@@ -504,8 +504,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     if (simulated || !live) return null;
     const on = driver.snapshot().page;
     if (live.role === "option") {
-      // An option does not say which field it belongs to.
-      const mayDecide = on.fields.some((f) => judgmentOf(f, on)) || judgmentOfAction({ kind: "select", value: live.name, label: live.name }).length > 0;
+      // An option does not say which field it belongs to, and its list may be a menu nobody recognises as a field.
+      const mayDecide = on.fields.some((f) => judgmentOf(f, on)) || requirements.some((r) => r.judgment && r.kind !== "outcome" && !met.some((m) => m.state === "answered" && m.requirements.includes(r)));
       if (mayDecide && ctx) ctx.guarded = true;
       return mayDecide ? `"${live.name}" was not chosen: it may answer a question that needs a person's judgment` : null;
     }

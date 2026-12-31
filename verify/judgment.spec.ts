@@ -250,8 +250,9 @@ async function questionCases() {
   // Stop
   const ac = new AbortController();
   const stoppedApp = savingApp([DM, FS, CREATE]);
+  const asked = Date.now();
   const stopped = await run(stoppedApp, PLAN, { signal: ac.signal, ask: () => { setTimeout(() => ac.abort(), 20); return new Promise<JudgmentAnswer>((resolve) => setTimeout(() => resolve({ "combobox:decision-maker": TOM }), 400)); } }).then(() => "ended", (e: Error) => e.message);
-  check("Stop while the question is open ends the run at once and enters nothing", stopped === "aborted" && stoppedApp.page.fields.every((x) => x.value === PEOPLE[0] || x.value === "Unknown") && stoppedApp.clicked.length === 0, stopped);
+  check("Stop while the question is open ends the run at once and enters nothing", stopped === "aborted" && Date.now() - asked < 300 && stoppedApp.page.fields.every((x) => x.value === PEOPLE[0] || x.value === "Unknown") && stoppedApp.clicked.length === 0, stopped);
 }
 const NEXT_CLICK = click("Next", { targetCommit: false });
 
@@ -284,15 +285,19 @@ async function guardCases() {
   const caught = await run(during, flow(step("s1", [fill(f("Reference", "textbox", { key: "textbox:x" }), "{{field:textbox:x}}"), commit])), { requirements: [R1] });
   check("guard: and by the driver once more, right before it", caught.value("Decision-maker") === undefined || !caught.value("Decision-maker"), caught.shown);
 
+  // A name the vocabulary has nothing against: only the judgment keeps the click back.
+  const aboard = reqs("1. Sponsor on board", "r1");
   let turned = false;
-  const flips = fakeApp(pageWith([f("Dark mode", "switch", { key: "switch:x", checked: false }), CREATE], FORM), undefined, (a) => { if (!turned) { turned = true; a.show([f("Budget approved", "switch", { key: "switch:x", checked: false }), CREATE], FORM); } });
-  const flipped = await run(flips, flow(step("s1", [{ kind: "click", target: "switch:x", targetName: "Dark mode", targetRole: "switch", label: "Dark mode" }])), { requirements: [R2] });
+  const flips = fakeApp(pageWith([f("Dark mode", "switch", { key: "switch:x", checked: false }), CREATE], FORM), undefined, (a) => { if (!turned) { turned = true; a.show([f("Sponsor on board", "switch", { key: "switch:x", checked: false }), CREATE], FORM); } });
+  const flipped = await run(flips, flow(step("s1", [{ kind: "click", target: "switch:x", targetName: "Dark mode", targetRole: "switch", label: "Dark mode" }])), { requirements: aboard });
   check("guard: the same for a click", flipped.app.clicked.length === 0, flipped.shown);
-  const careless = savingApp([DM, f("Budget approved", "switch", { checked: false }), CREATE]);
-  const asks = careless.driver.perform.bind(careless.driver);
+  let looked = false;
+  const careless = savingApp([f("Reference", "textbox", { key: "textbox:x", required: true }), f("Sponsor on board", "switch", { checked: false }), CREATE]);
+  const [asks, finds] = [careless.driver.perform.bind(careless.driver), careless.driver.locate.bind(careless.driver)];
   careless.driver.perform = (a) => asks(a);
-  const unchecked = await run(careless, flow(step("s1", [fill(people("Contact", { key: "combobox:gone" }), TOM), { kind: "click", target: "switch:budget-approved", targetName: "Budget approved", targetRole: "switch", label: "On" }])), { requirements: REQS });
-  check("guard: also with a driver that does not ask back", unchecked.value("Decision-maker") === PEOPLE[0] && unchecked.app.clicked.length === 0, unchecked.shown);
+  careless.driver.locate = (a: Action) => { if (!looked) { looked = true; careless.show([f("Decision-maker", "textbox", { key: "textbox:x", required: true }), careless.page.fields[1], CREATE], FORM); } return finds(a); };
+  const unchecked = await run(careless, flow(step("s1", [fill(f("Reference", "textbox", { key: "textbox:x" }), "{{field:textbox:x}}"), { kind: "click", target: "switch:sponsor-on-board", targetName: "Sponsor on board", targetRole: "switch", label: "On" }])), { requirements: [R1, { ...aboard[0], id: "r2" }] });
+  check("guard: also with a driver that does not ask back", !unchecked.value("Decision-maker") && unchecked.app.clicked.length === 0, unchecked.shown);
   const shrinking = savingApp([DM, CREATE]);
   const enters = shrinking.driver.perform.bind(shrinking.driver);
   shrinking.driver.perform = (a, c) => { if (a.kind === "select") shrinking.show([{ ...DM, disabledOptions: [TOM] }, CREATE], FORM); return enters(a, c); };
@@ -311,15 +316,18 @@ async function guardCases() {
   check("guard: the decision model is not offered a judgment field for a routine fill [INV-3]", offered.map((o) => o.join()).join(" | ") === "Region", JSON.stringify(offered));
 
   for (const role of ["switch", "checkbox", "radio"] as ElementRole[]) {
-    const toggle = f("Budget approved", role, { checked: false });
-    const r = await run(savingApp([toggle, CREATE]), flow(step("s1", [{ kind: "click", target: toggle.key, targetName: toggle.name, targetRole: role, label: "Turn on" }, commit])), { requirements: [R2] });
-    check(`guard: a click on a judgment ${role} is not made [commit-6]`, !r.app.clicked.includes("Budget approved") && r.app.saved.length === 0 && r.left.join() === "Budget approved: left for you", r.shown);
-    const x = await run(savingApp([toggle, CREATE]), flow(step("s1", [{ kind: "expand", target: toggle.key, targetName: toggle.name, targetRole: role, label: "Expand" }, commit])), { requirements: [R2] });
-    check(`guard: nor an expand of it`, !x.app.clicked.includes("Budget approved") && x.app.saved.length === 0, x.shown);
+    const toggle = f("Sponsor on board", role, { checked: false });
+    const r = await run(savingApp([toggle, CREATE]), flow(step("s1", [{ kind: "click", target: toggle.key, targetName: toggle.name, targetRole: role, label: "Turn on" }, commit])), { requirements: aboard });
+    check(`guard: a click on a judgment ${role} is not made [commit-6]`, !r.app.clicked.includes("Sponsor on board") && r.app.saved.length === 0 && r.left.join() === "Sponsor on board: left for you", r.shown);
+    const x = await run(savingApp([toggle, CREATE]), flow(step("s1", [{ kind: "expand", target: toggle.key, targetName: toggle.name, targetRole: role, label: "Expand" }, commit])), { requirements: aboard });
+    check(`guard: nor an expand of it`, !x.app.clicked.includes("Sponsor on board") && x.app.saved.length === 0, x.shown);
   }
   const listbox = [f("Decision-maker", "combobox", { value: "" }), f("Tom Reyes", "option"), CREATE];
   const picked = await run(savingApp(listbox), flow(step("s1", [{ kind: "click", target: "option:tom-reyes", targetName: "Tom Reyes", targetRole: "option", label: "Tom Reyes" }, commit])), { requirements: [R1] });
   check("guard: an option of a list beside a judgment field is not chosen", !picked.app.clicked.includes("Tom Reyes") && picked.app.saved.length === 0, picked.shown);
+  const menuList = savingApp([button("Decision-maker", { popup: true, expanded: true }), f("Tom Reyes", "option"), CREATE]);
+  const fromMenu = await run(menuList, flow(step("s1", [{ kind: "click", target: "option:tom-reyes", targetName: "Tom Reyes", targetRole: "option", label: "Tom Reyes" }, commit])), { requirements: [R1] });
+  check("guard: nor one of a list that is no field, while a judgment requirement is unanswered; the approval says so", !fromMenu.app.clicked.includes("Tom Reyes") && fromMenu.approvals[0]?.statements?.[0].requirementId === "r1", fromMenu.shown);
   const notAField = await run(fakeApp(pageWith([button("Archive all"), CREATE], FORM)), flow(step("s1", [{ kind: "check", target: "button:archive-all", targetName: "Archive all", targetRole: "button", value: "true", label: "Tick" }])), { requirements: [], policy: { steps: ["s1"] } });
   check("guard: a fill never lands on something that is not a field", !notAField.ledger.some((e) => e.result === "ok"), notAField.shown);
 
