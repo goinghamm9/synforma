@@ -73,8 +73,12 @@ export interface SemanticElement {
   rect?: ElementRect;
   /** Heuristic classification: this action commits or destroys data. Discovery never executes these. */
   commit?: boolean;
+  /** Why `commit` is set: the vocabulary's class and one phrase naming the word that decided it (interaction/vocabulary.ts). */
+  commitReason?: { class: "commit" | "destructive"; why: string };
   /** True when the element is inside an open dialog. */
   inDialog?: boolean;
+  /** Accessible name or first heading of that dialog. */
+  dialogName?: string;
   /** True when the element opens a popup menu (aria-haspopup). */
   popup?: boolean;
 }
@@ -105,6 +109,13 @@ export interface PageModel {
 
 export type ActionKind = "click" | "type" | "select" | "check" | "navigate" | "wait" | "expand" | "press";
 
+/**
+ * Positive evidence that activating a control changes nothing stored: "navigates" (it led to another screen) or
+ * "discloses" (it opened a menu, a section or a dialog). Set when discovery activated exactly this control and saw
+ * only that, or when the control itself has disclosure semantics. Its absence means "not known", never "safe".
+ */
+export type ActivationEvidence = "navigates" | "discloses";
+
 export interface Action {
   kind: ActionKind;
   /** Semantic key of the target element, when applicable. */
@@ -114,6 +125,10 @@ export interface Action {
   targetRole?: ElementRole;
   /** The target was classified as a commit control when planned (used to re-ground to a commit control). */
   targetCommit?: boolean;
+  /** Why this click may run as routine although its name does not say what it does. */
+  evidence?: ActivationEvidence;
+  /** Name of the dialog the target sits in: "Continue" means what the dialog proposes. */
+  targetDialog?: string;
   /** Section / heading the target lived under when planned. */
   targetRegion?: string;
   value?: string;

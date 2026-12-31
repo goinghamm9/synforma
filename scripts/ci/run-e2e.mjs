@@ -35,6 +35,7 @@ const MANIFEST = [
   { name: "epics", file: "epics.spec.js", minutes: 3, expect: [/ACT with conflicting sources → \{"outcome":"abandoned"/, /ACT reconstructed workflow → \{"outcome":"completed"/, /privacy \(typed values in reconstruction\): false/], forbid: [/\[pageerror\]/] },
   { name: "employee-guide", file: "employee-guide.spec.js", minutes: 2 },
   { name: "engine", file: "engine.spec.js", minutes: 2, expect: [/ACT V2 \{"outcome":"completed"/], forbid: [/\[pageerror\]/] },
+  { name: "hazard", file: "hazard.spec.js", minutes: 1, expect: [/^ALL PASS/m] },
   { name: "friction", file: "friction.spec.js", minutes: 2, expect: [/DECISION for FLUENT: do_nothing/, /after 3 unassisted successes: do_nothing/, /privacy check — events containing typed values: 0/], forbid: [/\[pageerror\]/] },
   { name: "demo-trust-extra", file: "demo-trust-extra.spec.js", minutes: 2 },
   { name: "graph", file: "graph.spec.js", minutes: 1 },

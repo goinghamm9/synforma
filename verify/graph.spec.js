@@ -6,7 +6,7 @@ const path = require("path");
 const { chromium } = require("playwright");
 const seed = require("./fixtures/employee-seed.json");
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.BASE_URL || "http://localhost:3000";
 const OUT = path.join(__dirname, "..", ".verify");
 require("fs").mkdirSync(OUT, { recursive: true });
 const results = [];

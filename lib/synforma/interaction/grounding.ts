@@ -55,6 +55,16 @@ function navigatesAway(q: GroundingQuery, el: SemanticElement): boolean {
   return q.role === "button" || q.role === "menuitem";
 }
 
+/**
+ * True when a control is on the side of the commit line the plan expects. A menu item named after what it creates
+ * ("Create opportunity from lead") usually opens the form, so a plan that knew a menu item as a non-commit may still land on
+ * one with commit wording; never on a destructive one.
+ */
+export function onPlannedSide(el: SemanticElement, wantCommit: boolean): boolean {
+  if (!wantCommit && el.role === "menuitem") return el.commitReason?.class !== "destructive";
+  return Boolean(el.commit) === wantCommit;
+}
+
 export function scoreCandidate(q: GroundingQuery, el: SemanticElement): GroundingCandidate {
   const reasons: string[] = [];
   let score = 0;
@@ -113,7 +123,7 @@ export function scoreCandidate(q: GroundingQuery, el: SemanticElement): Groundin
     else score -= 0.2;
   }
   if (q.commit !== undefined && (el.role === "button" || el.role === "menuitem" || el.role === "link")) {
-    if (Boolean(el.commit) === q.commit) {
+    if (onPlannedSide(el, q.commit)) {
       score += 0.2;
       reasons.push(q.commit ? "commit control" : "non-commit control");
     } else score -= 0.2;

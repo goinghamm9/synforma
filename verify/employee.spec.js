@@ -5,7 +5,7 @@ const path = require("path");
 const { chromium } = require("playwright");
 const seed = require("./fixtures/employee-seed.json");
 const OUT = path.join(__dirname, "..", ".verify");
-const BASE = "http://localhost:3000";
+const BASE = process.env.BASE_URL || "http://localhost:3000";
 const results = [];
 const ONLY = process.env.ONLY ? process.env.ONLY.split(",") : null;
 const want = (k) => !ONLY || ONLY.includes(k);
@@ -106,7 +106,7 @@ async function fillQualification(page, gap = 200) {
   // Text and date companion back-to-back: the observer's companion-date checklist logic sticks at "not met" when the text lands a poll tick before the date (engine issue, reported).
   await f.getByLabel("Next step", { exact: true }).fill("Discovery call with the decision-maker");
   await sleep(200);
-  await f.getByLabel("Next step date").fill("2026-10-01");
+  await f.getByLabel("Next step date").fill(new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10)); // the checklist wants a date within 14 days
   await sleep(300);
 }
 /** Sample the friction chip's state for `ms`. */

@@ -91,7 +91,8 @@ never acts on its own. Four questions exist:
 - **Menu items during discovery.** Before discovery tries a menu's items, "would activating this
   immediately commit data?" for each item the vocabulary does not already classify. The probability
   becomes the item's confidence in the Work Graph; an item at 0.95 or above is treated as a commit and
-  never tried. The vocabulary's own commits are never downgraded.
+  never tried. The vocabulary's own commits (English and Spanish wording) are never downgraded and never
+  put to the model.
 - **Requirements during planning.** A requirement no discovered field matches by its words is put to
   Jev with the most similar fields; a choice at 0.8 or above places it, and the probability becomes
   the weight of the fulfils edge. Every requirement is also asked "does this need a person's judgment?";

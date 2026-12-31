@@ -1,4 +1,5 @@
 import type { Action, ActionClass, AutonomyContract, AutonomyPolicy, AutonomyRule, Claim, TrustDecision, Workflow, WorkflowStep } from "../types";
+import { classifyControl } from "../interaction/vocabulary";
 
 /**
  * Trust + Autonomy engine.
@@ -19,17 +20,24 @@ export const ACTION_CLASS_LABEL: Record<ActionClass, string> = {
   D_external_or_destructive: "External or destructive (send, delete, pay, approve)",
 };
 
-const DESTRUCTIVE_RE = /^(delete|remove|send|pay|approve|publish|transfer|terminate|archive|wipe|reset)\b/i;
+/** Controls that hold a value; a click on one is a draft input, not an instruction. */
+const VALUE_ROLES = new Set(["textbox", "textarea", "combobox", "checkbox", "radio", "switch", "option"]);
 
-export function classifyAction(action: Action, step: WorkflowStep): ActionClass {
+/**
+ * The class of one action. For clicks the control's own words decide first (interaction/vocabulary.ts), then the
+ * planner's commit flag, then the evidence the action carries. A click nothing vouches for is consequential: Synforma
+ * does not know what it does, and `targetCommit: false` only says that nobody recognised it.
+ */
+export function classifyAction(action: Action): ActionClass {
   if (action.kind === "navigate" || action.kind === "wait") return "A_read";
   if (action.kind === "type" || action.kind === "select" || action.kind === "check" || action.kind === "expand") return "B_reversible_write";
-  // clicks
-  const name = action.targetName ?? action.label;
-  if (DESTRUCTIVE_RE.test(name)) return "D_external_or_destructive";
-  if (step.commit && action.targetCommit) return "C_consequential_write";
-  if (action.targetCommit) return "C_consequential_write";
-  return action.targetRole === "menuitem" || action.targetRole === "link" || action.targetRole === "tab" || action.targetRole === "button" ? "A_read" : "B_reversible_write";
+  // Escape closes what is open; any other key does whatever the focused control does.
+  if (action.kind === "press") return (action.value ?? "Escape") === "Escape" ? "A_read" : "C_consequential_write";
+  const verdict = classifyControl({ name: action.targetName ?? action.label, role: action.targetRole, dialogName: action.targetDialog });
+  if (verdict.class === "destructive") return "D_external_or_destructive";
+  if (action.targetCommit || verdict.class === "commit") return "C_consequential_write";
+  if (verdict.class === "safe" || action.evidence) return "A_read";
+  return action.targetRole && VALUE_ROLES.has(action.targetRole) ? "B_reversible_write" : "C_consequential_write";
 }
 
 /** Reversibility 0..1 and consequence 0..1 by class. */
@@ -92,7 +100,7 @@ export function decideTrust(i: TrustInput): TrustResult {
 /** Per-step trust decision for the runner and the UI. */
 export function stepTrust(step: WorkflowStep, workflow: Workflow, contract: AutonomyContract | undefined, claims: Claim[], userHistory?: number): TrustResult & { actionClass: ActionClass } {
   const actions = step.actions.length ? step.actions : [{ kind: "wait", label: "noop" } as Action];
-  const classes = actions.map((a) => classifyAction(a, step));
+  const classes = actions.map((a) => classifyAction(a));
   const worst = (["D_external_or_destructive", "C_consequential_write", "B_reversible_write", "A_read"] as ActionClass[]).find((c) => classes.includes(c)) ?? "A_read";
   const profile = CLASS_PROFILE[worst];
   const stepClaims = claims.filter((c) => c.status !== "retired" && (step.requirementIds.some((rid) => c.subject === `requirement:${rid}` || c.object === `requirement:${rid}`)));

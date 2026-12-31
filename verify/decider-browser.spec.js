@@ -165,12 +165,12 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
       return { stats: r.stats, items, logs: r.logs.filter((l) => /Jev/.test(l)), screens: r.states.length };
     });
     const commitRows = log.filter((l) => /^c\d+$/.test(l.question));
-    check("C discovery: the items of the lead's Actions menu were put to the model before any was tried", disc.stats.decisions.asked === 3 && commitRows.length === 3 && commitRows.every((l) => /Convert to opportunity|Mark as nurturing|Assign owner/.test(l.expected)), JSON.stringify({ decisions: disc.stats.decisions, rows: commitRows.map((l) => `${l.expected} ${l.noul}`) }));
+    check("C discovery: the items of the lead's Actions menu the vocabulary does not classify were put to the model before any was tried (\"Assign owner\" is a commit by its name)", disc.stats.decisions.asked === 2 && commitRows.length === 2 && commitRows.every((l) => /Convert to opportunity|Mark as nurturing/.test(l.expected)), JSON.stringify({ decisions: disc.stats.decisions, rows: commitRows.map((l) => `${l.expected} ${l.noul}`) }));
     const nurturing = disc.items.find((i) => i.label === "Mark as nurturing");
     const convert = disc.items.find((i) => i.label === "Convert to opportunity");
     check("C discovery: the item the stand-in marked (p 0.97) is a commit in the Work Graph with that confidence and was not tried", disc.stats.decisions.commits === 1 && nurturing && nurturing.commit === true && nurturing.p === 0.97 && nurturing.by === "Jev" && nurturing.confidence === 0.97 && !disc.logs.some((l) => /Mark as nurturing.*revealed|Actions → Mark as nurturing/.test(l)), JSON.stringify(nurturing));
     check("C discovery: an item the model cleared keeps its calibrated probability and the wizard behind it was still discovered", convert && convert.commit === false && convert.p === 0.05 && convert.confidence === 0.95 && disc.screens >= 12, JSON.stringify({ convert, screens: disc.screens }));
-    check("C discovery: the log tells what was assessed and what was not tried", disc.logs.some((l) => /Jev assessed 3 items of "Actions"/.test(l) && /not tried: "Mark as nurturing" \(p 0\.97\)/.test(l)), disc.logs.join(" | ").slice(0, 200));
+    check("C discovery: the log tells what was assessed and what was not tried", disc.logs.some((l) => /Jev assessed 2 items of "Actions"/.test(l) && /not tried: "Mark as nurturing" \(p 0\.97\)/.test(l)), disc.logs.join(" | ").slice(0, 200));
 
     const plan = await page.evaluate(async () => {
       const objective = window.__synforma.target.objective.replace("3. A decision timeline (not Unknown)", "3. When they expect to buy, noted (not Unknown)");

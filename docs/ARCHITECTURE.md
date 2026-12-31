@@ -159,6 +159,7 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `lib/synforma/types.ts` | Domain contracts: PageModel, Action, WorkGraph, Program, Workflow, Run, RunEvent, StruggleSignal, Hypothesis, Intervention, Claim, AutonomyContract, LedgerEntry, ProficiencyState, AuditEntry, Metrics, SynformaSettings |
 | `interaction/accessible-name.ts` | Pragmatic WAI-ARIA accessible name / description / group name |
 | `interaction/snapshot.ts` | DOM → `PageModel`: interactive elements with semantic keys, roles, values, options, container paths, dialogs, alerts, tables, definition lists, commit classification, route generalization, state fingerprint |
+| `interaction/vocabulary.ts` | What a control's name says about activating it: destructive, commit, safe or unknown, in English and Spanish, with the word that decided; shared by snapshot, discovery, trust and runner |
 | `interaction/text.ts` | Tokenizer, small enterprise synonym lexicon, similarity, hashing |
 | `interaction/grounding.ts` | Semantic grounding: score elements by role, name, description/options, hints, region, commit affinity |
 | `interaction/driver.ts` | `IframeDriver`: goto, waitForSettle (mutation quiet), snapshot, perform (click/type/select/check/expand/navigate) with React-compatible events and semantic re-grounding |
@@ -171,7 +172,7 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `planner/index.ts` | `fetchPlannerStatus`, `resolvePlannerKind`, `createPlanner`, `configuredLlmKind`, `plannerLabel`, `plannerVendor` |
 | `planner/server/*` + `app/api/planner` | Provider registry (`getProvider`, `describeProvider`), `AnthropicProvider`, `GeminiProvider`, prompts and response schemas, content checks on model answers, the route handler with validation, retry, rate limit and deadline |
 | `server/guard/*` | What stands in front of the model routes: same-origin check, rate limits per client and per instance, daily budget over a usage store (memory or Netlify Blobs) |
-| `engine/runner.ts` | Executes a workflow or selected steps under a `RunPolicy` (commits ask/auto, scope all/routine, trust gate) with approval gates, validation repair, outcome verification and optional ledger entries |
+| `engine/runner.ts` | Executes a workflow or selected steps under a `RunPolicy` (commits ask/auto, scope all/routine, trust gate) with an approval gate in front of every commit and every click of unknown effect, validation repair, outcome verification and optional ledger entries |
 | `engine/observer.ts` | Watches a human: step inference from anchors, live requirement checklist, struggle signals, friction inference, completion |
 | `engine/friction.ts` | Observable interaction states from semantic context and telemetry windows (rule version `friction-v0.1`) |
 | `engine/adoption.ts` | Diagnose → score techniques (DO_NOTHING included) → compose → cohort assignment → evaluate |
@@ -217,7 +218,8 @@ and row-level security added):
 
 Enforced in code, not policy text.
 
-- **Discovery never commits.** `snapshot.ts` classifies commit controls (submit buttons and buttons named create/save/delete/send/…); `explorer.ts` records but never executes them.
+- **Discovery never commits.** `snapshot.ts` classifies commit controls by one vocabulary (`interaction/vocabulary.ts`): submit buttons, buttons and menu items with commit or destructive wording, links with destructive wording, and buttons in a dialog that proposes either. `explorer.ts` records them with the reason and never executes them. A menu item the vocabulary does not recognise is still tried; ENGINE.md §3 states that gap.
+- **Unknown fails closed.** In a run, a click nothing vouches for (its name, its role, or what discovery observed) is treated as consequential and asks; a destructive one is never performed.
 - **Commits are approval-gated.** With the default `RunPolicy` (`commits: "ask"`), `runner.ts` requests approval before the committing action of any step flagged `commit`; denial abandons the run. Approvals are stored with the exact payload shown. `commits: "auto"` exists only for simulations and for a commit the person approved a moment ago.
 - **Judgment is never automated away.** Steps with judgment requirements are `guide`; the adoption engine gives `act` techniques zero context fit there; the routine scope leaves judgment fields to the person; a language-model step mode can never turn a judgment step into `act`.
 - **Conflicting sources stop autonomy.** A contested claim on a step makes the trust decision `stop` and the runner abandons the run.

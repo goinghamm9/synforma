@@ -230,7 +230,9 @@ export function reconstructWorkflow(trace: TraceEvent[], opts: { objective?: Par
           if (e.name) reveals.push(e.name);
           continue;
         }
-        actions.push({ kind: "click", target: e.key, targetName: e.name, targetRole: e.role, targetCommit: Boolean(e.commit), targetRegion: e.region, label: e.commit ? `Click ${e.name}` : `${e.name}` });
+        // A demonstration shows that the person clicked it, not what it changed: the evidence is discovery's, for the same control.
+        const evidence = opts.states?.flatMap((s) => s.path).find((a) => a.evidence && a.kind === "click" && a.target === e.key && a.targetName === e.name)?.evidence;
+        actions.push({ kind: "click", target: e.key, targetName: e.name, targetRole: e.role, targetCommit: Boolean(e.commit), ...(evidence ? { evidence } : {}), targetRegion: e.region, label: e.commit ? `Click ${e.name}` : `${e.name}` });
         if (e.commit) commit = true;
         if (e.name && !plannedNames.has(e.name) && opts.planned) {
           deviations.push(`Clicked "${e.name}" on ${g.label}, which the planned workflow did not include.`);

@@ -1,12 +1,14 @@
 import type { IframeDriver } from "../interaction/driver";
-import { ground, groundedByEvidence, roleCompatible, type GroundingCandidate } from "../interaction/grounding";
+import { ground, groundedByEvidence, onPlannedSide, roleCompatible, type GroundingCandidate } from "../interaction/grounding";
 import { ACCEPT_PROBABILITY, type Decider } from "../decisions/types";
 import { generalizeRoute } from "../interaction/snapshot";
+import { classifyControl, explainVerdict } from "../interaction/vocabulary";
 import { similarity } from "../interaction/text";
 import { anchorMatches, CONSENT_RE, resolveValue } from "../planner/heuristic";
 import { FULL_CAPABILITIES, type RunCapabilities } from "../planner/types";
 import type {
   Action,
+  ActionClass,
   ActionResult,
   ApprovalRequest,
   AutonomyContract,
@@ -31,6 +33,8 @@ import { classifyAction, policyFor, stepTrust } from "./trust";
  *
  * Trust properties:
  *  - commit steps always request approval before the committing action
+ *  - so does any other click whose live target is consequential or unknown (class C); a class the contract forbids is
+ *    never performed
  *  - every action is reported (audit)
  *  - semantic re-grounding is reported (self-healing)
  */
@@ -46,7 +50,7 @@ export interface RunnerHooks {
 /**
  * What a run is allowed to do. One object instead of a pile of flags.
  *
- *  commits  "ask"   → every commit control waits for hooks.requestApproval (default)
+ *  commits  "ask"   → every commit control, and every click of unknown effect, waits for hooks.requestApproval (default)
  *           "auto"  → commits proceed without asking (simulations; a commit the person approved a moment ago)
  *  scope    "all"     → every action of every selected step
  *           "routine" → routine actions only: judgment requirements are left for the person and the run
@@ -111,9 +115,31 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
   const collected: Record<string, string> = {};
   const steps = policy.steps ? workflow.steps.filter((s) => policy.steps!.includes(s.id)) : workflow.steps;
 
-  const perform = async (action: Action, step: WorkflowStep): Promise<ActionResult> => {
+  /**
+   * The class of a click, judged on the control it would land on right now rather than on the one the plan remembers: a
+   * vendor update can put "Delete" where "Details" was. Discovery's evidence follows the control through a rename only
+   * when the re-grounding rests on some evidence of identity (a shared word, the decision model's confident choice).
+   */
+  const judge = (action: Action, decided = false): { cls: ActionClass; name: string; why: string } => {
+    const name = action.targetName ?? action.label;
+    const located = action.kind === "click" || action.kind === "expand" ? driver.locate?.(action) : undefined;
+    if (!located) return { cls: classifyAction(action), name, why: explainVerdict(classifyControl({ name, role: action.targetRole, dialogName: action.targetDialog })) };
+    const m = located.model;
+    const planned = action.evidence ?? (action.kind === "expand" ? "discloses" : undefined);
+    const evidence = m.popup || m.expanded !== undefined ? "discloses" : !located.regrounded || groundedByEvidence(located.reasons) ? planned : undefined;
+    const why = m.commitReason?.why ?? explainVerdict(classifyControl({ name: m.name, role: m.role, dialogName: m.dialogName }));
+    // A menu item discovery followed to a form, now named after what the form creates ("Create opportunity from lead").
+    const renamedOpener = m.role === "menuitem" && Boolean(evidence) && !action.targetCommit && (located.regrounded || decided) && m.commitReason?.class !== "destructive";
+    if (renamedOpener) return { cls: "A_read", name: m.name, why };
+    return { cls: classifyAction({ ...action, kind: "click", targetName: m.name, targetRole: m.role, targetDialog: m.dialogName, targetCommit: Boolean(action.targetCommit || m.commit), evidence }), name: m.name, why };
+  };
+  const isGated = (cls: ActionClass) => cls === "C_consequential_write" || cls === "D_external_or_destructive";
+
+  /** Performs an action. A click that is neither routine nor `cleared` by the approval gate is refused here, whoever asked for it. */
+  const perform = async (action: Action, step: WorkflowStep, cleared = false): Promise<ActionResult> => {
     if (opts.signal?.aborted) throw new Error("aborted");
-    const r = await driver.perform(action);
+    const verdict = !cleared && (action.kind === "click" || action.kind === "expand") ? judge(action) : null;
+    const r: ActionResult = verdict && isGated(verdict.cls) ? { ok: false, action, error: `"${verdict.name}" was not activated: ${verdict.why}`, durationMs: 0 } : await driver.perform(action);
     hooks.onEvent("action_executed", { action: { ...action, target: undefined }, ok: r.ok, durationMs: Math.round(r.durationMs), regrounded: Boolean(r.regrounded), regroundedTo: r.regroundedTo ?? null, regroundedToName: r.regroundedToName ?? null, error: r.error ?? null }, step.id, `${action.label}${r.ok ? "" : ` — ${r.error}`}`);
     if (r.regrounded) {
       regroundings += 1;
@@ -176,7 +202,7 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
     const decider = opts.decider;
     if (!decider || !action.targetName) return null;
     const wantCommit = Boolean(action.targetCommit);
-    const candidates = page.actions.filter((a) => !a.disabled && roleCompatible(action.targetRole, a.role) && (wantCommit ? Boolean(a.commit) : !a.commit));
+    const candidates = page.actions.filter((a) => !a.disabled && roleCompatible(action.targetRole, a.role) && onPlannedSide(a, wantCommit));
     if (!candidates.length) return null;
     const expected = action.targetName;
     decisions.asked += 1;
@@ -204,6 +230,38 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
       `Re-grounded "${expected}" → "${control.name}" (decided by ${by}, p ${p})`,
     );
     return control;
+  };
+
+  /**
+   * The approval gate, in front of every click. `stop` is null when the click may go ahead. Classes C and D follow the Autonomy Contract the way a
+   * commit does: "never" is not performed, anything else waits for approval (unless this run's commits are automatic).
+   */
+  const gate = async (action: Action, step: WorkflowStep, o: { commit: boolean; approved?: boolean; decided?: boolean }): Promise<{ cls: ActionClass; approved: boolean; stop: RunnerResult | null }> => {
+    const { cls, name, why } = judge(action, o.decided);
+    const abandon = (error: string): RunnerResult => {
+      hooks.onStep?.(step, "failed");
+      return { outcome: "abandoned", requirementsMet: [], regroundings, decisions, failedStepId: step.id, error };
+    };
+    if (!o.commit && !isGated(cls)) return { cls, approved: false, stop: null };
+    if (isGated(cls) && policyFor(policy.trust?.contract, cls) === "never") {
+      hooks.onEvent("run_abandoned", { reason: "contract forbids autonomy", actionClass: cls, control: name, why }, step.id, `Synforma did not activate "${name}" (${why}): the Autonomy Contract never lets it perform ${cls} actions`);
+      return { cls, approved: false, stop: abandon("Autonomy Contract: never") };
+    }
+    if (o.approved || !requireApproval) return { cls, approved: Boolean(o.approved), stop: null };
+    if (routineOnly) {
+      hooks.onEvent("run_abandoned", { reason: "needs approval", actionClass: cls, control: name, why }, step.id, `Left "${name}" for you (${why})`);
+      return { cls, approved: false, stop: abandon(`"${name}" is not routine: ${why}`) };
+    }
+    hooks.onEvent("approval_requested", { payload: collected, ...(o.commit ? {} : { actionClass: cls, control: name, why }) }, step.id, `Approval requested: ${action.label}`);
+    const summary = o.commit ? `Synforma is about to ${action.label.toLowerCase()} with the values shown.` : `Synforma is about to activate "${name}" (${why}). It does not count as routine.`;
+    const decision = await hooks.requestApproval({ stepId: step.id, title: action.label, summary, payload: { ...collected } });
+    if (decision === "denied") {
+      hooks.onEvent("approval_denied", {}, step.id, "Approval denied");
+      hooks.onEvent("run_abandoned", { reason: "approval denied" }, step.id);
+      return { cls, approved: false, stop: { outcome: "abandoned", requirementsMet: [], regroundings, decisions, failedStepId: step.id, error: "Approval denied" } };
+    }
+    hooks.onEvent("approval_granted", {}, step.id, "Approval granted");
+    return { cls, approved: true, stop: null };
   };
 
   // Fills whose field was not on the planned screen: a vendor update may have moved it to a later screen of the same
@@ -275,7 +333,7 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
           // Try the best-named opener first, then the few remaining closed tabs (tabs are reversible and never commit).
           const openers = [byName, ...page.actions.filter((a) => a.role === "tab" && a.expanded !== true && !a.disabled && a.key !== byName?.key)].filter((a): a is SemanticElement => Boolean(a)).slice(0, 5);
           for (const opener of openers) {
-            const opened = await perform({ kind: "click", target: opener.key, targetName: opener.name, targetRole: opener.role, targetCommit: false, label: `Open ${opener.role === "tab" ? "tab" : "section"} ${opener.name}` }, step);
+            const opened = await perform({ kind: "click", target: opener.key, targetName: opener.name, targetRole: opener.role, targetCommit: false, evidence: "discloses", label: `Open ${opener.role === "tab" ? "tab" : "section"} ${opener.name}` }, step);
             if (!opened.ok || !opened.page) continue;
             page = opened.page;
             field = findField(page, action, caps, requirements);
@@ -316,18 +374,8 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
         action = { ...action, value, target: field?.key ?? action.target };
         collected[action.targetName ?? action.target ?? action.label] = value;
       }
-      if (step.commit && isCommitAction(action, step)) {
-        if (requireApproval) {
-          hooks.onEvent("approval_requested", { payload: collected }, step.id, `Approval requested: ${action.label}`);
-          const decision = await hooks.requestApproval({ stepId: step.id, title: action.label, summary: `Synforma is about to ${action.label.toLowerCase()} with the values shown.`, payload: { ...collected } });
-          if (decision === "denied") {
-            hooks.onEvent("approval_denied", {}, step.id, "Approval denied");
-            hooks.onEvent("run_abandoned", { reason: "approval denied" }, step.id);
-            return { outcome: "abandoned", requirementsMet: [], regroundings, decisions, failedStepId: step.id, error: "Approval denied" };
-          }
-          hooks.onEvent("approval_granted", {}, step.id, "Approval granted");
-        }
-      }
+      // Decided on the planned action: re-grounding below may change its name, not its place in the step.
+      const commits = step.commit && isCommitAction(action, step);
       // A shorter wizard: the screen already holds the commit control and no forward control, so this "Next" has nothing to do.
       if (action.kind === "click" && WIZARD_NAV_RE.test(action.targetName ?? "") && !page.actions.some((a) => WIZARD_NAV_RE.test(a.name) && !a.disabled) && page.actions.some((a) => a.commit && !a.disabled && a.role === "button")) {
         hooks.onEvent("note", { skippedNavigation: action.targetName, reason: "commit control already on screen" }, step.id, `"${action.targetName}" is no longer needed here: the commit control is already on this screen`);
@@ -336,7 +384,7 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
       // A menu item can only be reached through its menu: if none is open, open the popup buttons first.
       if (action.kind === "click" && action.targetRole === "menuitem" && !page.actions.some((a) => a.role === "menuitem")) {
         for (const popup of page.actions.filter((a) => a.role === "button" && a.popup && !a.commit)) {
-          const opened = await perform({ kind: "click", target: popup.key, targetName: popup.name, targetRole: "button", targetCommit: false, label: `Open menu ${popup.name}` }, step);
+          const opened = await perform({ kind: "click", target: popup.key, targetName: popup.name, targetRole: "button", targetCommit: false, evidence: "discloses", label: `Open menu ${popup.name}` }, step);
           if (opened.page?.actions.some((a) => a.role === "menuitem")) {
             page = opened.page;
             break;
@@ -355,8 +403,12 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
           }
         }
       }
+      const isClick = action.kind === "click" || action.kind === "expand";
+      const gated = isClick ? await gate(action, step, { commit: commits, decided }) : null;
+      if (gated?.stop) return gated.stop;
+      let approved = gated?.approved ?? false;
       const beforeVal = fieldValue(page, action.target);
-      let r = await perform(action, step);
+      let r = await perform(action, step, true);
       if (hooks.onLedger && opts.ledger) {
         const afterPage = r.page ?? driver.snapshot().page;
         const targetKey = r.regroundedTo ?? action.target;
@@ -371,11 +423,11 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
             intent: opts.ledger.intent ?? workflow.title,
             reliedOn: reqId ? [`requirement:${reqId}`] : [],
             decidedBy: opts.ledger.decidedBy ?? "rule",
-            actionClass: classifyAction(action, step),
+            actionClass: action.kind === "click" && gated ? gated.cls : classifyAction(action),
             action,
             before: beforeVal !== undefined && targetKey ? { key: targetKey, value: beforeVal } : undefined,
             after: afterVal !== undefined && targetKey ? { key: targetKey, value: afterVal } : undefined,
-            approval: step.commit && isCommitAction(action, step) ? (requireApproval ? "granted" : "not_required") : "not_required",
+            approval: approved ? "granted" : "not_required",
             result: r.ok ? "ok" : "failed",
             regrounded: Boolean(r.regrounded) || decided,
           }),
@@ -388,7 +440,10 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
         // One retry after settling (menus, transitions).
         await driver.waitForSettle(600);
         driver.snapshot();
-        r = await perform(action, step);
+        const again = isClick ? await gate(action, step, { commit: commits, approved, decided }) : null;
+        if (again?.stop) return again.stop;
+        approved = again?.approved ?? approved;
+        r = await perform(action, step, true);
       }
       if (!r.ok && (action.kind === "click" || action.kind === "expand") && /could not find an element/i.test(r.error ?? "")) {
         // The rules could not ground the control: the decision model's turn, among the screen's controls of the same kind.
@@ -396,7 +451,10 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
         if (control) {
           action = { ...action, target: control.key, targetName: control.name, targetRole: control.role };
           decided = true;
-          r = await perform(action, step);
+          const chosen = await gate(action, step, { commit: commits, approved, decided });
+          if (chosen.stop) return chosen.stop;
+          approved = chosen.approved;
+          r = await perform(action, step, true);
         }
       }
       if (!r.ok && action.targetRole === "menuitem" && driver.snapshot().page.actions.some((a) => a.role === "menuitem")) {
@@ -420,7 +478,7 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
       page = r.page ?? driver.snapshot().page;
 
       // Validation after the commit itself (an unticked acknowledgement, a field the review step still wants): repair once and commit again.
-      if (action.kind === "click" && page.alerts.length && step.commit && isCommitAction(action, step) && caps.fixValidation) {
+      if (action.kind === "click" && page.alerts.length && commits && caps.fixValidation) {
         hooks.onEvent("validation_error", { alerts: page.alerts, atCommit: true }, step.id, page.alerts.join(" / "));
         let fixed = false;
         for (const cb of page.fields.filter((f) => f.role === "checkbox" && !f.checked && (f.invalid || CONSENT_RE.test(f.name)))) {
@@ -430,7 +488,7 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
         page = driver.snapshot().page;
         fixed = (await repairValidation(page, step, requirements, context, perform)) || fixed;
         if (fixed) {
-          const again = await perform(action, step);
+          const again = await perform(action, step, true);
           page = again.page ?? driver.snapshot().page;
         }
       }
@@ -441,7 +499,7 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
           const fixed = await repairValidation(page, step, requirements, context, perform);
           if (fixed) {
             page = driver.snapshot().page;
-            const again = await perform(action, step);
+            const again = await perform(action, step, approved || !requireApproval);
             page = again.page ?? page;
           }
         } else {
@@ -463,7 +521,7 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
         // A known screen before the target (this step's own, an earlier one, or one the policy skipped) is moved through.
         const onKnownEarlierScreen = workflow.steps.some((s) => s.route === step.route && s.anchor?.heading && (!nextStep || s.index < nextStep.index) && anchorMatches({ heading: s.anchor.heading }, now.url, now.heading, now.headings, now.dialogs));
         if (!onKnownEarlierScreen) break;
-        const fwd = now.actions.find((a) => a.role === "button" && WIZARD_NAV_RE.test(a.name) && !a.disabled);
+        const fwd = now.actions.find((a) => a.role === "button" && WIZARD_NAV_RE.test(a.name) && !a.disabled && !a.commit);
         if (!fwd) break;
         const r = await perform({ kind: "click", target: fwd.key, targetName: fwd.name, targetRole: "button", targetCommit: false, label: `Move forward (${fwd.name})` }, step);
         if (!r.ok) break;
@@ -514,8 +572,11 @@ export function requirementIdOfAction(a: Action): string | null {
 
 function isCommitAction(a: Action, step: WorkflowStep): boolean {
   if (a.kind !== "click") return false;
+  // The planner's flag names the commit. Without one (an older or hand-written step) it is the last click, or the control
+  // the step is anchored on; a demonstrated step is anchored on its first control, which may only acknowledge a dialog.
+  if (step.actions.some((x) => x.kind === "click" && x.targetCommit)) return Boolean(a.targetCommit);
   const last = [...step.actions].reverse().find((x) => x.kind === "click");
-  return last === a || (a.targetName ?? "") === (step.anchor.elementName ?? "");
+  return (last !== undefined && last.label === a.label) || (a.targetName ?? "") === (step.anchor.elementName ?? "");
 }
 
 function isEssential(a: Action, step: WorkflowStep): boolean {

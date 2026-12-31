@@ -7,7 +7,7 @@ const path = require("path");
 const { chromium } = require("playwright");
 const seed = require("./fixtures/employee-seed.json");
 const OUT = path.join(__dirname, "..", ".verify");
-const BASE = "http://localhost:3000";
+const BASE = process.env.BASE_URL || "http://localhost:3000";
 const results = [];
 function check(name, ok, detail) {
   results.push({ name, ok: Boolean(ok), detail });

@@ -1,4 +1,4 @@
-import { roleCompatible } from "../interaction/grounding";
+import { onPlannedSide, roleCompatible } from "../interaction/grounding";
 import type { SemanticElement, SynformaSettings } from "../types";
 import { DecisionResponseSchema, DecisionStatusSchema, type ChoiceQuestion, type DecisionAnswer, type DecisionQuestion, type DecisionRequest, type DecisionResponse, type DecisionStatus } from "./protocol";
 import {
@@ -100,7 +100,7 @@ export function eligibleCandidates(input: FieldChoiceInput): SemanticElement[] {
 /** Candidates a control decision may land on: enabled controls of a compatible role, on the plan's side of the commit line. */
 export function eligibleControls(input: ControlChoiceInput): SemanticElement[] {
   const wantCommit = Boolean(input.expected.commit);
-  return input.candidates.filter((c) => !c.disabled && c.visible !== false && roleCompatible(input.expected.role, c.role) && (wantCommit ? Boolean(c.commit) : !c.commit)).slice(0, MAX_CANDIDATES);
+  return input.candidates.filter((c) => !c.disabled && c.visible !== false && roleCompatible(input.expected.role, c.role) && onPlannedSide(c, wantCommit)).slice(0, MAX_CANDIDATES);
 }
 
 /**

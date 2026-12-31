@@ -23,10 +23,26 @@ drives a same-origin iframe). Only the planner route (`app/api/planner`) and the
   the name of the control that reveals a container (`aria-controls`) or tab (`aria-labelledby`). The
   innermost entry is the element's `region`.
 - **Semantic key**: `role:slug(name)`, disambiguated by region, then index. Never a DOM id.
-- **Commit classification**: `type=submit` buttons (unless named next/continue/back/cancel/close…) and
-  buttons whose name starts with create/submit/save/delete/remove/send/pay/approve/publish/archive/
-  purchase/transfer/post/reset/clear/confirm/complete/finish/book/order/issue. Menu items and links are
-  never commits (they usually navigate to a form).
+- **Commit classification** (`interaction/vocabulary.ts`, one place for every word list): a name is
+  *destructive*, *commit*, *safe* or *unknown*, and the word that decided is kept (`commitReason`).
+  - Names are lowercased and stripped of diacritics; whole words match anywhere in the name; destructive
+    beats commit beats safe. "Yes, delete" is destructive. A safe name must start with a safe word.
+  - Cancel or close followed by a business object (account, subscription, order, plan, project…) is
+    destructive; alone, or about a piece of interface ("Close account menu"), it is a dismissal.
+  - Words that are also nouns (order, purchase, refund, transfer, archive, schedule…) decide only where a
+    verb stands: first, after "yes", after "and"/"to", after a comma. "Sort order" is safe. "Create
+    purchase requisition" and "Issue refund" are commits.
+  - Record identifiers ("PAY-3020") and the record named by a menu button ("Actions for ci-deploy") are
+    not read as wording.
+  - Buttons and menu items get the full vocabulary. Links navigate, so only destructive wording counts for
+    them, and "Approve requisitions" (a verb and a plural) is read as a link to the list. Tabs only switch
+    panels.
+  - A button in a dialog whose name or first heading is destructive or commit takes that class unless it is
+    a dismissal (cancel, close, back, no): "Continue" in "Delete all records?" is destructive.
+  - `type=submit` is a commit unless the name is safe (Next, Search, Cancel).
+  - One narrow exception: a **menu item** named exactly "Refund payment" (or charge, invoice, order) is
+    unknown, not destructive, because in the billing pattern it opens the refund form.
+  - The lists cover English and Spanish. A name in any other language is unknown.
 - **Structure**: open dialogs, alerts (`role=alert`, `aria-live=assertive`), tables (name, headers,
   rows), definition lists (label → value), visible h1–h3 headings.
 - **Route generalization**: id-like segments (`L-1001`, numbers, UUIDs, long hex) become `:id`; query
@@ -45,7 +61,7 @@ drives a same-origin iframe). Only the planner route (`app/api/planner`) and the
 | description / options | +0.15 × sim | "Approved" in a select's options matches "budget confirmed" |
 | hints | +0.25 × sim | requirement wording, values |
 | region | +0.10 × sim | same section heading |
-| commit affinity | ±0.20 | a commit intent must land on a commit control, never a nav link |
+| commit affinity | ±0.20 | a commit intent must land on a commit control, never a nav link; a planned non-commit menu item may land on one with commit wording ("Create opportunity from lead" opens a form), never on a destructive one |
 | dialog scope | ±0.05 / −0.2 | |
 | disabled | −0.2 | |
 
@@ -83,11 +99,14 @@ record route pattern, time budget 120 s. Within each state:
    `revealedBy` and a `reveals` edge.
 4. **Tabs**: open each; merge revealed fields into the screen; queue links inside.
 5. **Menus** (`aria-haspopup`): open, enumerate items, try each non-commit item; navigation targets are
-   registered with the human path (open menu → item); dialogs are registered then dismissed with a
-   non-commit button (I understand / Close / Cancel / OK…).
+   registered with the human path (open menu → item); dialogs are registered then dismissed with the way
+   out (Cancel / Close / No), else an acknowledgement (I understand / OK), else Escape; never with a button
+   whose effect is unknown. When the item led only to another screen or a dialog, with no new alert, the
+   path action carries `evidence: "navigates" | "discloses"`.
 6. **Wizards**: if a Next/Continue button exists, fill only *required* empty fields with discovery values
    (never committed), click Next, and recurse; on validation alerts, fill the invalid fields once and retry.
-7. **Commit controls are recorded, never executed.**
+7. **Commit controls are recorded, never executed**, whatever their role: destructive and commit buttons and
+   menu items, and destructive links, are in the Work Graph with `commit: true` and `notTried`, the reason.
 
 Output: `DiscoveredState[]` (page model + replayable path + revealed groups) and the Work Graph.
 
@@ -99,6 +118,17 @@ item's confidence in the Work Graph (`commitProbability`, `decidedBy` on the act
 placeholder 0.85; an item at or above `COMMIT_PROBABILITY` (0.95) is treated as a commit and never tried.
 The vocabulary's own commits are never downgraded, and a model that cannot be reached changes nothing.
 `ExploreStats.decisions` counts the items assessed and the ones marked.
+
+**The remaining gap: a menu item the vocabulary does not recognise is still tried** when no decision model is
+configured, or when the model puts it below 0.95. Leaving such items untried was tested: without a model, the
+CRM and the billing workflows are then never found, because both start behind one ("Convert to opportunity",
+"Refund payment") and neither item carries an `href` that would show it navigates. So a menu item that commits
+at once under a name that says nothing ("Duplicate", "Mark as paid"), or one in a language other than
+English or Spanish ("Löschen"), can be activated during discovery. Two more limits: a dialog whose danger is
+only in its body text ("Are you sure?") is not recognised, and an application that saves a switch the
+moment it is flipped is changed by the toggle probe, then changed back. Unknown *buttons* are never tried.
+The other side of the rule: a form behind a menu item with commit wording ("Create refund") is not
+discovered through that item.
 
 ## 4. From objective to program (`HeuristicPlanner.parseObjective`)
 
@@ -168,7 +198,7 @@ A run is governed by a **RunPolicy**, one object instead of a pile of flags:
 
 | field | values | meaning |
 |---|---|---|
-| `commits` | `"ask"` (default) / `"auto"` | `ask`: every commit control waits for `hooks.requestApproval`. `auto`: commits proceed without asking; used only for simulations and for a commit the person approved a moment ago |
+| `commits` | `"ask"` (default) / `"auto"` | `ask`: every commit control, and every other class C click (§11), waits for `hooks.requestApproval`. `auto`: commits proceed without asking; used only for simulations and for a commit the person approved a moment ago |
 | `scope` | `"all"` (default) / `"routine"` | `routine` is Get It Done: judgment requirements are left for the person and the run stops in front of the commit control |
 | `steps` | step ids, optional | limit the run to these steps (single-step assist, resuming after a stop); no outcome verification afterwards |
 | `trust` | `{ contract?, claims }`, optional | the Autonomy Contract and evidence that gate autonomy; omitted for simulations and single-step assists, which are never blocked by a contested claim |
@@ -195,7 +225,18 @@ anchor (a real jump back); a screen that matches no known step is a renamed head
 Menu items are reached by opening the popup buttons first. If a click does not advance and alerts appear → `validation_error`,
 repair invalid fields once (dates → ISO, selects → first real option) and retry. Before a commit click
 with `commits: "ask"` → `approval_requested` with the collected payload; denial → `approval_denied`,
-`run_abandoned`. A failed essential action (navigation, Next, commit) → `run_failed`.
+`run_abandoned`.
+
+Every other click passes the same gate, judged on the control it would land on right now (its live name, role and
+dialog), not on the one the plan remembers. Class C asks, once; a class the contract sets to `never`, which
+is D by default and also when no contract was passed, is not performed whatever `commits` says
+(`run_abandoned`, "contract forbids autonomy"); in the routine scope a gated click is left to the person.
+Discovery's evidence follows a control through a rename only when the re-grounding rests on some evidence of
+identity (a shared word, an acronym, the decision model's confident choice), never on the role alone. Such a
+menu item stays routine even when its new name has commit wording ("Convert to opportunity" → "Create
+opportunity from lead"), because it opened a form when discovery followed it; a button in that position
+asks, and destructive wording is never performed. Clicks the
+runner adds itself (a tab, a menu, Next) go through the same check. A failed essential action (navigation, Next, commit) → `run_failed`.
 
 After the last step (unless `steps` was set), the outcome screen is snapshotted and `verifyRequirements`
 checks each requirement against the definition list (label similarity, accepted / rejected values, date
@@ -342,6 +383,12 @@ naming claim with a live observation. People can validate or reject claims.
 ## 11. Trust and autonomy engine (`trust.ts`)
 
 Action classes: A read/navigate · B reversible write · C consequential write · D external or destructive.
+A click is classified in this order: destructive by its name or its dialog (§1) → D; commit by name, or
+flagged by the planner → C; safe by name, a tab, or a link → A; anything else needs positive evidence
+(`Action.evidence`: discovery activated exactly this control and saw only navigation or disclosure, or the
+control has `aria-expanded` / `aria-haspopup`) → A; without it → C. `targetCommit: false` is not evidence: it
+only says nobody recognised the control. A workflow stored before this field existed asks once at its unknown
+menu item until it is planned again.
 The default Autonomy Contract for a workflow: A and B automatic, C ask (preview + approval every time),
 D never. Trust decision per step: conflicting sources → **stop**; contract "never" or human judgment →
 **guide**; confidence < 0.5 → **ask**; risk = 0.55·consequence + 0.25·(1 − reversibility) +
@@ -687,10 +734,16 @@ after planning and after each Act run's re-groundings; store with `setClaims(pro
 ## Trust — `@/lib/synforma/engine/trust`
 
 `defaultContract(workflow)` → `AutonomyContract` (A/B auto, C ask, D never); store `contracts[workflowId]`,
-`setContract`. `classifyAction(action, step)`, `ACTION_CLASS_LABEL`, `CLASS_PROFILE`, `policyFor(contract,
+`setContract`. `classifyAction(action)`, `ACTION_CLASS_LABEL`, `CLASS_PROFILE`, `policyFor(contract,
 cls)`. `stepTrust(step, workflow, contract, claims, userHistory?)` → `{ decision: act | prepare_ask | guide
 | ask | stop, risk, reasons, actionClass }`; `decideTrust(input)` is the underlying rule. Pass the
 contract and claims to the runner as `policy.trust`.
+
+## Vocabulary — `@/lib/synforma/interaction/vocabulary`
+
+`classifyControl({ name, role?, dialogName?, submit? })` → `{ class: destructive | commit | safe | unknown, word?,
+from? }`; `classifyName(name)` reads the words alone; `isDismissal(name)`; `explainVerdict(verdict)` gives the
+phrase shown in the Work Graph and the approval request. Pure, no DOM.
 
 ## Ledger — `@/lib/synforma/engine/ledger`
 
