@@ -83,7 +83,12 @@ export const ObjectiveInput = strict({
 export const ObjectiveOutput = z.object({
   planner: z.literal("heuristic"),
   modelCalls: z.literal(0),
-  // Without confidence: in the rules it is a constant, not a measurement.
-  objective: ParsedObjectiveSchema.omit({ confidence: true }),
+  // Without confidence: in the rules it is a constant, not a measurement. What the text does not say is left out.
+  objective: ParsedObjectiveSchema.omit({ confidence: true }).extend({
+    title: z.string().describe("A label made from the text, not a quotation."),
+    population: z.string().optional().describe("Absent when the text names nobody the rules recognise."),
+    targetBehavior: z.string().optional().describe("Absent when the text only lists requirements."),
+    successDefinition: z.string().optional().describe("Absent when the text has no measure of success."),
+  }),
   notes: z.array(z.string()),
 });

@@ -1,7 +1,7 @@
-import { refuseForeignOrigin, RequestLimiter } from "@/lib/synforma/server/guard";
-import { SlidingWindow } from "@/lib/synforma/server/guard/rate-limit";
+import { refuseForeignOrigin } from "@/lib/synforma/server/guard";
 import { configuredTokens, isAuthorized } from "@/lib/synforma/server/mcp/auth";
 import { handleMcp } from "@/lib/synforma/server/mcp/handler";
+import { CallerLimits } from "@/lib/synforma/server/mcp/limits";
 
 /**
  * POST /api/mcp — the Model Context Protocol endpoint for agents that run elsewhere (docs/OPERATIONS.md, "Agent
@@ -10,8 +10,8 @@ import { handleMcp } from "@/lib/synforma/server/mcp/handler";
  * Checks run in this order:
  *   404  no token of 32 characters or more is configured: the endpoint is off
  *   403  an Origin header that is neither this site's nor an allowed one; no Origin is normal for a program
- *   429  rate limit per client, before the token so that guessing is limited too, then per process: requests with a
- *        valid token and requests without one are counted apart, so that strangers cannot use up the holders' share
+ *   429  240 requests a minute per client, then 600 per process. Requests with a valid token and requests without one
+ *        are counted apart in both, so guessing is limited and strangers cannot use up the holders' share
  *   401  no valid bearer token
  *   then the protocol's own: 405 for every method but POST, 415, 413, 400 (a batch included)
  */
@@ -19,11 +19,7 @@ import { handleMcp } from "@/lib/synforma/server/mcp/handler";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Per minute. An agent checks a few actions at a time; an office behind one address shares the client window.
-const PER_CLIENT = 240;
-const PER_INSTANCE = 600;
-const clients = new RequestLimiter({ perClient: PER_CLIENT, perInstance: Infinity });
-const instance = { holders: new SlidingWindow(PER_INSTANCE), strangers: new SlidingWindow(PER_INSTANCE) };
+const limits = new CallerLimits();
 
 const refuse = (status: number, body: Record<string, unknown>, headers?: Record<string, string>) => Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
 
@@ -40,7 +36,7 @@ async function serve(request: Request): Promise<Response> {
   const foreign = foreignOrigin(request);
   if (foreign) return refuse(foreign.status, { error: foreign.error });
   const authorized = isAuthorized(request);
-  const retryAfterSeconds = clients.refuse(request)?.retryAfterSeconds ?? instance[authorized ? "holders" : "strangers"].take("all", Date.now());
+  const retryAfterSeconds = limits.take(request.headers, authorized);
   if (retryAfterSeconds) return refuse(429, { error: "rate limit exceeded", retryAfterSeconds }, { "Retry-After": String(retryAfterSeconds) });
   if (!authorized) return refuse(401, { jsonrpc: "2.0", id: null, error: { code: -32000, message: "unauthorized" } }, { "WWW-Authenticate": 'Bearer realm="synforma"' });
 
