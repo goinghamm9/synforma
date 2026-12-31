@@ -593,7 +593,8 @@ const content = await planner.composeAssistance({ step, workflow, requirements, 
 "composeAssistance", ... }` to `/api/planner`, validates the reply with the schemas in
 `planner/protocol.ts`, and returns the heuristic result on any failure (`lastError` says why). Every
 call has a client deadline (`REMOTE_DEADLINE_MS`, 28 s): a slow host never stalls a run. `planner.onWait`, when set, is
-called with `{ kind, task, since, deadlineMs }` when a call starts and with null when it ends; `PlannerWaitLine`
+called with `{ kind, task, since, deadlineMs }` when a call starts and with null when it ends (`kind` is that of the job's own model; a
+job without a model makes no call and announces nothing); `PlannerWaitLine`
 (`components/planner`) shows it. The model's
 answer is additive (`mergeParsed`, `applyMappings`): the heuristic's requirement list stays the
 executable contract (ids, wording, expectations) and the model contributes title, population,

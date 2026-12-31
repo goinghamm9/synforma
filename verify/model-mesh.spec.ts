@@ -20,15 +20,17 @@ import { isModelId } from "../lib/synforma/models/server/model-id";
 import { defaultProvider, providerFor, registeredModels } from "../lib/synforma/models/server/registry";
 import { providerForTask, ROUTE_VARIABLES } from "../lib/synforma/models/server/routing";
 import { buildModelMatrix } from "../lib/synforma/models/matrix";
-import { ROUTE_DEADLINE_MS } from "../lib/synforma/planner/deadlines";
+import { REMOTE_DEADLINE_MS, ROUTE_DEADLINE_MS } from "../lib/synforma/planner/deadlines";
 import { configuredLlmKind, createPlanner, HeuristicPlanner, plannerKindOf, plannerLabel, plannerVendor, programPlannerKind, RemotePlanner, resolvePlannerKind } from "../lib/synforma/planner";
 import { PlannerStatusSchema, type PlannerRequest, type PlannerStatus } from "../lib/synforma/planner/protocol";
 import { describePlanner, describeProvider, getProvider } from "../lib/synforma/planner/server";
 import { toOutputSchema } from "../lib/synforma/planner/server/anthropic-provider";
 import { OpenAICompatibleProvider } from "../lib/synforma/planner/server/openai-compatible-provider";
 import { credibleUsage, ProviderError, type LLMProvider } from "../lib/synforma/planner/server/provider";
+import { keywordsOf } from "../lib/synforma/interaction/grounding";
 import { getUsageStore } from "../lib/synforma/server/guard/usage-store";
 import { TARGET_APPS } from "../lib/synforma/targets";
+import type { PlannerWait } from "../lib/synforma/planner/types";
 import type { Intervention, PlannerCallRecord, Program, Run, RunEvent, StruggleSignal } from "../lib/synforma/types";
 import seed from "./fixtures/employee-seed.json";
 import { completion, startMock } from "./fixtures/openai-compatible-mock";
@@ -355,8 +357,24 @@ async function handler(mock: Awaited<ReturnType<typeof startMock>>) {
   check("6 parseObjective and mapFields reach different models", same(mock.requests.slice(from).map((r) => r.body.model), ["org/large", "org/mapper"]));
   check("6 each reply names the provider and model that did the job", one.status === 200 && one.body.provider === "gateway" && one.body.model === "org/large" && two.status === 200 && two.body.provider === "local" && two.body.model === "org/mapper" && two.body.modelReported === "mock-reported", `${one.text.slice(-160)} ${two.text}`);
 
+  // Fields no model is asked for: the route fills them in for an endpoint as for a vendor, in both ways of asking for JSON.
+  const sentFrom = mock.requests.length;
+  const withoutKeywords = { ...parsed, requirements: parsed.requirements.map((r) => ({ ...r, keywords: undefined })) };
+  mock.prepare(completion(withoutKeywords), completion({ ...MAPPING, mappings: [{ ...MAPPING.mappings[0], rationale: undefined }] }));
+  const filled = [await post("parseObjective"), await post("mapFields")];
+  configure({ ...config, MODEL_ENDPOINT_GATEWAY_STRUCTURED_OUTPUT: "json_object" });
+  mock.prepare(completion(withoutKeywords));
+  filled.push(await post("parseObjective"));
+  configure(config);
+  const results = filled.map((f) => f.body.result as { requirements?: { text: string; keywords: string[] }[]; mappings?: { rationale: string }[] });
+  check("6 an endpoint's answer without the fields the route fills in is complete at the first attempt", filled.every((f) => f.status === 200 && f.body.attempts === 1) && [results[0], results[2]].every((r) => r.requirements!.length > 0 && r.requirements!.every((q) => same(q.keywords, keywordsOf(q.text)))) && results[1].mappings![0].rationale === "", filled.map((f) => f.text.slice(0, 200)).join(" | "));
+  const forKeywords = mock.requests.slice(sentFrom);
+  // A step mode keeps its rationale, so only the mappings are looked at.
+  const schemaOf = (r: (typeof forKeywords)[number]) => JSON.stringify((r.body.response_format as unknown as { json_schema: { schema: { properties: { mappings: unknown } } } }).json_schema.schema.properties.mappings);
+  check("6 and an endpoint is not asked for them", forKeywords.length === 3 && forKeywords[2].body.response_format.type === "json_object" && [forKeywords[0], forKeywords[2]].every((r) => !JSON.stringify([r.body.response_format, r.body.messages[0]]).includes("keywords")) && !schemaOf(forKeywords[1]).includes("rationale"));
+
   const before = await usedToday();
-  check("6 an endpoint's calls and tokens count toward the daily budget", before.calls === 2 && before.tokens === 2400 && !before.estimated, JSON.stringify(before));
+  check("6 an endpoint's calls and tokens count toward the daily budget", before.calls === 5 && before.tokens === 6000 && !before.estimated, JSON.stringify(before));
   const asked = mock.requests.length;
   mock.prepare({ status: 429, headers: { "retry-after": "30" }, body: { error: { message: "busy at http://10.9.8.7" } } });
   const limited = await post("mapFields");
@@ -550,16 +568,20 @@ async function browserPlanner() {
 
   await withRoute(({ task }) => (task === "diagnose" ? { body: { result: DIAGNOSIS, provider: "local", model: "org/small", attempts: 1, latencyMs: 5 } } : { status: 502, body: { error: "planner provider error", detail: "local answered HTTP 500", provider: "local", model: "org/small" } }), async (sent) => {
     const planner = createPlanner("claude", MIXED) as RemotePlanner;
+    const waits: (PlannerWait | null)[] = [];
+    planner.onWait = (wait) => waits.push(wait);
     const kinds = () => TASKS.map((t) => planner.kindFor(t));
     check("8 before any call, kindFor gives each job's configured kind", same(kinds(), ["claude", "heuristic", "open", "open"]), JSON.stringify(kinds()));
     const rules = await new HeuristicPlanner().parseObjective(objectiveInput);
     planner.lastError = "an earlier failure";
     const wf = await planner.inferWorkflow({ parsed: rules, states: (seed as unknown as { states: Parameters<RemotePlanner["inferWorkflow"]>[0]["states"] }).states, graph: structuredClone((seed as unknown as { graph: Parameters<RemotePlanner["inferWorkflow"]>[0]["graph"] }).graph), startUrl: program.application.baseUrl });
     check("8 a job on rules: the work is done, no request, no record, lastError untouched", wf.steps.length > 0 && sent.length === 0 && planner.takeCalls().length === 0 && planner.lastError === "an earlier failure");
+    check("8 a job on rules announces no wait", waits.length === 0, JSON.stringify(waits));
     const diagnosis = await planner.diagnose(diagnoseInput);
     check("8 after an answer: the kind of the provider that gave it", diagnosis.barrier === "opportunity_visibility" && planner.kindFor("diagnose") === "open" && planner.lastError === null && same(sent, ["diagnose"]));
     await planner.parseObjective(objectiveInput);
     check("8 after a fallback: heuristic, for that job only", same(kinds(), ["heuristic", "heuristic", "open", "open"]) && planner.lastError === "Planner API 502", JSON.stringify([kinds(), planner.lastError]));
+    check("8 a job with a model announces its wait, named after that job's model and with the browser's deadline, and ends it", same(waits.map((w) => w && [w.task, w.kind, w.deadlineMs]), [["diagnose", "open", REMOTE_DEADLINE_MS], null, ["parseObjective", "claude", REMOTE_DEADLINE_MS], null]), JSON.stringify(waits));
   });
 
   await withRoute(() => ({ body: { result: { ...DIAGNOSIS, barrier: "laziness" }, provider: "local", model: "org/small" } }), async () => {
