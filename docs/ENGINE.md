@@ -453,23 +453,47 @@ The gate starts from the class above and may only make it stricter, in the order
 can vouch for an action: there is no field for evidence, and what is left out counts as not known.
 
 - **Click**: as above, with these additions. A tab, link or menu item with commit or destructive words in its name, or
-  in a dialog that proposes something destructive, is at least C: the engine trusts these roles because it sees the
-  control, and here it is only described. A missing name is C. `submitsForm` makes a name nobody recognises C; a name
-  the vocabulary knows as safe ("Search") stays A. An address given with a click is judged like a navigation.
-- **Type, select, check, expand**: B; C with `submitsForm`. Check and expand are judged as a click when their words are
-  commit or destructive, and typing or selecting on a button, link, tab or menu item is judged as a click, because
-  the caller chooses the verb.
+  in a dialog that proposes either, is at least C: the engine trusts these roles because it sees the control, and here
+  it is only described. For the same reason a link or a tab is A only when its name is safe or made of words for places
+  ("Orders", "Payment history"), or when it comes with an address that is A below. A missing name is C.
+- **Dialogs**: in a dialog whose title is not known to be about the interface alone ("Filters", "Step 2 of 3"), only a
+  way out (Cancel, Close, Back) keeps A; "OK" in "Are you sure?" or in "Alle Datensätze löschen?" is C. Synforma's own
+  runs do not have this rule: `classifyControl` still takes "OK" in such a dialog as safe.
+- **Type, select, check, expand**: B, unless the words are commit or destructive; on a textbox, text area or combobox
+  the name says what is entered, so typing and selecting there stay B. On a button, link, tab or menu item they are
+  judged as a click, because the caller chooses the verb; so are select, check and expand without a role. Expanding
+  something whose name is only a place stays B.
 - **Press**: Escape is A, any other key or none is C; with a control's name or dialog it is also judged as a click on it.
 - **Navigate**: A only for an http or https address that can be read, on the same site when `currentUrl` is given, with
-  no destructive word in a path segment, a query key or value, or the part after `#`, each also read together with
-  the noun before it (`/subscriptions/42/cancel`). `javascript:` and `data:` are D, everything else C.
+  no destructive word in the path, the query or the part after `#`. An address is unescaped until nothing changes and
+  read piece by piece, from every word on (`/order-pay`), with a verb and its object in any order (`/cancel/order/42`,
+  `/subscriptions/42/cancel`), with unmistakable verbs inside joined words (`/deleteuser`), and `del` and `rm` when they
+  stand alone. Words that commit when the page opens are C as well (`confirm`, `accept`, `submit`, `save`, `activate`,
+  `logout` and the like, in the path, as a query key, or as the value of a key such as `action`); `create`, `register`
+  and `order` are not, because they usually open a form. `javascript:` and `data:` are D, everything else C.
 - **Script** is D: code run in the page bypasses every rule about controls. **Wait** is A.
-- `commits: true` from the caller makes any action at least C.
+
+These hold for every kind:
+
+- An address that comes with an action is judged as above. `javascript:void(0)` on a control is C: the control does
+  something else.
+- `submitsForm`, or the input type `submit` or `image`, makes any action at least C, whatever the button is called. The
+  one exception is a click on search, find, filter, buscar or filtrar: submitting a search is a read.
+- A key other than Escape sent with another kind (typing with Enter), the input type `reset`, and `commits: true` make
+  it at least C.
+- Names and titles are also read with invisible characters removed, full-width letters made ordinary, and capitals and
+  digits split off ("DELETEAll", "Delete2"); the stricter reading counts. So does what follows punctuation in "More
+  options for this order: submit", and an identifier whose letters can only be a verb ("DELETE-42", not "PAY-3020").
+
+Limits: the word lists are English and Spanish. On a control, a name in another language asks; in an address it is not
+recognised (`/supprimer` is A). "More options for …" is taken as a menu up to the next punctuation.
 
 The verdict comes from the default contract and the trust decision above, with the caller's `judgment` and
 `conflicting` flags. No confidence is measured here, so none is used or shown: act → **proceed**; ask and prepare + ask
-→ **ask_person**; guide → **person_only**; stop → **stop**. Typing in a password field asks. Who asks never changes the
-answer. In a sequence, only the actions before `firstStopIndex`, the first that may not proceed, may be performed.
+→ **ask_person**; guide → **person_only**; stop → **stop**. What would proceed still asks when the input type is `password`
+or `file`, whatever the kind, and when typing, selecting or checking in a field whose name holds a word for a secret
+(password, PIN, API key, contraseña), because an accessibility tree does not give the input type. Who asks never changes
+the answer. `decidedBy.word` is a word from the lists, never the caller's own ("Cancel Ana?" gives "cancel"). In a sequence, only the actions before `firstStopIndex`, the first that may not proceed, may be performed.
 
 | Action | Class | Verdict | Decided by |
 |---|---|---|---|
@@ -479,18 +503,22 @@ answer. In a sequence, only the actions before `firstStopIndex`, the first that 
 | click button "Frobnicate" or "Löschen" (not recognised) | C | ask_person | name |
 | click button "Delete account" | D | person_only | name, "delete" |
 | click button "Continue" in dialog "Delete all records?" | D | person_only | dialog, "delete" |
+| click button "OK" in dialog "Are you sure?" | C | ask_person | dialog |
+| click button "Next" with `submitsForm: true` | C | ask_person | submit |
+| click link "Löschen", no address | C | ask_person | name |
 | click tab "Delete all" | C | ask_person | name, "delete" |
 | click link "Save" | C | ask_person | name, "save" |
 | expand "Delete" | D | person_only | name, "delete" |
 | press Enter | C | ask_person | kind |
 | press Escape | A | proceed | kind |
-| type in a password field | B | ask_person | input type |
+| type in a password field | B | ask_person | input type, or name, "password" |
 | navigate to `https://a.example/orders/1/delete` | C | ask_person | address, "delete" |
 | script | D | person_only | kind |
 | click "Next" with `judgment: true` | A | person_only | caller |
 | any action with `conflicting: true` | unchanged | stop | caller |
 
-`verify/gate.spec.ts` checks every row and compares the gate with `classifyAction` over a grid of kinds, roles, names and dialogs.
+`verify/gate.spec.ts` checks every row, compares the gate with `classifyAction` over a grid of kinds, roles, names and
+dialogs, and holds it to a list of consequential names in several languages that is written down apart from the vocabulary.
 
 ## 12. Provenance and rollback ledger (`ledger.ts`)
 
@@ -908,7 +936,8 @@ control: name, role, dialog, `submitsForm`, input type, key, address, and the fl
 
 ### Agent endpoint — `@/lib/synforma/server/mcp` and `app/api/mcp` (never import from client code)
 
-`mcpHandler.fetch(request)` serves the protocol with the three tools of `registerTools`; `isAuthorized(request)` and
+`handleMcp(request)` serves the protocol with the three tools of `registerTools`, refuses batches and returns every
+answer complete, within ten seconds; `isAuthorized(request)` and
 `configuredTokens()` read `SYNFORMA_MCP_TOKEN` on every call. `GET /api/mcp/status` returns `{ configured }`.
 `docs/OPERATIONS.md`, "Agent connections", has the tools, the order of checks and the setup.
 

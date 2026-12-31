@@ -114,7 +114,7 @@ function judgeClick(a: ProposedAction, opens = false): Judged {
   if (judged.cls === A) {
     const words = judgeWords(readAsButton(a)) ?? judgeWords(classifyName(name));
     if (words) judged = stricter(judged, { ...words, cls: C, why: `${words.why}, although a ${a.role ?? "control"} normally only navigates` });
-    // A link is known by its address, which is judged with every address; without one, and for a tab, the name has to say it.
+    // An address says where it leads, and is judged with every address; without one the name has to say it.
     else if (!known && !namesAPlace(name) && !hasDestination(a.url)) judged = { cls: C, by: { from: "name" }, why: "nothing in its name says where it leads" };
   }
   const words = passedOver(name);
