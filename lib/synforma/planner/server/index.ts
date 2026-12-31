@@ -3,7 +3,7 @@ import { DEFAULT_GEMINI_MODEL, GeminiProvider } from "./gemini-provider";
 import { DEFAULT_OPENAI_MODEL, DEFAULT_XAI_MODEL, OPENAI_API_BASE, OpenAICompatibleProvider, XAI_API_BASE } from "./openai-compatible-provider";
 import type { LLMProvider } from "./provider";
 
-export type { LLMProvider, GenerateJSONInput } from "./provider";
+export type { LLMProvider, GenerateJSONInput, GenerateJSONResult, TokenUsage } from "./provider";
 export { ProviderError, redact } from "./provider";
 
 /**
@@ -17,7 +17,8 @@ export { ProviderError, redact } from "./provider";
  *      ./provider.ts. `generateJSON` receives a standard JSON Schema; adapt it
  *      to the vendor's structured-output mechanism there (Claude: output_config
  *      format json_schema; Gemini: responseSchema; OpenAI: response_format
- *      json_schema). Return the parsed value.
+ *      json_schema). Return the parsed value with the model id and token
+ *      counts from the vendor's own response fields.
  *   2. Read the vendor's key from the environment inside `getProvider()` below
  *      and add the provider to the candidate list. Keys are read on the server
  *      only, never logged, never returned to the client (see /api/planner/status).
@@ -47,7 +48,8 @@ export function getProvider(): LLMProvider | null {
   if (anthropicKey && (!preferred || preferred === "claude" || preferred === "anthropic")) {
     candidates.push(() => {
       const model = (process.env.ANTHROPIC_MODEL ?? "").trim() || DEFAULT_ANTHROPIC_MODEL;
-      return cachedProvider("claude", anthropicKey, model, () => new AnthropicProvider(anthropicKey, model));
+      const fallbacks = (process.env.ANTHROPIC_FALLBACKS ?? "").trim().toLowerCase() !== "off";
+      return cachedProvider("claude", anthropicKey, `${model}:${fallbacks}`, () => new AnthropicProvider(anthropicKey, model, { fallbacks }));
     });
   }
 

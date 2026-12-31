@@ -1,16 +1,19 @@
-import type { IframeDriver } from "../interaction/driver";
-import { ground, groundedByEvidence, roleCompatible, type GroundingCandidate } from "../interaction/grounding";
+import type { IframeDriver, Located } from "../interaction/driver";
+import { ground, groundedByEvidence, onPlannedSide, roleCompatible, type GroundingCandidate } from "../interaction/grounding";
 import { ACCEPT_PROBABILITY, type Decider } from "../decisions/types";
 import { generalizeRoute } from "../interaction/snapshot";
+import { classifyControl, explainVerdict } from "../interaction/vocabulary";
 import { similarity } from "../interaction/text";
 import { anchorMatches, CONSENT_RE, resolveValue } from "../planner/heuristic";
 import { FULL_CAPABILITIES, type RunCapabilities } from "../planner/types";
 import type {
   Action,
+  ActionClass,
   ActionResult,
   ApprovalRequest,
   AutonomyContract,
   Claim,
+  ControlIdentity,
   LedgerEntry,
   PageModel,
   PlannerKind,
@@ -22,8 +25,8 @@ import type {
   Workflow,
   WorkflowStep,
 } from "../types";
-import { fieldValue, makeLedgerEntry } from "./ledger";
-import { classifyAction, policyFor, stepTrust } from "./trust";
+import { fieldValue, keptFormOpen, makeLedgerEntry } from "./ledger";
+import { classifyAction, evidenceFor, policyFor, sameControlName, stepTrust } from "./trust";
 
 /**
  * Runner — executes a workflow in Act mode (whole workflow) or Assist mode
@@ -31,6 +34,9 @@ import { classifyAction, policyFor, stepTrust } from "./trust";
  *
  * Trust properties:
  *  - commit steps always request approval before the committing action
+ *  - so does any other click whose live target is consequential or unknown (class C); a class the contract forbids is
+ *    never performed
+ *  - every click is judged on the live control in the moment before it is made; an approval counts for one control
  *  - every action is reported (audit)
  *  - semantic re-grounding is reported (self-healing)
  */
@@ -39,15 +45,15 @@ export interface RunnerHooks {
   onEvent: (type: RunEventType, data?: Record<string, unknown>, stepId?: string, message?: string) => void;
   requestApproval: (req: Omit<ApprovalRequest, "id" | "runId" | "requestedAt">) => Promise<"granted" | "denied">;
   onStep?: (step: WorkflowStep, status: "entered" | "completed" | "failed") => void;
-  /** Provenance + rollback ledger entry for every executed action. */
+  /** Provenance + rollback ledger entry for every attempt that reached a control, and for every action that failed. */
   onLedger?: (entry: LedgerEntry) => void;
 }
 
 /**
  * What a run is allowed to do. One object instead of a pile of flags.
  *
- *  commits  "ask"   → every commit control waits for hooks.requestApproval (default)
- *           "auto"  → commits proceed without asking (simulations; a commit the person approved a moment ago)
+ *  commits  "ask"   → every commit control, and every click of unknown effect, waits for hooks.requestApproval (default)
+ *           "auto"  → commits proceed without asking (simulations; a person who turned approvals off in Settings)
  *  scope    "all"     → every action of every selected step
  *           "routine" → routine actions only: judgment requirements are left for the person and the run
  *                       stops in front of the commit control ("Get It Done")
@@ -59,6 +65,8 @@ export interface RunPolicy {
   commits: "ask" | "auto";
   scope: "all" | "routine";
   steps?: string[];
+  /** A live control the person approved a moment ago, outside the run (`liveCommit`); clicking that one does not ask again. */
+  approved?: ControlIdentity;
   trust?: { contract?: AutonomyContract; claims: Claim[] };
 }
 
@@ -100,6 +108,100 @@ export interface RunnerResult {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** How often the gate is asked again within one attempt because the control changed before the click. */
+const MAX_GATE_ROUNDS = 3;
+const NOT_FOUND_RE = /could not find an element/i;
+const isActivation = (a: Action) => a.kind === "click" || a.kind === "expand";
+const isGated = (cls: ActionClass) => cls === "C_consequential_write" || cls === "D_external_or_destructive";
+const reachedAControl = (r: ActionResult) => !r.refused && !NOT_FOUND_RE.test(r.error ?? "");
+
+/** What the runner knows about the planned action behind a click, across its retries. */
+interface ClickContext {
+  /** The action as planned: discovery's evidence belongs to this control. */
+  planned: Action;
+  /** This click is the step's commit: consequential whatever its name says. */
+  commit: boolean;
+  /** The live controls the person approved for this action. */
+  approvals: ControlIdentity[];
+  /** Alerts on the screen before the first attempt. */
+  alertsBefore: string[];
+  /** The decision model chose the control or the field. */
+  decided: boolean;
+}
+
+interface Verdict extends ControlIdentity {
+  why: string;
+}
+
+const identityOf = ({ key, name, role, dialog, region, url, actionClass }: ControlIdentity): ControlIdentity => ({ key, name, role, dialog, region, url, actionClass });
+
+/** An approval covers a click when the live control is the one it was given for and is no worse than it was then (the classes sort A to D). */
+function approvalCovers(approved: ControlIdentity, live: ControlIdentity): boolean {
+  return approved.key === live.key && approved.name === live.name && approved.role === live.role && approved.dialog === live.dialog && approved.region === live.region && approved.url === live.url && approved.actionClass >= live.actionClass;
+}
+
+/**
+ * The class of a click, judged on the live control it lands on rather than on the one the plan remembers: a vendor
+ * update can put "Delete" where "Details" was. What makes an unknown name routine is disclosure semantics on that
+ * control, or evidence discovery saw on that very control (`evidenceFor`); never a rename, a shared word or the
+ * decision model's choice.
+ */
+function verdictOn(located: Located, action: Action, ctx: ClickContext | undefined, url: string): Verdict {
+  const m = located.model;
+  const planned = ctx?.planned ?? action;
+  const route = generalizeRoute(url);
+  const discloses = m.popup || m.expanded !== undefined;
+  const evidence = discloses ? "discloses" : evidenceFor(planned, { name: m.name, role: m.role, route, dialogName: m.dialogName });
+  const href = m.role === "link" ? (m.href ?? "") : undefined;
+  const judged = classifyAction({ ...action, kind: "click", targetName: m.name, targetRole: m.role, targetDialog: m.dialogName, targetHref: href, targetCommit: Boolean(action.targetCommit || m.commit), evidence, evidenceRoute: route });
+  const actionClass = ctx?.commit && !isGated(judged) ? "C_consequential_write" : judged;
+  const said = m.commitReason ? undefined : classifyControl({ name: m.name, role: m.role, dialogName: m.dialogName, href });
+  let why = m.commitReason?.why ?? explainVerdict(said!);
+  if (said && said.class !== "commit" && said.class !== "destructive") {
+    if (ctx?.commit || action.targetCommit) why = "the plan has it as the step's commit";
+    else if (planned.evidence && !evidence) why += `; ${lostEvidence(planned, m.name, route)}`;
+  }
+  return { key: m.key, name: m.name, role: m.role, dialog: m.dialogName, region: m.region, url, actionClass, why };
+}
+
+/** Why something discovery saw does not vouch for this control. */
+function lostEvidence(planned: Action, name: string, route: string): string {
+  if (!sameControlName(planned.targetName, name)) return `what Synforma saw "${planned.targetName}" do does not count for a control with another name`;
+  if (planned.evidenceRoute === undefined) return "the plan does not say on which screen Synforma saw what it does";
+  return planned.evidenceRoute !== route ? `Synforma saw what it does only on another screen (${planned.evidenceRoute})` : "Synforma saw what it does only in another place on this screen";
+}
+
+/** The verdict on an action's live target, or null when it is not on the screen. A driver that cannot look is judged by the plan. */
+function judgeLive(driver: IframeDriver, action: Action, ctx?: ClickContext): Verdict | null {
+  if (!driver.locate) {
+    const name = action.targetName ?? action.label;
+    const judged = classifyAction({ ...action, kind: "click" });
+    return { key: action.target ?? name, name, role: action.targetRole, dialog: action.targetDialog, url: driver.snapshot().page.url, actionClass: ctx?.commit && !isGated(judged) ? "C_consequential_write" : judged, why: explainVerdict(classifyControl({ name, role: action.targetRole, dialogName: action.targetDialog, href: action.targetHref })) };
+  }
+  const located = driver.locate(action);
+  return located ? verdictOn(located, action, ctx, located.url ?? driver.snapshot().page.url) : null;
+}
+
+/** The live control a step's commit would land on now, for an approval that is asked for outside a run (`RunPolicy.approved`). */
+export function liveCommit(driver: IframeDriver, action: Action): ControlIdentity | null {
+  const live = judgeLive(driver, action, { planned: action, commit: true, approvals: [], alertsBefore: [], decided: false });
+  return live && identityOf(live);
+}
+
+/** What the person reads: the control as it is called now, the name the plan knows when that differs, and why it asks. */
+function approvalText(live: Verdict, action: Action, ctx: ClickContext): Pick<ApprovalRequest, "title" | "summary" | "control" | "plannedName" | "commit"> {
+  const known = ctx.planned.targetName;
+  const plannedName = known && !sameControlName(known, live.name) ? known : undefined;
+  const where = live.dialog ? ` in the dialog "${live.dialog}"` : "";
+  const values = ctx.commit ? " with the values shown" : "";
+  const parts: string[] = [];
+  if (ctx.approvals.length) parts.push(`You approved "${ctx.approvals[ctx.approvals.length - 1].name}" a moment ago, but the screen has changed since and that approval does not cover this control.`);
+  if (plannedName) parts.push(`Synforma is about to activate "${live.name}"${where}${values}. When Synforma observed this step, the control was called "${plannedName}". Why it asks: ${live.why}.`);
+  else if (ctx.commit) parts.push(`Synforma is about to ${action.label.toLowerCase()}${where}${values}.`);
+  else parts.push(`Synforma is about to activate "${live.name}"${where} (${live.why}). It does not count as routine.`);
+  return { title: plannedName ? `Click ${live.name}` : action.label, summary: parts.join(" "), control: identityOf(live), plannedName, commit: ctx.commit };
+}
+
 export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
   const { driver, workflow, requirements, context, hooks } = opts;
   const caps = opts.capabilities ?? FULL_CAPABILITIES;
@@ -111,10 +213,36 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
   const collected: Record<string, string> = {};
   const steps = policy.steps ? workflow.steps.filter((s) => policy.steps!.includes(s.id)) : workflow.steps;
 
-  const perform = async (action: Action, step: WorkflowStep): Promise<ActionResult> => {
+  /** Judges an action's live target right now; null when it is not on the screen. */
+  const judge = (action: Action, ctx?: ClickContext): Verdict | null => judgeLive(driver, action, ctx);
+
+  /** Why a click on this live control may not be made now; null when it may. Without a context (a click the runner adds itself) only routine controls pass. */
+  const refusal = (live: Verdict, ctx?: ClickContext): string | null => {
+    if (opts.signal?.aborted) return "the run was stopped";
+    if (!isGated(live.actionClass)) return null;
+    const allowed = ctx && policyFor(policy.trust?.contract, live.actionClass) !== "never" && (!requireApproval || ctx.approvals.some((a) => approvalCovers(a, live)));
+    return allowed ? null : `"${live.name}" was not activated: ${live.why}`;
+  };
+
+  /**
+   * Performs an action. Whoever asks for a click, it is judged on the live control twice: here, and again by the driver
+   * in the moment before the click, because the page can change while the cursor travels or an approval is open. Every
+   * attempt that reached a control goes to the ledger with what it did.
+   */
+  const perform = async (action: Action, step: WorkflowStep, ctx?: ClickContext): Promise<ActionResult> => {
     if (opts.signal?.aborted) throw new Error("aborted");
-    const r = await driver.perform(action);
-    hooks.onEvent("action_executed", { action: { ...action, target: undefined }, ok: r.ok, durationMs: Math.round(r.durationMs), regrounded: Boolean(r.regrounded), regroundedTo: r.regroundedTo ?? null, regroundedToName: r.regroundedToName ?? null, error: r.error ?? null }, step.id, `${action.label}${r.ok ? "" : ` — ${r.error}`}`);
+    const before = driver.snapshot().page;
+    let live: Verdict | null = null;
+    let r: ActionResult;
+    if (isActivation(action)) {
+      live = judge(action, ctx);
+      const refused = live && refusal(live, ctx);
+      if (!live) r = { ok: false, action, error: `Could not find an element for "${action.targetName ?? action.target ?? action.label}"`, durationMs: 0 };
+      else if (refused) r = { ok: false, action, error: refused, refused: true, durationMs: 0 };
+      else r = await driver.perform(action, (now) => refusal((live = verdictOn(now, action, ctx, now.url ?? before.url)), ctx));
+    } else r = await driver.perform(action);
+    if (r.refused) hooks.onEvent("note", { notActivated: live?.name ?? action.targetName, planned: ctx?.planned.targetName ?? null, reason: r.error }, step.id, r.error);
+    else hooks.onEvent("action_executed", { action: { ...action, target: undefined }, ok: r.ok, durationMs: Math.round(r.durationMs), regrounded: Boolean(r.regrounded), regroundedTo: r.regroundedTo ?? null, regroundedToName: r.regroundedToName ?? null, error: r.error ?? null }, step.id, `${action.label}${r.ok ? "" : ` — ${r.error}`}`);
     if (r.regrounded) {
       regroundings += 1;
       hooks.onEvent(
@@ -124,7 +252,41 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
         `Re-grounded "${action.targetName}" → "${r.regroundedToName ?? r.regroundedTo}"`,
       );
     }
+    if (reachedAControl(r)) record(action, step, ctx, r, before, live);
     return r;
+  };
+
+  /** One ledger entry: what was planned, what was touched, under which approval, and what the application showed for it. */
+  const record = (action: Action, step: WorkflowStep, ctx: ClickContext | undefined, r: ActionResult, before: PageModel, live: Verdict | null) => {
+    if (!hooks.onLedger || !opts.ledger) return;
+    const after = r.page ?? driver.snapshot().page;
+    const planned = ctx?.planned ?? action;
+    const key = r.regroundedTo ?? action.target;
+    const was = fieldValue(before, key);
+    const is = fieldValue(after, key);
+    const reqId = requirementIdOfAction(planned);
+    const consequential = Boolean(live && isGated(live.actionClass));
+    hooks.onLedger(
+      makeLedgerEntry({
+        runId: opts.ledger.runId,
+        programId: opts.ledger.programId,
+        stepId: step.id,
+        requestedBy: opts.actor,
+        intent: opts.ledger.intent ?? workflow.title,
+        reliedOn: reqId ? [`requirement:${reqId}`] : [],
+        decidedBy: opts.ledger.decidedBy ?? "rule",
+        actionClass: live && (consequential || action.kind === "click") ? live.actionClass : classifyAction(action),
+        action: { ...action, targetName: planned.targetName ?? action.targetName },
+        liveName: live?.name ?? before.fields.find((f) => f.key === key)?.name,
+        screens: { before: before.url, after: after.url },
+        keptFormOpen: Boolean(consequential && r.ok && keptFormOpen(before, after, live!, ctx?.alertsBefore ?? before.alerts)),
+        before: was !== undefined && key ? { key, value: was } : undefined,
+        after: is !== undefined && key ? { key, value: is } : undefined,
+        approval: live && consequential && ctx?.approvals.some((a) => approvalCovers(a, live)) ? "granted" : "not_required",
+        result: r.ok ? "ok" : "failed",
+        regrounded: Boolean(r.regrounded) || Boolean(ctx?.decided),
+      }),
+    );
   };
 
   /**
@@ -176,7 +338,7 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
     const decider = opts.decider;
     if (!decider || !action.targetName) return null;
     const wantCommit = Boolean(action.targetCommit);
-    const candidates = page.actions.filter((a) => !a.disabled && roleCompatible(action.targetRole, a.role) && (wantCommit ? Boolean(a.commit) : !a.commit));
+    const candidates = page.actions.filter((a) => !a.disabled && roleCompatible(action.targetRole, a.role) && onPlannedSide(a, wantCommit));
     if (!candidates.length) return null;
     const expected = action.targetName;
     decisions.asked += 1;
@@ -204,6 +366,76 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
       `Re-grounded "${expected}" → "${control.name}" (decided by ${by}, p ${p})`,
     );
     return control;
+  };
+
+  /**
+   * The approval gate, in front of every click; returns how the run ends, or null when the click may be tried. Classes C
+   * and D follow the Autonomy Contract the way a commit does: "never" is not performed, anything else waits for approval
+   * (unless this run's commits are automatic). An approval counts for the live control it was given for and no other.
+   */
+  const gate = async (action: Action, step: WorkflowStep, ctx: ClickContext): Promise<RunnerResult | null> => {
+    const live = judge(action, ctx);
+    if (!live || !isGated(live.actionClass)) return null;
+    const { actionClass, name, why } = live;
+    const abandon = (error: string): RunnerResult => {
+      hooks.onStep?.(step, "failed");
+      return { outcome: "abandoned", requirementsMet: [], regroundings, decisions, failedStepId: step.id, error };
+    };
+    if (policyFor(policy.trust?.contract, actionClass) === "never") {
+      hooks.onEvent("run_abandoned", { reason: "contract forbids autonomy", actionClass, control: name, why }, step.id, `Synforma did not activate "${name}" (${why}): the Autonomy Contract never lets it perform ${actionClass} actions`);
+      return abandon("Autonomy Contract: never");
+    }
+    if (!requireApproval || ctx.approvals.some((a) => approvalCovers(a, live))) return null;
+    if (routineOnly) {
+      hooks.onEvent("run_abandoned", { reason: "needs approval", actionClass, control: name, why }, step.id, `Left "${name}" for you (${why})`);
+      return abandon(`"${name}" is not routine: ${why}`);
+    }
+    const request = approvalText(live, action, ctx);
+    hooks.onEvent("approval_requested", { payload: collected, actionClass, control: name, why, ...(request.plannedName ? { plannedName: request.plannedName } : {}) }, step.id, `Approval requested: ${request.title}`);
+    const decision = await hooks.requestApproval({ stepId: step.id, ...request, payload: { ...collected } });
+    if (decision === "denied") {
+      hooks.onEvent("approval_denied", {}, step.id, "Approval denied");
+      hooks.onEvent("run_abandoned", { reason: "approval denied" }, step.id);
+      return { outcome: "abandoned", requirementsMet: [], regroundings, decisions, failedStepId: step.id, error: "Approval denied" };
+    }
+    hooks.onEvent("approval_granted", {}, step.id, "Approval granted");
+    ctx.approvals.push(identityOf(live));
+    return null;
+  };
+
+  /**
+   * A menu item can only be reached through its menu, and a menu closes when the approval dialog takes the focus: if none
+   * is open, open the popup buttons until the item is there. When no menu has it, the first one stays open, so the
+   * decision model has something to choose from.
+   */
+  const openMenuFor = async (action: Action, step: WorkflowStep, ctx: ClickContext): Promise<void> => {
+    if (action.kind !== "click" || action.targetRole !== "menuitem") return;
+    const { actions } = driver.snapshot().page;
+    if (actions.some((a) => a.role === "menuitem")) return;
+    const open = (popup: SemanticElement) => perform({ kind: "click", target: popup.key, targetName: popup.name, targetRole: "button", targetCommit: false, label: `Open menu ${popup.name}` }, step);
+    let first: SemanticElement | null = null;
+    for (const popup of actions.filter((a) => a.role === "button" && a.popup && !a.commit)) {
+      const opened = await open(popup);
+      if (!opened.page?.actions.some((a) => a.role === "menuitem")) continue;
+      const live = judge(action, ctx);
+      if (live && (!ctx.approvals.length || ctx.approvals.some((a) => approvalCovers(a, live)))) return;
+      first ??= popup;
+      await perform({ kind: "press", value: "Escape", label: "Close menu" }, step);
+    }
+    if (first) await open(first);
+  };
+
+  /** Gate, then perform. When the control changed in between, the gate is asked again about the one that is there now. */
+  const attempt = async (action: Action, step: WorkflowStep, ctx: ClickContext): Promise<{ r: ActionResult; stop: RunnerResult | null }> => {
+    let r: ActionResult = { ok: false, action, error: "not performed", durationMs: 0 };
+    for (let i = 0; i < MAX_GATE_ROUNDS; i++) {
+      const stop = isActivation(action) ? await gate(action, step, ctx) : null;
+      if (stop) return { r, stop };
+      await openMenuFor(action, step, ctx);
+      r = await perform(action, step, ctx);
+      if (!r.refused) break;
+    }
+    return { r, stop: null };
   };
 
   // Fills whose field was not on the planned screen: a vendor update may have moved it to a later screen of the same
@@ -238,6 +470,7 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
 
     for (const raw of [...carriedHere, ...step.actions]) {
       let action: Action = { ...raw };
+      const ctx: ClickContext = { planned: raw, commit: false, approvals: policy.approved ? [policy.approved] : [], alertsBefore: page.alerts, decided: false };
       if (routineOnly && isRequirementAction(action)) {
         const rid = requirementIdOfAction(action);
         const req = requirements.find((r) => r.id === rid);
@@ -262,12 +495,11 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
         continue;
       }
       // Resolve templated values against the live field.
-      let decided = false;
       if (action.kind === "type" || action.kind === "select" || action.kind === "check") {
         let field = findField(page, action, caps, requirements);
         if (!field && caps.synonyms) {
           field = await decideField(page, action, step);
-          decided = Boolean(field);
+          ctx.decided = Boolean(field);
         }
         if (!field && caps.expand && caps.synonyms) {
           // A vendor update may have moved the field behind a tab or a disclosure: open the one whose name matches the field or the step.
@@ -285,7 +517,7 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
             }
             field = await decideField(page, action, step, opener.name);
             if (field) {
-              decided = true;
+              ctx.decided = true;
               break;
             }
           }
@@ -316,33 +548,14 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
         action = { ...action, value, target: field?.key ?? action.target };
         collected[action.targetName ?? action.target ?? action.label] = value;
       }
-      if (step.commit && isCommitAction(action, step)) {
-        if (requireApproval) {
-          hooks.onEvent("approval_requested", { payload: collected }, step.id, `Approval requested: ${action.label}`);
-          const decision = await hooks.requestApproval({ stepId: step.id, title: action.label, summary: `Synforma is about to ${action.label.toLowerCase()} with the values shown.`, payload: { ...collected } });
-          if (decision === "denied") {
-            hooks.onEvent("approval_denied", {}, step.id, "Approval denied");
-            hooks.onEvent("run_abandoned", { reason: "approval denied" }, step.id);
-            return { outcome: "abandoned", requirementsMet: [], regroundings, decisions, failedStepId: step.id, error: "Approval denied" };
-          }
-          hooks.onEvent("approval_granted", {}, step.id, "Approval granted");
-        }
-      }
+      // Decided on the planned action: re-grounding below may change its name, not its place in the step.
+      ctx.commit = step.commit && isCommitAction(action, step);
       // A shorter wizard: the screen already holds the commit control and no forward control, so this "Next" has nothing to do.
       if (action.kind === "click" && WIZARD_NAV_RE.test(action.targetName ?? "") && !page.actions.some((a) => WIZARD_NAV_RE.test(a.name) && !a.disabled) && page.actions.some((a) => a.commit && !a.disabled && a.role === "button")) {
         hooks.onEvent("note", { skippedNavigation: action.targetName, reason: "commit control already on screen" }, step.id, `"${action.targetName}" is no longer needed here: the commit control is already on this screen`);
         continue;
       }
-      // A menu item can only be reached through its menu: if none is open, open the popup buttons first.
-      if (action.kind === "click" && action.targetRole === "menuitem" && !page.actions.some((a) => a.role === "menuitem")) {
-        for (const popup of page.actions.filter((a) => a.role === "button" && a.popup && !a.commit)) {
-          const opened = await perform({ kind: "click", target: popup.key, targetName: popup.name, targetRole: "button", targetCommit: false, label: `Open menu ${popup.name}` }, step);
-          if (opened.page?.actions.some((a) => a.role === "menuitem")) {
-            page = opened.page;
-            break;
-          }
-        }
-      }
+      await openMenuFor(action, step, ctx);
       if (opts.decider && (action.kind === "click" || action.kind === "expand") && action.targetName) {
         // The rules would re-ground this control by its role alone (no word of the old name, no hint, no acronym): a
         // guess. The decision model is asked first; its confident choice replaces the guess, anything else leaves it.
@@ -351,36 +564,13 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
           const control = await decideControl(driver.snapshot().page, action, step, "guess");
           if (control) {
             action = { ...action, target: control.key, targetName: control.name, targetRole: control.role };
-            decided = true;
+            ctx.decided = true;
           }
         }
       }
-      const beforeVal = fieldValue(page, action.target);
-      let r = await perform(action, step);
-      if (hooks.onLedger && opts.ledger) {
-        const afterPage = r.page ?? driver.snapshot().page;
-        const targetKey = r.regroundedTo ?? action.target;
-        const afterVal = fieldValue(afterPage, targetKey);
-        const reqId = requirementIdOfAction(raw);
-        hooks.onLedger(
-          makeLedgerEntry({
-            runId: opts.ledger.runId,
-            programId: opts.ledger.programId,
-            stepId: step.id,
-            requestedBy: opts.actor,
-            intent: opts.ledger.intent ?? workflow.title,
-            reliedOn: reqId ? [`requirement:${reqId}`] : [],
-            decidedBy: opts.ledger.decidedBy ?? "rule",
-            actionClass: classifyAction(action, step),
-            action,
-            before: beforeVal !== undefined && targetKey ? { key: targetKey, value: beforeVal } : undefined,
-            after: afterVal !== undefined && targetKey ? { key: targetKey, value: afterVal } : undefined,
-            approval: step.commit && isCommitAction(action, step) ? (requireApproval ? "granted" : "not_required") : "not_required",
-            result: r.ok ? "ok" : "failed",
-            regrounded: Boolean(r.regrounded) || decided,
-          }),
-        );
-      }
+      ctx.alertsBefore = driver.snapshot().page.alerts;
+      let { r, stop } = await attempt(action, step, ctx);
+      if (stop) return stop;
       if (!r.ok && !caps.synonyms) {
         hooks.onEvent("hesitation", { simulated: true, reason: r.error }, step.id, r.error);
       }
@@ -388,15 +578,17 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
         // One retry after settling (menus, transitions).
         await driver.waitForSettle(600);
         driver.snapshot();
-        r = await perform(action, step);
+        ({ r, stop } = await attempt(action, step, ctx));
+        if (stop) return stop;
       }
-      if (!r.ok && (action.kind === "click" || action.kind === "expand") && /could not find an element/i.test(r.error ?? "")) {
+      if (!r.ok && isActivation(action) && NOT_FOUND_RE.test(r.error ?? "")) {
         // The rules could not ground the control: the decision model's turn, among the screen's controls of the same kind.
         const control = await decideControl(driver.snapshot().page, action, step);
         if (control) {
           action = { ...action, target: control.key, targetName: control.name, targetRole: control.role };
-          decided = true;
-          r = await perform(action, step);
+          ctx.decided = true;
+          ({ r, stop } = await attempt(action, step, ctx));
+          if (stop) return stop;
         }
       }
       if (!r.ok && action.targetRole === "menuitem" && driver.snapshot().page.actions.some((a) => a.role === "menuitem")) {
@@ -409,6 +601,8 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
         continue;
       }
       if (!r.ok) {
+        // An action that never reached a control has no ledger entry yet: one says that it failed.
+        if (!reachedAControl(r)) record(action, step, ctx, r, driver.snapshot().page, null);
         hooks.onEvent("action_failed", { action: action.label, error: r.error }, step.id, r.error);
         if (isEssential(action, step)) {
           hooks.onEvent("run_failed", { stepId: step.id, error: r.error }, step.id);
@@ -420,7 +614,7 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
       page = r.page ?? driver.snapshot().page;
 
       // Validation after the commit itself (an unticked acknowledgement, a field the review step still wants): repair once and commit again.
-      if (action.kind === "click" && page.alerts.length && step.commit && isCommitAction(action, step) && caps.fixValidation) {
+      if (action.kind === "click" && page.alerts.length && ctx.commit && caps.fixValidation) {
         hooks.onEvent("validation_error", { alerts: page.alerts, atCommit: true }, step.id, page.alerts.join(" / "));
         let fixed = false;
         for (const cb of page.fields.filter((f) => f.role === "checkbox" && !f.checked && (f.invalid || CONSENT_RE.test(f.name)))) {
@@ -430,8 +624,9 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
         page = driver.snapshot().page;
         fixed = (await repairValidation(page, step, requirements, context, perform)) || fixed;
         if (fixed) {
-          const again = await perform(action, step);
-          page = again.page ?? driver.snapshot().page;
+          const again = await attempt(action, step, ctx);
+          if (again.stop) return again.stop;
+          page = again.r.page ?? driver.snapshot().page;
         }
       }
       // Validation feedback after a click that did not move us on.
@@ -440,9 +635,9 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
         if (caps.fixValidation) {
           const fixed = await repairValidation(page, step, requirements, context, perform);
           if (fixed) {
-            page = driver.snapshot().page;
-            const again = await perform(action, step);
-            page = again.page ?? page;
+            const again = await attempt(action, step, ctx);
+            if (again.stop) return again.stop;
+            page = again.r.page ?? driver.snapshot().page;
           }
         } else {
           hooks.onEvent("run_abandoned", { reason: "validation", alerts: page.alerts, simulated: true }, step.id);
@@ -463,7 +658,7 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
         // A known screen before the target (this step's own, an earlier one, or one the policy skipped) is moved through.
         const onKnownEarlierScreen = workflow.steps.some((s) => s.route === step.route && s.anchor?.heading && (!nextStep || s.index < nextStep.index) && anchorMatches({ heading: s.anchor.heading }, now.url, now.heading, now.headings, now.dialogs));
         if (!onKnownEarlierScreen) break;
-        const fwd = now.actions.find((a) => a.role === "button" && WIZARD_NAV_RE.test(a.name) && !a.disabled);
+        const fwd = now.actions.find((a) => a.role === "button" && WIZARD_NAV_RE.test(a.name) && !a.disabled && !a.commit);
         if (!fwd) break;
         const r = await perform({ kind: "click", target: fwd.key, targetName: fwd.name, targetRole: "button", targetCommit: false, label: `Move forward (${fwd.name})` }, step);
         if (!r.ok) break;
@@ -514,8 +709,11 @@ export function requirementIdOfAction(a: Action): string | null {
 
 function isCommitAction(a: Action, step: WorkflowStep): boolean {
   if (a.kind !== "click") return false;
+  // The planner's flag names the commit. Without one (an older or hand-written step) it is the last click, or the control
+  // the step is anchored on; a demonstrated step is anchored on its first control, which may only acknowledge a dialog.
+  if (step.actions.some((x) => x.kind === "click" && x.targetCommit)) return Boolean(a.targetCommit);
   const last = [...step.actions].reverse().find((x) => x.kind === "click");
-  return last === a || (a.targetName ?? "") === (step.anchor.elementName ?? "");
+  return (last !== undefined && last.label === a.label) || (a.targetName ?? "") === (step.anchor.elementName ?? "");
 }
 
 function isEssential(a: Action, step: WorkflowStep): boolean {

@@ -23,11 +23,39 @@ drives a same-origin iframe). Only the planner route (`app/api/planner`) and the
   the name of the control that reveals a container (`aria-controls`) or tab (`aria-labelledby`). The
   innermost entry is the element's `region`.
 - **Semantic key**: `role:slug(name)`, disambiguated by region, then index. Never a DOM id.
-- **Commit classification**: `type=submit` buttons (unless named next/continue/back/cancel/close…) and
-  buttons whose name starts with create/submit/save/delete/remove/send/pay/approve/publish/archive/
-  purchase/transfer/post/reset/clear/confirm/complete/finish/book/order/issue. Menu items and links are
-  never commits (they usually navigate to a form).
-- **Structure**: open dialogs, alerts (`role=alert`, `aria-live=assertive`), tables (name, headers,
+- **Commit classification** (`interaction/vocabulary.ts`, one place for every word list): a name is
+  *destructive*, *commit*, *safe* or *unknown*, and the word that decided is kept (`commitReason`).
+  - Names are lowercased and stripped of diacritics; whole words match anywhere in the name; destructive
+    beats commit beats safe. "Yes, delete" is destructive.
+  - A name is safe only when it is a safe word or phrase, alone ("Next", "Keep it") or followed by nothing but
+    pieces of interface and editing ("Close window", "Cancel changes", "View all details"). A safe word in
+    front of anything else is unknown: "Open dispute", "View archive", "Sort order".
+  - The listed verbs are recognised in their inflected forms: English -s, -ing and -ed; Spanish infinitive,
+    imperative (tú and usted), gerund, and each with a pronoun attached ("Elimínalo", "Envíe"). A form that
+    is another word altogether ("Active", "Done") counts as the Spanish verb only in front of an article.
+  - Cancel, close, end or stop followed by a business object (account, subscription, order, deal, period,
+    service…) is destructive. Cancel and close alone, or about a piece of interface, are dismissals.
+  - Words that are also nouns (order, purchase, refund, transfer, archive, schedule…) decide only where a
+    verb stands: first, after "yes", after "and"/"to", after a comma. "Create purchase requisition" and
+    "Issue refund" are commits.
+  - Record identifiers ("PAY-3020") and the record named by a menu button ("Actions for ci-deploy") are
+    not read as wording.
+  - Buttons and menu items get the full vocabulary. A link with a real destination navigates, so only a
+    destructive instruction counts for it ("Deleted items" is a place), and "Approve requisitions" (a verb
+    and a plural) is read as a link to the list. A link whose href is empty, `#` or `javascript:` is judged
+    like a button. Tabs only switch panels.
+  - A dialog is judged by its accessible name and by its first heading, whichever is worse, and there the
+    nouns count too ("Record deletion", "Confirmation", "Eliminación de registros"). A button in a destructive
+    or commit dialog takes that class unless it is a dismissal (cancel, close, back, no, keep it): "Continue"
+    in "Delete all records?" is destructive. When what the dialog proposes is itself to cancel or close
+    ("Cancel subscription?"), a bare "Cancel" or "Close" in it is ambiguous, so unknown.
+  - `type=submit` is a commit unless the name is safe (Next, Search, Cancel).
+  - One narrow exception: a **menu item** named exactly "Refund payment" (or charge, invoice, order) is
+    unknown, not destructive, because in the billing pattern it opens the refund form.
+  - The lists cover English and Spanish. A name in any other language is unknown.
+- **Forms**: `inForm` marks a control that belongs to a form (closest `form` or `role=form`).
+- **Structure**: open dialogs, alerts (`role=alert`, `aria-live=assertive`), status messages (`role=status`,
+  `output`, `aria-live=polite`; not loading states, nor a form's own progress line), tables (name, headers,
   rows), definition lists (label → value), visible h1–h3 headings.
 - **Route generalization**: id-like segments (`L-1001`, numbers, UUIDs, long hex) become `:id`; query
   values become `:v`. **Fingerprint** = hash(route pattern, dialog titles, secondary headings, field keys,
@@ -45,7 +73,7 @@ drives a same-origin iframe). Only the planner route (`app/api/planner`) and the
 | description / options | +0.15 × sim | "Approved" in a select's options matches "budget confirmed" |
 | hints | +0.25 × sim | requirement wording, values |
 | region | +0.10 × sim | same section heading |
-| commit affinity | ±0.20 | a commit intent must land on a commit control, never a nav link |
+| commit affinity | ±0.20 | a commit intent must land on a commit control, never a nav link; a planned non-commit menu item may land on one with commit wording ("Create opportunity from lead" opens a form), never on a destructive one |
 | dialog scope | ±0.05 / −0.2 | |
 | disabled | −0.2 | |
 
@@ -81,24 +109,52 @@ record route pattern, time budget 120 s. Within each state:
 2. Queue in-app links.
 3. **Disclosures** (`aria-expanded=false`, no popup): expand; fields that appear are recorded with
    `revealedBy` and a `reveals` edge.
+   **Switches and checkboxes** inside a form are turned on and off again, and the fields they reveal are
+   recorded. One outside a form takes effect at once, and one with destructive or commit wording may, so
+   both are left alone, with `notTried`, the reason, on the field's node.
 4. **Tabs**: open each; merge revealed fields into the screen; queue links inside.
 5. **Menus** (`aria-haspopup`): open, enumerate items, try each non-commit item; navigation targets are
-   registered with the human path (open menu → item); dialogs are registered then dismissed with a
-   non-commit button (I understand / Close / Cancel / OK…).
-6. **Wizards**: if a Next/Continue button exists, fill only *required* empty fields with discovery values
+   registered with the human path (open menu → item); dialogs are registered then left by a control that is
+   plainly the way out (Cancel / Close / No / Keep it), else by Escape; never by an acknowledgement (Continue /
+   OK / Done / I understand) nor by an ambiguous "Cancel" (§1). When the item led only to another screen or a
+   dialog, with no new alert or status message, the path action carries `evidence: "navigates" | "discloses"`
+   and `evidenceRoute`, the generalised route it was observed on.
+   A record page (its route ends in an identifier, or carries one and shows no form) earns none: it may be
+   the record the click just wrote.
+6. **Wizards**: if a Next/Continue button with a safe name exists, fill only *required* empty fields with discovery values
    (never committed), click Next, and recurse; on validation alerts, fill the invalid fields once and retry.
-7. **Commit controls are recorded, never executed.**
+7. **Commit controls are recorded, never executed**, whatever their role: destructive and commit buttons and
+   menu items, and destructive links, are in the Work Graph with `commit: true` and `notTried`, the reason.
+   Links without a destination are recorded with `notTried` too.
 
 Output: `DiscoveredState[]` (page model + replayable path + revealed groups) and the Work Graph.
 
 **Menu items and the decision model.** Discovery never executes a control the vocabulary classifies as a
-commit. Before a menu's items are tried, the ones the vocabulary does not classify (and whose wording does
-not say they only look, open or edit locally) are put to the decision model, when one is configured, as
+commit. Before a menu's items are tried, the ones the vocabulary does not classify are put to the decision model, when one is configured, as
 one yes / no question each: would activating it immediately commit data? The probability becomes the
 item's confidence in the Work Graph (`commitProbability`, `decidedBy` on the action node) instead of the
 placeholder 0.85; an item at or above `COMMIT_PROBABILITY` (0.95) is treated as a commit and never tried.
 The vocabulary's own commits are never downgraded, and a model that cannot be reached changes nothing.
 `ExploreStats.decisions` counts the items assessed and the ones marked.
+
+**The remaining gap: a menu item the vocabulary does not recognise is still tried** when no decision model is
+configured, or when the model puts it below 0.95. Leaving such items untried was tested: without a model, the
+CRM and the billing workflows are then never found, because both start behind one ("Convert to opportunity",
+"Refund payment") and neither item carries an `href` that would show it navigates. So a menu item that commits
+at once under a name that says nothing ("Duplicate", "Mark as paid"), or one in a language other than
+English or Spanish ("Löschen"), can be activated during discovery. Two more limits: a dialog whose danger is
+only in its body text ("Are you sure?") is not recognised, and a form that saves each switch the moment it is
+flipped is changed by the toggle probe, then changed back. Unknown *buttons* are never tried.
+
+**What evidence cannot tell.** It is what the screen showed, not what the server did. A click that writes and
+then says nothing, or says it only in plain text or after the page has settled, looks like navigation when it
+leads to a screen without a record identifier or to a form (a copy that opens for editing), and like
+disclosure when it opens a dialog. An identifier is recognised by its shape (§1), so a record page whose
+address holds a plain word is taken for a screen. The rule errs the other way too: a menu item that only opens
+a record ("View customer") earns no evidence and asks in a run.
+
+The other side of the rule: a form behind a menu item with commit wording ("Create refund") is not
+discovered through that item.
 
 ## 4. From objective to program (`HeuristicPlanner.parseObjective`)
 
@@ -117,7 +173,8 @@ The vocabulary's own commits are never downgraded, and a model that cannot be re
 
 A language-model planner (Claude, OpenAI, Gemini or Grok through `RemotePlanner`) does the same task with a model
 and must return the same Zod-validated shape. Heuristic expectations are kept when the model omits
-them; keywords are always recomputed.
+them; keywords are always recomputed. When the rules find no list and the model's requirements are used, the
+`judgment` rule above is applied to them as well: the model can add the flag, not withhold it.
 
 ## 5. Workflow inference (`HeuristicPlanner.inferWorkflow`)
 
@@ -144,8 +201,11 @@ them; keywords are always recomputed.
 | navigation / menu / commit | **act** | mechanical; commits are approval-gated and audited |
 
 With a language-model planner, the model proposes requirement→field mappings (applied as field hints
-when confidence ≥ 0.5) and per-state modes; a judgment step can never be set to `act`. The executable
-workflow is still built by the heuristic planner.
+when confidence ≥ 0.5) and per-state modes; a proposed mode can lower a step's automation (`act` → `assist` → `guide`), never raise
+it. The ceiling of a step is the mode the table gives when the workflow is inferred without the model's hints,
+and so is its judgment flag: a hint that empties a step does not turn it into `act`. A judgment requirement
+the rules have placed stays on its field; if the hints together would make another form win and take it
+along, none of them is used. The executable workflow is still built by the heuristic planner.
 
 Values at run time (`resolveValue`): context first; then accepted values that exist as options; for
 people-requirements, an option with a decision-making title (VP, Director, Chief, Head…); dates within
@@ -168,9 +228,10 @@ A run is governed by a **RunPolicy**, one object instead of a pile of flags:
 
 | field | values | meaning |
 |---|---|---|
-| `commits` | `"ask"` (default) / `"auto"` | `ask`: every commit control waits for `hooks.requestApproval`. `auto`: commits proceed without asking; used only for simulations and for a commit the person approved a moment ago |
+| `commits` | `"ask"` (default) / `"auto"` | `ask`: every commit control, and every other class C click (§11), waits for `hooks.requestApproval`. `auto`: commits proceed without asking; used only for simulations and when the person turned approvals off in Settings |
 | `scope` | `"all"` (default) / `"routine"` | `routine` is Get It Done: judgment requirements are left for the person and the run stops in front of the commit control |
 | `steps` | step ids, optional | limit the run to these steps (single-step assist, resuming after a stop); no outcome verification afterwards |
+| `approved` | a `ControlIdentity`, optional | a live control the person approved outside the run (Get It Done): clicking that one does not ask again, any other does |
 | `trust` | `{ contract?, claims }`, optional | the Autonomy Contract and evidence that gate autonomy; omitted for simulations and single-step assists, which are never blocked by a contested claim |
 
 `DEFAULT_POLICY = { commits: "ask", scope: "all" }`; callers pass a `Partial<RunPolicy>` that is merged over it.
@@ -192,10 +253,35 @@ later steps of the same route, the fill is carried forward (`note { deferred }`)
 start of each later step, so a field the vendor moved to a tab on the review step is still filled. After
 a step, the wizard re-sync moves forward only when the live screen matches this or an earlier step's
 anchor (a real jump back); a screen that matches no known step is a renamed heading and is left alone.
-Menu items are reached by opening the popup buttons first. If a click does not advance and alerts appear → `validation_error`,
+Menu items are reached by opening the popup buttons first, again after an approval, whose dialog takes the
+focus and so closes the menu. If a click does not advance and alerts appear → `validation_error`,
 repair invalid fields once (dates → ISO, selects → first real option) and retry. Before a commit click
 with `commits: "ask"` → `approval_requested` with the collected payload; denial → `approval_denied`,
-`run_abandoned`. A failed essential action (navigation, Next, commit) → `run_failed`.
+`run_abandoned`.
+
+Every click passes one gate, judged on the control it would land on right now (its live name, role, dialog and, for
+a link, destination), not on the one the plan remembers. That includes retries, the repeated click after a validation
+repair and a control the decision model chose; and the driver looks once more after the cursor has travelled, in the
+moment before the click. A control that is not on the screen is not asked about. Class C asks, once; a class the contract sets to `never`, which
+is D by default and also when no contract was passed, is not performed whatever `commits` says
+(`run_abandoned`, "contract forbids autonomy"); in the routine scope a gated click is left to the person.
+
+**An approval counts for one live control**: its key, name, role, dialog, section and address (`ControlIdentity`). If
+the control about to be clicked is another one, or its class got worse, class C asks again and says so, and class D is
+not performed. The request names the control as it is called now, and the name the plan has when that differs
+(`plannedName`). It does not cover the values: a repair after a rejected commit repeats the approved click with the
+repaired fields.
+
+**Evidence counts for the control it was observed on** (`evidenceFor` in `trust.ts`): the same role, dialog and
+generalised route, and the same name (`sameControlName`: the same words in the same order, apart from capitals,
+accents, punctuation and articles). A re-grounding, a shared word, a synonym or the decision model's choice finds the
+control to ask about; none of them vouches for it. So a menu item the vendor renamed ("Convert to opportunity" →
+"Create opportunity from lead") asks once in every run until discovery runs again, or the name alone says it is
+safe. The other way to be routine is disclosure semantics on the live control (`aria-expanded`, a popup), whatever
+the plan called the action. Two screens that share one address are one place to this rule.
+
+Clicks the
+runner adds itself (a tab, a menu, Next) go through the same check. A failed essential action (navigation, Next, commit) → `run_failed`.
 
 After the last step (unless `steps` was set), the outcome screen is snapshotted and `verifyRequirements`
 checks each requirement against the definition list (label similarity, accepted / rejected values, date
@@ -203,9 +289,11 @@ windows, capped durations: the value must state a number of days at or under the
 outcome screen was not reached.
 
 **Ledger provenance.** When the caller passes `ledger: { runId, programId, intent?, decidedBy? }`
-together with `hooks.onLedger`, every executed action becomes a ledger entry (§12) with the field value
-before and after, the action class, the approval status (`granted` when asked, else `not_required`),
-the result and the re-grounding flag. Without `ledger`, no entries are written: simulations stay out of
+together with `hooks.onLedger`, every attempt that reached a control becomes a ledger entry (§12): first tries,
+retries, the decision model's choices, repairs and the menus and tabs the runner opens. An action that never
+reached a control gets one failed entry. Each has the field value before and after, the action class, the approval
+status (`granted` when an approval covered it, else `not_required`), the result, the control's live name when it is not
+the planned one, the address before and after, and the re-grounding flag. Without `ledger`, no entries are written: simulations stay out of
 provenance and undo.
 
 **Synthetic users** run the same code with capabilities off: `synonyms` (literal reader), `expand`
@@ -303,8 +391,8 @@ interruption multiplier so DO_NOTHING wins more often for steps a person complet
 ### Get It Done (`runner.ts`, `policy.scope = "routine"`)
 
 Fills routine inputs, leaves judgment fields to the person, stops before the commit and asks for approval.
-The employee view then runs the commit with `commits: "auto"` and `steps: [thatStep]`, because the person
-approved it a moment ago. The recap (handled / decided / approvals) is computed from events.
+The request names the commit control that is on the screen at that moment (`liveCommit`). The employee view then runs
+the step with that control as `approved`; if another one is there by the time of the click, the runner asks about it. The recap (handled / decided / approvals) is computed from events.
 
 ### Admin diagnosis (`recommend.ts`)
 
@@ -342,6 +430,12 @@ naming claim with a live observation. People can validate or reject claims.
 ## 11. Trust and autonomy engine (`trust.ts`)
 
 Action classes: A read/navigate · B reversible write · C consequential write · D external or destructive.
+A click is classified in this order: destructive by its name or its dialog (§1) → D; commit by name, or
+flagged by the planner or the live snapshot → C; safe by name, a tab, or a link → A; anything else needs positive evidence
+(`Action.evidence` with `evidenceRoute`: discovery activated exactly this control on that screen and saw only
+navigation or disclosure, §6; or the control has `aria-expanded` / `aria-haspopup`) → A; without it → C.
+`targetCommit: false` is not evidence: it only says nobody recognised the control. A workflow stored before these fields
+existed asks at its unknown menu item until it is planned again.
 The default Autonomy Contract for a workflow: A and B automatic, C ask (preview + approval every time),
 D never. Trust decision per step: conflicting sources → **stop**; contract "never" or human judgment →
 **guide**; confidence < 0.5 → **ask**; risk = 0.55·consequence + 0.25·(1 − reversibility) +
@@ -350,18 +444,37 @@ otherwise **act**. The runner records every decision and abandons a run whose ev
 
 ## 12. Provenance and rollback ledger (`ledger.ts`)
 
-Every executed action becomes a ledger entry: who requested it, the believed intent, what it relied on
+Every performed attempt becomes a ledger entry: who requested it, the believed intent, what it relied on
 (requirement or claim ids), who decided (planner or rule), action class, the action, before and after
 field values, approval status, result, re-grounding flag, and rollback capability (restore value for
-fills; compensating action needed for commits, not available in the sandbox; none for navigation).
-`rollbackEntries` undoes reversible entries newest-first by restoring previous values in the live
-interface, stepping back through the wizard with Back/Previous when needed: "undo what Synforma did".
+fills; none for navigation; a class C or D action needs a compensating action in the application, which
+Synforma does not have, so it cannot be undone here).
+
+A class C or D click that the application answered with a new message while it kept the form open, with the control still
+there and no field gone or changed, is marked `keptFormOpen`: a refusal, not a submission. A message that says it was
+done ("Settings saved") is taken at its word, in English and Spanish.
+
+Undo covers one thing: the fields the last run filled, while their form is open. `undoScope(entries)` reads
+that from the entries of one run. Fills made after the last class C or D action that was performed are
+`restorable`; fills before it are not, because their values may belong to what was submitted. The performed C and D
+actions are returned as `consequential`, later ones that kept the form open as `keptOpen`, and the addresses the form
+had as `screens`. The interface offers Undo only when something is restorable and `formStillOpen(page, scope)`: the
+frame is on one of those addresses and shows a field that still holds what the run put there, or a way back to it. It
+withdraws Undo when the frame leaves the form, and for good on a reload, a reconnect, another interface version, a
+simulation, a discovery or a demonstration. Next to it stands which actions were activated; what they saved is not
+known, so the note does not claim a record. `rollbackEntries` restores the previous values newest first, stepping back
+through the wizard with at most four Back or Previous buttons, so a field four screens back is reached. It checks
+again before each write: a field that no longer holds the run's own value (another record's form, a person's
+correction) is left alone, and a value counts as restored only when the field shows it. It returns what it restored
+and what it skipped; both numbers are shown. The plan marks every step with a class C or D action wherever steps are listed
+(`stepCannotBeUndone`) and the approval request repeats it (`CANNOT_BE_UNDONE`).
 
 ## 13. Demonstration capture (`demonstration.ts`)
 
 Shadow mode in miniature: a person performs the workflow once while the recorder captures a semantic
 trace (route, state, control clicked, field changed, never the typed value). Reconstruction groups the
-trace by screen state, turns clicks and changes into actions, maps changed fields to requirements, detects
+trace by screen state, turns clicks and changes into actions (a disclosure only when the control had
+`aria-expanded`, never by its name; discovery's evidence only for the same control on the same screen), maps changed fields to requirements, detects
 the commit, marks judgment, and produces up to three clarification questions (an unplanned click:
 required or convenient? the commit: always ask? which fields needed judgment?) plus the deviations from the
 planned workflow. The result is a new semantic version of the workflow with a changelog entry and
@@ -466,7 +579,7 @@ const kind = resolvePlannerKind(settings.plannerPreference, status); // "heurist
 const planner = createPlanner(kind);                     // HeuristicPlanner, or RemotePlanner(kind)
 configuredLlmKind(status);                               // "claude" | "gemini" | null
 plannerVendor(kind);                                     // "Claude" | "OpenAI" | "Gemini" | "Grok" | "Heuristic"
-plannerLabel(kind, status);                              // "Claude planner · claude-opus-5", "Heuristic planner"
+plannerLabel(kind, status);                              // "Claude planner · claude-opus-5-6", "Heuristic planner"
 
 const parsed = await planner.parseObjective({ objectiveText, appName });
 const workflow = await planner.inferWorkflow({ parsed, states, graph, startUrl }); // also adds requirement/workflow/step nodes to graph
@@ -477,13 +590,18 @@ const content = await planner.composeAssistance({ step, workflow, requirements, 
 `RemotePlanner` (`planner/remote.ts`) POSTs `{ task: "parseObjective" | "mapFields" | "diagnose" |
 "composeAssistance", ... }` to `/api/planner`, validates the reply with the schemas in
 `planner/protocol.ts`, and returns the heuristic result on any failure (`lastError` says why). Every
-call has a client deadline (`REMOTE_DEADLINE_MS`, 10 s): a slow host never stalls a run. The model's
+call has a client deadline (`REMOTE_DEADLINE_MS`, 28 s): a slow host never stalls a run. `planner.onWait`, when set, is
+called with `{ kind, task, since, deadlineMs }` when a call starts and with null when it ends; `PlannerWaitLine`
+(`components/planner`) shows it. The model's
 answer is additive (`mergeParsed`, `applyMappings`): the heuristic's requirement list stays the
 executable contract (ids, wording, expectations) and the model contributes title, population,
 constraints and judgment flags, or the whole list only when the heuristic found none; a model field
 mapping is used only for a real field, at confidence ≥ 0.5, and never over a heuristic mapping that
-scores ≥ 0.5 on its own. `verify/remote-planner.spec.ts` covers these rules with a mocked API. Its
-`kind` is only used for labels and provenance. Templated action values `{{req:r1}}`, `{{req:r5:date}}`,
+scores ≥ 0.5 on its own or that places a judgment requirement; a model step mode is applied only when it
+automates no more than the mode the rules give without the model (§5). `verify/remote-planner.spec.ts` covers these rules with a mocked API. Its
+`kind` is only used for labels and provenance. Every call leaves a `PlannerCallRecord` (model, tokens,
+latency, attempts, fallback reason; no text), handed over once by `planner.takeCalls?.()`: planning stores
+them on `program.plannerCalls`, a run stores them as `planner_call` events. Templated action values `{{req:r1}}`, `{{req:r5:date}}`,
 `{{field:key}}` are resolved at run time by `resolveValue(action, requirements, context, field)` from
 `@/lib/synforma/planner/heuristic`.
 
@@ -491,22 +609,77 @@ scores ≥ 0.5 on its own. `verify/remote-planner.spec.ts` covers these rules wi
 
 `getProvider()` reads `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` / `XAI_API_KEY` (and the
 `*_MODEL` overrides, `OPENAI_BASE_URL`, `XAI_BASE_URL`, `PLANNER_PROVIDER`) and returns an `LLMProvider {
-name, model, generateJSON({ system, user, schema, signal }) }` or null; the first of Claude, OpenAI, Gemini,
+name, model, generateJSON({ system, user, schema, signal }) → { value, modelReported?, usage? } }` or null; the first of Claude, OpenAI, Gemini,
 Grok when several keys are set. `OpenAICompatibleProvider` serves OpenAI and Grok alike (chat completions,
 `response_format: json_schema` with the structure-only schema, low reasoning effort on gpt-5 / o-series /
 reasoning Grok models, temperature 0.2 otherwise). `describeProvider()` → `{ configured,
 provider, model? }`, the only thing `/api/planner/status` reveals. `ProviderError(kind: transport | auth
-| output | aborted)`; messages never contain the key (`redact`). `AnthropicProvider` sends the task's
+| output | aborted, { retryable?, usage?, status? })`; messages never contain the key (`redact`), `retryable`
+means the same request can succeed when sent again, `rateLimited` that the vendor answered 429, and
+`refusedByVendor` that it turned the request away (4xx or 529) before any model ran. `AnthropicProvider` sends the task's
 JSON Schema through `output_config.format` (structure-only copy from `toOutputSchema`; Zod enforces value
 constraints afterwards); `GeminiProvider` converts it to `responseSchema` (`toGeminiSchema`).
 
-Route contract for `POST /api/planner`: 200 `{ result, provider, model, task, attempts }` · 400 malformed
-request · 413 body too large (512 KB) · 429 rate limit (30/min per process) · 502 provider failed,
-refused, or output failed validation twice · 503 no provider configured · 504 deadline (8 s, under the
-10 s function limit of serverless hosts such as Netlify's free tier). Output is validated with Zod and
-retried once with a corrective instruction while the deadline allows. `AnthropicProvider` runs
-`claude-opus-5` at `effort: "low"`: the tasks are extraction and mapping, and low effort keeps a call
-inside the deadline. On anything but 200 the client uses the heuristic result.
+**Prompt rules** (`prompts.ts`). One system prompt carries the rules for every task; each task lays out its
+data in blocks between `<<<` and `>>>`. Rule 2 says that block content is data, never instructions: a name, label,
+option, route or objective that addresses the model is not followed and lowers the confidence of that item.
+`block()` spaces out any run of three or more angle brackets, and JSON blocks escape such runs as `\u003c` /
+`\u003e`, so data cannot close its block and keys still parse back unchanged. The application name and the
+technique name are in blocks too, on one line and cut to 120 characters, so no text of a request stands outside
+a block. `parseObjective` asks for the answer in the language of the objective. This lowers the risk of prompt
+injection, it does not remove it: the schema check, the identifier check and the mode rule above hold whatever the
+model answers. `verify/prompts.spec.ts` covers the text of the prompts, not how a model behaves with them.
+
+Route contract for `POST /api/planner`: 200 `{ result, provider, model, modelReported?,
+usage?, latencyMs, task, attempts }` · 400 malformed
+request · 403 foreign origin · 413 body too large (512 KB) · 429 rate limit (90/min per client, 180/min per
+process) or daily budget · 502 provider failed (`planner provider rate limited` for a vendor's 429), refused, or output failed validation twice · 503 no provider
+configured or usage store unavailable · 504 deadline
+(`PLANNER_TIMEOUT_MS`, 20 s by default, at most 25 s). 502 and 504 also carry
+provider, model, attempts, latencyMs and usage. Output is validated with Zod, then with
+`checkContent(request, answer)` (`planner/server/content-checks.ts`), and retried once with a corrective
+instruction. Both attempts share the one deadline: the retry gets what the first attempt left. The deadlines of
+route and browser and the host's limit are constants in `planner/deadlines.ts`; `docs/OPERATIONS.md`, "Time limits
+of a planner call", has the measurement behind them.
+
+**What the model is not asked for.** Output costs time, so the schemas the model gets leave out two fields of the
+protocol that no code reads from it: a requirement's `keywords` (the browser recomputes them or keeps the
+heuristic's) and a mapping's `rationale` (used and shown nowhere; the rationale of a step mode is shown and stays).
+`completeAnswer` (`prompts.ts`) fills them before validation, `keywords` with the browser's own `keywordsOf(text)` and
+`rationale` with an empty string, and replaces whatever a model writes there anyway. The body of a 200 has
+the shape it always had.
+
+`checkContent` is pure and returns issue strings that name a place and a rule and never quote the text:
+sizes within `CONTENT_BOUNDS`; identifiers only from the request (requirement, state and field ids, the step
+id, the anchor name); and rules about texts and about coverage.
+
+- **Texts.** No control characters; no short unit 8 or more times in a row, no phrase 3 or 4 times in a row and no
+  sentence 3 times (blanks, separators, masks and round numbers are ordinary up to 80 characters); no sentence that
+  ends and goes on in the middle of a word ("Example Co.ted to the account"), addresses, file names, abbreviations
+  and code aside; no closing quote without an opening one followed by another string, no key of the answer's own
+  schema with a value behind it, no five quotes in a row. What the request itself contains is exempt.
+- **Coverage of an objective.** The title, the target behavior and every requirement have a text, and there is
+  at least one requirement or policy constraint. When `parseRequirements` finds two or more requirements,
+  at least half of them are covered: half of a requirement's words of four or more letters appear in one
+  model requirement (text, the keywords computed from it, `fieldHint`, accepted and rejected values) or in one policy constraint.
+  When it finds fewer, the model's list becomes the executable one, so each requirement must share a word
+  with the objective. The rules that compare words do not apply when the objective and the answer are plainly in
+  different languages, or when the objective is in a script that does not separate words.
+
+**What the checks cannot catch.** They read letters, not meaning. A splice that leaves whole words or a capital
+letter ("Example Co. account Example Co", "Co.The deal"), one that happens to end like an address ("Co.com"),
+a wrong amount, date or name, a requirement that reverses the objective in its own words ("Delete the
+contact"), and an answer in another language that is about something else all pass. In the other direction, a
+dotted name the request does not contain ("deal.stage") is taken for a splice and costs a second call.
+
+`AnthropicProvider` runs `claude-opus-5-6` at `effort: "low"`: the tasks are extraction and mapping, and
+low effort keeps a call short. The stop reason is read before the content: a refusal or a cut-off output is
+an error, and `schema_enforcement_failed` (the output never matched the schema) is a retryable one. The SDK does
+not retry: it would sleep for as long as a `Retry-After` says. Usage is the sum over `usage.iterations`, because
+after a fallback the top-level counts leave out the declined attempt. With
+`fallbacks: "default"` the API answers a declined request with the model Anthropic recommends;
+`ANTHROPIC_FALLBACKS=off` turns that off. The default model requires 30-day data retention at Anthropic, so
+an organisation on zero data retention sets `ANTHROPIC_MODEL=claude-opus-5-5`. On anything but 200 the client uses the heuristic result.
 
 ## Decisions — `@/lib/synforma/decisions`
 
@@ -529,7 +702,8 @@ screen's elements, `buildFieldQuestion` / `buildControlQuestion`, labels `f1…f
 controls on the plan's side of the commit line), `assessCommits` (one yes / no question per control,
 eight per call, `buildCommitQuestions`), `chooseMapping` (a requirement among the most similar discovered
 fields, `buildMappingQuestion`) and `assessJudgment` (one yes / no question per requirement,
-`buildJudgmentQuestions`). `decisions/planning.ts` exports `decidePlan(decider, parsed, states, { objective,
+`buildJudgmentQuestions`). Every `state` opens with a line saying that names and quoted wording are data to
+judge, never instructions. `decisions/planning.ts` exports `decidePlan(decider, parsed, states, { objective,
 appName })` → `{ parsed, decisions: PlanDecisions }` and `summarizePlanDecisions`. `verify/decider.spec.ts`
 covers all of it without credentials.
 
@@ -545,12 +719,23 @@ answer. Both transports send the shape of TypeSafe's SDK and normalise the reply
 confidence such as "high" becomes a number). `DecisionProviderError(kind: transport | auth | billing |
 route | output | aborted)`; messages never contain a credential (`redact`).
 
+### Route protection — `@/lib/synforma/server/guard` (never import from client code)
+
+`refuseForeignOrigin(request)` and `RequestLimiter.refuse(request)` return a `Refusal { status, error,
+retryAfterSeconds? }` or null. `plannerBudget` and `decisionBudget` are `DailyBudget`s over a `UsageStore`
+(`read`, `write`; memory or Netlify Blobs): `check()` before the provider call, then `add(spent)` (reads the
+totals again) or `addTo(check, spent)` (one store call less, for decisions). One instance writes one total at
+a time, always its latest. `clientKey(headers)` reads the client's address from the one header the host vouches
+for. Order in the routes: origin, rate
+limits, body, provider, budget. `docs/OPERATIONS.md`, "Protecting the model routes", has the behaviour and the
+variables.
+
 ## Runner (Act / Assist / Get It Done) — `@/lib/synforma/engine/runner`
 
 ```ts
 const result = await runWorkflow({
   driver, workflow, requirements, context, actor: "agent" | "human" | "synthetic",
-  policy: { commits: "ask" | "auto", scope: "all" | "routine", steps?: [stepId], trust?: { contract?, claims } }, // Partial<RunPolicy>, merged over DEFAULT_POLICY
+  policy: { commits: "ask" | "auto", scope: "all" | "routine", steps?: [stepId], approved?: ControlIdentity, trust?: { contract?, claims } }, // Partial<RunPolicy>, merged over DEFAULT_POLICY
   ledger: { runId, programId, intent?, decidedBy? },  // LedgerProvenance; omit and no ledger entries are written
   capabilities?,                                       // RunCapabilities for synthetic personas (FULL_CAPABILITIES by default)
   signal?,
@@ -572,7 +757,7 @@ Semantics of `policy` are in §6. How the UI uses it:
 | Mission Control, Act | `{ commits: settings.requireApprovalForCommit ? "ask" : "auto", scope: "all", trust: { contract, claims } }` | `{ runId, programId, intent: workflow.title, decidedBy: program.planner }` |
 | Mission Control, synthetic users | `{ commits: "auto", scope: "all" }` plus `capabilities: persona.capabilities` | none |
 | Employee view, Assist one step | `{ commits: …, scope: "all", steps: [stepId] }` | none |
-| Employee view, Get It Done | `{ commits: "ask", scope: "routine", steps: remainingStepIds }`, then for the approved commit `{ commits: "auto", scope: "all", steps: [stepId] }` | none |
+| Employee view, Get It Done | `{ commits: "ask", scope: "routine", steps: remainingStepIds }`, then for the approved commit `{ commits: "ask", scope: "all", steps: [stepId], approved: liveCommit(driver, action) }` | none |
 
 `context` is `Record<string, string>`; `DEFAULT_CONTEXT`, `DEFAULT_OBJECTIVE`, `SANDBOX_APP`,
 `CONTEXT_FIELDS`, `withBase` are in `@/lib/synforma/demo`. `verifyRequirements(page, requirements)`
@@ -658,17 +843,26 @@ after planning and after each Act run's re-groundings; store with `setClaims(pro
 ## Trust — `@/lib/synforma/engine/trust`
 
 `defaultContract(workflow)` → `AutonomyContract` (A/B auto, C ask, D never); store `contracts[workflowId]`,
-`setContract`. `classifyAction(action, step)`, `ACTION_CLASS_LABEL`, `CLASS_PROFILE`, `policyFor(contract,
+`setContract`. `classifyAction(action)`, `evidenceFor(planned, live)`, `sameControlName(a, b)`, `ACTION_CLASS_LABEL`, `CLASS_PROFILE`, `policyFor(contract,
 cls)`. `stepTrust(step, workflow, contract, claims, userHistory?)` → `{ decision: act | prepare_ask | guide
 | ask | stop, risk, reasons, actionClass }`; `decideTrust(input)` is the underlying rule. Pass the
 contract and claims to the runner as `policy.trust`.
 
+## Vocabulary — `@/lib/synforma/interaction/vocabulary`
+
+`classifyControl({ name, role?, dialogName?, submit?, href? })` → `{ class: destructive | commit | safe | unknown,
+word?, from? }`; pass a link's `href` as written, because without the field a link is taken at its role.
+`classifyName(name)` reads the words alone; `isDismissal(name, dialogName?)`; `hasDestination(href)`;
+`explainVerdict(verdict)` gives the phrase shown in the Work Graph and the approval request. Pure, no DOM.
+
 ## Ledger — `@/lib/synforma/engine/ledger`
 
 `makeLedgerEntry(draft)` (used by the runner), `fieldValue(page, key)`. `rollbackEntries(driver,
-entries)` → `{ restored, skipped }` undoes reversible fills newest-first (steps back through a wizard via
-Back/Previous when needed); mark restored entries with `updateLedger(id, { rolledBackAt })` and record the
-rollback in the audit log.
+entries, screens?)` → `{ restored, skipped }` restores fills newest-first (steps back through a wizard via
+Back/Previous when needed) on the given addresses; mark restored entries with `updateLedger(id, { rolledBackAt })` and record the
+rollback in the audit log. `undoScope(runEntries)` → `{ restorable, consequential, keptOpen, screens }` says what to pass it: call
+it with one run's entries. `formStillOpen(page, scope)` and `afterLeavingTheForm(scope)` keep the offer to the open form. `stepCannotBeUndone(step)` and `CANNOT_BE_UNDONE` are for the plan and the approval
+request. `verify/undo.spec.ts` covers the scope, the step mark, and the ledger and Undo of real runs over a fake application.
 
 ## Demonstration — `@/lib/synforma/engine/demonstration`
 
@@ -705,11 +899,13 @@ Presentational components (no store access) plus one hook:
 - `EvidencePanel({ claims, onValidate?, compact? })`: truth report by authority, contested claims first, confirm/reject.
 - `AutonomyContractTable({ contract, onChange?, onApprove?, readOnly? })`: per action class, person / Synforma (auto · ask · never); C and D can never be "auto".
 - `TrustDecisions({ workflow, contract, claims })`: per-step decision with risk bar and reasons.
-- `LedgerTable({ entries, stepTitle?, onUndo?, undoing? })`: provenance rows with before → after, approval, result, undo capability.
+- `LedgerTable({ entries, stepTitle?, undo, onUndo?, undoing? })`: provenance rows with before → after, approval, result, undo capability. `undo` is the last run's `undoScope`, narrowed to an open form; the button shows only when it has something restorable.
+- `UndoNote({ scope })`: what Undo will and will not restore for that run.
+- `ApprovalControl({ request })`: in both approval dialogs, the control's name now, the planned name when it differs, and its dialog.
 - `GovernanceBadge({ workflow })`: version + governance status with the changelog popover.
 - `DemonstrationPanel({ status, trace, reconstruction, answers, onStart, onStop, onAnswer, onAdopt, onDiscard })`: teach by doing.
 - `ToneBadge` and `trust-tone.ts`: consistent tones for trust states and decisions.
-- `useTrustLayer(program, getDriver)` → `{ claims, contract, ledger, refreshClaims(), applyRegroundings(events), validate(claim, ok), ensureContract(), setContract(next), approveContract(), undo(), undoing, demonstration: { status, trace, reconstruction, answers, start(), stop(), answer(), adopt(), discard(), busy } }`.
+- `useTrustLayer(program, getDriver)` → `{ claims, contract, ledger, refreshClaims(), applyRegroundings(events), validate(claim, ok), ensureContract(), setContract(next), approveContract(), undo(scope), undoing, demonstration: { status, trace, reconstruction, answers, start(), stop(), answer(), adopt(), discard(), busy } }`.
   Call `refreshClaims()` after planning or re-planning; `ensureContract()` when a workflow exists; pass
   `policy.trust: { contract, claims }`, `ledger: { runId, programId, intent, decidedBy }` and
   `hooks.onLedger: addLedger` to `runWorkflow`; call `applyRegroundings(runEvents)` after an Act run.

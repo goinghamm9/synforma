@@ -1,6 +1,7 @@
 import type { ElementRole, PageModel, SemanticElement } from "../types";
 import { accessibleDescription, accessibleName, groupName, isFormControl } from "./accessible-name";
 import { hashString, normalizeText, slug } from "./text";
+import { classifyControl, DIALOG_NAME_SEPARATOR, explainVerdict } from "./vocabulary";
 
 /**
  * Universal Interaction Layer — DOM observer.
@@ -37,9 +38,7 @@ const INTERACTIVE_SELECTOR = [
   "[role='textbox']",
 ].join(",");
 
-const COMMIT_BUTTON_RE =
-  /^(create|submit|save|delete|remove|send|pay|approve|publish|archive|purchase|transfer|post|reset|clear|wipe|confirm|complete|finish|book|order|issue)\b/i;
-const SAFE_BUTTON_RE = /^(next|continue|back|previous|cancel|close|dismiss|i understand|ok|okay|got it|skip|expand|collapse|show|hide|more|open|view|filter|search|sort|edit)\b/i;
+const DIALOG_SELECTOR = "[role='dialog'],[role='alertdialog'],dialog[open]";
 
 const ID_SEGMENT_RE = /^([A-Z]{1,4}-\d+|\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{12,})$/i;
 
@@ -134,7 +133,7 @@ function landmarkLabel(el: Element, doc: Document): string | null {
   const role = (el.getAttribute("role") ?? "").toLowerCase();
   const aria = el.getAttribute("aria-label");
   const isLandmark =
-    ["main", "nav", "header", "footer", "aside", "form"].includes(tag) ||
+    ["main", "nav", "header", "footer", "aside", "form", "dialog"].includes(tag) ||
     ["main", "navigation", "banner", "contentinfo", "complementary", "form", "region", "dialog", "alertdialog", "search"].includes(role);
   if (!isLandmark) return null;
   if (aria) return aria;
@@ -148,7 +147,7 @@ function landmarkLabel(el: Element, doc: Document): string | null {
       .trim();
     if (t) return t;
   }
-  if (role === "dialog" || role === "alertdialog") return "dialog";
+  if (tag === "dialog" || role === "dialog" || role === "alertdialog") return "dialog";
   return tag === "main" || role === "main" ? "main" : null;
 }
 
@@ -189,11 +188,33 @@ function containerPath(el: Element, doc: Document): string[] {
   return path.filter((p, i) => p && path[i - 1] !== p);
 }
 
-function classifyCommit(role: ElementRole, name: string, el: Element): boolean {
-  if (role !== "button") return false;
-  if (el.getAttribute("type") === "submit" && !SAFE_BUTTON_RE.test(name)) return true;
-  if (SAFE_BUTTON_RE.test(name)) return false;
-  return COMMIT_BUTTON_RE.test(name);
+/** Accessible name of a dialog: aria-labelledby, aria-label, else its first heading. */
+function dialogNameOf(d: Element, doc: Document): string {
+  const labelledBy = (d.getAttribute("aria-labelledby") ?? "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((id) => doc.getElementById(id)?.textContent ?? "")
+    .join(" ");
+  const t = labelledBy.trim() || d.getAttribute("aria-label") || d.querySelector("h1,h2,h3,h4,h5,h6,[role='heading']")?.textContent || "";
+  return t.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * What a dialog says it is about, for judging the buttons in it: its accessible name and its first heading. An
+ * aria-label "Confirmation" must not hide the heading "Delete all records?".
+ */
+function dialogTitleOf(d: Element, doc: Document): string {
+  const name = dialogNameOf(d, doc);
+  const first = d.querySelector("h1,h2,h3,h4,h5,h6,[role='heading']");
+  const heading = first ? headingText(first) : "";
+  return heading && !normalizeText(name).includes(normalizeText(heading)) ? [name, heading].join(DIALOG_NAME_SEPARATOR) : name;
+}
+
+/** The commit side of a button, a menu item or a link; undefined when its words do not put it there. */
+function classifyCommit(role: ElementRole, name: string, el: Element, dialogName?: string): SemanticElement["commitReason"] {
+  const verdict = classifyControl({ name, role, dialogName, submit: el.getAttribute("type") === "submit", href: role === "link" ? (el.getAttribute("href") ?? "") : undefined });
+  if (verdict.class !== "destructive" && verdict.class !== "commit") return undefined;
+  return { class: verdict.class, why: explainVerdict(verdict) };
 }
 
 export function snapshotDocument(doc: Document, url: string): Snapshot {
@@ -201,17 +222,8 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
   const models: SemanticElement[] = [];
   const keyCounts = new Map<string, number>();
 
-  const openDialogs = Array.from(doc.querySelectorAll("[role='dialog'],[role='alertdialog']")).filter(isVisible);
-  const dialogTitles = openDialogs.map((d) => {
-    const lb = d.getAttribute("aria-labelledby");
-    const t = lb
-      ? lb
-          .split(/\s+/)
-          .map((id) => doc.getElementById(id)?.textContent ?? "")
-          .join(" ")
-      : d.getAttribute("aria-label") ?? d.querySelector("h1,h2,h3")?.textContent ?? "Dialog";
-    return t.replace(/\s+/g, " ").trim();
-  });
+  const openDialogs = Array.from(doc.querySelectorAll(DIALOG_SELECTOR)).filter(isVisible);
+  const dialogTitles = openDialogs.map((d) => dialogNameOf(d, doc) || "Dialog");
 
   const nodes = Array.from(doc.querySelectorAll(INTERACTIVE_SELECTOR));
   const radioGroupsSeen = new Set<string>();
@@ -275,7 +287,8 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
   ): SemanticElement {
     const path = containerPath(el, d);
     const rect = el.getBoundingClientRect();
-    const inDialog = Boolean(el.closest("[role='dialog'],[role='alertdialog']"));
+    const dialog = el.closest(DIALOG_SELECTOR);
+    const inDialog = Boolean(dialog);
     const model: SemanticElement = {
       key: "",
       role,
@@ -286,6 +299,9 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
       rect: { x: rect.left, y: rect.top, w: rect.width, h: rect.height },
       inDialog,
     };
+    const dialogName = dialog ? dialogTitleOf(dialog, d) : "";
+    if (dialogName) model.dialogName = dialogName;
+    if (el.closest("form,[role='form']") || (el as HTMLInputElement).form) model.inForm = true;
     const desc = accessibleDescription(el, d);
     if (desc) model.description = desc;
     const disabled = (el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true";
@@ -299,6 +315,11 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     if (role === "link") {
       const href = (el as HTMLAnchorElement).getAttribute("href") ?? "";
       model.href = href;
+      const reason = classifyCommit(role, name, el, dialogName);
+      if (reason) {
+        model.commit = true;
+        model.commitReason = reason;
+      }
     }
     if (isFormControl(el)) {
       const input = el as HTMLInputElement;
@@ -322,7 +343,9 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
       model.checked = el.getAttribute("aria-checked") === "true" || el.getAttribute("data-state") === "checked";
     }
     if (role === "button" || role === "menuitem") {
-      model.commit = classifyCommit(role, name, el);
+      const reason = classifyCommit(role, name, el, dialogName);
+      model.commit = Boolean(reason);
+      if (reason) model.commitReason = reason;
       if (el.getAttribute("aria-haspopup")) {
         model.popup = true;
         model.expanded = el.getAttribute("aria-expanded") === "true";
@@ -341,7 +364,13 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     .map((a) => (a.textContent ?? "").replace(/\s+/g, " ").trim())
     .filter(Boolean);
 
-  const landmarks = Array.from(doc.querySelectorAll("main,nav,header,footer,aside,form,[role]"))
+  // A loading skeleton says nothing was done yet, and "Step 2 of 3" inside a form is the form's own progress.
+  const statuses = Array.from(doc.querySelectorAll("[role='status'],output,[aria-live='polite']"))
+    .filter((s) => isVisible(s) && !s.closest("[aria-busy='true']") && (s.getAttribute("role") === "status" || !s.closest("form,[role='form']")))
+    .map(headingText)
+    .filter(Boolean);
+
+  const landmarks = Array.from(doc.querySelectorAll("main,nav,header,footer,aside,form,dialog,[role]"))
     .map((el) => landmarkLabel(el, doc))
     .filter((x): x is string => Boolean(x));
 
@@ -410,6 +439,7 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     fields,
     actions,
     alerts,
+    statuses,
     dialogs: dialogTitles,
     tables,
     definitions,

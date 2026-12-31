@@ -2,6 +2,8 @@
 import * as React from "react";
 import { ShieldCheck } from "lucide-react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui";
+import { ApprovalControl } from "@/components/trust";
+import { CANNOT_BE_UNDONE } from "@/lib/synforma/engine/ledger";
 import type { ApprovalRequest, WorkflowStep } from "@/lib/synforma/types";
 
 interface Props {
@@ -11,7 +13,7 @@ interface Props {
 }
 
 /**
- * Approval gate for commit actions in Act mode. The runner waits on this
+ * Approval gate for commits and for clicks of unknown effect in Act mode. The runner waits on this
  * decision; the dialog cannot be dismissed by clicking outside so a decision
  * is always explicit.
  */
@@ -38,6 +40,7 @@ export function ApprovalDialog({ request, step, onDecide }: Props) {
               <span className="text-slate">Step</span> <span className="font-medium text-ink">{step ? `${step.index + 1}. ${step.title}` : request.stepId}</span>
               <span className="text-slate"> · Action</span> <span className="text-ink">{request.title}</span>
             </div>
+            <ApprovalControl request={request} />
             <div className="scrollbar-thin max-h-64 overflow-y-auto rounded-lg border border-line">
               <table className="w-full text-sm">
                 <thead>
@@ -50,7 +53,7 @@ export function ApprovalDialog({ request, step, onDecide }: Props) {
                   {entries.length === 0 ? (
                     <tr>
                       <td colSpan={2} className="px-3 py-2 text-slate">
-                        No values collected before this commit.
+                        {request.commit === false ? "Synforma has not filled any field yet." : "No values collected before this commit."}
                       </td>
                     </tr>
                   ) : null}
@@ -63,7 +66,10 @@ export function ApprovalDialog({ request, step, onDecide }: Props) {
                 </tbody>
               </table>
             </div>
-            <p className="text-xs text-slate">Every action in this run is audited. Denying stops the run before anything is committed.</p>
+            <p className="text-xs text-ink" data-testid="approval-no-undo">
+              {CANNOT_BE_UNDONE}
+            </p>
+            <p className="text-xs text-slate">Every action in this run is audited. Denying stops the run before this action.</p>
           </div>
         ) : null}
         <DialogFooter>

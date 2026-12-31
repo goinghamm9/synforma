@@ -30,16 +30,16 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
       console.log("REQUIREMENTS", JSON.stringify(plan.requirements));
       console.log("STEPS", JSON.stringify(plan.steps));
       const ctxPatch = id === "erp" ? { deliveryDate: inDays(14) } : {};
-      const act1 = await page.evaluate(async (patch) => { const ctx = { ...window.__synforma.defaultContext(), ...patch }; const r = await window.__synforma.act(ctx, true); const tail = r.events.slice(-8).map((e) => `${e.type}${e.stepId ? `@${e.stepId}` : ""}: ${e.message ?? ""}`); return { outcome: r.result.outcome, met: r.result.requirementsMet, failed: r.result.failedStepId ?? null, error: r.result.error ?? null, url: r.result.outcomeUrl ?? null, tail }; }, ctxPatch);
+      const act1 = await page.evaluate(async (patch) => { const ctx = { ...window.__synforma.defaultContext(), ...patch }; const r = await window.__synforma.act(ctx, true); const tail = r.events.slice(-8).map((e) => `${e.type}${e.stepId ? `@${e.stepId}` : ""}: ${e.message ?? ""}`); return { outcome: r.result.outcome, met: r.result.requirementsMet, asked: r.events.filter((e) => e.type === "approval_requested").map((e) => e.data.control), failed: r.result.failedStepId ?? null, error: r.result.error ?? null, url: r.result.outcomeUrl ?? null, tail }; }, ctxPatch);
       console.log("ACT v1", JSON.stringify({ ...act1, tail: undefined }));
       if (act1.outcome !== "completed") console.log("  last events:\n   " + act1.tail.join("\n   "));
       await page.evaluate(async () => { await window.__synforma.vendorUpdate("v2"); });
-      const act2 = await page.evaluate(async (patch) => { const ctx = { ...window.__synforma.defaultContext(), ...patch }; const r = await window.__synforma.act(ctx, true); const heals = r.events.filter((e) => e.type === "action_regrounded").length; const tail = r.events.slice(-10).map((e) => `${e.type}${e.stepId ? `@${e.stepId}` : ""}: ${e.message ?? ""}`); const decisionEvents = r.events.filter((e) => e.type === "decision").map((e) => e.message); return { outcome: r.result.outcome, met: r.result.requirementsMet, regroundings: r.result.regroundings, heals, decisions: r.result.decisions, decisionEvents, failed: r.result.failedStepId ?? null, error: r.result.error ?? null, tail }; }, ctxPatch);
+      const act2 = await page.evaluate(async (patch) => { const ctx = { ...window.__synforma.defaultContext(), ...patch }; const r = await window.__synforma.act(ctx, true); const heals = r.events.filter((e) => e.type === "action_regrounded").length; const tail = r.events.slice(-10).map((e) => `${e.type}${e.stepId ? `@${e.stepId}` : ""}: ${e.message ?? ""}`); const decisionEvents = r.events.filter((e) => e.type === "decision").map((e) => e.message); return { outcome: r.result.outcome, met: r.result.requirementsMet, asked: r.events.filter((e) => e.type === "approval_requested").map((e) => e.data.control), regroundings: r.result.regroundings, heals, decisions: r.result.decisions, decisionEvents, failed: r.result.failedStepId ?? null, error: r.result.error ?? null, tail }; }, ctxPatch);
       console.log("ACT v2", JSON.stringify({ ...act2, tail: undefined, decisionEvents: undefined }));
       if (act2.decisionEvents.length) console.log("  decisions:\n   " + act2.decisionEvents.join("\n   "));
       if (act2.outcome !== "completed") console.log("  last events:\n   " + act2.tail.join("\n   "));
       await page.evaluate(async () => { await window.__synforma.vendorUpdate("v1"); });
-      summary.push({ id, screens: disc.screens, steps: plan.steps.length, v1: `${act1.outcome} ${act1.met.length}/${plan.requirements.length}`, v2: `${act2.outcome} ${act2.met.length}/${plan.requirements.length} · ${act2.regroundings} re-grounded`, decisions: process.env.DECIDER_MOCK ? `${act2.decisions?.accepted ?? 0}/${act2.decisions?.asked ?? 0} used (v2) · ${decisionLog.length} asked in both runs` : undefined, errors: errors.length });
+      summary.push({ id, screens: disc.screens, steps: plan.steps.length, v1: `${act1.outcome} ${act1.met.length}/${plan.requirements.length}`, v2: `${act2.outcome} ${act2.met.length}/${plan.requirements.length} · ${act2.regroundings} re-grounded`, asked: [act1.asked, act2.asked], decisions: process.env.DECIDER_MOCK ? `${act2.decisions?.accepted ?? 0}/${act2.decisions?.asked ?? 0} used (v2) · ${decisionLog.length} asked in both runs` : undefined, errors: errors.length });
     } catch (e) {
       console.log("ERROR", String(e).slice(0, 400));
       summary.push({ id, error: String(e).slice(0, 120), errors: errors.length });
@@ -49,8 +49,10 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
   }
   console.log("\nSUMMARY");
   for (const row of summary) console.log(JSON.stringify(row));
-  // Gate: every target completes both runs with every requirement verified.
-  const bad = summary.filter((row) => row.error || !/^completed (\d+)\/\1\b/.test(row.v1) || !/^completed (\d+)\/\1\b/.test(row.v2));
+  // Gate: every target completes both runs with every requirement verified, and asks once per commit. In v2 of the CRM and
+  // of billing the menu item that opens the form is renamed to commit wording ("Create refund"), so it asks as well.
+  const approvals = (row) => row.asked[0].length === 1 && row.asked[1].length === (["crm", "billing"].includes(row.id) ? 2 : 1);
+  const bad = summary.filter((row) => row.error || !/^completed (\d+)\/\1\b/.test(row.v1) || !/^completed (\d+)\/\1\b/.test(row.v2) || !approvals(row));
   console.log(bad.length ? `FAIL: ${bad.map((row) => row.id).join(", ")}` : "PASS: all targets 5/5 on both UI versions");
   process.exitCode = bad.length ? 1 : 0;
   await browser.close();

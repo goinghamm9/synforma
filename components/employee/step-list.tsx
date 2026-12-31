@@ -2,6 +2,7 @@
 import { Check, Lock, Minus } from "lucide-react";
 import { Badge } from "@/components/ui";
 import { cn } from "@/lib/utils";
+import { stepCannotBeUndone } from "@/lib/synforma/engine/ledger";
 import type { ExecutionMode, WorkflowStep } from "@/lib/synforma/types";
 
 const MODE_LABEL: Record<ExecutionMode, string> = { guide: "Guide", assist: "Assist", act: "Act" };
@@ -57,6 +58,7 @@ export function StepList({ steps, currentIndex, completedStepIds, running }: Ste
                   </span>
                 ) : null}
                 {step.commit ? <span>commits · approval-gated</span> : null}
+                {stepCannotBeUndone(step) ? <span data-testid="step-no-undo">cannot be undone here</span> : null}
                 {step.requirementIds.length ? <span>req. {step.requirementIds.map((r) => r.replace(/^r/, "")).join(", ")}</span> : null}
               </span>
             </span>

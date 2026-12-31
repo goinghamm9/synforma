@@ -73,8 +73,14 @@ export interface SemanticElement {
   rect?: ElementRect;
   /** Heuristic classification: this action commits or destroys data. Discovery never executes these. */
   commit?: boolean;
+  /** Why `commit` is set: the vocabulary's class and one phrase naming the word that decided it (interaction/vocabulary.ts). */
+  commitReason?: { class: "commit" | "destructive"; why: string };
   /** True when the element is inside an open dialog. */
   inDialog?: boolean;
+  /** Accessible name of that dialog and its first heading, joined by " · " when they differ. */
+  dialogName?: string;
+  /** True when the element belongs to a form (closest form or role=form): what it holds waits for the form to be sent. */
+  inForm?: boolean;
   /** True when the element opens a popup menu (aria-haspopup). */
   popup?: boolean;
 }
@@ -91,6 +97,8 @@ export interface PageModel {
   fields: SemanticElement[];
   actions: SemanticElement[];
   alerts: string[];
+  /** Texts of visible status messages (role=status, output, polite live regions), without loading states and a form's own progress line. */
+  statuses?: string[];
   dialogs: string[];
   /** Data tables: a strong signal for business objects. */
   tables: { name: string; headers: string[]; rows: number }[];
@@ -105,6 +113,13 @@ export interface PageModel {
 
 export type ActionKind = "click" | "type" | "select" | "check" | "navigate" | "wait" | "expand" | "press";
 
+/**
+ * Positive evidence that activating a control changes nothing stored: "navigates" (it led to another screen) or
+ * "discloses" (it opened a menu, a section or a dialog). Set when discovery activated exactly this control and saw
+ * only that (no new alert or status message, no record page), or when the control itself has disclosure semantics. Its absence means "not known", never "safe".
+ */
+export type ActivationEvidence = "navigates" | "discloses";
+
 export interface Action {
   kind: ActionKind;
   /** Semantic key of the target element, when applicable. */
@@ -114,6 +129,14 @@ export interface Action {
   targetRole?: ElementRole;
   /** The target was classified as a commit control when planned (used to re-ground to a commit control). */
   targetCommit?: boolean;
+  /** Why this click may run as routine although its name does not say what it does. Counts only together with `evidenceRoute`. */
+  evidence?: ActivationEvidence;
+  /** Where the evidence was observed (route with identifiers generalised). A control of the same name on another screen is another control. */
+  evidenceRoute?: string;
+  /** A link's href as written when it was planned; absent when the planner did not see the element. */
+  targetHref?: string;
+  /** Name of the dialog the target sits in: "Continue" means what the dialog proposes. */
+  targetDialog?: string;
   /** Section / heading the target lived under when planned. */
   targetRegion?: string;
   value?: string;
@@ -130,6 +153,8 @@ export interface ActionResult {
   regroundedTo?: string;
   /** Accessible name of the control the action was re-grounded to. */
   regroundedToName?: string;
+  /** Nothing was activated: the live control was not the one the click had been cleared for. */
+  refused?: boolean;
   error?: string;
   page?: PageModel;
   durationMs: number;
@@ -335,6 +360,27 @@ export interface ParsedObjective {
 /** Which reasoning engine produced a plan or a piece of assistance. "claude", "openai", "gemini" and "grok" are the server-side language models behind /api/planner; "heuristic" is the deterministic planner. */
 export type PlannerKind = "heuristic" | "claude" | "openai" | "gemini" | "grok";
 
+/**
+ * One call to the server-side planner: which model answered, what it used, or why the heuristic planner answered
+ * instead. Counts and labels only: never the objective, a prompt, an answer or anything a person typed.
+ */
+export interface PlannerCallRecord {
+  at: number;
+  task: "parseObjective" | "mapFields" | "diagnose" | "composeAssistance";
+  provider: string;
+  /** The model asked for; absent when the route never got as far as naming one. */
+  model?: string;
+  /** The model the vendor says answered. */
+  modelReported?: string;
+  /** As measured by the route; by the browser when the route reported none. */
+  latencyMs: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  attempts?: number;
+  /** Set when the heuristic planner's result was used instead. */
+  fallbackReason?: string;
+}
+
 export type ProgramStatus = "draft" | "discovering" | "understood" | "active" | "paused";
 
 export interface Program {
@@ -349,6 +395,8 @@ export interface Program {
   graphId: string;
   status: ProgramStatus;
   planner: PlannerKind;
+  /** Calls to the server-side planner made while planning this program (most recent last). */
+  plannerCalls?: PlannerCallRecord[];
   createdAt: number;
   updatedAt: number;
   /** Discovery statistics, from actual crawl. */
@@ -402,6 +450,7 @@ export type RunEventType =
   | "demonstration_recorded"
   | "claim_contested"
   | "decision"
+  | "planner_call"
   | "note";
 
 export interface RunEvent {
@@ -731,7 +780,15 @@ export interface LedgerEntry {
   reliedOn: string[];
   decidedBy: PlannerKind | "rule";
   actionClass: ActionClass;
-  action: { kind: ActionKind; label: string; targetName?: string; targetRole?: ElementRole };
+  /** What was planned. `liveName` is what the control was called when it was activated, when that differs. */
+  action: { kind: ActionKind; label: string; targetName?: string; targetRole?: ElementRole; liveName?: string };
+  /** Concrete URL of the frame before and after the action: Undo writes only while the frame is still on the form. */
+  screens?: { before: string; after: string };
+  /**
+   * A class C or D click that the application answered with a message while it kept the form open with its values. What
+   * it did is not known, but it does not count as a submission.
+   */
+  keptFormOpen?: boolean;
   before?: { key: string; value: string };
   after?: { key: string; value: string };
   approval: "granted" | "denied" | "not_required";
@@ -757,6 +814,20 @@ export interface AuditEntry {
   approval?: "requested" | "granted" | "denied";
 }
 
+/**
+ * One live control, as an approval is bound to it. Two controls are the same only when all of this is: a "Confirm" in
+ * another dialog, section or screen is another control.
+ */
+export interface ControlIdentity {
+  key: string;
+  name: string;
+  role?: ElementRole;
+  dialog?: string;
+  region?: string;
+  url?: string;
+  actionClass: ActionClass;
+}
+
 export interface ApprovalRequest {
   id: string;
   runId: string;
@@ -765,6 +836,12 @@ export interface ApprovalRequest {
   summary: string;
   /** Field → value about to be committed. */
   payload: Record<string, string>;
+  /** The live control the decision is about; the approval counts for this one only. */
+  control?: ControlIdentity;
+  /** What the plan calls that control, when it has another name now. */
+  plannedName?: string;
+  /** False when the control is not the step's commit but a click Synforma may not take as routine. */
+  commit?: boolean;
   requestedAt: number;
   decision?: "granted" | "denied";
   decidedAt?: number;

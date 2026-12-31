@@ -52,19 +52,24 @@ a language model parse objectives, map requirements to fields, name barriers and
 
 ```bash
 cp .env.example .env.local
-# set ANTHROPIC_API_KEY  (Claude; default model claude-opus-5, override with ANTHROPIC_MODEL)
+# set ANTHROPIC_API_KEY  (Claude; default model claude-opus-5-6, override with ANTHROPIC_MODEL)
 # or  OPENAI_API_KEY     (OpenAI; default model gpt-5-mini, override with OPENAI_MODEL)
 # or  GEMINI_API_KEY     (Gemini; default model gemini-2.5-flash, override with GEMINI_MODEL)
 # or  XAI_API_KEY        (Grok through xAI's API; default model grok-4-fast-non-reasoning, override with XAI_MODEL)
 ```
 
+The default Claude model requires 30-day data retention at Anthropic, so an organisation on zero data
+retention sets `ANTHROPIC_MODEL=claude-opus-5-5`.
+
 When several keys are set the first of Claude, OpenAI, Gemini, Grok wins; `PLANNER_PROVIDER=claude|openai|gemini|grok`
 pins one. OpenAI and Grok share one provider (OpenAI-compatible chat completions with a JSON-schema response
 format; `OPENAI_BASE_URL` / `XAI_BASE_URL` point it at a compatible gateway). Keys are read
 only on the server (`app/api/planner`). The browser sees `{ configured, provider, model }` from
-`/api/planner/status` and nothing else. Every reply is validated against fixed Zod schemas; a refused or
-malformed reply makes the route answer 502 and the client falls back to the heuristic planner, as does
-any call that has not answered within ten seconds. The model's answer is additive: the heuristic's
+`/api/planner/status` and nothing else. The model routes answer the site's own pages only and stop at a daily
+budget (`docs/OPERATIONS.md`, "Protecting the model routes"). Every reply is validated against fixed Zod schemas and checked for
+the known marks of garbled text, invented identifiers and missing requirements; a refused or malformed reply makes the route answer 502 and the client falls back to the heuristic planner, as does
+any call that has not answered in time (20 seconds on the server by default, 28 in the browser; `docs/OPERATIONS.md`,
+"Time limits of a planner call"). The model's answer is additive: the heuristic's
 requirement list stays the executable contract, the model adds titles, constraints, judgment flags and
 fills mapping gaps. It can improve understanding but cannot invent techniques, citations or statistics. Settings → Planner
 chooses Automatic, Heuristic only or Language model.
@@ -87,7 +92,8 @@ never acts on its own. Four questions exist:
 - **Menu items during discovery.** Before discovery tries a menu's items, "would activating this
   immediately commit data?" for each item the vocabulary does not already classify. The probability
   becomes the item's confidence in the Work Graph; an item at 0.95 or above is treated as a commit and
-  never tried. The vocabulary's own commits are never downgraded.
+  never tried. The vocabulary's own commits (English and Spanish wording) are never downgraded and never
+  put to the model.
 - **Requirements during planning.** A requirement no discovered field matches by its words is put to
   Jev with the most similar fields; a choice at 0.8 or above places it, and the probability becomes
   the weight of the fulfils edge. Every requirement is also asked "does this need a person's judgment?";
@@ -128,7 +134,7 @@ context, a simulated vendor update (labels, menus, tabs and DOM ids change) and 
 | Lumen Workspace | assistant project with approved instructions, a knowledge source, retention within policy and a reviewer | 5/5 requirements, self-healed |
 
 The engine changes that made this possible are generic, not per app: discovery keeps prefilled values,
-retries rejected fields with values derived from the validation message, reads fields behind toggles,
+retries rejected fields with values derived from the validation message, reads fields behind toggles in a form,
 closes menus it opened and replays a wizard's path instead of reloading it; the planner picks the
 terminal commit control, sets selects the objective names outright and ticks acknowledgement boxes on
 the commit screen; the runner finds fields a vendor update moved into a tab, skips a "Next" the new
@@ -156,10 +162,13 @@ Open `/demo`. Mission Control starts in the **simple view**: one screen, three s
 3. **Run.** Press **Run it**. The agent opens the lead, uses the Actions menu, fills the basics,
    qualifies, expands the hidden section, acknowledges the data-quality dialog, then stops: approval
    required, with the exact payload. Approve. The outcome screen is verified: 5 of 5 requirements on
-   the created record, every action audited. Press **Undo** to restore the fields Synforma filled
-   (while the form is still open). Then press **Vendor update** (labels renamed, menu becomes a kebab,
-   collapsible becomes a tab, ids change) and **Run again**: the log shows each control re-grounded by
-   meaning and 5 of 5 verified. Nothing was re-configured.
+   the created record, every action audited. The created record cannot be undone here, so no Undo is
+   offered for that run. Deny the approval instead and **Undo** appears: it puts back the fields Synforma
+   filled, as long as the frame is still on that form. Then press **Vendor update** (labels renamed, menu
+   becomes a kebab, collapsible becomes a tab, ids change) and **Run again**: the log shows each control
+   re-grounded by meaning and 5 of 5 verified. Nothing was re-configured. This run asks once more, early: the
+   menu item is now called "Create opportunity from lead", and what Synforma saw "Convert to opportunity" do
+   does not vouch for a control with another name.
 
 A one-line trust summary shows the claims, the contested count and the contract status. **Details**
 opens the **advanced view**: the five-phase layout (Connect, Understand, Act, Guide & Observe, Adapt,
@@ -201,7 +210,7 @@ text), an observable friction taxonomy, DO_NOTHING as a first-class decision, in
 composition, proficiency fading, Get It Done, control/treatment cohorts, synthetic users, metrics
 computed only from stored events, an admin system-vs-human diagnosis, semantic self-healing across the
 sandbox's two UI versions, and the trust layer: evidence claims with contradictions that stop autonomy,
-an Autonomy Contract per workflow, a provenance ledger with undo, and teach-by-demonstration with
+an Autonomy Contract per workflow, a provenance ledger with undo of unsubmitted fills, and teach-by-demonstration with
 versioned, governed workflows. All of it is exercised end to end by the scripts in `verify/`.
 
 Simulated or absent: the target application is a bundled sandbox (Meridian CRM) and its "vendor

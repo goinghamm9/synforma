@@ -1,5 +1,5 @@
-import { GoogleGenAI } from "@google/genai";
-import { ProviderError, redact, type GenerateJSONInput, type LLMProvider } from "./provider";
+import { ApiError, GoogleGenAI, type GenerateContentResponse } from "@google/genai";
+import { ProviderError, redact, tokenUsage, type GenerateJSONInput, type GenerateJSONResult, type LLMProvider } from "./provider";
 
 /**
  * Gemini provider (Google AI Studio API) using @google/genai.
@@ -24,10 +24,10 @@ export class GeminiProvider implements LLMProvider {
     this.client = new GoogleGenAI({ apiKey });
   }
 
-  async generateJSON({ system, user, schema, signal }: GenerateJSONInput): Promise<unknown> {
-    let text: string | undefined;
+  async generateJSON({ system, user, schema, signal }: GenerateJSONInput): Promise<GenerateJSONResult> {
+    let response: GenerateContentResponse;
     try {
-      const response = await this.client.models.generateContent({
+      response = await this.client.models.generateContent({
         model: this.model,
         contents: user,
         config: {
@@ -38,18 +38,22 @@ export class GeminiProvider implements LLMProvider {
           abortSignal: signal,
         },
       });
-      text = response.text;
     } catch (e) {
       if (signal?.aborted) throw new ProviderError("request aborted", "aborted");
       const message = redact(e instanceof Error ? e.message : String(e), this.apiKey);
       const kind = /401|403|API key|permission|unauthenticated/i.test(message) ? "auth" : "transport";
-      throw new ProviderError(`Gemini request failed: ${message}`, kind);
+      throw new ProviderError(`Gemini request failed: ${message}`, kind, { status: e instanceof ApiError ? e.status : undefined });
     }
-    if (!text || !text.trim()) throw new ProviderError("Gemini returned an empty response", "output");
+    const meta = response.usageMetadata;
+    // Gemini counts thinking apart from the answer; both are generated output.
+    const generated = meta?.candidatesTokenCount === undefined && meta?.thoughtsTokenCount === undefined ? undefined : (meta.candidatesTokenCount ?? 0) + (meta.thoughtsTokenCount ?? 0);
+    const usage = tokenUsage(meta?.promptTokenCount, generated);
+    const text = response.text;
+    if (!text || !text.trim()) throw new ProviderError("Gemini returned an empty response", "output", { usage });
     try {
-      return JSON.parse(stripFences(text));
+      return { value: JSON.parse(stripFences(text)) as unknown, modelReported: response.modelVersion, usage };
     } catch {
-      throw new ProviderError("Gemini returned text that is not valid JSON", "output");
+      throw new ProviderError("Gemini returned text that is not valid JSON", "output", { usage });
     }
   }
 }

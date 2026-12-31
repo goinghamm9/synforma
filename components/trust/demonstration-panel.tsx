@@ -3,6 +3,7 @@ import * as React from "react";
 import { Circle, MousePointerClick, Navigation, PenLine, Square } from "lucide-react";
 import { Button } from "@/components/ui";
 import type { Reconstruction, TraceEvent } from "@/lib/synforma/engine/demonstration";
+import { stepCannotBeUndone } from "@/lib/synforma/engine/ledger";
 import { cn } from "@/lib/utils";
 import { ToneBadge } from "./tone-badge";
 import { formatTime } from "./trust-tone";
@@ -82,6 +83,11 @@ export function DemonstrationPanel({
                   <div className="min-w-0">
                     <span className="text-ink">{s.title}</span>
                     <span className="ml-2 text-[11px] uppercase tracking-wide text-slate">{s.mode}{s.commit ? " · commit" : ""}{s.judgment ? " · judgment" : ""}</span>
+                    {stepCannotBeUndone(s) ? (
+                      <span className="ml-2 text-[11px] text-slate" data-testid="step-no-undo">
+                        Cannot be undone here
+                      </span>
+                    ) : null}
                     <div className="truncate text-[12px] text-graphite">{s.actions.map((a) => a.label).join(" · ")}</div>
                   </div>
                 </li>

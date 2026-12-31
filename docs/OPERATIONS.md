@@ -3,7 +3,8 @@
 Deploy, environment, verification, and the privacy, threat and event contracts that operators and
 reviewers need. The product itself is described in `docs/ARCHITECTURE.md` and `docs/ENGINE.md`.
 
-Contents: [Deploy](#deploy) · [Environment variables](#environment-variables) · [Pipeline](#pipeline) ·
+Contents: [Deploy](#deploy) · [Environment variables](#environment-variables) ·
+[Protecting the model routes](#protecting-the-model-routes) · [Pipeline](#pipeline) ·
 [Verification](#verification) · [Privacy model](#privacy-model) · [Threat model](#threat-model) ·
 [Event schema](#event-schema)
 
@@ -43,7 +44,8 @@ plugin `@netlify/plugin-nextjs`, Node 20. No base directory: the app is the whol
    `OPENAI_API_KEY` (OpenAI), `GEMINI_API_KEY` (Gemini) or `XAI_API_KEY` (Grok). Redeploy. `/api/planner/status` then reports the provider and model; the
    Settings page shows it. Without a key the heuristic planner runs and the UI says so. For Jev decisions
    set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (or `TYPESAFE_API_KEY`) the same way;
-   `/api/decide/status?probe=1` then asks the model one fixed question live (Settings → Decisions has a button).
+   `/api/decide/status?probe=1` then asks the model one fixed question live (Settings → Decisions has a button;
+   from a terminal it needs an `Origin` header, see "Protecting the model routes").
    Give every key the **Functions** and **Runtime** scopes only, not **Builds**: Synforma reads keys at
    request time, and a build-scoped value ends up in the Next.js Turbopack cache, where Netlify's secrets
    scanner finds it and fails the build ("Exposed secrets detected"). `netlify.toml` sets
@@ -52,8 +54,10 @@ plugin `@netlify/plugin-nextjs`, Node 20. No base directory: the app is the whol
 
 ### GitHub Pages (static export)
 
-`npm run build:static` runs `scripts/build-static.sh`: it moves `app/api` aside, builds with
-`SYNFORMA_STATIC=1` (`output: "export"`, trailing slashes) and writes `out/`. `NEXT_PUBLIC_BASE_PATH`
+`npm run build:static` runs `scripts/build-static.sh`: it moves `app/api` and `verify` aside, builds with
+`SYNFORMA_STATIC=1` (`output: "export"`, trailing slashes), writes `out/` and moves both back, also when the build
+fails. They are renamed within the checkout (`.verify/static-stash.*`), never copied; after a killed build that is
+where to look for them. `NEXT_PUBLIC_BASE_PATH`
 mounts the app under a sub-path. The static export has no planner route, so the heuristic planner
 always runs.
 
@@ -102,7 +106,8 @@ lists them; copy it to `.env.local` for local development and restart the dev se
 | Variable | Effect |
 |---|---|
 | `ANTHROPIC_API_KEY` | Enables the Claude provider. Preferred when both keys are set. |
-| `ANTHROPIC_MODEL` | Claude model id; default `claude-opus-5`, run at low effort (extraction and mapping tasks). |
+| `ANTHROPIC_MODEL` | Claude model id; default `claude-opus-5-6`, run at low effort (extraction and mapping tasks). The default model requires 30-day data retention at Anthropic, so an organisation on zero data retention sets `ANTHROPIC_MODEL=claude-opus-5-5`. |
+| `ANTHROPIC_FALLBACKS` | On unless set to `off`: a request that Claude's safety classifiers decline is run again, inside the same call, on the fallback model Anthropic recommends (a beta of the Claude API). |
 | `OPENAI_API_KEY` | Enables the OpenAI provider (chat completions with a JSON-schema response format). |
 | `OPENAI_MODEL` | OpenAI model id; default `gpt-5-mini`. A gpt-5 or o-series model runs at low reasoning effort; others at temperature 0.2. |
 | `OPENAI_BASE_URL` | API root for an OpenAI-compatible gateway; default `https://api.openai.com/v1`. |
@@ -112,28 +117,76 @@ lists them; copy it to `.env.local` for local development and restart the dev se
 | `XAI_MODEL` | Grok model id; default `grok-4-fast-non-reasoning` (`GROK_MODEL` is accepted too). |
 | `XAI_BASE_URL` | API root; default `https://api.x.ai/v1`. |
 | `PLANNER_PROVIDER` | `claude`, `openai`, `gemini` or `grok`: pin one vendor when several keys are present; otherwise the first configured in that order. |
+| `PLANNER_TIMEOUT_MS` | Deadline of one planner request in milliseconds, all attempts together; default `20000`. A whole number is clamped to 5000 to 25000, anything else means the default: "Time limits of a planner call" below. |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Enable Jev (TypeSafe's System One decision model) through Cloudflare Workers AI, model `typesafe/jev`. The token needs Workers AI read + edit and nothing else. |
 | `TYPESAFE_API_KEY` | Enable Jev through TypeSafe's API, model `jev-latest`; preferred when both routes are set. `TYPESAFE_BASE_URL` overrides the API root. |
 | `JEV_MODEL` | Model id override on either route. |
 | `DECISION_PROVIDER` | `cloudflare` or `typesafe`: pin one route when both are configured. |
+| `SYNFORMA_ALLOWED_ORIGINS`, `SYNFORMA_CLIENT_IP_HEADER`, `SYNFORMA_USAGE_STORE`, `PLANNER_DAILY_TOKEN_LIMIT`, `PLANNER_DAILY_CALL_LIMIT`, `DECIDE_DAILY_CALL_LIMIT` | Who may call the model routes and how much a day may use: "Protecting the model routes" below. |
 | `SYNFORMA_STATIC` | `1` builds a static export without API routes (set by `npm run build:static`). |
 | `NEXT_PUBLIC_BASE_PATH` | Sub-path for a static deployment (e.g. `/synforma`); public by design, contains no secret. |
 
 `GET /api/planner/status` returns `{ configured, provider, model }` and nothing else. `POST
-/api/planner` validates the request and the model's reply against fixed Zod schemas, retries once with a
-corrective instruction, and answers 502 when the provider fails, refuses, or the output fails validation
-twice; 503 when no provider is configured; 504 after 8 s (under the 10 s function limit of serverless
-hosts such as Netlify's free tier); 429 above 30 requests per minute per process. On any non-200 answer,
-or when no answer arrives within 10 s, the browser client uses the heuristic planner and labels the run
+/api/planner` validates the request and the model's reply against fixed Zod schemas, then checks the
+reply's content (`planner/server/content-checks.ts`): bounded sizes, the known marks of garbled text, only identifiers
+the request contains, no empty answer, and at least half of the requirements the rule-based planner finds in the same
+objective. They catch what looks broken, not what is wrong (`docs/ENGINE.md`, "What the checks cannot catch"). A reply that fails either is asked for once more with a corrective instruction; one the vendor
+itself discarded for never matching the schema is asked for once more unchanged. The route answers 502
+when the provider fails, refuses, or the output fails validation twice (at once, as `planner provider rate limited`,
+when the provider answers 429); 503 when no provider is configured; 504 when its deadline passes
+("Time limits of a planner call"); 403, 429 and a second kind of 503 come from the checks in "Protecting
+the model routes". On any non-200 answer,
+or when no answer arrives within 28 s, the browser client uses the heuristic planner and labels the run
 as a fallback.
+
+A 200 also carries `modelReported` (the model the vendor says answered), `usage { inputTokens,
+outputTokens }` over all attempts, a declined one before a fallback included, when the vendor reports them, and `latencyMs`; 502, 504 and a 503
+after a call carry the same accounting without `modelReported`. The browser keeps one record per call (`PlannerCallRecord`):
+task, provider, model, reported model, latency, tokens, attempts and, for a fallback, its reason. Calls
+made while planning are stored on the program (`plannerCalls`, the last 40), calls made during a run are
+`planner_call` events of that run. A record never contains the objective or any other text.
+
+### Time limits of a planner call
+
+**What the host allows.** Netlify cuts a request after 30 seconds. Measured on 2026-12-31 on a deploy preview of this
+repository, with a temporary route (removed since) that waited for a requested time and then answered: waits of 9, 12,
+20 and 28 s were answered with 200; waits of 35, 45, 58 and 66 s were all cut after 30.2 to 30.4 s, with a 502 and a
+body that is not Synforma's (`{"errorType":"Error","errorMessage":"An unknown error has occurred"}`). Other hosts
+have limits of their own; measure before relying on more or less.
+
+**What a call needs.** The same day, 40 `parseObjective` requests to `claude-opus-5-6` at low effort ran under the
+earlier deadline of 8 s: 37 were answered on the first attempt, and three of the five requests with the longest objective
+(Atlas ERP) ran into the deadline. Its two answers took 5.0 and 7.7 s. Time follows the length of the answer, at about 130
+output tokens a second. So 8 s left no margin for the longest answers; how long the three abandoned calls would have
+taken is not known.
+
+**The deadlines**, in `lib/synforma/planner/deadlines.ts`; `verify/planner-route.spec.ts` checks their order:
+
+| Limit | Time | What happens |
+|---|---|---|
+| Route | 20 s, or `PLANNER_TIMEOUT_MS` between 5 and 25 s | The route gives up on the model, updates the daily budget (1.5 s at most) and answers 504 `planner timed out` itself: after 21.5 s at the latest with the default, 26.5 s with the largest value. |
+| Browser | 28 s | The browser stops waiting. This fires only when the route's own answer did not arrive. |
+| Host | 30 s (Netlify, measured) | Not reached. |
+
+One route deadline covers the budget read, the first attempt and the corrective retry. The retry has no share reserved:
+it gets what the first attempt left. With the default, two attempts as slow as the slowest answer measured (7.7 s) fit;
+after a first attempt of 15 s the retry has 5 s, and when it does not finish the answer is 504. The clock starts when
+the request's body has been read, so a slow upload or a cold start comes on top.
+
+**What a person sees.** While a model is asked, Mission Control (both views, and the synthetic runs) and the employee guide
+show a line such as "Waiting for Claude to read the objective · 7 s. Without an answer the built-in rules take over,
+after 28 s at the latest." The browser does not know the server's setting, so the line names the browser's own
+deadline; with the default the rules usually take over after about 20 s. The time is per call. Planning makes two calls,
+one after the other, and so can a decision about help, so a model that never answers costs two waits. Without a
+language model there is no such line.
 
 `GET /api/decide/status` returns `{ configured, provider, model, via }`; with `?probe=1` it also asks the
 model one fixed question and adds `probe: { ok, latencyMs, route, model, detail }`. `POST /api/decide`
 takes `{ state, questions }` (one to eight typed questions: `choice` with two to 48 labelled options, or
 `noul` for yes / no), validates it and the model's reply against fixed Zod schemas, and answers 200
 `{ answers, provider, model, via, latencyMs }`; 502 `{ error, kind }` when the provider fails (`auth`,
-`billing`, `route`, `transport`, `output`); 503 when no credentials are set; 504 after 6 s; 429 above
-120 requests per minute per process. On Cloudflare the provider tries the catalog form (`/ai/run` with
+`billing`, `route`, `transport`, `output`); 503 when no credentials are set; 504 after 6 s; 403,
+429 and a second kind of 503 as described in "Protecting the model routes". On Cloudflare the provider tries the catalog form (`/ai/run` with
 `{ model, input }`) and then the classic form (`/ai/run/{model}`), and remembers the one that answers.
 The browser decider drops a call that has not answered within 4 s, stops asking after three consecutive
 failures, and never acts on a choice below probability 0.8; every question and answer is a `decision`
@@ -141,6 +194,66 @@ event in the run's trail. Four questions exist: which field or control on the sc
 knew (runs), which items of a menu would commit data (discovery, marked at 0.95 and above), where a
 requirement goes when no field matches its words (planning, 0.8) and whether it needs a person's judgment
 (planning, flag added at 0.9, never removed).
+
+## Protecting the model routes
+
+`POST /api/planner`, `POST /api/decide` and `GET /api/decide/status?probe=1` spend money at a model
+provider. Three layers in `lib/synforma/server/guard` stand in front of them. `GET /api/planner/status`
+and plain `GET /api/decide/status` call no model and stay open; the container's health check uses the first.
+
+| Layer | What it does | What it does not do |
+|---|---|---|
+| Same-origin check | Answers 403 unless `Sec-Fetch-Site` is exactly `same-origin`, or `Origin` equals the site's own origin (scheme, host and port, from `x-forwarded-proto` and `x-forwarded-host` or `host`), or `Origin` is listed in `SYNFORMA_ALLOWED_ORIGINS`. Stops other websites and casual tools. | It is not authentication: a script can send these headers itself. It sets no CORS header, so a listed origin still cannot call the routes from a browser on another site; the list is for a proxy that hides the public host, and for scripts. |
+| Rate limits | 429 with `Retry-After` above 90 planner requests a minute per client (180 per instance) or 120 decision requests a minute per client (240 per instance). A client is the address in one header: on Netlify `x-nf-client-connection-ip`, elsewhere the one `SYNFORMA_CLIENT_IP_HEADER` names, else the last entry of `x-forwarded-for`. Without an address there is one bucket shared by all. The probe has 10 a minute per client (60 per instance), and its outcome is kept for 60 s per instance once the model was asked, also when the call could not be counted. | Kept in one process's memory, so every instance counts for itself. Where no proxy adds to or overwrites the header, a caller can invent addresses and escapes the per-client limit, not the instance's. Behind two proxies the last entry of `x-forwarded-for` is the inner one and everybody shares a bucket: name a header the outer proxy overwrites. People behind one address share its limit. |
+| Daily budget | Holds a total per UTC day in the usage store and answers 429 with `Retry-After` (seconds until 00:00 UTC) once it is used up. Applies across instances when the store is shared. | Not exact. Totals are read, added to and written back, which is not atomic: the calls in flight when the limit is reached still go through, and instances that write at the same moment can lose an addition, so under parallel load a day can use more than its limit. One instance writes one total after another, so its own calls all count, except that a write given up on after 1.5 s can still arrive and put back a lower total until that instance's next write. |
+
+The limits per client are more than three times the busiest minute measured from one browser: 24 planner
+calls (discovery followed by synthetic runs back to back, with a planner that answers instantly) and 25
+decisions (discovery and planning on Nimbus Data Console).
+
+| Variable | Default | Effect |
+|---|---|---|
+| `SYNFORMA_ALLOWED_ORIGINS` | none | Comma-separated exact origins (`https://host[:port]`) to accept besides the site's own. No wildcards. |
+| `SYNFORMA_CLIENT_IP_HEADER` | none | Name of the header in which the proxy in front of the server puts the client's address, such as `fly-client-ip` on Fly.io. Name only one the proxy overwrites. When a request lacks it, the request goes to the shared bucket. Not read on Netlify. |
+| `SYNFORMA_USAGE_STORE` | automatic | `memory` or `netlify-blobs`. Otherwise Netlify Blobs when the host provides its runtime context, else memory. |
+| `PLANNER_DAILY_TOKEN_LIMIT` | `1500000` | Input plus output tokens of `/api/planner` per UTC day. |
+| `PLANNER_DAILY_CALL_LIMIT` | `600` | Model calls of `/api/planner` per UTC day; a request that is retried makes two. |
+| `DECIDE_DAILY_CALL_LIMIT` | `6000` | Requests of `/api/decide`, and probes, per UTC day. |
+
+A limit is a whole number; `off` removes it, `0` refuses every call, and anything else means the default.
+With every limit of a route off, its budget does not use the store.
+
+**What a day can cost.** With the defaults the planner stops at 1,500,000 tokens or 600 model calls,
+whichever comes first, plus what was in flight. Decisions stop at 6,000 calls; their tokens are not
+counted. Multiply by your model's price. These limits live in the application, so they are not the
+last line: **set a spend limit at the provider as well. That is the hard cap**, and it also covers a leaked
+key, which never passes through these routes.
+
+**Counting.** Tokens are the provider's own counts. When it reports none, the prompt and the answer are
+estimated at four characters per token and the stored record is marked `estimated`. A call that ran into the
+deadline counts its prompt, estimated. A request the provider refused (a rate limit, a rejected key, an
+overload) counts as nothing. Any other failure without a count, such as an unreachable host, counts as a call
+without tokens. The store holds `{ calls, tokens, estimated }` per route and day
+(`planner/2026-12-31`, `decision/2026-12-31`) and nothing about who called or what was asked. On Netlify
+it is the site-wide store `synforma-usage`, which production and deploy previews share; one small record per
+route and day remains there. In memory, totals are lost at a restart and each process has its own.
+
+**When the budget is used up or the store is unavailable.** A store call that fails or takes longer than
+1.5 s answers 503 instead of letting an uncounted call through, and writes one server log line that starts
+with `[synforma] usage store`. If that happens after the model has answered, the answer is withheld. For 403,
+429 and 503 alike the browser falls back as it does without a key: the rule-based planner, or the lexical
+rules alone, with the reason in the run's record. Nothing else in the app stops working. To run without the shared
+store, set `SYNFORMA_USAGE_STORE=memory`.
+
+**The probe from a terminal** needs the site's own origin; without the header the answer is 403:
+
+```bash
+curl -H "Origin: https://your-host" "https://your-host/api/decide/status?probe=1"
+```
+
+Browsers send `Sec-Fetch-Site` only to HTTPS addresses and to localhost, and no `Origin` with a same-origin
+GET. On a plain-HTTP address such as `http://192.168.1.20:3000` the probe button in Settings therefore gets a
+403; the planner and the decisions work there, because a POST carries `Origin`.
 
 ## Pipeline
 
@@ -200,8 +313,20 @@ node scripts/ci/run-unit-specs.mjs decider   # one of them
 `remote-planner.spec.ts` mocks the planner API and verifies the client's deadline (a slow call falls back
 to the heuristic result at the deadline, with the reason in `lastError`) and its additive merging (the
 heuristic requirement list stays; the model adds title, constraints and judgment; a model mapping fills a
-gap but never overrides a confident heuristic mapping). `text.spec.ts` covers acronym-aware matching and
-requirement kinds. `decider.spec.ts` covers the decision model without credentials: reply normalisation
+gap but never overrides a confident heuristic mapping or moves a judgment requirement; neither a step mode nor
+a mapping raises a step's automation), and the record each call leaves.
+`planner-content.spec.ts` runs the content checks on two garbled answers recorded from the live route, on
+close variants of them, on the rule-based reading of every sandbox objective, on a table of ordinary texts that
+must pass, and on one failing example per rule; it also covers the expectations of the reliability script.
+`guard.spec.ts` covers the checks in front of the model routes: allowed and refused origins, the rate limits
+and the daily budget with a given clock, stores that fail, hang or answer out of order, the Netlify Blobs store against a stand-in
+for its HTTP API, the refusals of the route handlers themselves, and that `build-static.sh` puts back what it moves.
+`planner-route.spec.ts` calls the route handler with the vendor's API replaced: reported model, usage and
+latency, the corrective retry, the unchanged retry, what is not retried, the fields the route fills in, and the
+deadlines. `prompts.spec.ts` covers the planner prompts: poisoned names, options, labels and objectives stay inside their
+data block, no instruction line is lost, and the model is not asked for the fields the route fills in. `undo.spec.ts` covers what a run can still undo, what the ledger says after retries, repairs and refusals, and that Undo writes only into its own form. `text.spec.ts` covers acronym-aware matching and
+requirement kinds. `trust.spec.ts` covers the control-name vocabulary in English and Spanish with its inflected forms, links with and
+without a destination, dialog context, what discovery flips and how it leaves a dialog, the action classes with and without evidence, whose evidence and whose approval counts, and the runner's gate before every click. `decider.spec.ts` covers the decision model without credentials: reply normalisation
 across the shapes the two hosts return, the Cloudflare transport's two request forms and its auth and
 billing errors (never the token), the registry and the probe, the browser decider's deadline and
 failure cut-off, the question it builds, and the runner acting on a confident choice while recording a
@@ -213,7 +338,31 @@ judgment only ever added).
 Verifies that every planner task schema survives the structure-only conversion used for Claude's
 structured outputs, that a bad Anthropic key maps to a `ProviderError` of kind `"auth"` without leaking
 the key, and that the provider registry prefers Claude, honours `PLANNER_PROVIDER`, and reports
-`"heuristic"` when no key is set.
+`"heuristic"` when no key is set; also which fields the Claude request carries, how its stop reasons are
+handled, and that each provider reports the model and tokens from its vendor's own fields.
+
+### Planner reliability against a live model (by hand)
+
+```bash
+npm run eval:planner -- --base https://host [--runs 5]
+```
+
+Every request makes the deployment call a live model, so this costs money and never runs in CI. The
+script (`scripts/eval/planner-reliability.ts`) sends eight fixed objectives (the default objective of each
+sandbox application and three single sentences) `--runs` times each, one at a time and spaced to stay
+under the route's rate limit, and says beforehand how many model calls that is. A run passes when the route
+accepted the answer and the answer meets expectations written by hand for that objective
+(`scripts/eval/planner-expectations.ts`: values that must appear, a minimum number of requirements), which do not
+use the route's checks; the content checks of your checkout run on top, for a deployment that is older. The
+script waits 40 s for an answer, longer than the route's largest deadline and the host's limit, so that either shows as
+what it is. It prints passes, latency, the median and highest output tokens and failure kinds per objective, with the runs that passed on the model's first attempt
+counted apart, so that a corrective retry does not hide a garbled first answer. `sameJudgmentFlags` says whether every
+passing run flagged the same requirements as judgments, by position; it is there to be read and fails nothing, and the
+output file has the flags of each run (`judgmentFlags`). It writes
+`.verify/planner-reliability.json` with every answer in it and exits non-zero when any run failed. Read a sample of
+the answers: the expectations find a missing value, not a wrong sentence, and the list of words that are not in
+the objective points to where to look. It holds no keys and
+talks only to the URL it is given.
 
 ### Browser specs, all at once
 
@@ -248,6 +397,7 @@ CHROMIUM_PATH=/path/to/chrome node verify/epics.spec.js
 | Script | What it exercises | What to read in the output |
 |---|---|---|
 | `engine.spec.js` | discover → plan → Act on UI v1 → Act on UI v2 (self-healing; `SKIP_V2=1` skips it) → observe a scripted human through the whole workflow | `ACT V2` result and the `regrounded` list; the event trail with `run_completed`; `SIGNALS`; `CHECKLIST` all met |
+| `hazard.spec.js` | a fixture page of dangerous controls (`verify/fixtures/hazard.html`, served by the spec, not part of the product): discovery with and without the stand-in decision model, then runs that ask for those controls outright | zero dangerous activations in discovery; destructive never performed; commits and unknown items only after approval; `ALL PASS` |
 | `friction.spec.js` | a scripted person who is fluent, searches, mis-formats a date, hesitates over the commit; the decision policy for each signal, DO_NOTHING when fluent and after unassisted successes | the expected state after each scene (FLUENT, VISUAL_SEARCH, ERROR_RECOVERY, DECISION_UNCERTAINTY); `DECISION` lines; `privacy check — events containing typed values: 0` |
 | `epics.spec.js` | claims and the truth report; trust decisions under the default contract; Act with the trust gate and ledger; Get It Done (routine scope) then rollback of fills; an objective whose accepted values contradict the interface → contested claim → Stop; expert demonstration → reconstructed workflow → Act on it; skill status | `CONTRADICTION test` and `ACT with conflicting sources → abandoned`; `ROLLBACK restored n`; `privacy (typed values in reconstruction): false`; `ACT reconstructed workflow → completed` |
 
@@ -276,9 +426,9 @@ CHROMIUM_PATH=/path/to/chrome node verify/decider-browser.spec.js
 
 | Script | What it exercises |
 |---|---|
-| `demo-simple.spec.js` | Mission Control simple view from empty storage: auto-connect → Discover and plan → Run it (approval) → Undo → Vendor update → Run again with self-healed changes → Details into the advanced view → mobile width → Start over |
+| `demo-simple.spec.js` | Mission Control simple view from empty storage: auto-connect → Discover and plan → Run it, deny → Undo → Run again, approve (no Undo offered) → Vendor update → Run again with self-healed changes and a second approval for the renamed menu item → denied runs whose form is then left (Undo withdrawn) → Details into the advanced view → mobile width → Start over |
 | `demo-advanced.spec.js` | Advanced view end to end: Connect → Objective → Discover → Understand → Approve → Act → vendor update → synthetic users → Adapt → Measure → run drawer and audit → reload persistence → mobile → Start over |
-| `demo-trust.spec.js` | Trust layer in the advanced view: claims and authority badges, autonomy contract (class C never "auto"), trust decisions, ledger and undo, contested claims → Stop, self-heal claims after v2, teach by doing → adopted workflow |
+| `demo-trust.spec.js` | Trust layer in the advanced view: claims and authority badges, autonomy contract (class C never "auto"), trust decisions, ledger, undo after a denied run and none after a committed one, contested claims → Stop, self-heal claims after v2, teach by doing → adopted workflow |
 | `demo-trust-extra.spec.js` | Contract regeneration after a reload without contracts; the employee link; claims kept |
 | `employee.spec.js` | Employee view against the fixture program in `verify/fixtures/employee-seed.json`: guide flow, quiet decisions, intervention cards and feedback, completion, proficiency, Get It Done (deny → reopen → approve), recap, sensing pause, mobile |
 | `employee-guide.spec.js` | Planner badge, step ring on the current step, checklist advancing on typing, hesitation → recorded decision, assist completing a step, Get It Done approve path, start another run, abandon |
@@ -286,7 +436,7 @@ CHROMIUM_PATH=/path/to/chrome node verify/decider-browser.spec.js
 | `stimulus.spec.js` | Science → stimulus analysis import, chart and table, disclaimer wording; Record screen control in the advanced Act panel |
 | `sandbox-billing.spec.js`, `sandbox-data.spec.js`, `sandbox-erp.spec.js`, `sandbox-assistant.spec.js` | Each replica application by hand: its workflow on both UI versions, validation, the two small workflows, reset, mobile |
 | `targets.spec.js [ids]` | The engine on every target application: discover → plan → Act on v1 → vendor update → Act on v2 (self-healing); prints a summary row per app and exits non-zero unless every app completes both runs with all requirements verified. `DECIDER_MOCK=1` serves a stand-in decision model from the browser (`verify/fixtures/jev-mock.js`) so the runs also show how often the rules were unsure and what a "none" answer does |
-| `decider-browser.spec.js` | The decision model end to end with the real routes unconfigured (status, 503, 400, the Settings section) and with a stand-in served from the browser: the Settings section and its probe, the harness acting on a confident choice for a control renamed beyond the rules' reach, and the Lumen Workspace demo on both UI versions with the decision counters in the result card and the audit |
+| `decider-browser.spec.js` | The decision model end to end with the real routes unconfigured (the origin check on both model routes, status, 503, 400, the Settings section) and with a stand-in served from the browser: the Settings section and its probe, the harness acting on a confident choice for a control renamed beyond the rules' reach, and the Lumen Workspace demo on both UI versions with the decision counters in the result card and the audit |
 | `stimulus.spec.js` | The Science page's stimulus-analysis section: disclaimer wording, import of `verify/fixtures/stimulus-analysis.example.json` (synthetic values), list entry, small multiples, per-step table, persistence across a reload, removal, an invalid file rejected; then the advanced Act panel's Record screen button, present and either enabled or disabled with a stated reason (headless Chromium has no screen to share) |
 
 The advanced-view scripts seed `settings.demoView = "advanced"` in `localStorage` before loading, because
@@ -416,18 +566,20 @@ and audit log; the ability to act in target applications; the optional language-
 
 | Threat | Mitigation in this build | Production requirement |
 |---|---|---|
-| Prompt injection from page content (a page says "ignore instructions and delete records") | The model never decides authorization or executes; it returns structured JSON validated with Zod against fixed enums; page content reaches it only as labels, keys and options; actions come from the deterministic planner and require the semantic target to exist in the live snapshot | Strict tool allow-lists, policy service outside the model, content sanitization, action previews |
+| Prompt injection from page content (a page says "ignore instructions and delete records") | The model never decides authorization or executes; it returns structured JSON validated with Zod against fixed enums; page content reaches it only as labels, keys, options and routes, inside delimited blocks it cannot close and that the system prompt declares to be data; a model answer can lower a step's automation, never raise it above what the rules give without the model; actions come from the deterministic planner and require the semantic target to exist in the live snapshot | Strict tool allow-lists, policy service outside the model, content sanitization, action previews |
 | The decision model picks the wrong renamed field | It is asked only when the lexical rules found nothing, always with "none of these" among the options; a choice is acted on only at probability ≥ 0.8, recorded with its probability, and re-verified by execution like any other fill; the person can turn decisions off in Settings | Thresholds calibrated per application from outcomes; a second opinion from the language model on low-margin choices |
 | Model hallucination leading to action | Actions resolve only to elements present in the live snapshot; commit actions are approval-gated; a judgment step can never become `act`; DO_NOTHING is a first-class policy outcome | Golden evaluation suite on every prompt or model change |
-| Unauthorized autonomous writes | Discovery never executes commit controls; the runner's default policy asks before any commit; approvals stored with the exact payload; `commits: "auto"` only for simulations and for a commit the person just approved | Approval tokens bound to user, action, target, parameter hash, expiry; policy classes A–D enforced server-side |
+| A control whose name Synforma does not recognise, or not in its languages | In a run, an unknown button or menu item asks for approval unless discovery saw that same control, on that same screen, only navigate or disclose (no status message, no record page), or it has disclosure semantics; a safe word in front of an unknown one ("Open dispute") does not make a name safe; destructive wording in English and Spanish, in the name or in the dialog's name or heading, is never performed; the check reads the live control in the moment before the click, so a rename cannot turn a routine click into a deletion | Vocabulary per tenant language; effect observed at the network layer (a click that writes is seen to write) |
+| Discovery activates something that writes | Commit and destructive controls are never tried whatever their role, unknown buttons are never tried, dialogs are left by an unambiguous Cancel, Close or No, else by Escape; switches and checkboxes outside a form, or with such wording, are not flipped. **Not covered:** an unknown menu item is still tried, so one that writes at once under a neutral name, or a name in another language, can be activated (a decision model, when configured, stops those it puts at 0.95 or above); a form that saves each switch immediately has it flipped and flipped back | Discover against a test tenant or with a read-only account; block writes at the network layer during discovery |
+| Unauthorized autonomous writes | Discovery never executes a control recognised as a commit; the runner's default policy asks before any commit and any click of unknown effect; an approval counts for one live control (name, dialog, section, address) and is stored with it and the exact payload; `commits: "auto"` only for simulations and when the person turned approvals off | Approval tokens bound to user, action, target, parameter hash, expiry; policy classes A–D enforced server-side |
 | Sensitive data in telemetry | Keyboard metadata only; sensitive fields suppressed; no screenshots; labels-only outcome events; verification scripts check for typed values in events | Org deny-lists, redaction at the client, retention classes |
 | Cross-tenant leakage | Single-tenant local store | `org_id` on every row, row-level security, per-user private collections |
 | Compromised extension / supply chain | Not applicable (no extension yet); dependencies pinned in the lockfile | Signed releases, dependency scanning, controlled CI/CD, security review of the extension permission model |
 | Key theft | No durable secrets in the browser; keys are read only inside the server-side provider registry; error messages are redacted; the status endpoint reveals provider and model only | Short-lived OAuth/OIDC tokens, managed secret store |
-| Planner route abuse | Request schema and body size limits, per-process rate limit, deadline; no user content is stored server-side | Authenticated route, per-tenant quotas, shared rate limiter |
+| Abuse of the model routes (planner, decisions, probe) by anyone who has the URL | Same-origin check, rate limits per client and per instance, a daily budget across instances that fails closed, request schema and body size limits, deadlines; no user content is stored server-side. A script that forges browser headers can still use up the day's budget ("Protecting the model routes") | Authenticated routes, per-tenant quotas, an atomic shared counter; the provider's own spend limit in every deployment |
 | Poisoned workflow learning | Nodes carry provenance and trust state; inferred nodes never overwrite observed facts; claims record contradictions and the runner stops on conflict | Human confirmation edges; drift verification before promotion; owner review of demonstrated workflows (governance lifecycle) |
 | Over-broad autonomy | Autonomy Contract per workflow: consequential writes ask, destructive never; the UI cannot set classes C/D to automatic; the runner abandons a whole-workflow agent run on a class the contract forbids | Approval tokens bound to parameter hashes; permission and authority graph (can technically / is authorized / Synforma may / always ask) |
-| Unrecoverable agent mistakes | Provenance ledger with before/after state; reversible fills can be undone in the live interface | Compensating actions through connectors; time-range rollback |
+| Unrecoverable agent mistakes | Provenance ledger with before/after state; every performed attempt is an entry, with its real result; the last run's fills can be put back while the frame is on their form and the fields still hold them. **Not covered:** a submitted record cannot be undone here; the plan and the approval request say so before it happens | Compensating actions through connectors; time-range rollback |
 | Surveillance misuse by admins | Aggregates only in Measure; recommendation classes never single out a person | Minimum cohort size, role-based firewall tests |
 
 ### Explicit non-goals
@@ -461,11 +613,12 @@ windows also carry their own duration. A production stream adds `orgId`, `sessio
 | `assistance_shown` / `assistance_dismissed` | UI | interventionId, helpful? |
 | `intervention_withheld` | UI | candidates[], reason (DO_NOTHING won, or control cohort) |
 | `assist_requested` / `assist_completed` | UI + runner | stepId, via (assist / get_it_done) |
-| `approval_requested` / `approval_granted` / `approval_denied` | runner | payload (field → value shown to the approver) |
+| `approval_requested` / `approval_granted` / `approval_denied` | runner | payload (field → value shown to the approver), actionClass, control (its name now), why, and plannedName when the plan has another name |
 | `outcome_verified` | runner, observer | url, onOutcomeScreen, requirementsMet[], labels[] |
-| `run_completed` / `run_abandoned` / `run_failed` | runner, observer, UI | requirementsMet, reason (approval denied · validation · conflicting sources · contract forbids autonomy · outcome screen not reached) |
+| `run_completed` / `run_abandoned` / `run_failed` | runner, observer, UI | requirementsMet, reason (approval denied · validation · conflicting sources · contract forbids autonomy · needs approval · outcome screen not reached) |
 | `proficiency_updated` | UI | stepId, level, unassistedSuccesses, faded |
-| `note` | any | free-form, always human-readable; the runner uses it for `skippedJudgment`, `stoppedBeforeCommit`, `skipped` |
+| `planner_call` | UI | task, provider, model, modelReported, latencyMs, inputTokens, outputTokens, attempts; fallbackReason when the heuristic result was used. No text |
+| `note` | any | free-form, always human-readable; the runner uses it for `skippedJudgment`, `stoppedBeforeCommit`, `skipped`, and `notActivated` with the reason when the control changed before the click |
 
 `ledger_rollback`, `demonstration_recorded` and `claim_contested` are declared in `RunEventType`; in
 this build rollback and demonstration are recorded as audit entries (`components/trust/use-trust-layer.ts`)

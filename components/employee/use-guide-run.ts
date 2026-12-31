@@ -312,6 +312,7 @@ export function useGuideRun(program: Program, iframeRef: RefObject<HTMLIFrameEle
     preference,
     friction,
     quiet: interventions.quiet,
+    plannerWait: interventions.plannerWait,
     lastPointer: interventions.lastPointer,
     lastKeyboard: interventions.lastKeyboard,
     sensing,

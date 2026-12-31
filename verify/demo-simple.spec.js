@@ -6,8 +6,9 @@
    advanced Understand at the evidence panel → back to Simple keeps the program → reload keeps it → mobile: no overflow. */
 const path = require("path");
 const { chromium } = require("playwright");
+const { mockSlowPlanner } = require("./fixtures/slow-planner-mock");
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.BASE_URL || "http://localhost:3000";
 const OUT = path.join(__dirname, "..", ".verify");
 require("fs").mkdirSync(OUT, { recursive: true });
 const results = [];
@@ -20,6 +21,20 @@ async function shot(page, name) {
 }
 const store = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("synforma-store-v1") || "{}").state || {});
 const oneLine = (t) => t.replace(/\s*\n\s*/g, " | ");
+
+/** Approves every request of a run and returns their texts: a control whose name now says it commits asks too, not only the step's commit. */
+async function approveAll(page, done) {
+  const dialog = page.getByRole("dialog", { name: /Approval required/ });
+  const asked = [];
+  await dialog.waitFor({ timeout: 120000 });
+  for (;;) {
+    asked.push((await dialog.innerText()).replace(/\s+/g, " "));
+    await dialog.getByRole("button", { name: "Approve", exact: true }).click();
+    await dialog.waitFor({ state: "hidden", timeout: 10000 });
+    await dialog.or(done).first().waitFor({ timeout: 120000 });
+    if (await done.count()) return asked;
+  }
+}
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
@@ -82,6 +97,8 @@ const oneLine = (t) => t.replace(/\s*\n\s*/g, " | ");
     const stepTexts = await stepRows.allInnerTexts();
     const chips = stepTexts.filter((t) => /Guide|Assist|Act/.test(t)).length;
     record("steps listed as a numbered list with mode chips", status1 === "understood" && stepCount >= 3 && chips === stepCount && /^1\./.test(stepTexts[0]), `${stepCount} steps · ${stepTexts.map(oneLine).join(" || ").slice(0, 160)}`);
+    const noUndo = await stepRows.filter({ has: page.getByTestId("step-no-undo") }).allInnerTexts();
+    record("plan marks the commit step, and only it, as not undoable", noUndo.length === 1 && noUndo[0] === stepTexts[stepCount - 1], noUndo.map(oneLine).join(" || "));
     const trust1 = await page.getByTestId("simple-trust-line").innerText();
     record("trust line after planning: claims derived, contract v1 pending", /Evidence: \d+ claims · 0 contested · Contract v1 pending/.test(trust1) && Number(await page.getByTestId("simple-trust-line").getAttribute("data-claims")) >= 20, oneLine(trust1));
     await shot(page, "01-before-run");
@@ -93,9 +110,9 @@ const oneLine = (t) => t.replace(/\s*\n\s*/g, " | ");
     await approve("Deny");
     await page.locator('[data-testid="simple-result"][data-outcome="abandoned"]').waitFor({ timeout: 60000 });
     const denied = await page.getByTestId("simple-result").innerText();
-    record("denied run → result card Abandoned with Undo available", /Abandoned/.test(denied) && !(await page.getByTestId("simple-undo").isDisabled()), oneLine(denied).slice(0, 120));
+    record("denied run → result card Abandoned with Undo available, and a note on what it restores", /Abandoned/.test(denied) && !(await page.getByTestId("simple-undo").isDisabled()) && /Undo puts back the \d+ values? filled in this run, while the form is still open/.test(denied), oneLine(denied).slice(0, 120));
     await page.getByTestId("simple-undo").click();
-    const toast = page.getByText(/Restored \d+ fields?/).first();
+    const toast = page.getByText(/Restored \d+ values?; \d+ could not be restored/).first();
     await toast.waitFor({ timeout: 60000 });
     const restoredN = Number((/Restored (\d+)/.exec(await toast.innerText()) || [])[1] || 0);
     await page.waitForTimeout(800);
@@ -119,9 +136,8 @@ const oneLine = (t) => t.replace(/\s*\n\s*/g, " | ");
     record("steps list shows completed steps", stepsDone >= 3, `${stepsDone} completed markers`);
     const trust2 = await page.getByTestId("simple-trust-line").innerText();
     record("trust line shows claims and the contract after the run", /Evidence: \d+ claims · 0 contested · Contract v1 (approved|pending)/.test(trust2), oneLine(trust2));
-    await page.getByTestId("simple-undo").click();
-    await page.getByText("Nothing could be restored").first().waitFor({ timeout: 60000 });
-    record("Undo after a committed run reports that nothing could be restored (same as advanced)", true);
+    const undoNote = (await page.getByTestId("undo-note").innerText().catch(() => "")) || "";
+    record("after a committed run Undo is not offered, and the card says the record stays", (await page.getByTestId("simple-undo").count()) === 0 && /Create opportunity.*was activated; anything it saved stays in the application and cannot be undone here/.test(oneLine(undoNote)), oneLine(undoNote));
     await page.getByTestId("simple-result").scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await shot(page, "02-after-run");
@@ -134,8 +150,8 @@ const oneLine = (t) => t.replace(/\s*\n\s*/g, " | ");
     const s3 = await store(page);
     record("Vendor update switches the sandbox to v2 and audits it", v2 === "v2" && (s3.audit || []).some((a) => a.action === "Simulated vendor UI update"), `meridian-ui-version=${v2}`);
     await page.getByTestId("simple-run").click();
-    await approve("Approve");
-    await page.locator('[data-testid="simple-result"][data-outcome="completed"]').waitFor({ timeout: 120000 });
+    const asked = await approveAll(page, page.locator('[data-testid="simple-result"][data-outcome="completed"]'));
+    record("v2 run asks twice: the menu item now named after a commit, then the commit; each with its name now and before", asked.length === 2 && /Create opportunity from lead/.test(asked[0]) && /Convert to opportunity/.test(asked[0]) && /a commit: "create" in its name/.test(asked[0]) && /Save opportunity/.test(asked[1]) && /Create opportunity/.test(asked[1]), asked.map((a) => a.slice(0, 260)).join(" || "));
     await page.getByTestId("simple-self-healed").waitFor({ timeout: 5000 });
     const healed = await page.getByTestId("simple-self-healed").innerText();
     const healedCount = Number(await page.getByTestId("simple-self-healed").getAttribute("data-count"));
@@ -149,6 +165,30 @@ const oneLine = (t) => t.replace(/\s*\n\s*/g, " | ");
     await page.getByTestId("simple-self-healed").scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await shot(page, "03-after-vendor-update");
+
+    // 5b. A denied run whose form is then left: Undo goes away with the form
+    await page.getByTestId("simple-run").click();
+    await approve("Approve");
+    await page.getByRole("dialog", { name: /Approval required/ }).waitFor({ state: "hidden", timeout: 10000 });
+    await approve("Deny");
+    await page.locator('[data-testid="simple-result"][data-outcome="abandoned"]').waitFor({ timeout: 60000 });
+    await page.getByTestId("simple-undo").waitFor({ timeout: 5000 });
+    const openNote = oneLine(await page.getByTestId("undo-note").innerText());
+    record("denied v2 run: Undo is offered for the fills after the approved menu item, which is named", /Create opportunity from lead.*was activated/.test(openNote) && /Undo restores only the \d+ values filled after that/.test(openNote), openNote);
+    await page.evaluate(() => { document.querySelector("iframe").contentWindow.location.href = "/sandbox/crm/leads"; });
+    await page.getByTestId("simple-undo").waitFor({ state: "detached", timeout: 15000 });
+    const movedNote = oneLine(await page.getByTestId("undo-note").innerText());
+    record("the frame leaves the form → Undo is withdrawn and the note says the form is no longer open", /is no longer open, so the \d+ values in it cannot be put back/.test(movedNote), movedNote);
+    await page.getByTestId("simple-vendor-revert").click();
+    await page.getByTestId("simple-vendor-update").waitFor({ timeout: 15000 });
+    await page.getByTestId("simple-run").click();
+    await approve("Deny");
+    await page.locator('[data-testid="simple-result"][data-outcome="abandoned"]').waitFor({ timeout: 60000 });
+    await page.getByTestId("simple-undo").waitFor({ timeout: 5000 });
+    await page.getByTestId("simple-vendor-update").click();
+    await page.getByTestId("simple-ui-variant").waitFor({ timeout: 15000 });
+    record("switching the interface version after a denied run withdraws Undo", (await page.getByTestId("simple-undo").count()) === 0 && /no longer open/.test(await page.getByTestId("undo-note").innerText()));
+    await page.waitForTimeout(1500);
 
     // 6. Details → advanced Understand with the evidence panel in view
     await page.getByTestId("simple-details").click();
@@ -194,6 +234,33 @@ const oneLine = (t) => t.replace(/\s*\n\s*/g, " | ");
     await page.getByTestId("simple-connect-status").filter({ hasText: "Connected" }).waitFor({ timeout: 30000 });
     const s6 = await store(page);
     record("start over deletes the program and the simple view reconnects", Object.keys(s6.programs || {}).length === 0 && (await page.locator('[data-testid="simple-steps"]').count()) === 0, `${Object.keys(s6.programs || {}).length} programs`);
+
+    // 11. A slow language model: the wait is shown next to the progress text, in both views, and the rules take over
+    const slowContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const plannerTasks = [];
+    await mockSlowPlanner(slowContext, 4000, plannerTasks);
+    const slow = await slowContext.newPage();
+    await slow.goto(`${BASE}/demo`, { waitUntil: "networkidle", timeout: 120000 });
+    await slow.getByTestId("simple-connect-status").filter({ hasText: "Connected" }).waitFor({ timeout: 60000 });
+    await slow.getByTestId("simple-discover").click();
+    const wait = slow.getByTestId("planner-wait");
+    await slow.locator('[data-testid="planner-wait"][data-task="parseObjective"]').waitFor({ timeout: 120000 });
+    await slow.getByTestId("planner-wait-seconds").filter({ hasText: /[1-9] s/ }).waitFor({ timeout: 5000 });
+    const waitText = oneLine(await wait.innerText());
+    const besides = oneLine(await slow.getByTestId("simple-progress").innerText());
+    record("waiting for a model: says who, for how long, and when the rules take over", /Waiting for Claude to read the objective · [1-9] s\. Without an answer the built-in rules take over, after 28 s at the latest\./.test(waitText), waitText);
+    record("the progress text stays", /screens found · .* planning with the Claude planner…/.test(besides), besides);
+    await shot(slow, "06-waiting");
+    await slow.locator('[data-testid="planner-wait"][data-task="mapFields"]').waitFor({ timeout: 15000 });
+    await slow.getByTestId("demo-view-toggle").getByRole("radio", { name: "Advanced" }).click();
+    await wait.waitFor({ timeout: 3000 });
+    record("the advanced view shows the same wait", /Waiting for Claude to match the requirements to fields/.test(await wait.innerText()) && (await slow.getByText(/Parsing the objective and mapping requirements to fields with the Claude planner…/).count()) === 1, oneLine(await wait.innerText()));
+    await slow.getByTestId("demo-view-toggle").getByRole("radio", { name: "Simple" }).click();
+    await slow.locator('[data-testid="simple-progress"][data-stage="planned"]').waitFor({ timeout: 30000 });
+    const s7 = await store(slow);
+    const calls = Object.values(s7.programs || {})[0]?.plannerCalls ?? [];
+    record("the rules planned it, the line is gone and both calls are recorded as fallbacks", (await wait.count()) === 0 && (await slow.locator('[data-testid="simple-steps"] > li').count()) > 0 && plannerTasks.join() === "parseObjective,mapFields" && calls.length === 2 && calls.every((c) => c.fallbackReason === "Planner API 504: planner timed out"), JSON.stringify(calls.map((c) => c.fallbackReason)));
+    await slowContext.close();
   } catch (e) {
     record("script", false, e.stack || String(e));
     try {

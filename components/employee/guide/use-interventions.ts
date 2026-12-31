@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { decide } from "@/lib/synforma/engine/adoption";
 import { DO_NOTHING_ID } from "@/lib/synforma/science/techniques";
-import { createPlanner, type Planner } from "@/lib/synforma/planner";
+import { createPlanner, plannerCallSummary, type Planner } from "@/lib/synforma/planner";
+import type { PlannerWait } from "@/lib/synforma/planner/types";
 import { useSynforma } from "@/lib/synforma/store";
 import type { AssistancePreference, Intervention, KeyboardWindow, PlannerKind, PointerWindow, Program, StruggleSignal } from "@/lib/synforma/types";
 import type { CurrentRun, GuideRefs, RecordEvent } from "./shared";
@@ -16,6 +17,8 @@ export interface InterventionsApi {
   /** A card the policy chose but the control cohort did not see. */
   withheld: Intervention | null;
   quiet: QuietDecision | null;
+  /** The planner call under way for a signal; it ends by itself, also when the run is over before it does. */
+  plannerWait: PlannerWait | null;
   lastPointer: PointerWindow | null;
   lastKeyboard: KeyboardWindow | null;
   setQuiet: (quiet: QuietDecision | null) => void;
@@ -59,6 +62,7 @@ export function useInterventions({
   const [intervention, setIntervention] = useState<Intervention | null>(null);
   const [withheld, setWithheld] = useState<Intervention | null>(null);
   const [quiet, setQuiet] = useState<QuietDecision | null>(null);
+  const [plannerWait, setPlannerWait] = useState<PlannerWait | null>(null);
   const [lastPointer, setLastPointer] = useState<PointerWindow | null>(null);
   const [lastKeyboard, setLastKeyboard] = useState<KeyboardWindow | null>(null);
 
@@ -104,7 +108,10 @@ export function useInterventions({
       if (interventionRef.current || reactingRef.current) return; // never stack cards
       reactingRef.current = true;
       try {
-        if (!plannerRef.current || plannerRef.current.kind !== plannerKindRef.current) plannerRef.current = createPlanner(plannerKindRef.current);
+        if (!plannerRef.current || plannerRef.current.kind !== plannerKindRef.current) {
+          plannerRef.current = createPlanner(plannerKindRef.current);
+          plannerRef.current.onWait = setPlannerWait;
+        }
         const fresh = useSynforma.getState();
         const decision = await decide(signal, {
           planner: plannerRef.current,
@@ -147,6 +154,7 @@ export function useInterventions({
       } catch (e) {
         toast.error("Synforma could not compose assistance", { description: e instanceof Error ? e.message : String(e) });
       } finally {
+        for (const call of plannerRef.current?.takeCalls?.() ?? []) useSynforma.getState().addEvent({ runId: id, type: "planner_call", stepId: signal.stepId, data: { ...call }, message: plannerCallSummary(call) });
         reactingRef.current = false;
       }
     },
@@ -241,6 +249,7 @@ export function useInterventions({
     intervention,
     withheld,
     quiet,
+    plannerWait,
     lastPointer,
     lastKeyboard,
     setQuiet,

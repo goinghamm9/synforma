@@ -175,6 +175,12 @@ const sdkAnswer = { type: "choice", choice: "f1", confidence: 0.81, probabilitie
   mockRoute(() => ({ status: 503, body: { error: "decision model not configured" } }));
   const d503 = new RemoteDecider("/api/decide", 300);
   check("503 → no answer, reason from the route", (await d503.chooseField(input)) === null && d503.lastError === "Decision API 503: decision model not configured", d503.lastError ?? "null");
+  for (const [status, error] of [[403, "request origin not allowed"], [429, "daily decision budget reached"]] as const) {
+    mockRoute(() => ({ status, body: { error } }));
+    const guarded = new RemoteDecider("/api/decide", 300);
+    check(`${status} from the route's guard → no answer, reason from the route`, (await guarded.chooseField(input)) === null && guarded.lastError === `Decision API ${status}: ${error}`, guarded.lastError ?? "null");
+  }
+  mockRoute(() => ({ status: 503, body: { error: "decision model not configured" } }));
   hits = 0;
   for (let i = 0; i < MAX_FAILURES + 2; i++) await d503.chooseField(input);
   check(`after ${MAX_FAILURES} consecutive failures the decider stops calling`, hits === MAX_FAILURES - 1 && d503.silenced && /not consulted after/.test(d503.lastError ?? ""), `${hits} more calls; ${d503.lastError}`);
@@ -328,6 +334,7 @@ const sdkAnswer = { type: "choice", choice: "f1", confidence: 0.81, probabilitie
   check("groundedByEvidence: role and commit side alone are no evidence", !groundedByEvidence(["role button", "non-commit control"]) && !groundedByEvidence(["compatible role link", "same region"]));
   check("groundedByEvidence: a word, a hint, an acronym, the one commit control or the exact key is", groundedByEvidence(["role button", "name similar (45%)", "non-commit control"]) && groundedByEvidence(["hint overlap"]) && groundedByEvidence(["only commit control on this screen"]) && groundedByEvidence(["acronym of the old name"]) && groundedByEvidence(["exact semantic key"]));
   const guessWorkflow: Workflow = { ...menuWorkflow, steps: [{ ...menuWorkflow.steps[0], actions: [{ ...menuWorkflow.steps[0].actions[0], target: "button:lead-tools-gone", targetName: "Lead tools" }, menuWorkflow.steps[0].actions[1]] }] };
+  const located = (model?: SemanticElement) => (model ? { model, regrounded: false, reasons: ["exact semantic key"] } : null);
   async function runGuess(answer: FieldChoice | null) {
     const asked: ControlChoiceInput[] = [];
     const decider = fakeDecider({ control: answer, controlAsked: asked });
@@ -338,7 +345,7 @@ const sdkAnswer = { type: "choice", choice: "f1", confidence: 0.81, probabilitie
     const driver = {
       paceMs: 0,
       snapshot: () => ({ page, elements: new Map() }),
-      locate: (action: Action) => (action.target === "button:lead-tools-gone" ? { model: moreOptions, regrounded: true, reasons: ["role button", "non-commit control"] } : null),
+      locate: (action: Action) => (action.target === "button:lead-tools-gone" ? { model: moreOptions, regrounded: true, reasons: ["role button", "non-commit control"] } : located(page.actions.find((x) => x.key === action.target))),
       async waitForSettle() {},
       async goto() { return page; },
       async perform(action: Action): Promise<ActionResult> {

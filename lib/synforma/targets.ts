@@ -71,7 +71,7 @@ const CRM: TargetApp = {
     "Discover and plan: thirteen screens, one workflow, Guide/Assist/Act per step.",
     "Run it: the agent fills the routine fields, leaves the judgment field, asks before it commits.",
     "Vendor update: labels, menus and tabs change; run again and it self-heals by meaning.",
-    "Undo: every fill is in the ledger and can be reversed.",
+    "Undo: deny the approval and the values it filled can be put back; a submitted record stays.",
   ],
 };
 

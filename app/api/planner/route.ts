@@ -1,47 +1,49 @@
 import { NextResponse } from "next/server";
+import { routeDeadlineMs } from "@/lib/synforma/planner/deadlines";
 import { PlannerRequestSchema } from "@/lib/synforma/planner/protocol";
-import { getProvider, ProviderError } from "@/lib/synforma/planner/server";
+import { getProvider, ProviderError, type GenerateJSONResult, type TokenUsage } from "@/lib/synforma/planner/server";
+import { checkContent } from "@/lib/synforma/planner/server/content-checks";
 import { buildTaskPrompt, correctiveInstruction, summarizeIssues } from "@/lib/synforma/planner/server/prompts";
+import { plannerBudget, refuseForeignOrigin, RequestLimiter, tokensSpent, type Refusal } from "@/lib/synforma/server/guard";
 
 /**
  * POST /api/planner — the only place an LLM is called.
  *
  * Contract (see lib/synforma/planner/protocol.ts):
  *   body   PlannerRequest (discriminated on `task`)
- *   200    { result, provider, model }   result validates against the task's response schema
+ *   200    { result, provider, model, modelReported?, usage?, latencyMs, task, attempts }
+ *                                        result validates against the task's response schema and passes the
+ *                                        content checks; usage covers every attempt of this request
  *   400    { error, issues? }            malformed JSON or request
+ *   403    { error }                     neither a same-origin browser request nor an allowed origin
  *   413    { error }                     body too large
- *   429    { error, retryAfterSeconds }  rate limit (per process)
- *   502    { error, issues? }            provider failed, or its output failed validation twice
- *   503    { error }                     no provider configured (client falls back to the heuristic planner)
- *   504    { error }                     deadline passed
+ *   429    { error, retryAfterSeconds }  rate limit (per client, and per process), or the daily budget is used up
+ *   502    { error, issues? }            provider failed ("planner provider rate limited" when the vendor answered 429),
+ *                                        or its output failed validation twice (schema or content)
+ *   503    { error }                     no provider configured, or the daily budget could not be read or stored
+ *                                        (client falls back to the heuristic planner)
+ *   504    { error }                     deadline passed (PLANNER_TIMEOUT_MS, for all attempts together)
+ *   502, 504 and a 503 after a call also carry provider, model, attempts, latencyMs and usage?, so that a failed
+ *   call can be accounted for.
+ * Checks run in this order: origin, rate limits, body, provider, budget (lib/synforma/server/guard).
  */
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const RATE_LIMIT = 30; // requests
-const RATE_WINDOW_MS = 60_000;
-// Under the synchronous function limit of serverless hosts (10 s on Netlify's free tier): the route answers 504 itself
-// and the client falls back to the heuristic planner, instead of the platform cutting the connection.
-const TIMEOUT_MS = 8_000;
+// Per minute. The busiest minute seen from one browser is 24 calls (discovery, then synthetic runs back to back on an
+// instant planner); an office behind one address shares the client window.
+const limiter = new RequestLimiter({ perClient: 90, perInstance: 180 });
 const MAX_BODY_BYTES = 512 * 1024;
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
 
-// In-memory sliding window, per server process. Enough for a prototype; a
-// deployment with several instances would move this to a shared store.
-const requestTimes: number[] = [];
-
-function checkRateLimit(now: number): number {
-  while (requestTimes.length && now - requestTimes[0] >= RATE_WINDOW_MS) requestTimes.shift();
-  if (requestTimes.length >= RATE_LIMIT) return Math.max(1, Math.ceil((RATE_WINDOW_MS - (now - requestTimes[0])) / 1000));
-  requestTimes.push(now);
-  return 0;
-}
-
 function reply(status: number, body: Record<string, unknown>, extra?: Record<string, string>) {
   return NextResponse.json(body, { status, headers: { ...NO_STORE, ...(extra ?? {}) } });
+}
+
+function refuse({ status, error, retryAfterSeconds }: Refusal, extra: Record<string, unknown> = {}) {
+  return reply(status, { error, retryAfterSeconds, ...extra }, retryAfterSeconds ? { "Retry-After": String(retryAfterSeconds) } : undefined);
 }
 
 /** Resolve with the provider's value or reject when the deadline passes, whichever comes first. */
@@ -54,9 +56,16 @@ function withDeadline<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
+/** Tokens over all attempts; a count nobody reported stays absent. */
+function addUsage(a: TokenUsage | undefined, b: TokenUsage | undefined): TokenUsage | undefined {
+  if (!a || !b) return a ?? b;
+  const sum = (x?: number, y?: number) => (x === undefined && y === undefined ? undefined : (x ?? 0) + (y ?? 0));
+  return { inputTokens: sum(a.inputTokens, b.inputTokens), outputTokens: sum(a.outputTokens, b.outputTokens) };
+}
+
 export async function POST(request: Request) {
-  const retryAfter = checkRateLimit(Date.now());
-  if (retryAfter) return reply(429, { error: "rate limit exceeded", retryAfterSeconds: retryAfter }, { "Retry-After": String(retryAfter) });
+  const refusal = refuseForeignOrigin(request) ?? limiter.refuse(request);
+  if (refusal) return refuse(refusal);
 
   const declared = Number(request.headers.get("content-length") ?? 0);
   if (declared > MAX_BODY_BYTES) return reply(413, { error: "request body too large" });
@@ -75,25 +84,63 @@ export async function POST(request: Request) {
   const provider = getProvider();
   if (!provider) return reply(503, { error: "planner not configured" });
 
-  const prompt = buildTaskPrompt(parsed.data);
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
-  let issues: string[] = [];
+  // One deadline for everything up to the last answer: the budget read, the first attempt and the corrective retry, which
+  // gets what the first attempt left. The route answers 504 itself instead of the host cutting the connection. The budget
+  // is updated after the deadline, which takes at most STORE_TIMEOUT_MS more; the largest deadline leaves room for it.
+  const signal = AbortSignal.timeout(routeDeadlineMs(process.env.PLANNER_TIMEOUT_MS));
+  const budget = await plannerBudget.check();
+  if (budget.refusal) return refuse(budget.refusal);
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const user = attempt === 0 ? prompt.user : prompt.user + correctiveInstruction(issues);
-    let output: unknown;
+  const prompt = buildTaskPrompt(parsed.data);
+  const startedAt = Date.now();
+  let issues: string[] = [];
+  let usage: TokenUsage | undefined;
+  let attempts = 0;
+  // For the budget only: `usage` stays what the vendor reported, this also holds estimates.
+  const spent = { calls: 0, tokens: 0, estimated: false };
+  const spend = ({ tokens, estimated }: { tokens: number; estimated: boolean }) => {
+    spent.tokens += tokens;
+    spent.estimated ||= estimated;
+  };
+  const account = () => ({ provider: provider.name, model: provider.model, attempts, latencyMs: Date.now() - startedAt, usage });
+
+  /** Every reply after a provider call goes through here: a call that could not be counted is not answered. One that the vendor refused used nothing, so there is nothing to count. */
+  const finish = async (status: number, body: Record<string, unknown>) => {
+    const accounting = account();
+    const uncounted = spent.calls ? await plannerBudget.add(spent) : null;
+    return uncounted ? refuse(uncounted, accounting) : reply(status, { ...body, ...accounting });
+  };
+
+  while (attempts < 2) {
+    attempts += 1;
+    // Without issues to correct (first attempt, or an answer the vendor discarded) the request goes out unchanged.
+    const user = issues.length ? prompt.user + correctiveInstruction(issues) : prompt.user;
+    const promptChars = prompt.system.length + user.length;
+    let output: GenerateJSONResult;
     try {
       output = await withDeadline(provider.generateJSON({ system: prompt.system, user, schema: prompt.schema, signal }), signal);
     } catch (e) {
-      if (signal.aborted || (e instanceof ProviderError && e.kind === "aborted")) return reply(504, { error: "planner timed out" });
+      const failure = e instanceof ProviderError ? e : null;
+      const reported = failure?.usage;
+      if (!failure?.refusedByVendor) spent.calls += 1;
+      usage = addUsage(usage, reported);
+      const timedOut = signal.aborted || failure?.kind === "aborted";
+      // An abandoned call was sent and may be billed, so its prompt counts. Any other failure without a
+      // count (an unreachable host) used nothing we know of.
+      if (reported || timedOut) spend(tokensSpent(reported, promptChars, 0));
+      if (timedOut) return finish(504, { error: "planner timed out" });
       const detail = e instanceof Error ? e.message : String(e);
-      return reply(502, { error: "planner provider error", detail });
+      if (failure?.retryable && attempts < 2) continue;
+      return finish(502, { error: failure?.rateLimited ? "planner provider rate limited" : "planner provider error", detail });
     }
-    const validated = prompt.validator.safeParse(output);
-    if (validated.success) {
-      return reply(200, { result: validated.data, provider: provider.name, model: provider.model, task: prompt.task, attempts: attempt + 1 });
+    spent.calls += 1;
+    usage = addUsage(usage, output.usage);
+    spend(tokensSpent(output.usage, promptChars, (JSON.stringify(output.value) ?? "").length));
+    const validated = prompt.validator.safeParse(prompt.complete(output.value));
+    issues = validated.success ? checkContent(parsed.data, validated.data) : summarizeIssues(validated.error);
+    if (validated.success && !issues.length) {
+      return finish(200, { result: validated.data, modelReported: output.modelReported, task: prompt.task });
     }
-    issues = summarizeIssues(validated.error);
   }
-  return reply(502, { error: "planner output failed validation", issues });
+  return finish(502, { error: "planner output failed validation", issues });
 }

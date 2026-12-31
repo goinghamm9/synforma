@@ -1,9 +1,12 @@
+import { ZodError } from "zod";
 import type { DiscoveredState } from "../engine/explorer";
+import { annotateNode, createGraph, nodeId } from "../graph/work-graph";
 import { keywordsOf } from "../interaction/grounding";
-import type { ParsedObjective, PlannerKind, Requirement, Workflow } from "../types";
-import { HeuristicPlanner, requirementFieldScore } from "./heuristic";
-import { AssistanceSchema, DiagnosisSchema, FieldMappingSchema, ParsedObjectiveSchema, type PlannerRequest } from "./protocol";
-import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, DiagnoseOutput, InferWorkflowInput, ParseObjectiveInput, Planner } from "./types";
+import type { ParsedObjective, PlannerCallRecord, PlannerKind, Requirement, Workflow } from "../types";
+import { HeuristicPlanner, needsJudgment, requirementFieldScore } from "./heuristic";
+import { REMOTE_DEADLINE_MS } from "./deadlines";
+import { AssistanceSchema, DiagnosisSchema, FieldMappingSchema, ParsedObjectiveSchema, PlannerCallMetaSchema, type PlannerRequest } from "./protocol";
+import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, DiagnoseOutput, InferWorkflowInput, ParseObjectiveInput, Planner, PlannerWait } from "./types";
 
 /**
  * RemotePlanner — browser-side client for the server-side LLM planner (Claude, OpenAI, Gemini or Grok).
@@ -14,21 +17,35 @@ import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, Diagnose
  * heuristic planner: the LLM improves understanding, it does not replace the
  * deterministic machinery. Two rules keep a live demo fast and predictable:
  *
- *  - Every call has a deadline (REMOTE_DEADLINE_MS). Serverless hosts cut a
- *    function at about ten seconds; a call that has not answered by then is
- *    abandoned and the heuristic result is used, with the reason recorded in
- *    `lastError` so the UI can label the fallback.
+ *  - Every call has a deadline (REMOTE_DEADLINE_MS, ./deadlines.ts), a little
+ *    longer than the route's own and shorter than the host's limit. A call that
+ *    has not answered by then is abandoned and the heuristic result is used,
+ *    with the reason recorded in `lastError` so the UI can label the fallback.
+ *    `onWait` says when a call starts and ends, so the UI can show the wait.
  *  - The model's answer is additive. The heuristic's requirement list is the
  *    executable contract (ids, wording, expectations); the model contributes
  *    titles, population, constraints, judgment flags and fills mapping gaps,
  *    but never overrides a mapping the heuristic is confident about.
+ *
+ * Every call leaves a PlannerCallRecord (`takeCalls`): the caller stores it with
+ * the program or the run it belongs to.
  */
-
-/** Longest wait for one planner call. The route's own deadline is shorter, so a slow host answers 504 before this fires. */
-export const REMOTE_DEADLINE_MS = 10_000;
 
 /** A heuristic mapping at or above this score is kept even when the model prefers another field. */
 const CONFIDENT_HEURISTIC = 0.5;
+
+/** The route's own error texts; only these are copied into a record, so no foreign text can reach it. */
+const ROUTE_ERRORS = ["planner timed out", "planner provider error", "planner provider rate limited", "planner output failed validation", "planner not configured", "rate limit exceeded", "daily planner budget reached", "usage store unavailable", "request origin not allowed", "request body too large", "invalid planner request"];
+
+/** Failures described in fixed words: a parser's own message can quote the text it failed on. */
+function describeFailure(e: unknown): string {
+  if (e instanceof SyntaxError) return "the answer was not JSON";
+  if (e instanceof ZodError) return "the answer did not match the schema";
+  return "planner API unreachable";
+}
+
+/** How much each mode automates. A model answer may lower a step's mode, never raise it above the one the rules give without the model. */
+const AUTOMATION = { guide: 0, assist: 1, act: 2 } as const;
 
 type Mapping = { requirementId: string; fieldKey: string; stateId: string; confidence: number };
 
@@ -36,8 +53,9 @@ type Mapping = { requirementId: string; fieldKey: string; stateId: string; confi
 export function mergeParsed(base: ParsedObjective, llm: ParsedObjective): ParsedObjective {
   let requirements: Requirement[];
   if (!base.requirements.length && llm.requirements.length) {
-    // The heuristic found no list: the model's requirements are all there is. Keywords are always recomputed.
-    requirements = llm.requirements.map((r) => ({ ...r, keywords: keywordsOf(r.text) }));
+    // The heuristic found no list: the model's requirements are all there is. Keywords are always recomputed, and what
+    // the rules would call a judgment is one, whatever the model says.
+    requirements = llm.requirements.map((r) => ({ ...r, keywords: keywordsOf(r.text), judgment: r.judgment || needsJudgment(`${r.text} ${r.expectation?.fieldHint ?? ""}`) }));
   } else if (llm.requirements.length === base.requirements.length) {
     // Same list: the model may add caution (judgment), never remove it; wording and expectations stay the heuristic's.
     requirements = base.requirements.map((r, i) => ({ ...r, judgment: r.judgment || llm.requirements[i].judgment }));
@@ -61,13 +79,14 @@ export function mergeParsed(base: ParsedObjective, llm: ParsedObjective): Parsed
 /**
  * Apply the model's requirement→field mappings as field hints. A mapping is used only when it names a real field,
  * the model is at least moderately confident, and the heuristic has no confident choice of its own for that requirement.
+ * A judgment requirement in `placed`, the ids the rules have put on a step without the model, stays where it is.
  */
-export function applyMappings(parsed: ParsedObjective, mappings: Mapping[], states: DiscoveredState[]): ParsedObjective {
+export function applyMappings(parsed: ParsedObjective, mappings: Mapping[], states: DiscoveredState[], placed: ReadonlySet<string> = new Set()): ParsedObjective {
   const formStates = states.filter((s) => s.page.fields.length);
   return {
     ...parsed,
     requirements: parsed.requirements.map((r) => {
-      if (r.kind !== "field") return r;
+      if (r.kind !== "field" || (r.judgment && placed.has(r.id))) return r;
       const m = mappings.find((x) => x.requirementId === r.id && x.confidence >= 0.5);
       if (!m) return r;
       const field = states.find((s) => s.id === m.stateId)?.page.fields.find((f) => f.key === m.fieldKey);
@@ -89,9 +108,16 @@ export function applyMappings(parsed: ParsedObjective, mappings: Mapping[], stat
   };
 }
 
+/** requirement id → the screen of the step the workflow fulfills it on. */
+function placements(wf: Workflow): Map<string, string | undefined> {
+  return new Map(wf.steps.flatMap((s) => s.requirementIds.map((id) => [id, s.screenId] as const)));
+}
+
 export class RemotePlanner implements Planner {
   private readonly heuristic = new HeuristicPlanner();
   lastError: string | null = null;
+  onWait?: (wait: PlannerWait | null) => void;
+  private calls: PlannerCallRecord[] = [];
 
   constructor(
     /** The vendor the server reported as configured; only used for labels and provenance. */
@@ -100,25 +126,57 @@ export class RemotePlanner implements Planner {
     private readonly deadlineMs = REMOTE_DEADLINE_MS,
   ) {}
 
+  takeCalls(): PlannerCallRecord[] {
+    const taken = this.calls;
+    this.calls = [];
+    return taken;
+  }
+
+  private record(task: PlannerRequest["task"], at: number, body: unknown, fallbackReason?: string) {
+    const meta = PlannerCallMetaSchema.safeParse(body).data;
+    this.calls.push({
+      at,
+      task,
+      provider: meta?.provider ?? this.kind,
+      model: meta?.model,
+      modelReported: meta?.modelReported,
+      latencyMs: meta?.latencyMs ?? Date.now() - at,
+      inputTokens: meta?.usage?.inputTokens,
+      outputTokens: meta?.usage?.outputTokens,
+      attempts: meta?.attempts,
+      fallbackReason,
+    });
+  }
+
   private async call<T>(req: PlannerRequest, parse: (raw: unknown) => T): Promise<T | null> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.deadlineMs);
+    const at = Date.now();
+    this.onWait?.({ kind: this.kind, task: req.task, since: at, deadlineMs: this.deadlineMs });
+    let body: unknown;
     try {
       const res = await fetch(this.endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req), signal: controller.signal });
       if (!res.ok) {
         this.lastError = `Planner API ${res.status}`;
+        body = await res.json().catch(() => undefined);
+        const cause = ROUTE_ERRORS.find((known) => known === (body as { error?: unknown } | undefined)?.error);
+        this.record(req.task, at, body, cause ? `${this.lastError}: ${cause}` : this.lastError);
         return null;
       }
       const json = await res.json();
+      body = json;
       const parsed = parse(json.result ?? json);
       this.lastError = null;
+      this.record(req.task, at, body);
       return parsed;
     } catch (e) {
       const seconds = this.deadlineMs < 1000 ? (this.deadlineMs / 1000).toFixed(1) : String(Math.round(this.deadlineMs / 1000));
-      this.lastError = controller.signal.aborted ? `no answer within ${seconds} s` : e instanceof Error ? e.message : String(e);
+      this.lastError = controller.signal.aborted ? `no answer within ${seconds} s` : describeFailure(e);
+      this.record(req.task, at, body, this.lastError);
       return null;
     } finally {
       clearTimeout(timer);
+      this.onWait?.(null);
     }
   }
 
@@ -140,15 +198,34 @@ export class RemotePlanner implements Planner {
       }));
     const llm = await this.call({ task: "mapFields", parsed: input.parsed, states }, (raw) => FieldMappingSchema.parse(raw));
     if (!llm) return this.heuristic.inferWorkflow(input);
-    const wf = await this.heuristic.inferWorkflow({ ...input, parsed: applyMappings(input.parsed, llm.mappings, input.states) });
+    // What the rules make of the same input without the model, on a graph of its own: the ceiling for every step.
+    const dryRun = (parsed: ParsedObjective) => this.heuristic.inferWorkflow({ ...input, parsed, graph: createGraph("planner-dry-run") });
+    const rules = await dryRun(input.parsed);
+    const placed = placements(rules);
+    let parsed = applyMappings(input.parsed, llm.mappings, input.states, new Set(placed.keys()));
+    // Hints can also make another form win as a whole. If that would take a judgment requirement off its screen, no hint is used.
+    const hinted = placements(await dryRun(parsed));
+    if (input.parsed.requirements.some((r) => r.judgment && placed.has(r.id) && hinted.get(r.id) !== placed.get(r.id))) parsed = input.parsed;
+    const wf = await this.heuristic.inferWorkflow({ ...input, parsed });
+    for (const step of wf.steps) {
+      const rule = rules.steps.find((x) => x.screenId === step.screenId && x.index === step.index && !x.commit);
+      if (!rule || step.commit) continue;
+      if (AUTOMATION[rule.mode] < AUTOMATION[step.mode]) {
+        step.mode = rule.mode;
+        step.modeRationale = rule.modeRationale;
+      }
+      step.judgment ||= rule.judgment;
+    }
     for (const sm of llm.stepModes) {
       const st = input.states.find((s) => s.id === sm.stateId);
       const step = st ? wf.steps.find((x) => x.screenId === st.screenNodeId && !x.commit) : undefined;
-      if (step && !(step.judgment && sm.mode === "act")) {
+      if (step && AUTOMATION[sm.mode] <= AUTOMATION[step.mode]) {
         step.mode = sm.mode;
         step.modeRationale = `${sm.rationale} (language model)`;
       }
     }
+    // The graph was written while the workflow was built; it must show the modes that hold now.
+    for (const step of wf.steps) annotateNode(input.graph, nodeId("step", wf.id, step.id), { description: step.modeRationale, data: { mode: step.mode, judgment: step.judgment } });
     return wf;
   }
 

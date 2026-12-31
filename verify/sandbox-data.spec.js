@@ -6,7 +6,7 @@
 const path = require("path");
 const { chromium } = require("playwright");
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.BASE_URL || "http://localhost:3000";
 const APP = `${BASE}/sandbox/data`;
 const PROJECT = `${APP}/projects/PRJ-2001`;
 const ENTRY = `${PROJECT}/tables`;

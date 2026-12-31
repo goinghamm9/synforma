@@ -4,13 +4,17 @@
  * Verifies, with a mocked planner API: a call that does not answer within the deadline falls back to the
  * heuristic result and records why; the model's objective reading is merged additively (heuristic requirement
  * list kept, titles and judgment taken, model requirements used only when the heuristic found none); a model
- * field mapping fills a gap but never overrides a confident heuristic mapping.
+ * field mapping fills a gap but never overrides a confident heuristic mapping; a model step mode can lower a
+ * step's automation but never raise it above the mode the rules give without the model, neither directly nor by moving
+ * a judgment requirement to another step; every call leaves one record with its model,
+ * tokens and latency, or the reason for the fallback, and never any text of the objective.
  */
 import type { DiscoveredState } from "../lib/synforma/engine/explorer";
 import { createGraph } from "../lib/synforma/graph/work-graph";
-import { HeuristicPlanner } from "../lib/synforma/planner/heuristic";
+import { HeuristicPlanner, requirementFieldScore } from "../lib/synforma/planner/heuristic";
 import type { PlannerRequest } from "../lib/synforma/planner/protocol";
 import { applyMappings, mergeParsed, RemotePlanner } from "../lib/synforma/planner/remote";
+import type { PlannerWait } from "../lib/synforma/planner/types";
 import type { PageModel, ParsedObjective, SemanticElement } from "../lib/synforma/types";
 
 let failed = 0;
@@ -69,12 +73,16 @@ function mockFetch(answer: (req: PlannerRequest) => { result: unknown; delayMs?:
   // 1. Deadline: a slow planner API never stalls the demo.
   mockFetch(() => ({ result: {}, delayMs: 5_000 }));
   const slow = new RemotePlanner("claude", "/api/planner", 300);
+  const waits: (PlannerWait | null)[] = [];
+  slow.onWait = (wait) => waits.push(wait);
   const t0 = Date.now();
   const parsedSlow = await slow.parseObjective({ objectiveText: objective, appName: "Test CRM" });
   const elapsed = Date.now() - t0;
   check("a call past the deadline falls back to the heuristic result", parsedSlow.title === base.title && parsedSlow.requirements.length === 4, parsedSlow.title);
   check("the fallback happens at the deadline, not later", elapsed < 1_500, `${elapsed} ms`);
   check("lastError says the model did not answer in time", /no answer within/.test(slow.lastError ?? ""), slow.lastError ?? "null");
+
+  check("the wait is announced with its deadline when the call starts and ended when it is given up", waits.length === 2 && waits[0]?.task === "parseObjective" && waits[0].kind === "claude" && waits[0].deadlineMs === 300 && waits[0].since >= t0 && waits[1] === null, JSON.stringify(waits));
 
   // 2. Merge: the model's reading is additive.
   const llmParsed = (over: Partial<ParsedObjective>): ParsedObjective => ({
@@ -128,11 +136,91 @@ function mockFetch(answer: (req: PlannerRequest) => { result: unknown; delayMs?:
   const s1Step = wf2.steps.find((s) => s.screenId === "screen:s1");
   check("a model step mode is applied with its rationale labelled", s1Step?.mode === "act" && /language model/.test(s1Step?.modeRationale ?? ""), s1Step?.modeRationale);
 
+  // 4b. The model may lower a step's automation, never raise it above the rule-based mode. A list page leads to the form, so each form state has its own step.
+  const list = { ...stateOf("s0", "/app/opportunities", "Opportunities", [], [el("a:new", "New opportunity", "link")], 0), route: "/app/opportunities" };
+  const basics = { ...s1, parentId: "s0" };
+  const qualification = { ...s2, page: { ...s2.page, actions: [el("a:back", "Back", "button"), el("a:next2", "Next", "button")] } };
+  const review = stateOf("s3", "/app/opportunities/new?step=3", "Step 3 of 3 · Review", [], [el("a:create", "Create opportunity", "button", { commit: true })], 3, "s2");
+  const wizard = [list, basics, qualification, review];
+  const formSteps = async (modes: Record<string, string> | null) => {
+    mockFetch((req) => (modes && req.task === "mapFields" ? { result: { mappings: [], stepModes: Object.entries(modes).map(([stateId, mode]) => ({ stateId, mode, rationale: "model says so" })) } } : null));
+    const w = await remote.inferWorkflow({ parsed: base, states: wizard, graph: createGraph("g_test_modes"), startUrl: "/app" });
+    const at = (id: string) => w.steps.find((s) => s.screenId === `screen:${id}` && !s.commit);
+    return { basics: at("s1"), qualification: at("s2") };
+  };
+  const rule = await formSteps(null);
+  check("rule-based modes of the fixture: assist, and guide on the judgment step", rule.basics?.mode === "assist" && rule.qualification?.mode === "guide" && rule.qualification.judgment, `${rule.basics?.mode}, ${rule.qualification?.mode}`);
+  const raised = await formSteps({ s1: "act", s2: "act" });
+  check("the model cannot raise assist to act, and the rule's own rationale stays", raised.basics?.mode === "assist" && raised.basics.modeRationale === rule.basics?.modeRationale, `${raised.basics?.mode}: ${raised.basics?.modeRationale}`);
+  check("the model cannot raise a judgment step to act", raised.qualification?.mode === "guide", raised.qualification?.mode);
+  check("the model cannot raise a judgment step to assist", (await formSteps({ s2: "assist" })).qualification?.mode === "guide");
+  const lowered = await formSteps({ s1: "guide" });
+  check("the model can lower assist to guide", lowered.basics?.mode === "guide" && /model says so \(language model\)/.test(lowered.basics.modeRationale), lowered.basics?.modeRationale);
+
+  // 4c. Nor through the back door. The judgment requirement scores between 0.3 and 0.5 on its field, so the rules place it, without confidence.
+  const owner = { ...basics, page: { ...basics.page, fields: [el("f:owner", "Decision owner", "textbox")] } };
+  const notes = { ...s2, page: { ...s2.page, fields: [el("f:remarks", "Remarks", "textbox")], actions: [el("a:next2", "Next", "button")] } };
+  const weak: ParsedObjective = { ...base, requirements: [{ id: "r1", text: "The economic buyer is named", kind: "field", keywords: ["buyer"], judgment: true, expectation: { fieldHint: "Decision-maker owner of the purchase" } }] };
+  const score = requirementFieldScore(weak.requirements[0], owner.page.fields[0]);
+  check("fixture: the rules place the judgment requirement without confidence", score >= 0.3 && score < 0.5, score.toFixed(2));
+  const moved = async (parsed: ParsedObjective, mappings: Record<string, unknown>[], over: DiscoveredState[] = [list, owner, notes, review]) => {
+    mockFetch((req) => (req.task === "mapFields" ? { result: { mappings: mappings.map((m) => ({ confidence: 0.6, rationale: "the label says so", ...m })), stepModes: over.map((s) => ({ stateId: s.id, mode: "act", rationale: "model says so" })) } } : null));
+    const graph = createGraph("g_test_moved");
+    const w = await remote.inferWorkflow({ parsed, states: over, graph, startUrl: "/app" });
+    return { w, graph, at: (id: string) => w.steps.find((s) => s.screenId === `screen:${id}` && !s.commit) };
+  };
+  const kept = await moved(weak, [{ requirementId: "r1", fieldKey: "f:remarks", stateId: "s2" }]);
+  check("the model cannot move a judgment requirement off the step the rules put it on", kept.at("s1")?.mode === "guide" && kept.at("s1")?.judgment === true && kept.at("s1")?.requirementIds.join() === "r1" && !kept.at("s2")?.requirementIds.length, kept.w.steps.map((s) => `${s.title} ${s.mode} ${s.judgment} ${s.requirementIds}`).join(" | "));
+  const routine: ParsedObjective = { ...weak, requirements: [{ ...weak.requirements[0], judgment: false }] };
+  const emptied = await moved(routine, [{ requirementId: "r1", fieldKey: "f:remarks", stateId: "s2" }]);
+  check("a step whose requirement the model moved keeps the rules' mode as its ceiling", emptied.at("s2")?.requirementIds.join() === "r1" && emptied.at("s1")?.mode === "assist", `${emptied.at("s1")?.mode}: ${emptied.at("s1")?.modeRationale}`);
+  const stepNode = emptied.graph.nodes.find((n) => n.type === "step" && n.id.endsWith(`/${emptied.at("s1")?.id}`));
+  check("the graph shows the mode that holds", stepNode?.data?.mode === "assist", JSON.stringify(stepNode?.data));
+  const elsewhere = { ...stateOf("s9", "/app/cases/new", "Case", [el("f:case", "Case reference", "textbox"), el("f:topic", "Topic", "textbox")], [el("a:send", "Send case", "button", { commit: true })], 1), route: "/app/cases/new" };
+  const twoReqs: ParsedObjective = { ...weak, requirements: [weak.requirements[0], { id: "r2", text: "Zebra", kind: "field", keywords: [], judgment: false, expectation: { fieldHint: "Zebra" } }] };
+  const rerouted = await moved(twoReqs, [{ requirementId: "r2", fieldKey: "f:case", stateId: "s9" }], [list, owner, notes, review, elsewhere]);
+  check("nor make another form win and take the judgment requirement with it", rerouted.at("s1")?.mode === "guide" && rerouted.at("s1")?.requirementIds.join() === "r1", rerouted.w.steps.map((s) => `${s.route} ${s.mode} ${s.requirementIds}`).join(" | "));
+  const unflagged = mergeParsed(prose, llmParsed({ requirements: [{ id: "r1", text: "Decision maker identified", kind: "field", keywords: [], judgment: false }, { id: "r2", text: "Amount recorded", kind: "field", keywords: [], judgment: false }] }));
+  check("a requirement only the model found is a judgment when the rules say so", unflagged.requirements.map((r) => r.judgment).join() === "true,false");
+
   // 5. A 503 (no provider) is a clean fallback.
   mockFetch(() => null);
   const none = new RemotePlanner("claude", "/api/planner", 2_000);
   const parsed503 = await none.parseObjective({ objectiveText: objective, appName: "Test CRM" });
   check("a 503 falls back to the heuristic and records the status", parsed503.title === base.title && none.lastError === "Planner API 503", none.lastError ?? "null");
+
+  for (const [status, error] of [[403, "request origin not allowed"], [429, "daily planner budget reached"], [503, "usage store unavailable"]] as const) {
+    (globalThis as { fetch: unknown }).fetch = async () => new Response(JSON.stringify({ error }), { status, headers: { "content-type": "application/json" } });
+    const guarded = new RemotePlanner("claude", "/api/planner", 2_000);
+    const parsed = await guarded.parseObjective({ objectiveText: objective, appName: "Test CRM" });
+    const reason = guarded.takeCalls()[0]?.fallbackReason;
+    check(`a ${status} from the route's guard falls back to the heuristic and records why`, parsed.title === base.title && guarded.lastError === `Planner API ${status}` && reason === `Planner API ${status}: ${error}`, reason);
+  }
+
+  // 6. Records: one per call, taken once, no text.
+  const respond = (status: number, body: string) => {
+    (globalThis as { fetch: unknown }).fetch = async () => new Response(body, { status, headers: { "content-type": "application/json" } });
+  };
+  const meta = { provider: "claude", model: "claude-opus-5-6", modelReported: "claude-opus-5-5", latencyMs: 812, attempts: 2, usage: { inputTokens: 900, outputTokens: 120 } };
+  const recorder = new RemotePlanner("claude", "/api/planner", 2_000);
+  const recordOf = async (status: number, body: string) => {
+    respond(status, body);
+    await recorder.parseObjective({ objectiveText: objective, appName: "Test CRM" });
+    const calls = recorder.takeCalls();
+    return { count: calls.length, record: calls[0], text: JSON.stringify(calls) };
+  };
+  const good = await recordOf(200, JSON.stringify({ result: llmParsed({ requirements: base.requirements }), ...meta }));
+  check("a call that succeeds is recorded with model, reported model, latency, tokens and attempts", good.count === 1 && good.record.task === "parseObjective" && good.record.provider === "claude" && good.record.model === "claude-opus-5-6" && good.record.modelReported === "claude-opus-5-5" && good.record.latencyMs === 812 && good.record.inputTokens === 900 && good.record.outputTokens === 120 && good.record.attempts === 2 && good.record.fallbackReason === undefined, good.text);
+  check("records are handed over once", recorder.takeCalls().length === 0);
+  const rejected = await recordOf(502, JSON.stringify({ error: "planner output failed validation", issues: ["title: x"], ...meta }));
+  check("a rejected answer is recorded with its reason and its tokens", rejected.record.fallbackReason === "Planner API 502: planner output failed validation" && rejected.record.outputTokens === 120, rejected.text);
+  const foreign = await recordOf(500, JSON.stringify({ error: "decision-maker contact leaked" }));
+  check("an error text the route does not use is not copied", foreign.record.fallbackReason === "Planner API 500", foreign.text);
+  const notJson = await recordOf(200, "named decision-maker contact");
+  check("a body that is not JSON is described, not quoted", notJson.record.fallbackReason === "the answer was not JSON" && recorder.lastError === "the answer was not JSON", notJson.text);
+  const misfit = await recordOf(200, JSON.stringify({ result: { title: "named decision-maker contact" }, ...meta }));
+  check("a misfit answer is a recorded fallback", misfit.record.fallbackReason === "the answer did not match the schema", misfit.text);
+  check("no record holds text of the objective or the answer", [good, rejected, foreign, notJson, misfit].every((r) => !/decision-maker|opportunity/i.test(r.text)));
 
   console.log(failed ? `\n${failed} check(s) failed` : "\nAll checks passed");
   process.exit(failed ? 1 : 0);

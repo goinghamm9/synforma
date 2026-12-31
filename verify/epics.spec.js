@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.on('pageerror', (e) => console.log('[pageerror]', e.message));
-  await page.goto('http://localhost:3000/dev/engine', { waitUntil: 'networkidle' });
+  await page.goto(`${process.env.BASE_URL || 'http://localhost:3000'}/dev/engine`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => Boolean(window.__synforma));
   await page.evaluate(async () => { await window.__synforma.driver.goto('/sandbox/crm/settings?ui=v1'); localStorage.removeItem('meridian-crm-db'); });
   await page.evaluate(() => window.__synforma.discover());

@@ -5,7 +5,7 @@ const path = require("path");
 const { chromium } = require("playwright");
 const seed = require("./fixtures/employee-seed.json");
 const OUT = path.join(__dirname, "..", ".verify");
-const BASE = "http://localhost:3000";
+const BASE = process.env.BASE_URL || "http://localhost:3000";
 const results = [];
 const ONLY = process.env.ONLY ? process.env.ONLY.split(",") : null;
 const want = (k) => !ONLY || ONLY.includes(k);
@@ -106,7 +106,7 @@ async function fillQualification(page, gap = 200) {
   // Text and date companion back-to-back: the observer's companion-date checklist logic sticks at "not met" when the text lands a poll tick before the date (engine issue, reported).
   await f.getByLabel("Next step", { exact: true }).fill("Discovery call with the decision-maker");
   await sleep(200);
-  await f.getByLabel("Next step date").fill("2026-10-01");
+  await f.getByLabel("Next step date").fill(new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10)); // the checklist wants a date within 14 days
   await sleep(300);
 }
 /** Sample the friction chip's state for `ms`. */
@@ -197,17 +197,21 @@ async function wander(page, box, ms) {
     // Quiet line: idle past the 3 s threshold on Qualification → hesitation → DO_NOTHING.
     const quiet = page.getByTestId("quiet-line");
     await quiet.waitFor({ state: "visible", timeout: 12000 }).catch(() => {});
-    const quietShown = (await quiet.count()) === 1;
+    // Read the line and open "Why?" at once, before anything slower. The person in this scenario stays idle, so a later
+    // signal replaces the quiet line with a card within seconds; a click that waits behind the store read loses that race
+    // on a slow machine.
+    const qt = await quiet.textContent({ timeout: 2000 }).catch(() => null);
+    const quietShown = qt !== null;
+    const whyOpened = quietShown && (await page.getByTestId("quiet-why").click({ timeout: 5000 }).then(() => true, () => false));
+    const why = page.getByTestId("quiet-why-content");
+    const whyText = whyOpened ? await why.textContent({ timeout: 2000 }).catch(() => "") : "";
+    const n = whyOpened ? await why.locator("ol li").count() : 0;
     const stQ = await readStore(page);
     const withheldEvents = stQ.events.filter((e) => e.runId === runId && e.type === "intervention_withheld");
     check("(a) quiet line or intervention_withheld event appears (DO_NOTHING recorded)", quietShown || withheldEvents.length >= 1, `quietLine=${quietShown} withheld=${withheldEvents.length}`);
     if (quietShown) {
-      const qt = await quiet.textContent();
       check("(2) quiet line reads 'Synforma stayed quiet — <state> (<confidence>%). Why?'", /Synforma stayed quiet — .+\. ?Why\?/.test(qt) || /Synforma stayed quiet — .+Why\?/.test(qt), qt);
-      await page.getByTestId("quiet-why").click();
-      const why = page.getByTestId("quiet-why-content");
-      const n = await why.locator("ol li").count();
-      check("(2) 'Why?' lists at most three candidates with scores, Do nothing among them", n >= 1 && n <= 3 && /Do nothing/.test(await why.textContent()) && /\d\.\d{3}/.test(await why.textContent()), `candidates=${n}`);
+      check("(2) 'Why?' lists at most three candidates with scores, Do nothing among them", whyOpened && n >= 1 && n <= 3 && /Do nothing/.test(whyText) && /\d\.\d{3}/.test(whyText), `opened=${whyOpened} candidates=${n}`);
       check("(2) withheld event carries candidates and reason", withheldEvents.length >= 1 && Array.isArray(withheldEvents[0].data?.candidates) && typeof withheldEvents[0].data?.reason === "string");
       check("(2) run.withheld incremented", (stQ.runs[runId]?.withheld ?? 0) >= 1);
       check("signals strip shows the quiet count", (await count(page, "withheld-count")) === 1);
@@ -361,6 +365,7 @@ async function wander(page, box, ms) {
       const dt = await dialog.textContent();
       check("(d) approval names the judgment fields left for you (Decision-maker, Funding stage)", (await count(page, "approval-left-for-you")) === 1 && /Decision-maker/.test(dt) && /Funding stage/.test(dt), dt.slice(0, 200));
       check("(d) approval payload carries the routine values (Amount, Next step)", /Amount/.test(dt) && /48000/.test(dt) && /Next step/.test(dt));
+      check("(d) approval says the commit cannot be undone here", /cannot be undone here/.test(dt));
       check("(d) deny button reads 'Let me finish first'", (await page.getByTestId("deny-commit").textContent()).trim() === "Let me finish first");
       await shot(page, "10-gid-approval");
       await page.getByTestId("deny-commit").click();

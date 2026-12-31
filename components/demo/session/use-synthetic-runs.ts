@@ -7,7 +7,7 @@ import { decide } from "@/lib/synforma/engine/adoption";
 import { FRICTION_SHORT } from "@/lib/synforma/engine/friction";
 import { PERSONAS, type Persona } from "@/lib/synforma/engine/synthetic";
 import { DO_NOTHING_ID } from "@/lib/synforma/science/techniques";
-import { createPlanner } from "@/lib/synforma/planner";
+import { createPlanner, plannerCallSummary } from "@/lib/synforma/planner";
 import type { AssistancePreference, FrictionState, RunEventType, StruggleType } from "@/lib/synforma/types";
 import { shortId } from "@/lib/utils";
 import { readSandboxUiVariant } from "../demo-prefs";
@@ -103,6 +103,7 @@ export function useSyntheticRuns({ connection, programId, context }: Options): S
     abortRef.current = ac;
     const { workflow, parsed } = prog;
     const planner = createPlanner(prog.planner);
+    planner.onWait = (waiting) => setSynth((st) => ({ ...st, waiting }));
     driver.paceMs = 0;
     driverLogSinkRef.current = null;
     setSynth({ status: "running", currentPersonaId: null, completed: 0, error: null });
@@ -186,6 +187,8 @@ export function useSyntheticRuns({ connection, programId, context }: Options): S
           }
         } catch (e) {
           useSynforma.getState().addAudit({ actor: "synforma", action: "Diagnosis failed", programId: prog.id, runId: signal.runId, detail: errorMessage(e) });
+        } finally {
+          for (const call of planner.takeCalls?.() ?? []) useSynforma.getState().addEvent({ runId: signal.runId, type: "planner_call", stepId: signal.stepId, data: { ...call }, message: plannerCallSummary(call) });
         }
       });
     };

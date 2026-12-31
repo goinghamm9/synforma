@@ -2,6 +2,9 @@
 import * as React from "react";
 import { ArrowRight, Check, CheckCircle2, ChevronDown, ChevronRight, Circle, Compass, Loader2, Play, RotateCcw, ShieldCheck, Square, Undo2, Wrench, XCircle } from "lucide-react";
 import { Badge, Button, Input, Label, Textarea } from "@/components/ui";
+import { PlannerWaitLine } from "@/components/planner/planner-wait-line";
+import { UndoNote } from "@/components/trust";
+import { stepCannotBeUndone } from "@/lib/synforma/engine/ledger";
 import type { Program } from "@/lib/synforma/types";
 import { cn, formatDuration } from "@/lib/utils";
 import { ChangeList, ErrorNote, LogView, ModeBadge, Note, OutcomeBadge, PanelSkeleton, TrustStopCard } from "./bits";
@@ -132,10 +135,13 @@ function ProgressLine({ program }: { program: Program | null }) {
     );
   if (d.status === "planning")
     return (
-      <p className="text-xs leading-relaxed text-graphite" data-testid="simple-progress" data-stage="planning">
-        {spinner}
-        {n(c.screens)} screens found · {n(c.actions)} actions · {n(c.fields)} fields · planning with the {plannerName}…
-      </p>
+      <div className="space-y-1">
+        <p className="text-xs leading-relaxed text-graphite" data-testid="simple-progress" data-stage="planning">
+          {spinner}
+          {n(c.screens)} screens found · {n(c.actions)} actions · {n(c.fields)} fields · planning with the {plannerName}…
+        </p>
+        <PlannerWaitLine wait={d.waiting} />
+      </div>
     );
   const workflow = program?.workflow;
   const disc = program?.discovery;
@@ -230,8 +236,15 @@ function ObjectiveStage({ program }: { program: Program | null }) {
                 ) : (
                   <Circle className="h-4 w-4 shrink-0 text-mist" aria-hidden="true" />
                 )}
-                <span className={cn("min-w-0 flex-1 truncate", st || current ? "text-ink" : "text-graphite")}>
-                  {s.index + 1}. {s.title}
+                <span className="min-w-0 flex-1">
+                  <span className={cn("block truncate", st || current ? "text-ink" : "text-graphite")}>
+                    {s.index + 1}. {s.title}
+                  </span>
+                  {stepCannotBeUndone(s) ? (
+                    <span className="block text-[11px] text-slate" data-testid="step-no-undo">
+                      Cannot be undone here
+                    </span>
+                  ) : null}
                 </span>
                 <ModeBadge mode={s.mode} className="shrink-0" />
               </li>
@@ -247,11 +260,10 @@ function ObjectiveStage({ program }: { program: Program | null }) {
 
 function ResultCard({ program, state }: { program: Program; state: ActState }) {
   const s = useMissionSession();
-  const { act, trust, uiVariant, uiBusy, programLedger, toggleUi, undoLedger, reviewEvidence, setDemoView, deciderLabel } = s;
+  const { act, trust, uiVariant, uiBusy, undoable, toggleUi, undoLedger, reviewEvidence, setDemoView, deciderLabel } = s;
   const result = state.result!;
   const running = act.state.status === "running";
   const fieldReqs = program.parsed?.requirements.filter((r) => r.kind === "field") ?? [];
-  const reversible = programLedger.filter((e) => e.rollback.possible && !e.rolledBackAt).length;
   const changes = state.changes ?? [];
   const stoppedStep = state.trustStop?.stepId ? program.workflow?.steps.find((x) => x.id === state.trustStop!.stepId) : undefined;
   const openEvidence = () => {
@@ -300,10 +312,12 @@ function ResultCard({ program, state }: { program: Program; state: ActState }) {
       ) : null}
       {state.trustStop ? <TrustStopCard trustStop={state.trustStop} step={stoppedStep} onReviewEvidence={openEvidence} /> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" onClick={() => void undoLedger()} disabled={!reversible || trust.undoing || running} title={reversible ? undefined : "Nothing reversible in the ledger"} data-testid="simple-undo">
-          {trust.undoing ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Undo2 aria-hidden="true" />}
-          Undo
-        </Button>
+        {undoable.restorable.length ? (
+          <Button size="sm" variant="outline" onClick={() => void undoLedger()} disabled={trust.undoing || running} data-testid="simple-undo">
+            {trust.undoing ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Undo2 aria-hidden="true" />}
+            Undo
+          </Button>
+        ) : null}
         {uiVariant === "v1" ? (
           <Button size="sm" variant="outline" onClick={() => void toggleUi("v2")} disabled={running || uiBusy} data-testid="simple-vendor-update">
             {uiBusy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Wrench aria-hidden="true" />}
@@ -320,6 +334,7 @@ function ResultCard({ program, state }: { program: Program; state: ActState }) {
           </>
         )}
       </div>
+      <UndoNote scope={undoable} />
       {uiVariant === "v2" && state.uiVariant !== "v2" ? (
         <p className="text-[11px] text-slate">The vendor renamed fields, moved the menu into a kebab and changed every DOM id. Run again: Synforma re-grounds each control by meaning and reports every change.</p>
       ) : null}

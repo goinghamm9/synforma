@@ -114,7 +114,8 @@ the heuristic planner.
 
 - **Simple** is one screen with three stages. Connect is automatic. Objective offers
   "Discover and plan", which runs discovery and planning together. Run offers "Run it" (execution with
-  the approval gate), then Undo, and "Vendor update" plus "Run again" to show self-healing. A one-line
+  the approval gate), Undo when the last run left fills that can still be put back (never for a submitted
+  record; the card says so), and "Vendor update" plus "Run again" to show self-healing. A one-line
   trust summary shows claims, contested count and contract status, and a "Details" link opens the
   advanced view.
 - **Advanced** is the five-phase layout: Connect, Understand, Act, Guide & Observe, Adapt, Measure, with
@@ -158,7 +159,8 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 |---|---|
 | `lib/synforma/types.ts` | Domain contracts: PageModel, Action, WorkGraph, Program, Workflow, Run, RunEvent, StruggleSignal, Hypothesis, Intervention, Claim, AutonomyContract, LedgerEntry, ProficiencyState, AuditEntry, Metrics, SynformaSettings |
 | `interaction/accessible-name.ts` | Pragmatic WAI-ARIA accessible name / description / group name |
-| `interaction/snapshot.ts` | DOM → `PageModel`: interactive elements with semantic keys, roles, values, options, container paths, dialogs, alerts, tables, definition lists, commit classification, route generalization, state fingerprint |
+| `interaction/snapshot.ts` | DOM → `PageModel`: interactive elements with semantic keys, roles, values, options, container paths, dialogs, alerts, status messages, tables, definition lists, commit classification, route generalization, state fingerprint |
+| `interaction/vocabulary.ts` | What a control's name says about activating it: destructive, commit, safe or unknown, in English and Spanish, with the word that decided; shared by snapshot, discovery, trust and runner |
 | `interaction/text.ts` | Tokenizer, small enterprise synonym lexicon, similarity, hashing |
 | `interaction/grounding.ts` | Semantic grounding: score elements by role, name, description/options, hints, region, commit affinity |
 | `interaction/driver.ts` | `IframeDriver`: goto, waitForSettle (mutation quiet), snapshot, perform (click/type/select/check/expand/navigate) with React-compatible events and semantic re-grounding |
@@ -168,9 +170,11 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `planner/types.ts` | `Planner` interface and run capabilities |
 | `planner/heuristic.ts` | Objective parsing, form-chain selection, requirement→field mapping, Guide/Assist/Act policy, diagnosis rules, assistance templates, value resolution |
 | `planner/remote.ts` + `planner/protocol.ts` | Browser client for the server planner, and the Zod wire contract (requests, responses, status) |
+| `planner/deadlines.ts` | How long a planner call may take: route, browser, host limit |
 | `planner/index.ts` | `fetchPlannerStatus`, `resolvePlannerKind`, `createPlanner`, `configuredLlmKind`, `plannerLabel`, `plannerVendor` |
-| `planner/server/*` + `app/api/planner` | Provider registry (`getProvider`, `describeProvider`), `AnthropicProvider`, `GeminiProvider`, prompts and response schemas, the route handler with validation, retry, rate limit and deadline |
-| `engine/runner.ts` | Executes a workflow or selected steps under a `RunPolicy` (commits ask/auto, scope all/routine, trust gate) with approval gates, validation repair, outcome verification and optional ledger entries |
+| `planner/server/*` + `app/api/planner` | Provider registry (`getProvider`, `describeProvider`), `AnthropicProvider`, `GeminiProvider`, prompts and response schemas, content checks on model answers, the route handler with validation, retry, rate limit and deadline |
+| `server/guard/*` | What stands in front of the model routes: same-origin check, rate limits per client and per instance, daily budget over a usage store (memory or Netlify Blobs) |
+| `engine/runner.ts` | Executes a workflow or selected steps under a `RunPolicy` (commits ask/auto, scope all/routine, trust gate) with an approval gate in front of every commit and every click of unknown effect, validation repair, outcome verification and optional ledger entries |
 | `engine/observer.ts` | Watches a human: step inference from anchors, live requirement checklist, struggle signals, friction inference, completion |
 | `engine/friction.ts` | Observable interaction states from semantic context and telemetry windows (rule version `friction-v0.1`) |
 | `engine/adoption.ts` | Diagnose → score techniques (DO_NOTHING included) → compose → cohort assignment → evaluate |
@@ -180,7 +184,7 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `engine/synthetic.ts` | Synthetic personas: the runner with capabilities switched off |
 | `engine/evidence.ts` | Claims (source, authority, freshness, confidence, scope, validator, contradictions), belief resolution, truth report |
 | `engine/trust.ts` | Action classes, Autonomy Contract, trust decision (act / prepare_ask / guide / ask / stop) |
-| `engine/ledger.ts` | Provenance and rollback ledger entries with before/after state; undo of reversible actions |
+| `engine/ledger.ts` | Provenance and rollback ledger entries with before/after state; what a run can still undo (`undoScope`) and the undo of its fills |
 | `engine/demonstration.ts` | Demonstration recorder (semantic trace, no typed values) and workflow reconstruction with clarification questions |
 | `science/techniques.ts`, `science/citations.ts` | The only sources of techniques and citations |
 | `analysis/stimulus.ts` | Stimulus analysis contract (Zod): the predicted cortical response of an average subject to recorded screen content, produced offline by the TRIBE v2 bridge (`services/tribe-bridge`) and imported as JSON; `parseStimulusAnalysis`, per-step means, the verbatim disclaimer. A property of the screens, never a measurement of a person |
@@ -195,7 +199,7 @@ and row-level security added):
 
 | Collection | Table (future) | Notes |
 |---|---|---|
-| `programs` | `programs` | objective, parsed program, workflow, planner kind, discovery stats |
+| `programs` | `programs` | objective, parsed program, workflow, planner kind, planner call records, discovery stats |
 | `graphs` | `work_graph_nodes`, `work_graph_edges` | typed nodes with confidence, status and provenance |
 | `discoveries` | `application_states` | serialized PageModels + replay paths |
 | `runs` | `runs` | actor (agent / human / synthetic), mode, cohort, uiVariant, requirementsMet, regroundings, preference, getItDone |
@@ -216,11 +220,14 @@ and row-level security added):
 
 Enforced in code, not policy text.
 
-- **Discovery never commits.** `snapshot.ts` classifies commit controls (submit buttons and buttons named create/save/delete/send/…); `explorer.ts` records but never executes them.
-- **Commits are approval-gated.** With the default `RunPolicy` (`commits: "ask"`), `runner.ts` requests approval before the committing action of any step flagged `commit`; denial abandons the run. Approvals are stored with the exact payload shown. `commits: "auto"` exists only for simulations and for a commit the person approved a moment ago.
-- **Judgment is never automated away.** Steps with judgment requirements are `guide`; the adoption engine gives `act` techniques zero context fit there; the routine scope leaves judgment fields to the person; a language-model step mode can never turn a judgment step into `act`.
+- **Discovery never commits.** `snapshot.ts` classifies commit controls by one vocabulary (`interaction/vocabulary.ts`): submit buttons, buttons and menu items with commit or destructive wording, links with destructive wording, links that lead nowhere with either, and buttons in a dialog whose name or heading proposes either. `explorer.ts` records them with the reason and never executes them; it also leaves alone every switch and checkbox outside a form, since those take effect at once. A menu item the vocabulary does not recognise is still tried; ENGINE.md §3 states that gap.
+- **Unknown fails closed.** In a run, a click nothing vouches for (its name, its role, or what discovery observed) is treated as consequential and asks; a destructive one is never performed.
+- **Commits are approval-gated.** With the default `RunPolicy` (`commits: "ask"`), `runner.ts` requests approval before the committing action of any step flagged `commit`; denial abandons the run. An approval counts for the one live control it names and is stored with it and the exact payload shown. `commits: "auto"` exists only for simulations and for a person who turned approvals off in Settings.
+- **Judgment is never automated away.** Steps with judgment requirements are `guide`; the adoption engine gives `act` techniques zero context fit there; the routine scope leaves judgment fields to the person; a language-model answer can lower a step's automation, never raise it above the mode the rules give without it, neither by a mode nor by mapping a judgment requirement elsewhere.
+- **Undo is offered only where it is real.** Fills can be put back while the frame is on their form and the fields still hold what the run put there. Consequential and destructive actions cannot be undone here; the plan and the approval request say so before they happen, and no Undo is offered for what came before them.
+- **Application text is data.** The planner prompt marks everything that comes with a request (application and technique names, everything read from an application, the objective) as data inside delimiters that the text cannot close (`planner/server/prompts.ts`).
 - **Conflicting sources stop autonomy.** A contested claim on a step makes the trust decision `stop` and the runner abandons the run.
-- **Everything is audited.** Every executed action, re-grounding, approval, trust decision and run lifecycle event is an event or audit entry; every executed action can also be a ledger entry with before and after state.
+- **Everything is audited.** Every executed action, re-grounding, approval, trust decision and run lifecycle event is an event or audit entry; every performed attempt can also be a ledger entry with before and after state and its real result.
 - **Nothing inferred is presented as fact.** Nodes carry `confidence`, `status` (hypothesis / observed / confirmed) and `provenance`; metrics return `null` until `MINIMUM_RUNS`.
 - **Data stays local.** No network calls except the optional planner route; export/import/delete in Settings.
 

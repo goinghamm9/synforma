@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { FlaskConical, Square } from "lucide-react";
 import { Badge, Button, Label, Switch } from "@/components/ui";
+import { PlannerWaitLine } from "@/components/planner/planner-wait-line";
 import { composeRecap } from "@/lib/synforma/engine/proficiency";
 import { useSynforma } from "@/lib/synforma/store";
 import type { Program } from "@/lib/synforma/types";
@@ -153,6 +154,8 @@ export function SynformaPanel({ program, run }: { program: Program; run: GuideRu
                 onDoItForMe={() => void run.assistStep(run.intervention!.stepId)}
               />
             ) : null}
+
+            <PlannerWaitLine wait={run.plannerWait} className="rounded-md border border-line bg-surface px-3 py-2" />
 
             {run.quiet && !run.intervention ? <QuietLine quiet={run.quiet} /> : null}
 
