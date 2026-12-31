@@ -68,7 +68,7 @@ export function ApprovalDialog({ request, step, onDecide }: Props) {
           <DialogDescription>{request ? summaryOf(request) : null}</DialogDescription>
         </DialogHeader>
         {request ? (
-          <div className="scrollbar-thin mt-4 min-h-0 flex-1 space-y-3 overflow-y-auto" tabIndex={0} role="group" aria-label="What you approve">
+          <div className="scrollbar-thin mt-4 min-h-0 flex-1 space-y-3 overflow-y-auto pb-3" tabIndex={0} role="group" aria-label="What you approve">
             <div className="text-sm">
               <span className="text-slate">Step</span> <span className="font-medium text-ink">{step ? `${step.index + 1}. ${step.title}` : request.stepId}</span>
               <span className="text-slate"> · Action</span> <span className="text-ink">{request.title}</span>
