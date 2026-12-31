@@ -233,7 +233,7 @@ by variables that contain its name in upper case, with `_` for `-`. For `MODEL_E
 | Variable | Effect |
 |---|---|
 | `MODEL_ENDPOINT_LOCAL_BASE_URL` | Required. The API root, to which `/chat/completions` is added: `http://localhost:11434/v1`. http or https, without user name, password, query or fragment. With an API key it must be https, except on `localhost`, `127.0.0.1` and `[::1]`. |
-| `MODEL_ENDPOINT_LOCAL_MODEL` | Required. The model id, at most 120 characters without spaces. It is shown in the browser as set, so an id that has the form of an address is refused: with `://`, an IP address, `localhost`, a host and port (`gpu-box:8000`), or credentials. `/`, `:` and `@` are fine otherwise (`org/name`, `llama3.3:70b`, `@cf/meta/name`). A bare host name cannot be told from an id. The same holds for the model in a route. |
+| `MODEL_ENDPOINT_LOCAL_MODEL` | Required. The model id, at most 120 characters without spaces. It is shown in the browser as set, so an id that has the form of an address is refused: with `://`, an IP address, `localhost`, a host and port (`gpu-box:8000`), `?`, `#`, an escaped character (`%2F`), or credentials. So is the endpoint's own host or API key. `/`, `:` and `@` are fine otherwise (`org/name`, `llama3.3:70b`, `@cf/meta/name`). Any other bare host name cannot be told from an id. The same holds for the model in a route. |
 | `MODEL_ENDPOINT_LOCAL_API_KEY` | Optional. Without it no authorization header is sent. |
 | `MODEL_ENDPOINT_LOCAL_STRUCTURED_OUTPUT` | `json_schema` (default): the server constrains the answer to the task's schema. `json_object`: for a server that cannot; the schema then goes into the instructions. |
 
@@ -291,12 +291,14 @@ last line: **set a spend limit at the provider as well. That is the hard cap**, 
 key, which never passes through these routes.
 
 **Counting.** Tokens are the provider's own counts. A side it does not report, or reports as something no such call
-can use (not a whole number, no input at all, far more than the prompt holds, more than 65,536 out), is
+can use (not a whole number, less than a token for 20 characters, far more than the prompt holds, more than
+the request lets the model write, give or take a tenth: 8,192, twice that for Claude with its fallback, 65,536 for
+Gemini, whose requests set no limit), is
 estimated at four characters per token from the prompt or the answer, and the stored record is marked `estimated`; the reply
 leaves that count out. An answer of no use, such as one that is not JSON, is counted the same way. A call that ran into the
-deadline counts its prompt, estimated. A request the provider refused (a rate limit, a rejected key, an
-overload) counts as nothing. Any other failure without a count, such as an unreachable host, counts as a call
-without tokens. The store holds `{ calls, tokens, estimated }` per route and day
+deadline counts its prompt, estimated. A request the provider refused before any model ran (401, 402, 403, 404, 413, 429 or 529:
+a rejected key, an unknown model, a rate limit, an overload) counts as nothing. Any other error counts as a call, with the tokens it
+reports or without any: a 400 can be a bad request, but some servers also answer it after a model has run and its JSON failed. The store holds `{ calls, tokens, estimated }` per route and day
 (`planner/2026-12-31`, `decision/2026-12-31`) and nothing about who called or what was asked. On Netlify
 it is the site-wide store `synforma-usage`, which production and deploy previews share; one small record per
 route and day remains there. In memory, totals are lost at a restart and each process has its own.

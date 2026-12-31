@@ -2,7 +2,7 @@ import { AnthropicProvider, DEFAULT_ANTHROPIC_MODEL } from "../../planner/server
 import { DEFAULT_GEMINI_MODEL, GeminiProvider } from "../../planner/server/gemini-provider";
 import { DEFAULT_OPENAI_MODEL, DEFAULT_XAI_MODEL, OPENAI_API_BASE, OpenAICompatibleProvider, XAI_API_BASE, type StructuredOutput } from "../../planner/server/openai-compatible-provider";
 import type { LLMProvider } from "../../planner/server/provider";
-import { isModelId } from "./model-id";
+import { isModelId, isOwnHostOrKey } from "./model-id";
 
 /**
  * Every model the server can call. Server only.
@@ -151,6 +151,7 @@ function endpoints(): Endpoint[] {
     if (apiKey && url.protocol !== "https:" && !LOCAL_HOSTS.has(url.hostname)) return skip(`${prefix}_BASE_URL must be https, because ${prefix}_API_KEY is set`);
     if (!model) return skip(`${prefix}_MODEL is not set`);
     if (!isModelId(model)) return skip(`${prefix}_MODEL is not a model id`);
+    if (isOwnHostOrKey(model, { baseUrl: url.href, apiKey })) return skip(`${prefix}_MODEL holds the endpoint's own host or API key`);
     if (structuredOutput !== "json_schema" && structuredOutput !== "json_object") return skip(`${prefix}_STRUCTURED_OUTPUT is neither json_schema nor json_object`);
     found.set(name, { name, baseUrl: url.href, model, apiKey, structuredOutput });
   });
@@ -165,12 +166,12 @@ function endpointProvider(endpoint: Endpoint, override?: string): LLMProvider {
 
 // ─────────────────────────── Lookup ───────────────────────────
 
-/** The provider a name stands for, or null when it is unknown or not configured. */
+/** The provider a name stands for, or null when it is unknown or not configured, or the model is an endpoint's own host or key. */
 export function providerFor(ref: ModelRef): LLMProvider | null {
   const name = canonicalProvider(ref.provider);
   if (Object.hasOwn(FRONTIER, name)) return FRONTIER[name](ref.model);
   const endpoint = endpoints().find((e) => e.name === name);
-  return endpoint ? endpointProvider(endpoint, ref.model) : null;
+  return endpoint && !(ref.model && isOwnHostOrKey(ref.model, endpoint)) ? endpointProvider(endpoint, ref.model) : null;
 }
 
 /** Every configured provider with its configured model, in default order. */

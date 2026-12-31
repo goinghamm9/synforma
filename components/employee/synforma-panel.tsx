@@ -85,7 +85,7 @@ export function SynformaPanel({ program, run }: { program: Program; run: GuideRu
               <Square /> Abandon run
             </Button>
           ) : (
-            <div className="max-sm:basis-full">
+            <div className="min-w-0 max-sm:basis-full">
               <PlannerBadge kind={run.plannerKind} status={run.plannerStatus} />
             </div>
           )}

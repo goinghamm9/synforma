@@ -177,7 +177,7 @@ export function DiscoverPanel({ state, program, liveGraph, plannerLabel, planner
             ) : null}
           </div>
           {state.planned ? (
-            <div className="text-sm text-graphite">
+            <div className="text-sm text-graphite [overflow-wrap:anywhere]" data-testid="planned-by">
               {plannerLabel}: mapped <span className="mono-data text-ink">{state.planned.mapped}</span> of <span className="mono-data text-ink">{state.planned.total}</span> field requirements into a workflow of{" "}
               <span className="mono-data text-ink">{state.planned.steps}</span> steps.
               {state.planned.decided || state.planned.flagged ? (

@@ -33,7 +33,8 @@ import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, Diagnose
  *
  * The server can give each job its own model. The browser never chooses one: it
  * learns from the status which jobs have a model, sends no request for the
- * others, and `kindFor` says what did a job.
+ * others, and `kindFor` says what did a job. Fields are mapped by a model only
+ * when the plan differs from the one the rules make without it.
  */
 
 /** A heuristic mapping at or above this score is kept even when the model prefers another field. */
@@ -224,11 +225,11 @@ export class RemotePlanner implements Planner {
       }));
     const llm = await this.call({ task: "mapFields", parsed: input.parsed, states }, (raw) => FieldMappingSchema.parse(raw));
     if (!llm) return this.heuristic.inferWorkflow(input);
-    // An answer without a usable mapping or a mode is an answer, and is recorded as one, but the rules did the job.
-    if (!llm.stepModes.length && !llm.mappings.some((m) => m.confidence >= MIN_CONFIDENCE)) this.did.set("mapFields", "heuristic");
     // What the rules make of the same input without the model, on a graph of its own: the ceiling for every step.
     const dryRun = (parsed: ParsedObjective) => this.heuristic.inferWorkflow({ ...input, parsed, graph: createGraph("planner-dry-run") });
     const rules = await dryRun(input.parsed);
+    // As text, because the steps below are changed in place.
+    const rulesSteps = JSON.stringify(rules.steps);
     const placed = placements(rules);
     let parsed = applyMappings(input.parsed, llm.mappings, input.states, new Set(placed.keys()));
     // Hints can also make another form win as a whole. If that would take a judgment requirement off its screen, no hint is used.
@@ -252,6 +253,9 @@ export class RemotePlanner implements Planner {
         step.modeRationale = `${sm.rationale} (language model)`;
       }
     }
+    // An answer that was overruled, refused or agreed with the rules is an answer, and is recorded as one. But the plan is
+    // step for step what it is without it, so the rules did the job.
+    if (JSON.stringify(wf.steps) === rulesSteps) this.did.set("mapFields", "heuristic");
     // The graph was written while the workflow was built; it must show the modes that hold now.
     for (const step of wf.steps) annotateNode(input.graph, nodeId("step", wf.id, step.id), { description: step.modeRationale, data: { mode: step.mode, judgment: step.judgment } });
     return wf;

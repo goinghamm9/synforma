@@ -37,14 +37,16 @@ export function resolvePlannerKind(pref: SynformaSettings["plannerPreference"], 
 }
 
 /** What says how a program was planned. */
-export type PlannedProgram = Pick<Program, "planner" | "plannerCalls" | "workflow">;
+export type PlannedProgram = Pick<Program, "planner" | "plannerCalls" | "workflow" | "discovery">;
 
 /**
- * The kind to work on with a program that exists. Its `planner` says what mapped its fields. When the server leaves that
- * job, and perhaps only that one, to the rules, or a model answered it with nothing to use, "heuristic" says nothing
+ * The kind to work on with a program that exists. "Heuristic only" in the settings holds for it too, whatever planned it.
+ * Otherwise its `planner` says what mapped its fields. When the server leaves that
+ * job, and perhaps only that one, to the rules, or a model's answer changed nothing, "heuristic" says nothing
  * about the other jobs: the settings decide again.
  */
 export function programPlannerKind(program: PlannedProgram, pref: SynformaSettings["plannerPreference"], status: PlannerStatus | null = cachedStatus): PlannerKind {
+  if (pref === "heuristic") return "heuristic";
   if (program.planner !== "heuristic" || !status) return program.planner;
   const call = mappingCall(program);
   return status.jobs?.mapFields?.configured === false || (call && call.fallbackReason === undefined) ? resolvePlannerKind(pref, status) : "heuristic";

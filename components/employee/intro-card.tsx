@@ -86,7 +86,7 @@ export function IntroCard({
             {program.workflow?.version ? <span className="mono-data text-slate"> · v{program.workflow.version}</span> : null}
           </dd>
           <dt className="text-slate">Assistance by</dt>
-          <dd>
+          <dd className="min-w-0">
             <PlannerBadge kind={plannerKind} status={plannerStatus} />
           </dd>
           <dt className="text-slate">Hesitation</dt>

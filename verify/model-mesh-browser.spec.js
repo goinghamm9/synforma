@@ -1,6 +1,6 @@
 // Models in the interface: the matrix in Settings (no keys, two models with mixed jobs, rules by preference) and the
 // "Model calls for this program" line and panel on the Runs and Evidence lenses of the Work Graph, from seeded call records;
-// programs planned in Mission Control with the planner API intercepted: what is credited when an endpoint, or a rule, maps the fields.
+// programs planned in Mission Control with the planner API intercepted: what is credited when an endpoint, or a rule, maps the fields; a crawl that was interrupted; and simulated runs under Heuristic only.
 // Run from synforma/: CHROMIUM_PATH=/path/to/chrome node verify/model-mesh-browser.spec.js (server on :3000). No model is called.
 const path = require("path");
 const { chromium } = require("playwright");
@@ -50,17 +50,26 @@ const LONG_IDS = ["unsloth/Llama_3_3_70B_Instruct_abliterated_Q4_K_M_GGUF_imatri
 const NO_CALLS = "No model calls are stored for this program.";
 
 const call = (over) => ({ at: 1, task: "mapFields", provider: "local", model: LOCAL.model, latencyMs: 400, attempts: 1, ...over });
-async function openGraph(page, { program = {}, runs = {}, events = [] }) {
+async function seedStore(page, { program = {}, runs = {}, events = [], settings = {} }) {
   const state = {
     programs: { [seed.program.id]: { ...seed.program, ...program } }, graphs: { [seed.graph.id]: seed.graph }, discoveries: { [seed.program.id]: seed.states }, runs, events,
     signals: [], hypotheses: {}, interventions: {}, audit: [], approvals: {}, proficiency: {}, claims: {}, ledger: [], contracts: {}, activeProgramId: seed.program.id,
-    settings: { plannerPreference: "auto", assistancePreference: "work_with_me", interactionSensing: true, sensingPaused: false, hesitationThresholdMs: 3000, requireApprovalForCommit: true, treatmentShare: 1 },
+    settings: { plannerPreference: "auto", assistancePreference: "work_with_me", interactionSensing: true, sensingPaused: false, hesitationThresholdMs: 3000, requireApprovalForCommit: true, treatmentShare: 1, ...settings },
   };
   await page.goto(`${BASE}/sandbox/crm/settings?ui=v1`, { waitUntil: "domcontentloaded" });
   await page.evaluate((s) => localStorage.setItem("synforma-store-v1", JSON.stringify({ state: s, version: 0 })), state);
+}
+async function openGraph(page, data) {
+  await seedStore(page, data);
   await page.goto(`${BASE}/graph`, { waitUntil: "networkidle", timeout: 120000 });
   await page.getByTestId("process-map").waitFor({ timeout: 60000 });
 }
+const stored = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("synforma-store-v1") || "{}").state);
+const connected = async (page) => {
+  await page.goto(`${BASE}/demo`, { waitUntil: "networkidle", timeout: 120000 });
+  await page.getByTestId("simple-connect-status").filter({ hasText: "Connected" }).waitFor({ timeout: 60000 });
+};
+const understood = (page) => page.getByTestId("program-status").filter({ hasText: "understood" }).waitFor({ timeout: 120000 });
 const lens = (page, name) => page.getByTestId(`graph-lens-${name}`).click();
 const line = (page) => page.getByTestId("graph-model-calls").innerText();
 
@@ -143,6 +152,19 @@ const line = (page) => page.getByTestId("graph-model-calls").innerText();
         const width = await narrow.page.evaluate(() => document.documentElement.scrollWidth);
         record(`390 px: a default model id of ${model.length} characters without a break fits Settings`, (await noPageScroll(narrow.page)) && (await narrow.page.locator("#planner").innerText()).includes(model), `scrollWidth ${width}`);
         await shot(narrow.page, `long-id-${model.length}`);
+        await seedStore(narrow.page, { program: { planner: "open", plannerCalls: [call({ model, at: Date.now() })] }, settings: { demoView: "advanced" } });
+        await narrow.page.goto(`${BASE}/employee`, { waitUntil: "networkidle", timeout: 120000 });
+        const badges = narrow.page.getByTestId("planner-badge").filter({ hasText: model });
+        await badges.first().waitFor({ timeout: 60000 });
+        const fits = await badges.evaluateAll((els) => els.every((el) => el.getBoundingClientRect().right <= window.innerWidth));
+        record(`390 px: it fits both badges on /employee`, (await badges.count()) === 2 && fits && (await noPageScroll(narrow.page)), `${await badges.count()} badges, scrollWidth ${await narrow.page.evaluate(() => document.documentElement.scrollWidth)}`);
+        await shot(narrow.page, `employee-${model.length}`);
+        await narrow.page.goto(`${BASE}/demo`, { waitUntil: "networkidle", timeout: 120000 });
+        await narrow.page.getByRole("button", { name: /Objective/ }).first().click();
+        const objective = narrow.page.getByTestId("objective-planner").filter({ hasText: model });
+        await objective.waitFor({ timeout: 60000 });
+        record(`390 px: it fits the Objective phase`, (await objective.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth)) && (await noPageScroll(narrow.page)), `scrollWidth ${await narrow.page.evaluate(() => document.documentElement.scrollWidth)}`);
+        await shot(narrow.page, `objective-${model.length}`);
         await narrow.context.close();
       }
     }
@@ -150,41 +172,90 @@ const line = (page) => page.getByTestId("graph-model-calls").innerText();
     // ── A program planned from here: the status and the planner API are answered below, the crawl and the rest are real ──
     {
       const parsed = seed.program.parsed;
-      const local = (o) => ({ ...o, provider: "local", model: LOCAL.model, modelReported: "llama-served", usage: { inputTokens: 900, outputTokens: 100 }, latencyMs: 40, attempts: 1 });
-      const mapFirst = (req) => ({ mappings: [{ requirementId: req.parsed.requirements[0].id, stateId: req.states[0].id, fieldKey: req.states[0].fields[0].key, confidence: 0.9, rationale: "A guess." }], stepModes: [] });
-      const all = (job) => ({ ...LOCAL, jobs: { ...Object.fromEntries(JOBS.map((j) => [j, LOCAL])), mapFields: job }, models: [LOCAL] });
+      const local = (o, model = LOCAL.model) => ({ ...o, provider: "local", model, modelReported: "llama-served", usage: { inputTokens: 900, outputTokens: 100 }, latencyMs: 40, attempts: 1 });
+      // A requirement no field of the CRM looks like: a mapping that fills it is used. One for a requirement the rules have placed is not.
+      const WITH_GAP = seed.program.objectiveText.replace(/(\n5\. [^\n]*)/, "$1\n6. A territory code");
+      const mapTo = (requirement, field) => (req) => {
+        const state = req.states.find((x) => x.fields.some((f) => f.name === field));
+        return { mappings: [{ requirementId: req.parsed.requirements[requirement].id, stateId: state.id, fieldKey: state.fields.find((f) => f.name === field).key, confidence: 0.9, rationale: "A guess." }], stepModes: [] };
+      };
+      const all = (job, m = LOCAL) => ({ ...m, jobs: { ...Object.fromEntries(JOBS.map((j) => [j, m])), mapFields: job }, models: [m] });
+      const LONG = { ...LOCAL, model: LONG_IDS[0] };
       const cases = [
-        { what: "an endpoint maps the fields", status: all(LOCAL), map: mapFirst, planner: "open", sent: "parseObjective,mapFields", badge: `Open model planner · local · ${LOCAL.model}`, line: "Model calls for this program: 2 while planning (2 answered, 0 replaced by rules)" },
+        { what: "an endpoint maps the fields", status: all(LONG, LONG), model: LONG.model, objective: WITH_GAP, map: mapTo(5, "Account"), planner: "open", sent: "parseObjective,mapFields", badge: `Open model planner · local · ${LONG.model}`, line: "Model calls for this program: 2 while planning (2 answered, 0 replaced by rules)" },
         { what: "the server leaves mapFields to the rules", status: all(RULES), planner: "heuristic", sent: "parseObjective", badge: "Heuristic planner — no model maps the fields", line: "Model calls for this program: 1 while planning (1 answered, 0 replaced by rules)" },
-        { what: "an endpoint answers mapFields with nothing", status: all(LOCAL), map: () => ({ mappings: [], stepModes: [] }), planner: "heuristic", sent: "parseObjective,mapFields", badge: "Heuristic planner — the model mapped no field", line: "Model calls for this program: 2 while planning (2 answered, 0 replaced by rules)" },
+        { what: "the rules overrule an endpoint's only mapping", status: all(LOCAL), map: mapTo(0, "Search"), planner: "heuristic", sent: "parseObjective,mapFields", badge: "Heuristic planner — the model's answer changed nothing", line: "Model calls for this program: 2 while planning (2 answered, 0 replaced by rules)" },
+        { what: "an endpoint answers mapFields with nothing", status: all(LOCAL), map: () => ({ mappings: [], stepModes: [] }), planner: "heuristic", sent: "parseObjective,mapFields", badge: "Heuristic planner — the model's answer changed nothing", line: "Model calls for this program: 2 while planning (2 answered, 0 replaced by rules)" },
       ];
       for (const c of cases) {
+        const model = c.model ?? LOCAL.model;
         const { context, page } = await newPage(browser, c.status);
         const sent = [];
         await context.route("**/api/planner", (route) => {
           const req = route.request().postDataJSON();
           sent.push(req.task);
-          return route.fulfill({ json: local({ task: req.task, result: req.task === "parseObjective" ? parsed : c.map(req) }) });
+          return route.fulfill({ json: local({ task: req.task, result: req.task === "parseObjective" ? parsed : c.map(req) }, model) });
         });
-        await page.goto(`${BASE}/demo`, { waitUntil: "networkidle", timeout: 120000 });
-        await page.getByTestId("simple-connect-status").filter({ hasText: "Connected" }).waitFor({ timeout: 60000 });
+        await connected(page);
+        if (c.objective) await page.getByTestId("simple-objective-text").fill(c.objective);
         await page.getByTestId("simple-discover").click();
-        await page.getByTestId("program-status").filter({ hasText: "understood" }).waitFor({ timeout: 120000 });
+        await understood(page);
         const badge = (await page.getByTestId("planner-badge").innerText()).trim();
-        const stored = await page.waitForFunction(() => {
+        const kept = await page.waitForFunction(() => {
           const s = JSON.parse(localStorage.getItem("synforma-store-v1") || "{}").state;
           const audit = s?.audit.find((a) => a.action === "Program understood");
           const program = Object.values(s?.programs ?? {})[0];
           return audit && program?.workflow ? { planner: program.planner, reason: program.workflow.changelog.at(-1).reason, audit: audit.detail } : null;
         }).then((h) => h.jsonValue());
         const word = c.planner === "open" ? "open model planner" : "heuristic planner";
-        record(`${c.what}: the plan, its version and the audit credit the ${word}`, stored.planner === c.planner && stored.reason.endsWith(`the ${word}`) && stored.audit.startsWith(`${word} · `) && !/unavailable/.test(stored.audit) && sent.join() === c.sent && badge === c.badge, JSON.stringify([stored, sent, badge]));
+        record(`${c.what}: the plan, its version and the audit credit the ${word}`, kept.planner === c.planner && kept.reason.endsWith(`the ${word}`) && kept.audit.startsWith(`${word} · `) && !/unavailable/.test(kept.audit) && sent.join() === c.sent && badge === c.badge, JSON.stringify([kept, sent, badge]));
+        if (c.model) {
+          await page.getByTestId("demo-view-toggle").click();
+          await page.getByRole("button", { name: /Discover/ }).first().click();
+          await page.getByTestId("planned-by").waitFor({ timeout: 10000 });
+          await page.setViewportSize({ width: 390, height: 844 });
+          await page.waitForTimeout(400);
+          record("390 px: a long model id fits the Discover phase after planning", (await page.getByTestId("planned-by").innerText()).includes(model) && (await noPageScroll(page)), `scrollWidth ${await page.evaluate(() => document.documentElement.scrollWidth)}`);
+          await shot(page, "discover-390");
+          await page.setViewportSize({ width: 1440, height: 900 });
+        }
         await page.goto(`${BASE}/graph`, { waitUntil: "networkidle", timeout: 120000 });
         await lens(page, "evidence");
         const text = await page.getByTestId("graph-model-calls").locator("span").innerText();
         await page.getByRole("button", { name: "Which model did what" }).click();
         const rows = await page.getByTestId("model-activity-row").evaluateAll((els) => els.map((el) => `${el.dataset.source} ${el.dataset.task} ${el.dataset.provider} ${el.dataset.model}`));
-        record(`${c.what}: the graph counts the calls that were made`, text === c.line && rows.join() === c.sent.split(",").map((t) => `planning ${t} local ${LOCAL.model}`).join(), `${text} · ${rows.join()}`);
+        record(`${c.what}: the graph counts the calls that were made`, text === c.line && rows.join() === c.sent.split(",").map((t) => `planning ${t} local ${model}`).join(), `${text} · ${rows.join()}`);
+        await context.close();
+      }
+
+      // A crawl that was interrupted left no plan and no changelog, but the calls of the plan before it. The rules map the fields now.
+      {
+        const { context, page } = await newPage(browser, all(RULES));
+        const sent = [];
+        await context.route("**/api/planner", (route) => (sent.push(route.request().postDataJSON().task), route.fulfill({ json: local({ task: "parseObjective", result: parsed }) })));
+        await seedStore(page, { program: { planner: "open", status: "discovering", parsed: undefined, workflow: undefined, plannerCalls: Array.from({ length: 40 }, (_, i) => call({ at: i + 1 })) } });
+        await connected(page);
+        await page.getByTestId("simple-discover").click();
+        await understood(page);
+        const badge = (await page.getByTestId("planner-badge").innerText()).trim();
+        record("a plan after an interrupted crawl: a call of the plan before is not taken for its own", sent.join() === "parseObjective" && badge === "Heuristic planner — no model maps the fields", `${sent} · ${badge}`);
+        const { plannerCalls } = (await stored(page)).programs[seed.program.id];
+        record("only the last 40 planning calls are kept, the newest at the end", plannerCalls.length === 40 && plannerCalls[0].at === 2 && plannerCalls.at(-1).task === "parseObjective", `${plannerCalls.length}, first at ${plannerCalls[0].at}`);
+        await context.close();
+      }
+
+      // Simulated runs of a stored program: who names the barriers follows the settings, not only who planned it.
+      for (const [what, program, plannerPreference, asks] of [["planned by an endpoint, under Heuristic only", { planner: "open" }, "heuristic", false], ["whose fields the rules mapped by route", { planner: "heuristic" }, "auto", true]]) {
+        const { context, page } = await newPage(browser, all(RULES));
+        const sent = [];
+        await context.route("**/api/planner", (route) => (sent.push(route.request().postDataJSON().task), route.fulfill({ status: 502, json: { error: "planner provider error", provider: "local", model: LOCAL.model } })));
+        await seedStore(page, { program, settings: { plannerPreference, demoView: "advanced" } });
+        await page.goto(`${BASE}/demo`, { waitUntil: "networkidle", timeout: 120000 });
+        await page.getByRole("button", { name: /Guide & Observe/ }).click();
+        await page.locator('[data-testid="run-synthetic"]:enabled').click({ timeout: 60000 });
+        // The first decision about a struggle: by then the barrier has been named, by a model or by the rules.
+        await page.waitForFunction(() => JSON.parse(localStorage.getItem("synforma-store-v1") || "{}").state?.events.some((e) => e.type === "intervention_withheld" || e.data?.decision === "intervene"), null, { timeout: 120000 });
+        record(`a simulated run of a program ${what}: ${asks ? "the model is asked" : "no request is sent"}`, asks ? sent.includes("diagnose") : sent.length === 0, sent.join());
         await context.close();
       }
     }

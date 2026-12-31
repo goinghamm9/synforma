@@ -606,11 +606,11 @@ automates no more than the mode the rules give without the model (§5). `verify/
 **A model per job.** The server decides which model does each task and says so in `status.jobs`; a request never
 names a model. `RemotePlanner` sends no request for a job the status calls not configured: the rules do it, `lastError`
 stays as it was and no record is written. Without `jobs` (an older server) every task is sent. `kindFor(task)` is the
-kind of the provider that answered the last call of that task, `"heuristic"` when that call fell back, when a `mapFields` answer held no usable mapping and no step mode, or when the job has no
-model, and before any call the kind configured for the job. Provenance uses it: `program.planner` is what mapped the
+kind of the provider that answered the last call of that task, `"heuristic"` when that call fell back, when a `mapFields` answer left the plan step for step as the rules make it (nothing usable, overruled, refused, or in agreement
+with them), or when the job has no model, and before any call the kind configured for the job. Provenance uses it: `program.planner` is what mapped the
 fields, `intervention.generatedBy` what phrased the text. So a program can say `"heuristic"` only because the rules
-have that one job, or because a model found nothing to map; `programPlannerKind(program, preference)` gives the kind to go on with, for simulated runs and a
-new discovery. Mission Control labels a plan from its own call record (`mappingCall(program)`), not from the models the server has now.
+have that one job, or because a model's answer changed nothing; `programPlannerKind(program, preference)` gives the kind to go on with, for simulated runs and a
+new discovery: always the rules under Heuristic only, whatever planned the program. Mission Control labels a plan from its own call record (`mappingCall(program)`), not from the models the server has now.
 
 Every call leaves a `PlannerCallRecord` (model, tokens,
 latency, attempts, fallback reason; no text), handed over once by `planner.takeCalls?.()`: planning stores
@@ -630,7 +630,7 @@ them on `program.plannerCalls`, a run stores them as `planner_call` events. Temp
 `outputTokens` (null when nobody reported that side), `callsReportingTokens`, `modelsReported` (only ids that differ from the one asked
 for). It reads `program.plannerCalls` and the `planner_call` events of the program's runs, skips records that do not
 fit the schema and events whose run is gone, and never mixes sources in a row. Counts only, no rates. `mappingCall(program)` → the call that
-mapped the fields for the plan the program has now, if one is stored.
+mapped the fields for the plan the program has now, if one is stored: made since the version before it and since the last crawl began.
 
 ### Server side — `@/lib/synforma/models/server`, `.../planner/server` and `app/api/planner` (never import from client code)
 
@@ -642,16 +642,17 @@ endpoints", has the variables. `verify/model-mesh.spec.ts` covers registry, rout
 
 `getProvider(task?)` is the route's way in: with a task `providerForTask`, without one `defaultProvider`. The registry reads `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` / `XAI_API_KEY` (and the
 `*_MODEL` overrides, `OPENAI_BASE_URL`, `XAI_BASE_URL`, `PLANNER_PROVIDER`) and returns an `LLMProvider {
-name, model, generateJSON({ system, user, schema, signal }) → { value, modelReported?, usage? } }` or null; the first of Claude, OpenAI, Gemini,
+name, model, maxOutputTokens?, generateJSON({ system, user, schema, signal }) → { value, modelReported?, usage? } }` or null; the first of Claude, OpenAI, Gemini,
 Grok, then the endpoints as listed, when several are configured. `OpenAICompatibleProvider` serves OpenAI, Grok and the endpoints alike (chat completions,
 `response_format: json_schema` with the structure-only schema, low reasoning effort on gpt-5 / o-series /
 reasoning Grok models, temperature 0.2 otherwise, and always on an endpoint, whose redirects are refused and whose errors carry only its
 name and the HTTP status). `describeProvider()` → `{ configured, provider, model? }` of the default provider; `describePlanner()` adds `jobs` and
 `models`, whose entries hold the same three fields, and is all `/api/planner/status` reveals. `models/server/model-id.ts` says what may pass for a
-model id in a variable (`isModelId`) and in a server's answer (`reportedModelId`), because both are shown in the browser. `ProviderError(kind: transport | auth
+model id in a variable (`isModelId`) and in a server's answer (`reportedModelId`), because both are shown in the browser; `isOwnHostOrKey` refuses an endpoint's own host or key as its model. `ProviderError(kind: transport | auth
 | output | aborted, { retryable?, usage?, answerChars?, status? })`; messages never contain the key (`redact`), `retryable`
 means the same request can succeed when sent again, `answerChars` is the length of an answer of no use (for the estimate), `rateLimited` that the vendor answered 429, and
-`refusedByVendor` that it turned the request away (4xx or 529) before any model ran. `AnthropicProvider` sends the task's
+`refusedByVendor` that it turned the request away before any model ran (401, 402, 403, 404, 413, 429, 529; not every 4xx, because some servers answer 400 after a run). `credibleUsage` drops token
+counts that cannot be true of a call with that prompt, answer and `maxOutputTokens`. `AnthropicProvider` sends the task's
 JSON Schema through `output_config.format` (structure-only copy from `toOutputSchema`; Zod enforces value
 constraints afterwards); `GeminiProvider` converts it to `responseSchema` (`toGeminiSchema`).
 

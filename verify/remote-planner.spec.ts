@@ -180,6 +180,14 @@ function mockFetch(answer: (req: PlannerRequest) => { result: unknown; delayMs?:
   const twoReqs: ParsedObjective = { ...weak, requirements: [weak.requirements[0], { id: "r2", text: "Zebra", kind: "field", keywords: [], judgment: false, expectation: { fieldHint: "Zebra" } }] };
   const rerouted = await moved(twoReqs, [{ requirementId: "r2", fieldKey: "f:case", stateId: "s9" }], [list, owner, notes, review, elsewhere]);
   check("nor make another form win and take the judgment requirement with it", rerouted.at("s1")?.mode === "guide" && rerouted.at("s1")?.requirementIds.join() === "r1", rerouted.w.steps.map((s) => `${s.route} ${s.mode} ${s.requirementIds}`).join(" | "));
+  // Credit follows the plan: hints that are taken back leave the rules' plan, so the rules mapped the fields.
+  const credited = async (mappings: { requirementId: string; fieldKey: string; stateId: string }[], over: DiscoveredState[]) => {
+    mockFetch((req) => (req.task === "mapFields" ? { result: { mappings: mappings.map((m) => ({ confidence: 0.6, rationale: "", ...m })), stepModes: [] } } : null));
+    await remote.inferWorkflow({ parsed: twoReqs, states: over, graph: createGraph("g_test_credit"), startUrl: "/app" });
+    return remote.kindFor("mapFields");
+  };
+  check("a mapping that is taken back for the sake of a judgment requirement is not credited", (await credited([{ requirementId: "r2", fieldKey: "f:case", stateId: "s9" }], [list, owner, notes, review, elsewhere])) === "heuristic");
+  check("one that fills a gap is", (await credited([{ requirementId: "r2", fieldKey: "f:remarks", stateId: "s2" }], [list, owner, notes, review])) === "claude");
   const unflagged = mergeParsed(prose, llmParsed({ requirements: [{ id: "r1", text: "Decision maker identified", kind: "field", keywords: [], judgment: false }, { id: "r2", text: "Amount recorded", kind: "field", keywords: [], judgment: false }] }));
   check("a requirement only the model found is a judgment when the rules say so", unflagged.requirements.map((r) => r.judgment).join() === "true,false");
 

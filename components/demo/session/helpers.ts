@@ -63,7 +63,7 @@ export function plannerLabelFor(kind: PlannerKind | null, status: PlannerStatus 
     if (program?.workflow && kind === "open") return plannerLabel(kind);
     return plannerLabel(kind, (program && status?.jobs?.mapFields) || status);
   }
-  if (call) return answered ? "Heuristic planner — the model mapped no field" : "Heuristic planner — the model gave no answer to use";
+  if (call) return answered ? "Heuristic planner — the model's answer changed nothing" : "Heuristic planner — the model gave no answer to use";
   if (status?.configured && status.jobs?.mapFields?.configured === false) return "Heuristic planner — no model maps the fields";
   return status?.configured ? "Heuristic planner — by preference" : "Heuristic planner — no API key configured";
 }

@@ -27,7 +27,7 @@ export interface MockRequest {
 
 /** The reply of a model that answered with `value`. */
 export function completion(value: unknown, over: Record<string, unknown> = {}): MockReply {
-  return { body: { model: "mock-reported", usage: { prompt_tokens: 100, completion_tokens: 20 }, choices: [{ message: { role: "assistant", content: JSON.stringify(value) }, finish_reason: "stop" }], ...over } };
+  return { body: { model: "mock-reported", usage: { prompt_tokens: 1000, completion_tokens: 200 }, choices: [{ message: { role: "assistant", content: JSON.stringify(value) }, finish_reason: "stop" }], ...over } };
 }
 
 export async function startMock(fallback?: (request: MockRequest) => MockReply) {

@@ -17,7 +17,7 @@ export function PlannerBadge({ kind, status }: { kind: PlannerKind; status: Plan
   }
   if (kind !== "heuristic") {
     return (
-      <Badge variant="outline" data-testid="planner-badge">
+      <Badge variant="outline" className="max-w-full rounded-xl [overflow-wrap:anywhere]" data-testid="planner-badge">
         {job ? plannerLabel(plannerKindOf(job.provider), job) : plannerLabel(kind, status)}
       </Badge>
     );

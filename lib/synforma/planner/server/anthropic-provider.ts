@@ -39,6 +39,7 @@ export interface AnthropicProviderOptions {
 export class AnthropicProvider implements LLMProvider {
   readonly name = "claude";
   readonly model: string;
+  readonly maxOutputTokens: number;
   private readonly client: Anthropic;
   private readonly apiKey: string;
   private readonly fallbacks: boolean;
@@ -47,6 +48,8 @@ export class AnthropicProvider implements LLMProvider {
     this.apiKey = apiKey;
     this.model = model;
     this.fallbacks = options.fallbacks ?? true;
+    // After a declined request the fallback writes under a limit of its own, and the usage covers both.
+    this.maxOutputTokens = MAX_OUTPUT_TOKENS * (this.fallbacks ? 2 : 1);
     // No retry in the SDK: it sleeps for as long as Retry-After says, which turned a rate limit into the route's timeout.
     this.client = new Anthropic({ apiKey, maxRetries: 0, fetch: options.fetchImpl });
   }

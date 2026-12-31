@@ -98,8 +98,9 @@ export async function POST(request: Request) {
   let attempts = 0;
   // For the budget only: `usage` stays what the vendor reported, this also holds estimates.
   const spent = { calls: 0, tokens: 0, estimated: false };
+  const maxOutput = provider.maxOutputTokens ?? MAX_OUTPUT_COUNT;
   const spend = (reported: TokenUsage | undefined, promptChars: number, answerChars: number) => {
-    const { tokens, estimated } = tokensSpent(reported, promptChars, Math.min(answerChars, MAX_OUTPUT_COUNT * 4));
+    const { tokens, estimated } = tokensSpent(reported, promptChars, Math.min(answerChars, maxOutput * 4));
     spent.tokens += tokens;
     spent.estimated ||= estimated;
   };
@@ -123,12 +124,12 @@ export async function POST(request: Request) {
     } catch (e) {
       const failure = e instanceof ProviderError ? e : null;
       const answerChars = failure?.answerChars ?? 0;
-      const reported = credibleUsage(failure?.usage, promptChars, answerChars);
+      const reported = credibleUsage(failure?.usage, promptChars, answerChars, maxOutput);
       if (!failure?.refusedByVendor) spent.calls += 1;
       usage = addUsage(usage, reported);
       const timedOut = signal.aborted || failure?.kind === "aborted";
       // An abandoned call was sent and may be billed, and after an answer of no use a model has run, so both count.
-      // Any other failure without a count (an unreachable host) used nothing we know of.
+      // Any other failure without a count (an unreachable host, a bad request) used nothing we know of.
       if (reported || timedOut || failure?.kind === "output") spend(reported, promptChars, answerChars);
       if (timedOut) return finish(504, { error: "planner timed out" });
       const detail = e instanceof Error ? e.message : String(e);
@@ -137,7 +138,7 @@ export async function POST(request: Request) {
     }
     spent.calls += 1;
     const answerChars = (JSON.stringify(output.value) ?? "").length;
-    const reported = credibleUsage(output.usage, promptChars, answerChars);
+    const reported = credibleUsage(output.usage, promptChars, answerChars, maxOutput);
     usage = addUsage(usage, reported);
     spend(reported, promptChars, answerChars);
     const validated = prompt.validator.safeParse(prompt.complete(output.value));

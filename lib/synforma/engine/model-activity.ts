@@ -70,12 +70,14 @@ function sumOf(values: (number | undefined)[]): number | null {
 
 /**
  * The call that mapped the fields for the plan a program has now, or undefined when none is stored: the rules planned
- * it without asking, or it was planned before calls were recorded. Calls made for an earlier plan do not count.
+ * it without asking, or it was planned before calls were recorded. Calls made for an earlier plan do not count: those
+ * from before the version it replaced, and those from before the last crawl, which can have been interrupted after it
+ * had cleared the earlier plan and its changelog.
  */
-export function mappingCall(program: Pick<Program, "plannerCalls" | "workflow">): PlannerCallRecord | undefined {
+export function mappingCall(program: Pick<Program, "plannerCalls" | "workflow" | "discovery">): PlannerCallRecord | undefined {
   const versions = Array.isArray(program.workflow?.changelog) ? program.workflow.changelog : [];
   const planned = versions.findLastIndex((v) => v?.source === "discovery" || v?.source === "re-plan");
-  const since = versions[planned - 1]?.at ?? 0;
+  const since = Math.max(versions[planned - 1]?.at ?? 0, program.discovery?.startedAt ?? 0);
   const calls = Array.isArray(program.plannerCalls) ? program.plannerCalls.map((c) => CallRecordSchema.safeParse(c).data) : [];
   return calls.findLast((c) => c?.task === "mapFields" && c.at >= since);
 }

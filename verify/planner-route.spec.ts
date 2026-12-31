@@ -41,7 +41,7 @@ globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
   if (a.afterMs === Infinity) return new Promise<Response>(() => {});
   if (a.afterMs) await new Promise((resolve) => setTimeout(resolve, a.afterMs));
   const content = a.value === undefined ? [] : [{ type: "text", text: JSON.stringify(a.value), citations: null }];
-  return new Response(JSON.stringify({ id: "msg_1", type: "message", role: "assistant", model: "claude-opus-5-6-reported", content, stop_reason: a.stop_reason, stop_sequence: null, usage: { input_tokens: 100, output_tokens: 20 } }), { status: 200, headers: { "content-type": "application/json" } });
+  return new Response(JSON.stringify({ id: "msg_1", type: "message", role: "assistant", model: "claude-opus-5-6-reported", content, stop_reason: a.stop_reason, stop_sequence: null, usage: { input_tokens: 1000, output_tokens: 200 } }), { status: 200, headers: { "content-type": "application/json" } });
 }) as typeof fetch;
 
 const target = TARGET_APPS[0];
@@ -67,17 +67,17 @@ async function postRequest(body: PlannerRequest, ...prepared: Answer[]) {
   const ok: Answer = { stop_reason: "end_turn", value: good };
 
   const first = await post(ok);
-  check("200 carries provider, model, modelReported, usage, latencyMs and attempts", first.status === 200 && first.body.provider === "claude" && first.body.model === "claude-opus-5-6" && first.body.modelReported === "claude-opus-5-6-reported" && first.body.usage?.inputTokens === 100 && first.body.usage?.outputTokens === 20 && typeof first.body.latencyMs === "number" && first.body.attempts === 1, first.text.slice(-200));
+  check("200 carries provider, model, modelReported, usage, latencyMs and attempts", first.status === 200 && first.body.provider === "claude" && first.body.model === "claude-opus-5-6" && first.body.modelReported === "claude-opus-5-6-reported" && first.body.usage?.inputTokens === 1000 && first.body.usage?.outputTokens === 200 && typeof first.body.latencyMs === "number" && first.body.attempts === 1, first.text.slice(-200));
 
   const corrected = await post({ stop_reason: "end_turn", value: garbled }, ok);
-  check("a garbled answer gets a corrective retry; usage covers both attempts", corrected.status === 200 && corrected.body.attempts === 2 && corrected.body.usage?.inputTokens === 200 && corrected.body.usage?.outputTokens === 40);
+  check("a garbled answer gets a corrective retry; usage covers both attempts", corrected.status === 200 && corrected.body.attempts === 2 && corrected.body.usage?.inputTokens === 2000 && corrected.body.usage?.outputTokens === 400);
   check("the retry names the issue", sent.length === 2 && sent[1].startsWith(sent[0]) && /title: ends in a full stop followed by a comma/.test(sent[1]));
 
   const twice = await post({ stop_reason: "end_turn", value: garbled }, { stop_reason: "end_turn", value: garbled });
-  check("garbled twice → 502 with the issues and the accounting", twice.status === 502 && twice.body.error === "planner output failed validation" && (twice.body.issues ?? []).length === 1 && twice.body.attempts === 2 && twice.body.usage?.outputTokens === 40, twice.text);
+  check("garbled twice → 502 with the issues and the accounting", twice.status === 502 && twice.body.error === "planner output failed validation" && (twice.body.issues ?? []).length === 1 && twice.body.attempts === 2 && twice.body.usage?.outputTokens === 400, twice.text);
 
   const resent = await post({ stop_reason: "schema_enforcement_failed", value: { title: "half" } }, ok);
-  check("schema_enforcement_failed → the same request again, then 200", resent.status === 200 && resent.body.attempts === 2 && sent.length === 2 && sent[0] === sent[1] && resent.body.usage?.inputTokens === 200);
+  check("schema_enforcement_failed → the same request again, then 200", resent.status === 200 && resent.body.attempts === 2 && sent.length === 2 && sent[0] === sent[1] && resent.body.usage?.inputTokens === 2000);
 
   const never = await post({ stop_reason: "schema_enforcement_failed" }, { stop_reason: "schema_enforcement_failed" });
   check("schema_enforcement_failed twice → 502", never.status === 502 && never.body.attempts === 2 && sent.length === 2, never.text);

@@ -57,6 +57,7 @@ export interface OpenAICompatibleOptions {
 export class OpenAICompatibleProvider implements LLMProvider {
   readonly name: string;
   readonly model: string;
+  readonly maxOutputTokens = MAX_OUTPUT_TOKENS;
   private readonly vendor: string;
   private readonly apiKey: string | undefined;
   private readonly baseUrl: string;
@@ -110,13 +111,13 @@ export class OpenAICompatibleProvider implements LLMProvider {
     } catch {
       json = null;
     }
+    const envelope = json as { model?: unknown; usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } | null } | null;
+    const usage = tokenUsage(envelope?.usage?.prompt_tokens, envelope?.usage?.completion_tokens);
     if (res.status === 401 || res.status === 403) throw new ProviderError(`${this.vendor} rejected the API key (${res.status})`, "auth", { status: res.status });
     if (!res.ok) {
       const message = this.isEndpoint ? `${this.vendor} answered HTTP ${res.status}` : `${this.vendor} API ${res.status}: ${redact(errorMessage(json) || text.slice(0, 200), this.apiKey)}`;
-      throw new ProviderError(message, "transport", { status: res.status });
+      throw new ProviderError(message, "transport", { status: res.status, usage });
     }
-    const envelope = json as { model?: unknown; usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } | null } | null;
-    const usage = tokenUsage(envelope?.usage?.prompt_tokens, envelope?.usage?.completion_tokens);
     const choice = (json as { choices?: { message?: { content?: unknown; refusal?: unknown }; finish_reason?: string }[] } | null)?.choices?.[0];
     if (!choice) throw new ProviderError(`${this.vendor} returned no choices`, "output", { usage });
     const content = choice.message?.content;

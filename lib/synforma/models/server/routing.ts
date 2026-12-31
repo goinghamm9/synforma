@@ -36,6 +36,6 @@ export function providerForTask(task: PlannerTask): LLMProvider | null {
   if (value.toLowerCase() === "rules") return null;
   const ref = parseRoute(value);
   const provider = ref && providerFor(ref);
-  if (!provider) warnOnce(`${variable} ${ref ? "names a provider that is not configured" : "is not a valid route"}; the rules do this job`);
+  if (!provider) warnOnce(`${variable} ${ref ? "names a provider that is not configured, or an endpoint's own host or key as its model" : "is not a valid route"}; the rules do this job`);
   return provider;
 }

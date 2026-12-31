@@ -21,7 +21,7 @@ export function PanelHeader({ eyebrow, title, description, aside }: { eyebrow: s
         <h2 className="display mt-1 text-xl text-ink">{title}</h2>
         {description ? <p className="mt-1.5 text-sm leading-relaxed text-graphite">{description}</p> : null}
       </div>
-      {aside ? <div className="shrink-0">{aside}</div> : null}
+      {aside ? <div className="max-w-full shrink-0">{aside}</div> : null}
     </div>
   );
 }
