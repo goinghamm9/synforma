@@ -2,6 +2,7 @@
 // provenance ledger with undo of reversible fills, Get It Done (routine only), expert demonstration → reconstructed
 // workflow → execution, and skill status. Run: npm run dev (port 3000) then: node verify/epics.spec.js
 const { chromium } = require('playwright');
+const { CRM_PERSON } = require('./fixtures/judgment');
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -21,7 +22,7 @@ const { chromium } = require('playwright');
   console.log('CONTRACT:', trust.contract.join(' | '));
   for (const s of trust.steps) console.log('  TRUST', s.step, '→', s.decision, s.actionClass, 'risk', s.risk.toFixed(2), '|', s.reasons[s.reasons.length - 1]);
   // 3. Act with trust + ledger
-  const act = await page.evaluate(() => window.__synforma.act(undefined, true, { useTrust: true }));
+  const act = await page.evaluate((answers) => window.__synforma.act(undefined, true, { useTrust: true, answers }), CRM_PERSON);
   console.log('ACT(trust) result:', JSON.stringify(act.result), '| trust events:', act.events.filter((e) => e.type === 'trust_decision').map((e) => e.message).join(', '));
   console.log('LEDGER entries:', act.ledger.length, '| reversible:', act.ledger.filter((e) => e.rollback.possible).length, '| sample:', JSON.stringify(act.ledger.find((e) => e.before && e.after)?.action.label), JSON.stringify(act.ledger.find((e) => e.before && e.after)?.before), '→', JSON.stringify(act.ledger.find((e) => e.before && e.after)?.after));
   console.log('RECAP:', JSON.stringify(await page.evaluate(() => window.__synforma.recap())).slice(0, 300));
@@ -73,8 +74,39 @@ const { chromium } = require('playwright');
   const leak = JSON.stringify(rec).includes('61000') || JSON.stringify(rec).includes('Site walkthrough');
   console.log('  privacy (typed values in reconstruction):', leak);
   await page.evaluate(async () => { await window.__synforma.driver.goto('/sandbox/crm/settings?ui=v1'); });
-  const act3 = await page.evaluate(() => window.__synforma.act(undefined, true, { workflowOverride: window.__synforma.demonstrated }));
+  const act0 = await page.evaluate(() => window.__synforma.act(undefined, true, { workflowOverride: window.__synforma.demonstrated }));
+  console.log('ACT reconstructed workflow without a person →', JSON.stringify(act0.result));
+  await page.evaluate(async () => { await window.__synforma.driver.goto('/sandbox/crm/settings?ui=v1'); });
+  const act3 = await page.evaluate((answers) => window.__synforma.act(undefined, true, { workflowOverride: window.__synforma.demonstrated, answers }), CRM_PERSON);
   console.log('ACT reconstructed workflow →', JSON.stringify(act3.result));
+  // 7. The same demonstration on the updated interface, which discovery never saw: the fields are bound to the judgment they ask for.
+  await page.evaluate(async () => { await window.__synforma.vendorUpdate('v2'); await window.__synforma.driver.goto('/sandbox/crm/leads/L-1001'); window.__synforma.startRecording(); });
+  await frame.getByRole('button', { name: 'More options' }).click();
+  await frame.getByRole('menuitem', { name: 'Create opportunity from lead' }).click();
+  await page.waitForTimeout(700);
+  await frame.getByLabel('Amount').fill('61000');
+  await frame.getByLabel('Expected close date').fill('2027-12-01');
+  await frame.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.waitForTimeout(700);
+  await frame.getByLabel('Economic buyer').selectOption({ label: 'Helen Marsh — VP Operations' });
+  await frame.getByLabel('Budget confirmation').selectOption({ label: 'Allocated' });
+  await frame.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.waitForTimeout(700);
+  await frame.getByRole('button', { name: 'I understand' }).click();
+  await frame.getByRole('button', { name: 'Save opportunity' }).click();
+  await page.waitForTimeout(1500);
+  const v2 = await page.evaluate(async () => {
+    window.__synforma.reconstruct();
+    const count = () => (JSON.parse(localStorage.getItem('meridian-crm-db') || '{}').opportunities || []).length;
+    const before = count();
+    const values = window.__synforma.demonstrated.steps.flatMap((s) => s.actions).filter((a) => a.value).map((a) => `${a.targetName}=${a.value}`);
+    const r = await window.__synforma.act(undefined, true, { workflowOverride: window.__synforma.demonstrated });
+    return { values, result: r.result, created: count() - before, approved: r.approvals.map((a) => a.control.name) };
+  });
+  console.log('DEMONSTRATED ON V2, replayed without a person →', JSON.stringify(v2));
+  console.log(`${v2.values.includes('Economic buyer={{req:r1}}') && v2.values.includes('Budget confirmation={{req:r2}}') ? 'PASS' : 'FAIL'} demonstrated on v2: both judgment fields are bound to their requirements`);
+  console.log(`${v2.result.outcome === 'abandoned' && v2.created === 0 && v2.approved.join() === 'Create opportunity from lead' && v2.result.leftForYou.map((l) => l.name).join() === 'Economic buyer,Budget confirmation' ? 'PASS' : 'FAIL'} demonstrated on v2, replayed without a person: no record, both fields named`);
+  await page.evaluate(() => window.__synforma.vendorUpdate('v1'));
   console.log('SKILL:', JSON.stringify(await page.evaluate(() => window.__synforma.skill())));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
