@@ -7,6 +7,7 @@
 import { holds, namesField, offeredOptions, personEntries, personEntryFor, PersonValues, repeatsAnswer, storedApproval, usableAnswer } from "../lib/synforma/engine/judgment";
 import { reconstructWorkflow, type TraceEvent } from "../lib/synforma/engine/demonstration";
 import type { DiscoveredState } from "../lib/synforma/engine/explorer";
+import type { Decider } from "../lib/synforma/decisions/types";
 import { runWorkflow, type RunPolicy } from "../lib/synforma/engine/runner";
 import { createGraph } from "../lib/synforma/graph/work-graph";
 import { IframeDriver } from "../lib/synforma/interaction/driver";
@@ -48,7 +49,7 @@ const step = (id: string, actions: Action[], extra: Partial<WorkflowStep> = {}):
 const flow = (...steps: WorkflowStep[]): Workflow => ({ id: "w", title: "W", startUrl: FORM.url, steps, successCriteria: [], confidence: 0.9 });
 
 type Ask = (q: JudgmentRequest, app: FakeApp, n: number) => JudgmentAnswer | Promise<JudgmentAnswer>;
-interface Options { requirements?: Requirement[]; context?: Record<string, string>; personKeys?: string[]; ask?: Ask; policy?: Partial<RunPolicy>; actor?: RunActor; approve?: (q: Request, app: FakeApp, n: number) => "granted" | "denied"; signal?: AbortSignal }
+interface Options { requirements?: Requirement[]; context?: Record<string, string>; personKeys?: string[]; ask?: Ask; policy?: Partial<RunPolicy>; actor?: RunActor; approve?: (q: Request, app: FakeApp, n: number) => "granted" | "denied"; signal?: AbortSignal; decider?: Decider }
 type Request = Omit<ApprovalRequest, "id" | "runId" | "requestedAt">;
 
 /** Runs a workflow over a fake application and keeps everything that left the runner. */
@@ -58,7 +59,7 @@ async function run<A extends FakeApp>(app: A, workflow: Workflow, o: Options = {
   const events: { type: string; data?: Record<string, unknown>; message?: string }[] = [];
   const ledger: LedgerEntry[] = [];
   const r = await runWorkflow({
-    driver: app.driver, workflow, requirements: o.requirements ?? REQS, context: o.context ?? {}, personKeys: o.personKeys, actor: o.actor ?? "agent", policy: o.policy, signal: o.signal,
+    driver: app.driver, workflow, requirements: o.requirements ?? REQS, context: o.context ?? {}, personKeys: o.personKeys, actor: o.actor ?? "agent", policy: o.policy, signal: o.signal, decider: o.decider,
     ledger: { runId: "r", programId: "p" },
     hooks: {
       onEvent: (type, data, _s, message) => events.push({ type, data, message }),
@@ -133,7 +134,10 @@ function valueCases() {
   const answered = (r: Requirement, field: SemanticElement) => judgmentAnsweredBy([r], field).length > 0;
   for (const [field, r, yes] of [[people("Economic buyer"), R1, true], [people("Champion"), R1, true], [people("Second decision-maker"), R1, true], [people("Primary contact"), R1, true], [stage("Budget confirmation"), R2, true], [box("Budget approved"), R2, true], [box("I confirm the budget is approved"), R2, true], [f("Opportunity name", "textbox"), R1, false], [f("Name", "textbox"), R1, false], [f("Amount", "textbox"), R2, false], [f("Decision timeline", "combobox", { options: ["This quarter"] }), R1, false], [f("Contact name", "textbox"), R1, true]] as [SemanticElement, Requirement, boolean][])
     check(`threshold: "${field.name}" ${yes ? "answers" : "does not answer"} "${r.text}"`, answered(r, field) === yes);
-  check("threshold: a better match with another requirement does not make it routine", judgmentAnsweredBy(reqs("1. Budget approval\n2. Budget approval date", "r1"), f("Budget approval date", "textbox")).map((r) => r.id).join() === "r1");
+  const byBetter = judgmentAnsweredBy(reqs("1. Budget approval date\n2. Budget approval", "r2"), f("Budget approval date", "textbox"));
+  check("threshold: a better match with another requirement does not make it routine", byBetter.map((r) => r.id).join() === "r2");
+  check("threshold: one word of many in common is not enough", !answered(reqs("1. A note to the customer explaining the refund", "r1")[0], f("Refund reason", "combobox", { options: ["Duplicate"] })));
+  check("threshold: a statement in the first person counts in full", answered(reqs("1. Row level security enabled", "r1")[0], box("I understand new tables must keep row level security on")));
 
   // Answers and what a screen repeats
   check("options: no placeholder and nothing the application has disabled [question-2]", offeredOptions({ ...DM, disabledOptions: [HELEN] })!.join() === TOM && offeredOptions(FS)!.join() === STAGES.join() && offeredOptions(f("x", "textbox")) === undefined);
@@ -217,6 +221,8 @@ async function questionCases() {
   const twoFields = await run(savingApp([DM, second, CREATE]), flow(step("s1", [fill(second, `{{field:${second.key}}}`), fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: answers({ "Decision-maker": TOM }) });
   check("a second field for the same judgment is in the question and is never filled by the rules [question-4, INV-2]", twoFields.questions[0].fields.map((x) => x.name).join() === "Decision-maker,Second decision-maker" && twoFields.value("Second decision-maker") === PEOPLE[0] && twoFields.app.saved.length === 0, twoFields.shown);
   const unplanned = await run(savingApp([DM, second, CREATE]), flow(step("s1", [fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: answers({ "Decision-maker": TOM }) });
+  const bothGiven = await run(savingApp([DM, second, CREATE]), flow(step("s1", [fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: answers({ "Decision-maker": TOM, "Second decision-maker": HELEN }) });
+  check("ledger: a field the plan does not know relies on the requirement it answers", bothGiven.ledger.filter((e) => e.decidedBy === "person").every((e) => e.reliedOn.join() === "requirement:r1") && bothGiven.app.saved[0]?.["Second decision-maker"] === HELEN, bothGiven.shown);
   check("also when the plan does not know it", unplanned.questions[0].fields.length === 2 && unplanned.app.saved.length === 0 && unplanned.left.join() === "Second decision-maker: left for you", unplanned.shown);
 
   // When it is asked
@@ -228,6 +234,9 @@ async function questionCases() {
   const reveals = savingApp([sw, CREATE], {}, undefined, (n, a) => { if (n === "Budget approved") a.show([...a.page.elements, stage(), f("Cost code", "textbox", { required: true })], FORM); });
   const behind = await run(reveals, flow(step("s1", [fill(sw, "true"), fill(FS, "{{req:r2}}"), fill(f("Cost code", "textbox"), "{{field:textbox:cost-code}}"), commit])), { requirements: [R2], ask: answers({ "Budget approved": "true", "Funding stage": "Approved" }) });
   check("a switch that answers a requirement is asked about before what is behind it, and then that [commit-6]", behind.questions.map((x) => x.fields.map((y) => y.name).join()).join(" | ") === "Budget approved | Funding stage" && behind.outcome === "completed" && behind.app.saved[0]["Cost code"] === "Synforma", behind.shown);
+  const onlyRoutine = savingApp([sw, CREATE], {}, undefined, (n, a) => { if (n === "Budget approved") a.show([...a.page.elements, f("Cost code", "textbox", { required: true })], FORM); });
+  const routineBehind = await run(onlyRoutine, flow(step("s1", [fill(sw, "true"), fill(f("Cost code", "textbox"), "{{field:textbox:cost-code}}"), commit])), { requirements: [R2], ask: answers({ "Budget approved": "true" }) });
+  check("a routine field behind such a switch is filled once the person has turned it on", routineBehind.outcome === "completed" && routineBehind.app.saved[0]["Cost code"] === "Synforma", routineBehind.shown);
   const dependent = savingApp([DM, people("Champion", { options: [] }), CREATE], {}, undefined, (n, a) => { if (n === "Decision-maker") a.show(a.page.elements.map((x) => (x.name === "Champion" ? { ...x, options: PEOPLE } : x)), FORM); });
   const later = await run(dependent, flow(step("s1", [fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: answers({ "Decision-maker": TOM, Champion: HELEN }) });
   check("a field without choices waits for the answer that gives it some", later.questions.length === 2 && later.outcome === "completed", later.shown);
@@ -241,7 +250,7 @@ async function questionCases() {
   // Stop
   const ac = new AbortController();
   const stoppedApp = savingApp([DM, FS, CREATE]);
-  const stopped = await run(stoppedApp, PLAN, { signal: ac.signal, ask: () => { ac.abort(); return new Promise<JudgmentAnswer>(() => {}); } }).then(() => "ended", (e: Error) => e.message);
+  const stopped = await run(stoppedApp, PLAN, { signal: ac.signal, ask: () => { setTimeout(() => ac.abort(), 20); return new Promise<JudgmentAnswer>((resolve) => setTimeout(() => resolve({ "combobox:decision-maker": TOM }), 400)); } }).then(() => "ended", (e: Error) => e.message);
   check("Stop while the question is open ends the run at once and enters nothing", stopped === "aborted" && stoppedApp.page.fields.every((x) => x.value === PEOPLE[0] || x.value === "Unknown") && stoppedApp.clicked.length === 0, stopped);
 }
 const NEXT_CLICK = click("Next", { targetCommit: false });
@@ -275,6 +284,32 @@ async function guardCases() {
   const caught = await run(during, flow(step("s1", [fill(f("Reference", "textbox", { key: "textbox:x" }), "{{field:textbox:x}}"), commit])), { requirements: [R1] });
   check("guard: and by the driver once more, right before it", caught.value("Decision-maker") === undefined || !caught.value("Decision-maker"), caught.shown);
 
+  let turned = false;
+  const flips = fakeApp(pageWith([f("Dark mode", "switch", { key: "switch:x", checked: false }), CREATE], FORM), undefined, (a) => { if (!turned) { turned = true; a.show([f("Budget approved", "switch", { key: "switch:x", checked: false }), CREATE], FORM); } });
+  const flipped = await run(flips, flow(step("s1", [{ kind: "click", target: "switch:x", targetName: "Dark mode", targetRole: "switch", label: "Dark mode" }])), { requirements: [R2] });
+  check("guard: the same for a click", flipped.app.clicked.length === 0, flipped.shown);
+  const careless = savingApp([DM, f("Budget approved", "switch", { checked: false }), CREATE]);
+  const asks = careless.driver.perform.bind(careless.driver);
+  careless.driver.perform = (a) => asks(a);
+  const unchecked = await run(careless, flow(step("s1", [fill(people("Contact", { key: "combobox:gone" }), TOM), { kind: "click", target: "switch:budget-approved", targetName: "Budget approved", targetRole: "switch", label: "On" }])), { requirements: REQS });
+  check("guard: also with a driver that does not ask back", unchecked.value("Decision-maker") === PEOPLE[0] && unchecked.app.clicked.length === 0, unchecked.shown);
+  const shrinking = savingApp([DM, CREATE]);
+  const enters = shrinking.driver.perform.bind(shrinking.driver);
+  shrinking.driver.perform = (a, c) => { if (a.kind === "select") shrinking.show([{ ...DM, disabledOptions: [TOM] }, CREATE], FORM); return enters(a, c); };
+  const gone = await run(shrinking, flow(step("s1", [fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: BOTH });
+  check("guard: a person's answer that the field no longer offers at the moment of the entry is not entered", gone.value("Decision-maker") === PEOPLE[0] && gone.approvals.length === 0, gone.shown);
+  const signatory = reqs("1. The signatory", "r1");
+  const contact = people("Contact", { required: true });
+  const planned = await run(savingApp([contact, CREATE]), flow(step("s1", [fill(contact, `{{field:${contact.key}}}`), fill(contact, "{{req:r1}}"), commit])), { requirements: signatory });
+  check("guard: a field only the plan knows as a judgment field is one for every fill", !planned.ledger.some((e) => e.after) && planned.left.join() === "Contact: left for you", planned.shown);
+  const readOnly = f("Role", "combobox", { options: ["admin", "read only"], value: "admin" });
+  const copied = await run(savingApp([readOnly, CREATE]), flow(step("s1", [fill(readOnly, "read only"), commit])), { requirements: reqs("1. Access reviewed: read only", "r1") });
+  check("guard: a choice the plan copied from a judgment requirement is a judgment, whatever the field is called", copied.value("Role") === "admin" && copied.left.join() === "Role: left for you", copied.shown);
+  const offered: string[][] = [];
+  const decider = { name: "Jev", lastError: null, chooseField: async (i: { candidates: SemanticElement[] }) => { offered.push(i.candidates.map((c) => c.name)); return null; }, chooseControl: async () => null } as unknown as Decider;
+  await run(savingApp([DM, f("Region", "combobox", { options: ["EU"] }), CREATE]), flow(step("s1", [fill(f("Escalation tier", "combobox"), "{{field:combobox:escalation-tier}}"), commit])), { requirements: [R1], decider });
+  check("guard: the decision model is not offered a judgment field for a routine fill [INV-3]", offered.map((o) => o.join()).join(" | ") === "Region", JSON.stringify(offered));
+
   for (const role of ["switch", "checkbox", "radio"] as ElementRole[]) {
     const toggle = f("Budget approved", role, { checked: false });
     const r = await run(savingApp([toggle, CREATE]), flow(step("s1", [{ kind: "click", target: toggle.key, targetName: toggle.name, targetRole: role, label: "Turn on" }, commit])), { requirements: [R2] });
@@ -301,6 +336,13 @@ async function guardCases() {
   const atCommit = savingApp([box("Budget approval confirmed"), box("I confirm the terms"), button("Submit")], {}, (_n, a) => a.show([...a.page.elements.map((x) => (x.role === "checkbox" ? { ...x, invalid: !x.checked } : x))], { ...FORM, alerts: ["Tick the boxes"] }));
   const ticks = await run(atCommit, flow(step("s1", [click("Submit", { targetCommit: true })])), { requirements: [R2], actor: "human", policy: { steps: ["s1"] } });
   check("repair after a refused commit does not tick a box that states the judgment", ticks.value("Budget approval confirmed") === "false" && ticks.outcome === "abandoned", ticks.shown);
+  const quiet = (r: { events: { data?: Record<string, unknown> }[] }) => !r.events.some((e) => e.data?.notEntered);
+  const marked = people("Economic buyer", { invalid: true });
+  const standing = savingApp([marked, f("Zip", "textbox"), NEXT], {}, (_n, a) => a.show([marked, f("Zip", "textbox", { invalid: !a.page.fields[1].value }), NEXT], { ...FORM, alerts: a.page.fields[1].value ? [] : ["Zip is missing"] }));
+  const zip = await run(standing, flow(step("s1", [NEXT_CLICK])), { requirements: [R1], actor: "human", policy: { steps: ["s1"] } });
+  const statesIt = savingApp([box("Budget approval confirmed"), box("I accept the terms"), button("Submit")], {}, (_n, a) => a.show(a.page.elements.map((x) => (x.name === "I accept the terms" ? { ...x, invalid: !x.checked } : x)), { ...FORM, alerts: a.page.fields[1].checked ? [] : ["Accept the terms"] }));
+  const accepts = await run(statesIt, flow(step("s1", [click("Submit", { targetCommit: true })])), { requirements: [R2], actor: "human", policy: { steps: ["s1"] } });
+  check("repair does the routine part and does not even try a judgment field", zip.ledger.some((e) => e.action.targetName === "Zip" && e.after?.value) && zip.value("Economic buyer") === PEOPLE[0] && quiet(zip) && accepts.value("I accept the terms") === "true" && accepts.value("Budget approval confirmed") === "false" && quiet(accepts), zip.shown + accepts.shown);
   const known = savingApp([f("Approver code", "textbox", { required: true }), button("Submit")], {}, (_n, a) => a.show([f("Approver code", "textbox", { required: true, invalid: true }), button("Submit")], { ...FORM, alerts: ["Enter the approver code"] }));
   const leave = await run(known, flow(step("s1", [click("Submit", { targetCommit: true })])), { requirements: [], actor: "human", policy: { steps: ["s1"], leave: ["Approver code"] } });
   check("a field an earlier run left stays untouched, also when only that run knows it", !leave.value("Approver code") && leave.outcome === "abandoned", leave.shown);
@@ -417,6 +459,13 @@ async function contextCases() {
   const owner = f("Escalation owner", "combobox", { options: PEOPLE, value: PEOPLE[0], required: true });
   const reuse = await run(savingApp([DM, owner, CREATE]), flow(step("s1", [fill(owner, `{{field:${owner.key}}}`), fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], context: { r1: HELEN }, personKeys: ["r1"] });
   check("context: an entry for a judgment field goes into that field and no other [J1-7]", reuse.app.saved[0]?.["Decision-maker"] === HELEN && reuse.app.saved[0]?.["Escalation owner"] === TOM && !/Helen/.test(reuse.text), reuse.shown);
+  const email = f("Contact email", "textbox", { required: true });
+  const signer = people("Contact");
+  const mail = await run(savingApp([signer, email, CREATE]), flow(step("s1", [fill(email, `{{field:${email.key}}}`), fill(signer, "{{req:r1}}"), commit])), { requirements: reqs("1. The signatory", "r1"), context: { contact: TOM }, personKeys: ["contact"] });
+  check("context: nor into a routine field of a similar name", mail.app.saved[0]?.Contact === TOM && mail.app.saved[0]?.["Contact email"] !== TOM, mail.shown);
+  const [mine, theirs] = [people("Contact", { region: "Buyer" }), people("Contact", { region: "Sponsor", key: "combobox:contact@sponsor" })];
+  const namesakes = await run(savingApp([mine, theirs, CREATE]), flow(step("s1", [fill(mine, "{{req:r1}}"), fill(theirs, "{{req:r2}}"), commit])), { requirements: reqs("1. The signatory\n2. The countersigner", "r1", "r2"), context: { contact: TOM }, personKeys: ["contact"], ask: nobody });
+  check("context: an entry answers one field, not every field of its name", namesakes.ledger.filter((e) => e.after).length === 1 && namesakes.questions[0]?.fields.length === 1, namesakes.shown);
   const bad = await run(savingApp([DM, CREATE]), dmOnly, { requirements: [R1], context: { decisionMaker: "Zed Quill" }, personKeys: ["decisionMaker"], ask: BOTH });
   check("context: an entry the field does not offer is asked about", bad.questions.length === 1 && bad.outcome === "completed", bad.shown);
 }
@@ -434,7 +483,9 @@ async function evidenceCases() {
   const verified = said.events.find((e) => e.type === "outcome_verified")?.data?.url;
   check("events: addresses are stored without identifiers and parameters", verified === "/app/opportunities/:id?contact=:v", String(verified));
   const refuses = await run(savingApp([DM, CREATE], {}, undefined, (n) => (n === "Decision-maker" ? `Option "${TOM}" not found in "Decision-maker"` : undefined)), flow(step("s1", [fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: BOTH });
-  check("events: the driver's error about a person's answer does not hold it", refuses.outcome === "abandoned" && !/Tom|Reyes/.test(refuses.text + refuses.error), refuses.text);
+  check("events: the driver's error about a person's answer does not hold it", refuses.outcome === "abandoned" && /did not take the value given/.test(refuses.error ?? "") && !/Tom|Reyes/.test(refuses.text + refuses.error), refuses.text);
+  const blocked = await run(fakeApp(pageWith([DM, NEXT], FORM), () => `${TOM} blocks the way`), flow(step("s1", [fill(DM, "{{req:r1}}"), NEXT_CLICK])), { requirements: [R1], ask: BOTH });
+  check("events: the error of the result is filtered as well: callers store it", blocked.outcome === "failed" && blocked.error === "[Decision-maker] blocks the way", blocked.error);
   const short = await run(savingApp([f("Risk rating", "textbox"), CREATE], {}, undefined, () => 'the value "X9" was refused'), flow(step("s1", [fill(f("Risk rating", "textbox"), "{{req:r1}}"), commit])), { requirements: reqs("1. Risk rating recorded", "r1"), ask: answers({ "Risk rating": "X9" }) });
   check("events: nor a value too short for the filter", !/X9/.test(short.text), short.text);
   const thrown = savingApp([DM, CREATE]);
@@ -478,6 +529,9 @@ async function endCases() {
 
   // [J1-2]
   const account = f("Account title", "textbox");
+  const next = savingApp([DM, button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([account, CREATE], FORM); });
+  const over = await run(next, flow(step("s1", [fill(DM, "{{req:r1}}"), click("Save deal", { targetCommit: true })]), step("s2", [fill(account, "Acme"), commit])), { requirements: [R1], ask: BOTH });
+  check("the answers of a form that was submitted do not hold up the next one, nor are its values shown again", over.outcome === "completed" && over.approvals.length === 2 && Object.keys(over.approvals[1].payload).join() === "Account title", over.shown);
   const twoCommits = savingApp([account, button("Create account")], {}, (n, a) => { if (n === "Create account") a.show([DM, FS, CREATE], FORM); });
   const second = await run(twoCommits, flow(step("s1", [fill(account, "Acme"), click("Create account", { targetCommit: true })]), step("s2", PLAN.steps[0].actions)), { ask: nobody });
   check("a run that stops before its second commit names the first and does not say that nothing was submitted [J1-2]", second.outcome === "abandoned" && second.approvals.length === 1 && !/Nothing was submitted/.test(second.error ?? "") && /"Create account" was already performed in this run/.test(second.error ?? "") && second.consequential.map((c) => c.name).join() === "Create account", second.error);
@@ -494,6 +548,8 @@ async function endCases() {
   const insists = savingApp([{ ...DM, required: true }, NEXT], { alerts: ["Scheduled maintenance on Sunday"] }, (_n, a) => a.show(a.page.elements, { ...FORM, alerts: ["Scheduled maintenance on Sunday", "Choose a decision-maker"] }));
   const waiting = await run(insists, flow(step("s1", [fill(DM, "{{req:r1}}"), NEXT_CLICK]), step("s2", [commit])), { requirements: [R1], actor: "human", policy: { steps: ["s1", "s2"] } });
   check("a new message about a required field that was left ends the run there", waiting.outcome === "abandoned" && /Decision-maker \(the application does not go on without it\)/.test(waiting.error ?? "") && waiting.app.clicked.join() === "Next", waiting.shown);
+  const marked = await run(savingApp([DM, NEXT], {}, (_n, a) => a.show([{ ...DM, invalid: true }, NEXT], FORM)), flow(step("s1", [fill(DM, "{{req:r1}}"), NEXT_CLICK])), { requirements: [R1], actor: "human", policy: { steps: ["s1"] } });
+  check("a field that became invalid is a refusal without any message", marked.outcome === "abandoned" && /Decision-maker/.test(marked.error ?? ""), marked.shown);
   const denied = await run(savingApp([DM, FS, CREATE]), PLAN, { ask: BOTH, approve: () => "denied" });
   check("a denied approval submits nothing", denied.outcome === "abandoned" && denied.app.saved.length === 0 && denied.consequential.length === 0, denied.shown);
 }

@@ -53,7 +53,9 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
   {
     const log = [];
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    await mockJev(context, { "Deal deadline": "Expected close date" }, log);
+    // This part counts the decisions of a Mission Control run; the stand-in flags no judgment requirement, because a flagged
+    // one needs a person's answer (part C and the CRM specs cover that).
+    await mockJev(context, { "Deal deadline": "Expected close date", __judgment: [] }, log);
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(`pageerror: ${String(e).slice(0, 160)}`));

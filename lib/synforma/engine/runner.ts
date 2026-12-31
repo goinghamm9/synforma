@@ -652,7 +652,6 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
 
   /** Enters a person's value in its field, if the live field can take it and keeps it; anything else leaves the field to the person. */
   const enterAnswer = async (m: MetField, answer: string, step: WorkflowStep): Promise<void> => {
-    values.add(m.name, answer);
     const live = await reach(m, step);
     if (!live) return leave(m, step, "it is no longer on this screen");
     const value = usableAnswer(answer, live);
