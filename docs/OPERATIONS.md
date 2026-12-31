@@ -4,7 +4,8 @@ Deploy, environment, verification, and the privacy, threat and event contracts t
 reviewers need. The product itself is described in `docs/ARCHITECTURE.md` and `docs/ENGINE.md`.
 
 Contents: [Deploy](#deploy) · [Environment variables](#environment-variables) ·
-[Protecting the model routes](#protecting-the-model-routes) · [Pipeline](#pipeline) ·
+[Protecting the model routes](#protecting-the-model-routes) ·
+[Agent connections](#agent-connections) · [Pipeline](#pipeline) ·
 [Verification](#verification) · [Privacy model](#privacy-model) · [Threat model](#threat-model) ·
 [Event schema](#event-schema)
 
@@ -12,8 +13,8 @@ Contents: [Deploy](#deploy) · [Environment variables](#environment-variables) �
 
 Synforma is a plain Next.js app with no database and no required secrets. All state lives in the
 browser (localStorage). The bundled target application (Meridian CRM) is part of the same site, so a
-single deployment is the whole demo. The optional `/api/planner` and `/api/decide` routes are the only server-side code;
-it needs a Node runtime and a key.
+single deployment is the whole demo. The optional `/api/planner`, `/api/decide` and `/api/mcp` routes are the only server-side code;
+they need a Node runtime, the first two a model key and the third a token.
 
 ### Live site
 
@@ -123,6 +124,7 @@ lists them; copy it to `.env.local` for local development and restart the dev se
 | `JEV_MODEL` | Model id override on either route. |
 | `DECISION_PROVIDER` | `cloudflare` or `typesafe`: pin one route when both are configured. |
 | `SYNFORMA_ALLOWED_ORIGINS`, `SYNFORMA_CLIENT_IP_HEADER`, `SYNFORMA_USAGE_STORE`, `PLANNER_DAILY_TOKEN_LIMIT`, `PLANNER_DAILY_CALL_LIMIT`, `DECIDE_DAILY_CALL_LIMIT` | Who may call the model routes and how much a day may use: "Protecting the model routes" below. |
+| `SYNFORMA_MCP_TOKEN` | Turns on `POST /api/mcp` for agents that run elsewhere: a random value of 32 characters or more, or several separated by commas. "Agent connections" below. |
 | `SYNFORMA_STATIC` | `1` builds a static export without API routes (set by `npm run build:static`). |
 | `NEXT_PUBLIC_BASE_PATH` | Sub-path for a static deployment (e.g. `/synforma`); public by design, contains no secret. |
 
@@ -255,6 +257,55 @@ Browsers send `Sec-Fetch-Site` only to HTTPS addresses and to localhost, and no 
 GET. On a plain-HTTP address such as `http://192.168.1.20:3000` the probe button in Settings therefore gets a
 403; the planner and the decisions work there, because a POST carries `Origin`.
 
+## Agent connections
+
+`POST /api/mcp` speaks the Model Context Protocol (MCP), in its 2026-07-28 and 2025 versions, without sessions. It lets
+an agent that runs in another program ask Synforma about an interface action before performing it. Three tools answer by
+fixed rules:
+
+| Tool | Answers |
+|---|---|
+| `synforma_classify_action` | For the next 1 to 20 actions, in order: the class (A to D), whether the agent may proceed, must ask a person, must leave it to a person or must stop, what decided that, and the first action it may not perform as it is. |
+| `synforma_read_rules` | The default contract, the principles and, on request, the word lists. |
+| `synforma_structure_objective` | A written objective as structured requirements, by the rule-based planner, with notes when something may have been missed. |
+
+No tool calls a model, uses the daily budget, reads stored data or fetches an address, so a call costs only server time.
+**The gate is advisory in this stage**: it judges what an agent tells it, it cannot see the page, and it does not
+control the agent. An agent that does not ask, or does not follow the answer, is not stopped.
+
+**Turn it on.** Set `SYNFORMA_MCP_TOKEN` to a random value of 32 characters or more (`openssl rand -hex 32`), with the
+Functions and Runtime scopes on Netlify like every key. Without such a value the endpoint answers 404; a shorter value is
+ignored. Several values separated by commas are all accepted: to replace a token, add the new one, change the clients,
+then remove the old one. A removed token stops working once the server runs with the new value, on most hosts after a
+redeploy or restart. `GET /api/mcp/status` returns `{ configured }` and nothing else, and needs no token.
+
+**Connect a client**, for example Claude Code:
+
+```bash
+claude mcp add --transport http synforma https://your-host/api/mcp --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+**Order of checks.** Each one answers before the next is reached:
+
+| Check | Answer when it fails |
+|---|---|
+| A token of 32 characters or more is configured | 404 `{ "error": "not found" }` |
+| The `Origin` header, when there is one, is the site's own or in `SYNFORMA_ALLOWED_ORIGINS` | 403 |
+| At most 240 requests a minute per client and 600 per instance | 429 with `Retry-After` |
+| `Authorization: Bearer <token>` matches a configured token, compared in constant time | 401 with `WWW-Authenticate` |
+| The protocol's own: method, content type, size (64 KB), JSON, protocol headers | 405, 415, 413, 400. An unknown method in the 2026 protocol is also a 404, with a JSON-RPC body |
+
+**How this differs from the model routes.** Those are for this site's own pages: they refuse a request without
+browser headers, and have no notion of who calls. This endpoint is for programs, which send no `Origin`, so a missing one
+is normal here and the token decides. An `Origin` that is present comes from a browser and must be allowed. The rate
+limit is counted the same way, in each process's memory, and comes before the token so that guessing is limited as
+well. There is no daily budget because there is nothing to pay for.
+
+**What is stored and logged.** Nothing a caller sends is stored. When the protocol layer rejects a request, the server
+log gets one line with the error's name; tokens, the `Authorization` header and the request never appear in it. The input
+has no field for typed text, and an unknown field is refused. Names of controls can
+still hold personal data, so the tool asks callers not to send any. A submitted address is not repeated in the answer.
+
 ## Pipeline
 
 GitHub is the system of record and GitHub Actions the only pipeline (`.github/workflows/`). Nothing
@@ -321,6 +372,10 @@ must pass, and on one failing example per rule; it also covers the expectations 
 `guard.spec.ts` covers the checks in front of the model routes: allowed and refused origins, the rate limits
 and the daily budget with a given clock, stores that fail, hang or answer out of order, the Netlify Blobs store against a stand-in
 for its HTTP API, the refusals of the route handlers themselves, and that `build-static.sh` puts back what it moves.
+`gate.spec.ts` covers the action gate: a table of actions with their verdicts, addresses and keys, that it is never looser
+than the engine's own classifier over every kind, role and a set of names and dialogs, and that nothing a caller adds loosens an answer.
+`mcp.spec.ts` calls the agent endpoint's route handlers through the official MCP client in both protocol versions and by
+hand: the order of the checks, the token, every refusal, the three tools, with the network replaced by a function that throws, and what is logged.
 `planner-route.spec.ts` calls the route handler with the vendor's API replaced: reported model, usage and
 latency, the corrective retry, the unchanged retry, what is not retried, the fields the route fills in, and the
 deadlines. `prompts.spec.ts` covers the planner prompts: poisoned names, options, labels and objectives stay inside their
@@ -576,6 +631,8 @@ and audit log; the ability to act in target applications; the optional language-
 | Cross-tenant leakage | Single-tenant local store | `org_id` on every row, row-level security, per-user private collections |
 | Compromised extension / supply chain | Not applicable (no extension yet); dependencies pinned in the lockfile | Signed releases, dependency scanning, controlled CI/CD, security review of the extension permission model |
 | Key theft | No durable secrets in the browser; keys are read only inside the server-side provider registry; error messages are redacted; the status endpoint reveals provider and model only | Short-lived OAuth/OIDC tokens, managed secret store |
+| A stolen agent token (`SYNFORMA_MCP_TOKEN`) | It opens three tools that answer from their input: no stored data, no model, no spending, no action in any application. The token is compared in constant time and never logged or returned, guessing is rate limited, and a token can be replaced without an interruption. Whoever holds it can read the rules, which are also in this repository, and use up the rate limit | One token per agent with an owner, an expiry and a record of use; OAuth |
+| An outside agent describes a control wrongly, by mistake or because a page told it to | Nothing a caller sends can make an answer looser: evidence is not accepted, `commits`, `judgment` and `conflicting` only tighten it, tabs and links with consequential words ask, and a missing name, key or address asks. **Not covered:** a wrong name, role or kind gives the answer for that wrong description, and the gate cannot make an agent follow the answer. It is advisory | A component that reads the live control itself and performs the action, so that the description and the control cannot differ |
 | Abuse of the model routes (planner, decisions, probe) by anyone who has the URL | Same-origin check, rate limits per client and per instance, a daily budget across instances that fails closed, request schema and body size limits, deadlines; no user content is stored server-side. A script that forges browser headers can still use up the day's budget ("Protecting the model routes") | Authenticated routes, per-tenant quotas, an atomic shared counter; the provider's own spend limit in every deployment |
 | Poisoned workflow learning | Nodes carry provenance and trust state; inferred nodes never overwrite observed facts; claims record contradictions and the runner stops on conflict | Human confirmation edges; drift verification before promotion; owner review of demonstrated workflows (governance lifecycle) |
 | Over-broad autonomy | Autonomy Contract per workflow: consequential writes ask, destructive never; the UI cannot set classes C/D to automatic; the runner abandons a whole-workflow agent run on a class the contract forbids | Approval tokens bound to parameter hashes; permission and authority graph (can technically / is authorized / Synforma may / always ask) |

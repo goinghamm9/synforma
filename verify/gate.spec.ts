@@ -1,7 +1,7 @@
 /**
  * The action gate (no browser, no network). Run from the repository root:
  *   npx tsx verify/gate.spec.ts
- * Verifies: the verdict for each row of the table in docs/ENGINE.md; that the gate is never looser than the engine's
+ * Verifies: the verdict for each row of TABLE below; that the gate is never looser than the engine's
  * own classifier; that nothing a caller adds makes an answer looser; addresses; keys; sequences; that no contract can
  * open what the risk rules keep closed; and that the two exports it relies on say what the engine does.
  */
