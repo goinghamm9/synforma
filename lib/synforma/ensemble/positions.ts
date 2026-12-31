@@ -18,6 +18,10 @@ interface Place {
   field: SemanticElement;
 }
 
+function raw({ state, field }: Place): string {
+  return `${state.route}::${field.key}`;
+}
+
 export class Positions {
   /** route → field key → the key whose position it shares. */
   private readonly keys = new Map<string, Map<string, string>>();
@@ -52,15 +56,11 @@ export class Positions {
         const position = this.of(state.route, field.key);
         const places = this.places.get(position) ?? [];
         // The field that gives the position its key comes first: its name is the one shown and used as a hint.
-        if (`${state.route}::${field.key}` === position && places.length && this.raw(places[0]) !== position) places.unshift({ state, field });
+        if (places.length && raw({ state, field }) === position && raw(places[0]) !== position) places.unshift({ state, field });
         else places.push({ state, field });
         this.places.set(position, places);
       }
     }
-  }
-
-  private raw({ state, field }: Place): string {
-    return `${state.route}::${field.key}`;
   }
 
   of(route: string, key: string): string {

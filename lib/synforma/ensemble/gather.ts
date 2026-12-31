@@ -23,7 +23,6 @@ export function gather<T>(guests: Guest<T>[], deadlineMs: number, now: () => num
     const settled = new Map<number, Outcome<T>>();
     const controllers = guests.map(() => new AbortController());
     let over = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
 
     const finish = (waitedMs: number) => {
       over = true;
@@ -42,6 +41,10 @@ export function gather<T>(guests: Guest<T>[], deadlineMs: number, now: () => num
       if (settled.size === guests.length) finish(elapsed);
     };
 
+    const timer = setTimeout(() => {
+      if (!over) finish(deadlineMs);
+    }, Math.min(deadlineMs, MAX_TIMER_MS));
+
     guests.forEach((guest, i) => {
       new Promise<unknown>((take) => take(guest.ask(controllers[i].signal))).then(
         (answer) =>
@@ -55,8 +58,5 @@ export function gather<T>(guests: Guest<T>[], deadlineMs: number, now: () => num
         () => settle(i, (latencyMs) => ({ state: "threw", latencyMs })),
       );
     });
-    timer = setTimeout(() => {
-      if (!over) finish(deadlineMs);
-    }, Math.min(deadlineMs, MAX_TIMER_MS));
   });
 }
