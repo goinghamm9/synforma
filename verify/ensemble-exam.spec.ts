@@ -1,5 +1,6 @@
 /**
  * Examination of the planning ensemble (lib/synforma/ensemble), written from its brief before any implementation was seen.
+ * The cases called compare-* came later: the points on which three implementations, all of which passed the rest, differed.
  * Run: npx tsx verify/ensemble-exam.spec.ts [part of a case id]
  *
  * Every case has an id and the sentence of the brief it tests. A case that fails prints what was expected and what came.
