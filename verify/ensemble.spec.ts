@@ -1,0 +1,727 @@
+/**
+ * The planning ensemble's core (no browser, no key, no network). Run from synforma/:
+ *   npx tsx verify/ensemble.spec.ts
+ * Several readers answer alone; where their counted answers agree the answer is used, where they differ nothing is
+ * chosen. Verifies every rule of that: positions, the budget, a member as a guest whatever it does, the objective job,
+ * the mapping job with its hints, guards and rulings, step modes, the report, and the five recorded applications.
+ *
+ * Time is a clock and timers of this file (`time`), so no check waits for a deadline.
+ */
+import type { Decider, JudgmentAssessment, MappingChoice } from "../lib/synforma/decisions/types";
+import type { DiscoveredState } from "../lib/synforma/engine/explorer";
+import { DEFAULT_ENSEMBLE_BUDGET, EnsemblePlanner, positionLabel, positionOf } from "../lib/synforma/ensemble";
+import type { EnsembleItem, EnsembleOptions, MemberCall, MemberReply, Ruling } from "../lib/synforma/ensemble";
+import { createGraph } from "../lib/synforma/graph/work-graph";
+import { plannerLabel } from "../lib/synforma/planner";
+import { REMOTE_DEADLINE_MS } from "../lib/synforma/planner/deadlines";
+import { HeuristicPlanner } from "../lib/synforma/planner/heuristic";
+import type { ModelStatus, PlannerRequest } from "../lib/synforma/planner/protocol";
+import { RemotePlanner } from "../lib/synforma/planner/remote";
+import type { PlannerWait } from "../lib/synforma/planner/types";
+import type { PageModel, ParsedObjective, Requirement, SemanticElement, Workflow } from "../lib/synforma/types";
+import { DISCOVERED_TARGETS, loadDiscovered } from "./fixtures/discovered";
+
+let failed = 0;
+let count = 0;
+function check(name: string, ok: boolean, detail = "") {
+  count += 1;
+  console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail && !ok ? ` — ${detail}` : ""}`);
+  if (!ok) failed += 1;
+}
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+// ── Time: a clock and timers that move only when a check says so ──
+const realSetTimeout = globalThis.setTimeout;
+const time = {
+  now: 1_000_000,
+  timers: new Map<number, { at: number; run: () => void }>(),
+  next: 1,
+  clock: () => time.now,
+  /** Lets every promise that can settle do so. */
+  settle: () => new Promise<void>((resolve) => setImmediate(() => setImmediate(resolve))),
+  /** Moves the clock; `fire: false` is a machine too busy to run its timers. */
+  async advance(ms: number, fire = true) {
+    time.now += ms;
+    if (fire) for (const [id, t] of [...time.timers]) if (t.at <= time.now && time.timers.delete(id)) t.run();
+    await time.settle();
+  },
+};
+Object.assign(globalThis, {
+  setTimeout: (run: () => void, ms = 0) => {
+    time.timers.set(time.next, { at: time.now + ms, run });
+    return time.next++;
+  },
+  clearTimeout: (id: number) => void time.timers.delete(id),
+});
+const unhandled: unknown[] = [];
+process.on("unhandledRejection", (e) => unhandled.push(e));
+
+// ── An application with two forms: an order in two wizard screens, and a return on one ──
+const el = (key: string, name: string, role: SemanticElement["role"], extra: Partial<SemanticElement> = {}): SemanticElement => ({ key, name, role, visible: true, path: [], ...extra }) as SemanticElement;
+const stateOf = (id: string, route: string, heading: string, fields: SemanticElement[], actions: SemanticElement[], parentId?: string, extra: Partial<DiscoveredState> = {}): DiscoveredState =>
+  ({
+    id,
+    label: heading,
+    route,
+    url: route,
+    page: { url: route, title: heading, heading, headings: [heading], landmarks: [], elements: [...fields, ...actions], fields, actions, alerts: [], dialogs: [], tables: [], definitions: [], fingerprint: id, capturedAt: 0 } as unknown as PageModel,
+    path: [],
+    depth: parentId ? 1 : 0,
+    parentId,
+    revealed: {},
+    screenNodeId: `screen:${id}`,
+    ...extra,
+  }) as DiscoveredState;
+const ORDER = "/app/orders/new";
+const RETURN = "/app/returns/new";
+const appStates = (): DiscoveredState[] => [
+  stateOf("home", "/app", "Home", [], [el("link:new", "New order", "link")]),
+  stateOf("o1", ORDER, "Goods", [el("f:item", "Item code", "textbox"), el("f:quantity", "Quantity", "textbox"), el("f:quantity-line-2", "Quantity (line 2)", "textbox"), el("f:color", "Paint", "combobox", { options: ["Red", "Blue"] })], [el("b:next", "Next", "button")], "home"),
+  stateOf("o2", ORDER, "Delivery", [el("f:warehouse", "Warehouse", "textbox"), el("f:carrier", "Carrier", "textbox"), el("f:notes", "Notes", "textarea")], [el("b:next", "Next", "button")], "o1", { depth: 2 }),
+  stateOf("o3", ORDER, "Finish", [el("f:signature", "Signature", "textbox")], [el("b:create", "Create order", "button", { commit: true })], "o2", { depth: 3 }),
+  stateOf("r1", RETURN, "New return", [el("f:receipt", "Receipt", "textbox"), el("f:damage", "Damage", "textbox"), el("f:shelf", "Shelf", "textbox")], [el("b:return", "Submit return", "button", { commit: true })], "home"),
+];
+const at = (key: string, route = ORDER) => `${route}::${key}`;
+const reqOf = (id: string, hint: string, extra: Partial<Requirement> = {}): Requirement => ({ id, text: hint, kind: "field", keywords: [], judgment: false, expectation: { fieldHint: hint }, ...extra });
+const parsedOf = (...requirements: Requirement[]): ParsedObjective => ({ title: "Order goods", population: "Buyers", targetBehavior: "Order goods", requirements, policyConstraints: [], successDefinition: "Done", objectHints: [], entryHints: [], confidence: 0.7 });
+/** The rules place r1 and r2; r3 means nothing to them, and r4 is weak. */
+const usual = () => parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Warehouse"), reqOf("r3", "zzz qqq"));
+
+// ── Members ──
+const A: ModelStatus = { configured: true, provider: "claude", model: "a" };
+const B: ModelStatus = { configured: true, provider: "local", model: "b" };
+const C: ModelStatus = { configured: true, provider: "grok" };
+const [idA, idB, idC] = ["model:claude/a", "model:local/b", "model:grok"];
+const map = (requirementId: string, stateId: string, fieldKey: string, confidence = 0.9) => ({ requirementId, stateId, fieldKey, confidence, rationale: "because" });
+const mode = (stateId: string, m: "guide" | "assist" | "act", rationale = "why") => ({ stateId, mode: m, rationale });
+const mapping = (mappings: unknown[] = [], stepModes: unknown[] = []): MemberReply => ({ ok: true, result: { mappings, stepModes } });
+/** Every model answers with what `replies` has for it, at once. */
+const answering =
+  (replies: Record<string, unknown>): MemberCall =>
+  async (member) =>
+    replies[member.id] as MemberReply;
+const never: MemberCall = () => new Promise(() => {});
+const planner = (options: Partial<EnsembleOptions>) => new EnsemblePlanner({ models: [A], call: async () => mapping(), now: time.clock, ...options });
+const inputOf = (parsed: ParsedObjective, states = appStates()) => ({ parsed, states, graph: createGraph("g"), startUrl: "/app" });
+const rulesPlan = (parsed: ParsedObjective, states = appStates()) => new HeuristicPlanner().inferWorkflow(inputOf(parsed, states));
+
+interface Mapped {
+  p: EnsemblePlanner;
+  wf: Workflow;
+  rules: Workflow;
+  item: (id: string) => EnsembleItem | undefined;
+  report: ReturnType<EnsemblePlanner["takeEnsemble"]>;
+  graph: ReturnType<typeof createGraph>;
+}
+/** Runs the mapping job with members that answer at once. */
+async function mapped(parsed: ParsedObjective, replies: Record<string, unknown>, options: Partial<EnsembleOptions> = {}, states = appStates()): Promise<Mapped> {
+  const p = planner({ models: [A, B, C].filter((m) => (m.model ? `model:${m.provider}/${m.model}` : `model:${m.provider}`) in replies), call: answering(replies), ...options });
+  const input = inputOf(parsed, states);
+  const wf = await p.inferWorkflow(input);
+  const report = p.takeEnsemble();
+  return { p, wf, rules: await rulesPlan(parsed, states), report, item: (id) => report.items.find((x) => x.id === id), graph: input.graph };
+}
+/** The field key a plan fills for a requirement. */
+const fieldOf = (wf: Workflow, id: string) => wf.steps.flatMap((s) => s.actions).find((a) => a.value === `{{req:${id}}}`)?.target;
+const stepOn = (wf: Workflow, screen: string) => wf.steps.find((s) => s.screenId === `screen:${screen}` && !s.commit);
+const deciderOf = (over: Partial<Decider>): Decider => ({ name: "Jev", lastError: null, chooseField: async () => null, chooseControl: async () => null, assessCommits: async () => null, chooseMapping: async () => null, assessJudgment: async () => [], ...over });
+const choice = (key: string | null, probability: number): MappingChoice => ({ key, name: null, probability, confidence: probability, latencyMs: 1 });
+
+async function positions() {
+  const [, o1] = appStates();
+  const [, quantity, line2] = o1.page.fields;
+  check("position: route and key", positionOf(o1, o1.page.fields[0]) === at("f:item"));
+  check("position: a row shares the position of the field without a marker", positionOf(o1, quantity) === at("f:quantity") && positionOf(o1, line2) === at("f:quantity"));
+  const rows = (...names: string[]) => stateOf("x", "/x", "Lines", names.map((n, i) => el(`k${i}`, n, "textbox")), []);
+  const keys = (s: DiscoveredState) => s.page.fields.map((f) => positionOf(s, f).split("::")[1]).join();
+  check("position: without one, the lowest number, as a number", keys(rows("Price (line 10)", "Price (line 9)")) === "k1,k1");
+  check("position: line, row and item in any case", keys(rows("Price", "Price (Row 3)", "PRICE", "Price (ITEM 12)")) === "k0,k0,k2,k0");
+  check("position: other brackets, and a marker inside the name, are no rows", keys(rows("Price", "Price (net)", "Price (line 2) total", "(line 2)", "(line 3)")) === "k0,k1,k2,k3,k4");
+  const cities = stateOf("x", "/x", "Addresses", [el("c1", "City", "textbox", { region: "Billing" }), el("c2", "City", "textbox", { region: "Shipping" }), el("c3", "City (line 2)", "textbox", { region: "Shipping" }), el("c4", "City", "textbox", { region: "Shipping" })], []);
+  check("position: equal names under different headings are two fields; a row goes with its own heading", keys(cities) === "c1,c2,c2,c2");
+  check("position: another route is another position", positionOf(stateOf("y", "/y", "Y", [quantity], []), quantity) === "/y::f:quantity");
+  check("label: the name without marker, then the state", positionLabel(at("f:quantity"), appStates()) === "Quantity on Goods" && positionLabel("/x::k1", [rows("Price (line 3)", "Price (line 2)")]) === "Price on Lines");
+  check("label: a position nobody has is given back", positionLabel("/gone::k", appStates()) === "/gone::k");
+}
+
+async function members() {
+  const off: ModelStatus = { configured: false, provider: "openai", model: "x" };
+  const ids = planner({ models: [A, off, { configured: true, provider: "heuristic" }, { configured: true, provider: "none" }, B, { ...A }, C], decider: deciderOf({}) })
+    .takeEnsemble()
+    .members.map((m) => `${m.id}|${m.kind}`);
+  check("members: the rule readers, the models in order and once, the decision model", same(ids, ["rules|rules", "rules:names|rules", "rules:options|rules", `${idA}|model`, `${idB}|model`, `${idC}|model`, "decision|decision"]), ids.join());
+  check("members: no decision model without a decider", !planner({ models: [] }).takeEnsemble().members.some((m) => m.id === "decision"));
+  const before = planner({}).takeEnsemble();
+  check("report: before any job it is empty", same([before.items, before.disputes, before.rulingsApplied, before.rulingsIgnored], [[], [], [], []]) && before.members.every((m) => same(m.jobs, {})) && same(before.budget, { limit: DEFAULT_ENSEMBLE_BUDGET, calls: 0, tokens: 0, waitedMs: 0 }));
+  check("label: the new kind has a name", plannerLabel("ensemble") === "Ensemble planner");
+}
+
+async function budget() {
+  check("budget: the defaults", same(DEFAULT_ENSEMBLE_BUDGET, { maxMembers: 5, maxRounds: 1, maxDepth: 1, maxCalls: 10, maxTokens: 60_000, maxWallClockMs: 2 * REMOTE_DEADLINE_MS + 4_000 }));
+  const refuses = (options: Partial<EnsembleOptions>) => {
+    try {
+      planner(options);
+      return false;
+    } catch (e) {
+      return e instanceof RangeError;
+    }
+  };
+  check("budget: rounds and depth can only be 1", refuses({ budget: { maxRounds: 2 } }) && refuses({ budget: { maxDepth: 0 } }) && !refuses({ budget: { maxRounds: 1, maxDepth: 1 } }));
+  check("budget: a fraction, a negative number, NaN, infinity and a text are refused", [1.5, -1, NaN, Infinity, "3" as unknown as number].every((maxCalls) => refuses({ budget: { maxCalls } })) && !refuses({ budget: { maxCalls: 0 } }));
+  check("budget: a call deadline that is no time is refused", refuses({ callDeadlineMs: NaN }) && refuses({ callDeadlineMs: -1 }));
+
+  /** Both jobs, with the models of `asked` in the order they were called. */
+  const both = async (options: Partial<EnsembleOptions>, reply: (task: string, id: string) => unknown = () => mapping()) => {
+    const asked: string[] = [];
+    const p = planner({ models: [A, B, C], ...options, call: async (m, r) => (asked.push(`${r.task}|${m.id}`), reply(r.task, m.id) as MemberReply) });
+    const expected = p.kindFor("mapFields");
+    const parsed = await p.parseObjective({ objectiveText: TEXT, appName: "App" });
+    await p.inferWorkflow(inputOf(parsed));
+    const { members: list, budget: used } = p.takeEnsemble();
+    return { p, asked, used, expected, job: (id: string, job: "parseObjective" | "mapFields") => list.find((m) => m.id === id)?.jobs[job] };
+  };
+  const two = await both({ budget: { maxMembers: 2 } });
+  check("budget: a model beyond maxMembers is never asked", two.asked.length === 4 && !two.asked.some((x) => x.endsWith(idC)) && same(two.job(idC, "mapFields"), { status: "dropped", reason: "budget: members" }) && same(two.job(idC, "parseObjective"), two.job(idC, "mapFields")));
+  check("budget: maxMembers does not count the rules", two.job("rules", "mapFields")?.status === "answered");
+  const five = await both({ budget: { maxCalls: 5 } });
+  check("budget: calls count over both jobs, in member order", same(five.asked, [`parseObjective|${idA}`, `parseObjective|${idB}`, `parseObjective|${idC}`, `mapFields|${idA}`, `mapFields|${idB}`]) && same(five.job(idC, "mapFields"), { status: "dropped", reason: "budget: calls" }) && five.used.calls === 5, five.asked.join());
+  check("budget: exactly enough calls drop nobody", (await both({ budget: { maxCalls: 6 } })).asked.length === 6);
+
+  const usage = (inputTokens?: number, outputTokens?: number) => () => ({ ...mapping(), meta: { usage: { inputTokens, outputTokens } } });
+  const spent = await both({ models: [A], budget: { maxTokens: 100 } }, usage(60, 40));
+  check("budget: at maxTokens the next job starts no model call", spent.asked.length === 1 && same(spent.job(idA, "mapFields"), { status: "dropped", reason: "budget: tokens" }) && spent.used.tokens === 100);
+  check("budget: one token below it does", (await both({ models: [A], budget: { maxTokens: 100 } }, usage(60, 39))).asked.length === 2);
+  const estimated = async (meta: unknown) => {
+    const p = planner({ call: async () => ({ ...mapping([], [mode("nowhere", "act", "w".repeat(1000))]), meta }) as MemberReply });
+    let request: PlannerRequest | undefined;
+    const spy = planner({ call: async (_m, r) => ((request = r), mapping()) });
+    await spy.inferWorkflow(inputOf(usual()));
+    await p.inferWorkflow(inputOf(usual()));
+    const result = { mappings: [], stepModes: [mode("nowhere", "act", "w".repeat(1000))] };
+    return [p.takeEnsemble().budget.tokens, Math.ceil(JSON.stringify(request).length / 4) + Math.ceil(JSON.stringify(result).length / 4)];
+  };
+  const [none, half] = [await estimated(undefined), await estimated({ usage: { inputTokens: 5 } })];
+  check("budget: tokens are estimated when not both counts are reported", none[0] === none[1] && half[0] === half[1], `${none} ${half}`);
+  const broken = await both({ models: [A] }, () => {
+    throw new Error("down");
+  });
+  check("budget: a failed call costs its request", broken.used.tokens > 2 && broken.job(idA, "parseObjective")!.tokens! + broken.job(idA, "mapFields")!.tokens! === broken.used.tokens);
+
+  // Time: 1000 ms in all, 600 for one call.
+  const timed = planner({ call: never, callDeadlineMs: 600, budget: { maxWallClockMs: 1000 } });
+  const waits: (PlannerWait | null)[] = [];
+  timed.onWait = (w) => waits.push(w);
+  const first = timed.parseObjective({ objectiveText: TEXT, appName: "App" });
+  await time.settle();
+  await time.advance(600);
+  const parsed = await first;
+  await time.advance(50_000); // discovery
+  const second = timed.inferWorkflow(inputOf(parsed));
+  await time.settle();
+  await time.advance(400);
+  await second;
+  check("budget: a job waits for what is left, and discovery does not count", waits[0]?.deadlineMs === 600 && waits[2]?.deadlineMs === 400 && timed.takeEnsemble().budget.waitedMs === 1000, JSON.stringify(waits));
+  await timed.inferWorkflow(inputOf(parsed));
+  check("budget: with no time left no model is asked", timed.takeEnsemble().budget.calls === 2 && same(timed.takeEnsemble().members[3].jobs.mapFields, { status: "dropped", reason: "budget: time" }));
+  let consulted = 0;
+  const spentTime = planner({ models: [], budget: { maxWallClockMs: 0 }, decider: deciderOf({ assessJudgment: async () => (consulted++, []) }) });
+  await spentTime.inferWorkflow(inputOf(usual()));
+  check("budget: nor the decision model", consulted === 0 && spentTime.takeEnsemble().members.at(-1)?.jobs.mapFields?.reason === "budget: time");
+
+  const left = await both({ jobs: { mapFields: { configured: false, provider: "none" } } });
+  check("jobs: one left to the rules is asked of no model, and the rules still answer", left.asked.every((x) => x.startsWith("parseObjective")) && same(left.job(idA, "mapFields"), { status: "not_asked", reason: "job left to the rules" }) && left.job("rules:names", "mapFields")?.status === "answered" && left.expected === "heuristic");
+  const flaky = await both({ models: [A] }, (task) => (task === "parseObjective" ? { ok: false, error: "planner timed out" } : mapping()));
+  check("jobs: a failure in one says nothing about the next", flaky.job(idA, "parseObjective")?.status === "failed" && flaky.job(idA, "mapFields")?.status === "answered");
+}
+
+async function guests() {
+  const parsed = usual();
+  const alone = await rulesPlan(parsed);
+  /** One hostile model beside one that answers. */
+  const beside = (reply: MemberCall) =>
+    planner({ models: [A, B], callDeadlineMs: 500, call: (m, r, s) => (m.id === idA ? reply(m, r, s) : Promise.resolve(mapping([map("r3", "o2", "f:carrier")]))) });
+  const hostile = (over: object) => Object.defineProperty({ ok: true, result: { mappings: [], stepModes: [] } }, ...(Object.entries(over)[0] as [string, PropertyDescriptor]));
+  const cyclic: Record<string, unknown> = { mappings: "x" };
+  cyclic.self = cyclic;
+  const cases: [string, MemberCall, string][] = [
+    ["throws before it returns a promise", () => { throw new Error("secret text"); }, "call failed"],
+    ["rejects", () => Promise.reject(new Error("secret text")), "call failed"],
+    ["answers undefined", (async () => undefined) as unknown as MemberCall, "call failed"],
+    ["answers no promise at all", (() => 7) as unknown as MemberCall, "call failed"],
+    ["answers a text", (async () => "secret text") as unknown as MemberCall, "call failed"],
+    ["says ok in another way", (async () => ({ ok: "true", result: { mappings: [], stepModes: [] } })) as unknown as MemberCall, "call failed"],
+    ["fails with a text of its own", async () => ({ ok: false, error: "secret text" }), "call failed"],
+    ["fails with a text of the route", async () => ({ ok: false, error: "planner provider rate limited" }), "planner provider rate limited"],
+    ["has no result", (async () => ({ ok: true })) as unknown as MemberCall, "answer did not match the schema"],
+    ["does not match the schema", async () => ({ ok: true, result: { mappings: [map("r3", "o2", "f:notes", 7)], stepModes: [] } }), "answer did not match the schema"],
+    ["answers in circles", async () => ({ ok: true, result: cyclic }), "answer did not match the schema"],
+    ["throws when its reply is read", async () => hostile({ ok: { enumerable: true, get() { throw new Error("secret text"); } } }) as MemberReply, "call failed"],
+  ];
+  for (const [name, call, reason] of cases) {
+    const p = beside(call);
+    const wf = await p.inferWorkflow(inputOf(parsed));
+    const report = p.takeEnsemble();
+    const [a, b] = p.takeCalls();
+    check(`guest: a member that ${name} fails alone`, report.members[3].jobs.mapFields?.reason === reason && report.members[3].jobs.mapFields.status === "failed" && fieldOf(wf, "r3") === "f:carrier" && a.fallbackReason === reason && b.fallbackReason === undefined && !/secret/.test(JSON.stringify([report, a])), JSON.stringify(report.members[3]));
+  }
+
+  // Never settles, and answers when it is over.
+  let late: (r: MemberReply) => void = () => {};
+  const signals: Record<string, AbortSignal> = {};
+  const slow = planner({ models: [A, B, C], callDeadlineMs: 500, call: (m, _r, s) => ((signals[m.id] = s), m.id === idA ? new Promise((r) => (late = r)) : m.id === idC ? never(m, _r, s) : Promise.resolve(mapping([map("r3", "o2", "f:carrier")]))) });
+  let done = false;
+  const job = slow.inferWorkflow(inputOf(parsed)).then((wf) => ((done = true), wf));
+  await time.settle();
+  await time.advance(499);
+  check("deadline: before it the job waits", !done && !signals[idA].aborted);
+  await time.advance(1);
+  const wf = await job;
+  const report = slow.takeEnsemble();
+  const calls = slow.takeCalls();
+  check("deadline: a call that has not settled is abandoned, its signal aborted, and the others are used", report.members[3].jobs.mapFields?.reason === "no answer in time" && report.members[5].jobs.mapFields?.reason === "no answer in time" && signals[idA].aborted && signals[idC].aborted && !signals[idB].aborted && fieldOf(wf, "r3") === "f:carrier");
+  check("deadline: the wait is what the job waited", report.budget.waitedMs === 500 && report.members[3].jobs.mapFields?.latencyMs === 500 && calls[0].latencyMs === 500);
+  const text = JSON.stringify([wf, report]);
+  late(mapping([map("r3", "o2", "f:notes")]));
+  await time.settle();
+  check("deadline: a reply after it changes nothing and is recorded nowhere", JSON.stringify([wf, slow.takeEnsemble()]) === text && slow.takeCalls().length === 0 && calls.length === 3);
+  check("deadline: no timer is left behind", time.timers.size === 0);
+
+  // The timer is late: the clock decides.
+  for (const [ms, status] of [[500, "answered"], [501, "failed"]] as const) {
+    const busy = planner({ models: [A, C], callDeadlineMs: 500, call: (m) => (m.id === idA ? new Promise((r) => (late = r)) : m.id === idC && ms === 501 ? new Promise(() => {}) : Promise.resolve(mapping())) });
+    const waiting = busy.inferWorkflow(inputOf(parsed));
+    await time.settle();
+    await time.advance(ms, false);
+    late(mapping());
+    await waiting;
+    check(`deadline: a reply after ${ms} of 500 ms counts as ${status}`, busy.takeEnsemble().members[3].jobs.mapFields?.status === status && busy.takeEnsemble().budget.waitedMs === 500);
+    time.timers.clear();
+  }
+
+  const backwards = planner({ now: () => (time.now -= 5) });
+  await backwards.inferWorkflow(inputOf(parsed));
+  check("deadline: a clock that runs backwards takes no time off", backwards.takeEnsemble().budget.waitedMs === 0);
+
+  const rejecting = planner({ callDeadlineMs: 10, call: (_m, _r, s) => new Promise((_, no) => s.addEventListener("abort", () => no(new Error("aborted")))) });
+  const abandoned = rejecting.inferWorkflow(inputOf(parsed));
+  await time.settle();
+  await time.advance(10);
+  await abandoned;
+  await time.settle();
+  check("deadline: a call that rejects after it was abandoned disturbs nobody", unhandled.length === 0);
+
+  // Size and names.
+  const huge = "word ".repeat(400_000);
+  const started = process.hrtime.bigint();
+  const big = planner({
+    models: [A, B],
+    call: async (m, r) =>
+      r.task === "mapFields"
+        ? mapping(Array.from({ length: 50_000 }, () => map("r1", "o1", huge.slice(0, 5))), [mode("o1", "guide", huge)])
+        : { ok: true, result: { ...reading({ title: huge, policyConstraints: Array.from({ length: 5_000 }, (_, i) => `never order the thing ${m.id} ${i} ${huge.slice(0, 1000)}`), requirements: Array.from({ length: 5_000 }, (_, i) => reqOf(`x${i}`, `thing ${i}`)) }) } },
+  });
+  const bigParsed = await big.parseObjective({ objectiveText: "Order goods.", appName: "App" });
+  const bigPlan = await big.inferWorkflow(inputOf(parsed));
+  const seconds = Number(process.hrtime.bigint() - started) / 1e9;
+  check("size: a huge reply neither stalls the job nor gets into the plan", seconds < 60 && JSON.stringify([bigParsed, bigPlan, big.takeEnsemble()]).length < 1_000_000, `${seconds} s`);
+  const proto = JSON.parse('{"ok":true,"__proto__":{"polluted":1},"result":{"__proto__":{"polluted":1},"mappings":[{"requirementId":"__proto__","stateId":"__proto__","fieldKey":"constructor","confidence":1,"rationale":"x"}],"stepModes":[{"stateId":"__proto__","mode":"guide","rationale":"x"}]},"meta":{"__proto__":{"polluted":1}}}');
+  const odd = await mapped(parsed, { [idA]: proto });
+  check("names: __proto__ and constructor are names like any other", ({} as { polluted?: number }).polluted === undefined && same(odd.wf.steps, alone.steps) && odd.report.members[3].jobs.mapFields?.status === "answered");
+
+  // Independence: what one member does to its request does not reach another.
+  const seen: string[] = [];
+  const input = inputOf(parsed);
+  const frozen = JSON.stringify([input.parsed, input.states]);
+  const vandal = planner({ models: [A, B], call: async (m, r) => (seen.push(JSON.stringify(r)), (r as { states: unknown[] }).states.splice(0), ((r as { parsed: ParsedObjective }).parsed.title = m.id), (m.id = "x"), mapping()) });
+  await vandal.inferWorkflow(input);
+  let sent = "";
+  (globalThis as { fetch: unknown }).fetch = async (_u: unknown, init: { body: string }) => ((sent = init.body), { ok: false, status: 503, json: async () => ({}) });
+  await new RemotePlanner("claude", "/api/planner").inferWorkflow(inputOf(parsed));
+  check("request: every model gets the same one, whatever another does to its own", seen.length === 2 && seen[0] === seen[1] && JSON.stringify([input.parsed, input.states]) === frozen && vandal.takeEnsemble().members[3].id === idA);
+  check("request: it is the one RemotePlanner sends", seen[0] === sent);
+  time.timers.clear();
+}
+
+const TEXT = `Buyers create an order for goods.
+1. An item code
+2. A warehouse chosen
+3. A manager approval recorded
+Never order without a signed contract.`;
+const reading = (over: Partial<ParsedObjective> = {}): ParsedObjective => ({ title: "", population: "", targetBehavior: "", requirements: [], policyConstraints: [], successDefinition: "", objectHints: [], entryHints: [], confidence: 0.2, ...over });
+
+async function objectives() {
+  const base = await new HeuristicPlanner().parseObjective({ objectiveText: TEXT, appName: "App" });
+  const read = async (text: string, replies: Record<string, Partial<ParsedObjective> | null>) => {
+    const wrapped = Object.fromEntries(Object.entries(replies).map(([id, r]) => [id, r ? { ok: true, result: reading(r) } : { ok: false, error: "x" }]));
+    const p = planner({ models: [A, B, C].filter((_, i) => [idA, idB, idC][i] in replies), call: answering(wrapped) });
+    const parsed = await p.parseObjective({ objectiveText: text, appName: "App" });
+    const items = p.takeEnsemble().items;
+    return { p, parsed, items, item: (id: string) => items.find((x) => x.id === id) };
+  };
+  check("the test's objective: three requirements, the third a judgment, one constraint", base.requirements.length === 3 && same(base.requirements.map((r) => r.judgment), [false, false, true]) && base.policyConstraints.length === 1);
+
+  const silent = await read(TEXT, { [idA]: null });
+  check("objective: with no answering model it is the rules' parse, value for value", same(silent.parsed, base) && silent.p.kindFor("parseObjective") === "heuristic");
+  check("objective: and still has its items", same(silent.items.map((x) => [x.id, x.outcome]), [["judgment:r1", "silent"], ["judgment:r2", "silent"], ["judgment:r3", "single"], ["constraint:1", "single"]]), JSON.stringify(silent.items));
+  check("objective: a judgment nobody flagged has nothing in force", silent.item("judgment:r1")?.applied === undefined && silent.item("judgment:r3")?.applied === "judgment");
+
+  const theirs = (flags: boolean[], texts = ["one", "two", "three"]) => flags.map((judgment, i) => reqOf(`m${i}`, texts[i], { judgment, expectation: { fieldHint: "model hint" } }));
+  const placed = await read(TEXT, { [idA]: { requirements: theirs([true, false, false]) }, [idB]: { requirements: theirs([true, false, true]) } });
+  check("objective: the rules' list stays; a list of the same length adds flags by place", same(placed.parsed.requirements, base.requirements.map((r, i) => ({ ...r, judgment: i !== 1 }))), JSON.stringify(placed.parsed.requirements));
+  check("objective: who flagged is in the item, and nobody says no", same(placed.item("judgment:r1")?.answers, [{ member: idA, answer: "judgment", counted: true }, { member: idB, answer: "judgment", counted: true }]) && placed.item("judgment:r1")?.outcome === "agreed" && same(placed.item("judgment:r3")?.answers.map((a) => a.member), ["rules", idB]) && placed.item("judgment:r2")?.outcome === "silent");
+  const byText = await read(TEXT, { [idA]: { requirements: theirs([true, true], ["A warehouse chosen", "Something else entirely"]) } });
+  check("objective: a list of another length is aligned by text", same(byText.parsed.requirements.map((r) => r.judgment), [false, true, true]) && byText.parsed.requirements.length === 3);
+  const twice = await read(TEXT, { [idA]: { requirements: theirs([false, true], ["A warehouse chosen", "The warehouse chosen earlier"]) } });
+  check("objective: one to one, the best pair first", twice.parsed.requirements[1].judgment === false && twice.item("judgment:r2")?.outcome === "silent");
+  const reversed = await read(TEXT, { [idA]: { requirements: theirs([true, false], ["The warehouse chosen earlier", "A warehouse chosen"]) } });
+  check("objective: whatever the order of the list", reversed.parsed.requirements[1].judgment === false);
+
+  // No list in the text.
+  const bare = "Order goods for the store.";
+  const none = await read(bare, {
+    [idA]: { requirements: [reqOf("z", "Item code", { keywords: ["wrong"] }), reqOf("z", "Item code"), reqOf("z", "Delivery address", { judgment: true }), reqOf("z", "  ")] },
+    [idB]: { requirements: [reqOf("z", "The item code", { judgment: true, expectation: { fieldHint: "other" } }), reqOf("z", "Budget approved"), reqOf("z", "Budget approved")] },
+  });
+  check("objective: the rules found none, so the lists of the models are joined and numbered", same(none.parsed.requirements.map((r) => [r.id, r.text]), [["r1", "Item code"], ["r2", "Delivery address"], ["r3", "Budget approved"]]), JSON.stringify(none.parsed.requirements));
+  check("objective: wording and expectation are the first member's, keywords are computed again", none.parsed.requirements[0].expectation?.fieldHint === "Item code" && !none.parsed.requirements[0].keywords.includes("wrong") && none.parsed.requirements[0].keywords.length > 0);
+  check("objective: flags come from every member with the requirement, and from the rules' words", same(none.items.filter((x) => x.kind === "judgment").map((x) => x.answers.map((a) => a.member)), [[idB], [idA], ["rules"]]) && none.parsed.requirements.every((r) => r.judgment), JSON.stringify(none.items));
+  const secondOnly = await read(bare, { [idA]: null, [idB]: { requirements: [reqOf("z", "Item code")] } });
+  check("objective: the first model that answered gives the list", secondOnly.parsed.requirements.length === 1);
+
+  // Constraints.
+  const own = base.policyConstraints[0];
+  const stated = await read(TEXT, {
+    [idA]: { policyConstraints: ["Never order goods without a contract that is signed", "Buyers create an order", "Pay suppliers in cash on Fridays", " "] },
+    [idB]: { policyConstraints: ["Suppliers get cash on Fridays", "Buyers create an order", "Buyers create the order"] },
+  });
+  check("constraints: the rules' first in their wording, then what the objective states", same(stated.parsed.policyConstraints, [own, "Buyers create an order"]), JSON.stringify(stated.parsed.policyConstraints));
+  check("constraints: one item each, numbered as they appear", same(stated.items.filter((x) => x.kind === "constraint").map((x) => [x.id, x.outcome, x.answers.map((a) => a.member), x.applied]), [["constraint:1", "agreed", ["rules", idA], own], ["constraint:2", "agreed", [idA, idB], "Buyers create an order"], ["constraint:3", "rejected", [idA, idB], undefined]]), JSON.stringify(stated.items));
+  check("constraints: one that nobody stated is out, however many propose it, and stays in the table", stated.item("constraint:3")?.note === "not stated in the objective" && stated.item("constraint:3")?.answers[1].answer === "Suppliers get cash on Fridays" && stated.item("constraint:3")?.subject === "Pay suppliers in cash on Fridays");
+  const share = async (constraint: string) => (await read("alpha beta gamma delta epsilon", { [idA]: { policyConstraints: [constraint] } })).parsed.policyConstraints.length;
+  check("constraints: stated from three words of five", (await share("alpha beta gamma xxxx yyyy")) === 1 && (await share("alpha beta wwww xxxx yyyy")) === 0 && (await share("the of")) === 0);
+  const embroidered = await read("alpha beta gamma delta epsilon", { [idA]: { policyConstraints: ["alpha beta gamma vvvv wwww xxxx yyyy"] }, [idB]: { policyConstraints: ["alpha beta gamma"] } });
+  check("constraints: the wording in force is one that the objective states", same(embroidered.parsed.policyConstraints, ["alpha beta gamma"]), JSON.stringify(embroidered.items));
+
+  // Wording.
+  const words = await read(TEXT, { [idA]: { title: " ", population: "Purchasers", confidence: 0.4 }, [idB]: { title: "Order well", population: "Others", targetBehavior: "Order", successDefinition: "All right", objectHints: ["thing"], entryHints: ["ticket"], confidence: 0.9 } });
+  check("wording: the first model's text that is not empty, else the rules'", same([words.parsed.title, words.parsed.population, words.parsed.targetBehavior, words.parsed.successDefinition], ["Order well", "Purchasers", "Order", "All right"]) && (await read(TEXT, { [idA]: {} })).parsed.title === base.title);
+  check("wording: the rules' hints when they have any, else a model's; the largest confidence", same(words.parsed.objectHints, base.objectHints) && base.objectHints.length > 0 && same(words.parsed.entryHints, ["ticket"]) && words.parsed.confidence === 0.9 && (await read(TEXT, { [idA]: {} })).parsed.confidence === base.confidence);
+  check("kind: ensemble when the parse differs from the rules', heuristic when it does not", words.p.kindFor("parseObjective") === "ensemble" && (await read(TEXT, { [idA]: {} })).p.kindFor("parseObjective") === "heuristic");
+}
+
+async function mappings() {
+  const parsed = usual();
+  const plain = await mapped(parsed, {}, { models: [] });
+  check("the test's application: the rules place r1 and r2 on the order form and not r3", fieldOf(plain.rules, "r1") === "f:item" && fieldOf(plain.rules, "r2") === "f:warehouse" && fieldOf(plain.rules, "r3") === undefined && plain.rules.steps.at(-1)?.commit === true);
+  check("mapping: members that name the rules' position agree, and nothing changes", plain.item("mapping:r1")?.outcome === "agreed" && plain.item("mapping:r1")?.applied === at("f:item") && same(plain.wf.steps, plain.rules.steps) && plain.p.kindFor("mapFields") === "heuristic");
+  check("mapping: a requirement nobody places is silent, and nothing is in force", plain.item("mapping:r3")?.outcome === "silent" && plain.item("mapping:r3")?.applied === undefined && !("note" in plain.item("mapping:r3")!));
+
+  const one = await mapped(parsed, { [idA]: mapping([map("r3", "o2", "f:carrier")]) });
+  check("mapping: one confident member is used", one.item("mapping:r3")?.outcome === "single" && one.item("mapping:r3")?.applied === at("f:carrier") && fieldOf(one.wf, "r3") === "f:carrier" && one.p.kindFor("mapFields") === "ensemble");
+  check("mapping: a non-field requirement has no item", (await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Carrier", { kind: "policy" })), { [idA]: mapping([map("r2", "o2", "f:notes")]) })).item("mapping:r2") === undefined);
+  const weak = await mapped(parsed, { [idA]: mapping([map("r3", "o2", "f:carrier", 0.49), map("r3", "o2", "f:notes", 0.99)]) });
+  check("mapping: a model's first mapping is its answer; below 0.5 it is listed and decides nothing", weak.item("mapping:r3")?.outcome === "silent" && same(weak.item("mapping:r3")?.answers, [{ member: idA, answer: at("f:carrier"), confidence: 0.49, counted: false }]) && same(weak.wf.steps, weak.rules.steps));
+  check("mapping: 0.5 counts", (await mapped(parsed, { [idA]: mapping([map("r3", "o2", "f:carrier", 0.5)]) })).item("mapping:r3")?.outcome === "single");
+  const ghosts = await mapped(parsed, { [idA]: mapping([map("r3", "gone", "f:carrier"), map("r3", "o1", "f:carrier"), map("r3", "o2", "gone"), map("r9", "o2", "f:notes"), map("r3", "o2", "f:notes")]) });
+  check("mapping: a state or a field that does not exist, or a field of another state, is passed over", fieldOf(ghosts.wf, "r3") === "f:notes" && ghosts.report.items.filter((x) => x.kind === "mapping").length === 3);
+
+  const split = await mapped(parsed, { [idA]: mapping([map("r3", "o2", "f:carrier")]), [idB]: mapping([map("r3", "o2", "f:notes")]), [idC]: mapping([map("r3", "o2", "f:notes")]) });
+  check("dispute: two against one is one, and nothing is chosen", split.item("mapping:r3")?.outcome === "disputed" && split.item("mapping:r3")?.applied === undefined && same(split.wf.steps, split.rules.steps) && split.p.kindFor("mapFields") === "ensemble");
+  check("dispute: it is reported with words and members", same(split.report.disputes, [{ itemId: "mapping:r3", requirementId: "r3", options: [{ answer: at("f:carrier"), label: "Carrier on Delivery", members: [idA] }, { answer: at("f:notes"), label: "Notes on Delivery", members: [idB, idC] }] }]), JSON.stringify(split.report.disputes));
+  const against = await mapped(parsed, { [idA]: mapping([map("r2", "o2", "f:notes")]), [idB]: mapping([map("r2", "o2", "f:notes")]) });
+  check("dispute: with the rules, their plan stays in force", against.report.disputes[0]?.inForce === at("f:warehouse") && fieldOf(against.wf, "r2") === "f:warehouse");
+  const hidden = await mapped(parsed, { [idA]: mapping([map("r3", "o2", "f:carrier")]), [idB]: mapping([map("r3", "o2", "f:notes", 0.2)]) });
+  check("dispute: an answer that does not count makes none", hidden.item("mapping:r3")?.outcome === "single" && hidden.item("mapping:r3")?.answers.length === 2);
+
+  // Rows, and one form in two states.
+  const rows = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Quantity")), { [idA]: mapping([map("r2", "o1", "f:quantity-line-2")]) });
+  check("rows: Quantity and Quantity (line 2) are one answer", rows.item("mapping:r2")?.outcome === "agreed" && rows.report.disputes.length === 0 && same(rows.wf.steps, rows.rules.steps));
+  const later = appStates();
+  later[1].page.fields = later[1].page.fields.filter((f) => f.key !== "f:quantity-line-2");
+  later[2].page.fields.push(el("f:quantity-line-2", "Quantity (line 2)", "textbox"));
+  const across = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Quantity")), { [idA]: mapping([map("r2", "o2", "f:quantity-line-2")]) }, {}, later);
+  check("rows: also when only a later state of the route shows the second line", across.report.disputes.length === 0 && across.item("mapping:r2")?.outcome === "agreed");
+  const again = [...appStates(), stateOf("o1b", ORDER, "Goods again", appStates()[1].page.fields, [], "o1")];
+  check("rows: the same form through another state is the same answer", (await mapped(parsed, { [idA]: mapping([map("r1", "o1b", "f:item")]) }, {}, again)).item("mapping:r1")?.outcome === "agreed");
+
+  // The rule readers.
+  const names = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Warehouse")), {}, { models: [] });
+  check("rules:names: the most similar name, with its similarity", same(names.item("mapping:r1")?.answers[1], { member: "rules:names", answer: at("f:item"), confidence: 1, counted: true }));
+  const twins = appStates();
+  twins[4].page.fields.push(el("f:item-return", "Item code", "textbox"));
+  const close = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Warehouse")), {}, { models: [] }, twins);
+  check("rules:names: another position as similar, and it does not count", close.item("mapping:r1")?.answers[1].counted === false && close.item("mapping:r1")?.outcome === "single");
+  const paint = (hint: string, ...acceptedValues: string[]) => reqOf("r3", hint, { expectation: { fieldHint: hint, acceptedValues } });
+  const options = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Warehouse"), paint("zzz qqq", "bLUE")), {}, { models: [] });
+  check("rules:options: the one field that offers an accepted value, in any case", options.item("mapping:r3")?.outcome === "single" && same(options.item("mapping:r3")?.answers.at(-1), { member: "rules:options", answer: at("f:color"), counted: true }), JSON.stringify(options.item("mapping:r3")));
+  const offers = appStates();
+  offers[2].page.fields.push(el("f:lid", "Lid", "combobox", { options: ["Blue"] }));
+  const several = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Warehouse"), paint("zzz qqq", "Blue")), {}, { models: [] }, offers);
+  check("rules:options: two fields that offer one, and none counts", several.item("mapping:r3")?.answers.filter((a) => a.member === "rules:options").every((a) => !a.counted) === true);
+
+  // Hints and guards.
+  const far = await mapped(parsed, { [idA]: mapping([map("r3", "r1", "f:shelf")]) });
+  check("hints: one for a form that does not win is dropped, and the rules' plan stands", far.item("mapping:r3")?.note === "the plan could not place it there" && far.item("mapping:r3")?.outcome === "single" && far.item("mapping:r3")?.applied === undefined && same(far.wf.steps, far.rules.steps));
+  const mixed = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Warehouse"), reqOf("r3", "zzz qqq"), reqOf("r4", "xxx vvv")), { [idA]: mapping([map("r3", "r1", "f:shelf"), map("r4", "o2", "f:notes")]) });
+  check("hints: the others stay", mixed.item("mapping:r3")?.applied === undefined && fieldOf(mixed.wf, "r4") === "f:notes" && mixed.item("mapping:r4")?.note === undefined);
+  // Only r1 is placed by the rules; three hints for the other form outweigh it.
+  const pulled = (first: Requirement) => parsedOf(first, reqOf("r2", "zzz qqq"), reqOf("r3", "xxx vvv"), reqOf("r4", "kkk jjj"));
+  const pull = [map("r2", "r1", "f:receipt"), map("r3", "r1", "f:damage"), map("r4", "r1", "f:shelf")];
+  const guarded = await mapped(pulled(reqOf("r1", "Signature", { judgment: true })), { [idA]: mapping(pull) });
+  check("guard: hints that make another form win would move a judgment requirement, so all are given up", ["r2", "r3", "r4"].every((id) => guarded.item(`mapping:${id}`)?.note === "given up: it would move a judgment requirement" && guarded.item(`mapping:${id}`)?.applied === undefined) && same(guarded.wf.steps, guarded.rules.steps), JSON.stringify(guarded.report.items));
+  const dragged = await mapped(pulled(reqOf("r1", "Signature")), { [idA]: mapping([...pull, map("r1", "o2", "f:notes")]) });
+  check("guard: nor do they move a requirement in dispute", dragged.item("mapping:r1")?.outcome === "disputed" && same(dragged.wf.steps, dragged.rules.steps) && /^given up: it would move a requirement/.test(dragged.item("mapping:r2")?.note ?? ""));
+  // The rules' only placement is weak, and the model moves it too: nothing is left behind, but the form ends in another commit.
+  const weakly = reqOf("r1", "code zzz qqq ppp nnn", {});
+  const whole = await mapped(parsedOf(weakly, reqOf("r2", "zzz qqq"), reqOf("r3", "xxx vvv")), { [idA]: mapping([map("r1", "r1", "f:shelf"), ...pull.slice(0, 2)]) });
+  check("guard: nor change which button ends the run", fieldOf(whole.rules, "r1") === "f:item" && whole.item("mapping:r1")?.note === "given up: it would change the commit step" && same(whole.wf.steps, whole.rules.steps), JSON.stringify(whole.report.items));
+  const lost = await mapped(parsedOf(reqOf("r1", "zzz qqq")), { [idA]: mapping([map("r1", "r1", "f:shelf")]) });
+  check("hints: where the rules have no plan at all, a member's position makes one", lost.rules.steps.length === 0 && fieldOf(lost.wf, "r1") === "f:shelf" && lost.wf.steps.at(-1)?.commit === true);
+
+  const judged = await mapped(parsedOf(reqOf("r1", "code zzz qqq ppp nnn", { judgment: true }), reqOf("r2", "Warehouse")), { [idA]: mapping([map("r1", "o2", "f:notes")]) });
+  check("judgment: the rules' answer always counts, so any other is a dispute", judged.item("mapping:r1")?.answers[0].counted === true && judged.item("mapping:r1")!.answers[0].confidence! < 0.5 && judged.item("mapping:r1")?.outcome === "disputed" && fieldOf(judged.wf, "r1") === "f:item");
+  const free = await mapped(parsedOf(weakly, reqOf("r2", "Warehouse")), { [idA]: mapping([map("r1", "o2", "f:notes")]) });
+  check("judgment: without one, a weak place of the rules gives way", free.item("mapping:r1")?.answers[0].counted === false && fieldOf(free.wf, "r1") === "f:notes");
+}
+
+async function decisionModel() {
+  const parsed = usual();
+  const asks: unknown[] = [];
+  const jev = (key: string | null, p: number, assessed: JudgmentAssessment[] = []) => deciderOf({ chooseMapping: async (q) => (asks.push(q), choice(key, p)), assessJudgment: async () => assessed });
+  const run = (decider: Decider, over: ParsedObjective = parsed, replies: Record<string, unknown> = {}) => mapped(over, replies, { decider, ...(Object.keys(replies).length ? {} : { models: [] }) });
+  const placed = await run(jev("f:carrier", 0.8));
+  check("decision: an accepted choice counts, and is asked only where the rules are weak", placed.item("mapping:r3")?.outcome === "single" && same(placed.item("mapping:r3")?.answers, [{ member: "decision", answer: at("f:carrier"), confidence: 0.8, counted: true }]) && fieldOf(placed.wf, "r3") === "f:carrier" && asks.length === 1);
+  check("decision: it leaves no call record and uses no call of the budget", placed.p.takeCalls().length === 0 && placed.report.budget.calls === 0);
+  const unsure = await run(jev("f:carrier", 0.79));
+  check("decision: below the acceptance it is listed only", unsure.item("mapping:r3")?.outcome === "silent" && unsure.item("mapping:r3")?.answers[0].counted === false);
+  check("decision: none of these is no answer", (await run(jev(null, 0.99))).item("mapping:r3")?.answers.length === 0);
+  const clash = await run(jev("f:carrier", 0.9), parsed, { [idA]: mapping([map("r3", "o2", "f:notes")]) });
+  check("decision: against a model it is a dispute", clash.item("mapping:r3")?.outcome === "disputed");
+
+  const flagged = await run(jev(null, 0, [{ id: "r1", judgment: 0.9 }, { id: "r2", judgment: 0.89 }]));
+  check("decision: a judgment flag from 0.9, with its item", stepOn(flagged.wf, "o1")?.mode === "guide" && stepOn(flagged.wf, "o1")?.judgment === true && stepOn(flagged.wf, "o2")?.judgment === false && same(flagged.item("judgment:r1"), { id: "judgment:r1", kind: "judgment", job: "mapFields", subject: "r1", answers: [{ member: "decision", answer: "judgment", confidence: 0.9, counted: true }], outcome: "single", applied: "judgment" }) && !flagged.item("judgment:r2"), JSON.stringify(flagged.report.items));
+  const newly = await run(jev(null, 0, [{ id: "r1", judgment: 1 }]), parsedOf(reqOf("r1", "code zzz qqq ppp nnn"), reqOf("r2", "Warehouse")), { [idA]: mapping([map("r1", "o2", "f:notes")]) });
+  check("decision: a requirement it flags does not move without a ruling either", newly.item("mapping:r1")?.outcome === "disputed" && fieldOf(newly.wf, "r1") === "f:item");
+  const p = planner({ call: async () => ({ ok: true, result: reading() }), decider: jev(null, 0, [{ id: "r1", judgment: 0.95 }, { id: "r3", judgment: 0.95 }]) });
+  const both = await p.parseObjective({ objectiveText: TEXT, appName: "App" });
+  await p.inferWorkflow(inputOf(both));
+  await p.inferWorkflow(inputOf(both));
+  const flags = p.takeEnsemble().items.filter((x) => x.kind === "judgment");
+  check("decision: its flags join the items of the objective job, once", same(flags.map((x) => [x.id, x.job, x.answers.map((a) => a.member), x.outcome]), [["judgment:r1", "parseObjective", ["decision"], "single"], ["judgment:r2", "parseObjective", [], "silent"], ["judgment:r3", "parseObjective", ["rules", "decision"], "agreed"]]), JSON.stringify(flags));
+
+  // A guest like the others.
+  const status = (m: Mapped) => m.report.members.find((x) => x.id === "decision")?.jobs.mapFields;
+  const thrown = await run(deciderOf({ chooseMapping: async () => { throw new Error("secret text"); } }));
+  check("decision: one that throws fails alone", status(thrown)?.reason === "call failed" && same(thrown.wf.steps, thrown.rules.steps));
+  const gone = await run(deciderOf({ lastError: "secret text", assessJudgment: async () => null }));
+  check("decision: one that cannot be reached failed, in fixed words", status(gone)?.status === "failed" && status(gone)?.reason === "call failed" && !/secret/.test(JSON.stringify(gone.report)));
+  let assessments = 0;
+  let answer: (c: MappingChoice | null) => void = () => {};
+  const waits: unknown[] = [];
+  const stuck = planner({ models: [], callDeadlineMs: 300, decider: deciderOf({ chooseMapping: () => new Promise((r) => (answer = r)), assessJudgment: async () => (assessments++, []) }) });
+  stuck.onWait = (w) => waits.push(w);
+  const job = stuck.inferWorkflow(inputOf(parsed));
+  await time.settle();
+  await time.advance(300);
+  const wf = await job;
+  answer(choice("f:carrier", 1));
+  await time.settle();
+  const report = stuck.takeEnsemble();
+  check("decision: one that never answers does not hold the job, and is asked nothing more", same(wf.steps, (await rulesPlan(parsed)).steps) && report.members.at(-1)?.jobs.mapFields?.reason === "no answer in time" && report.budget.waitedMs === 300 && assessments === 0);
+  check("wait: a job that asks no model announces none", waits.length === 0);
+  const input = inputOf(parsed);
+  const text = JSON.stringify([input.parsed, input.states]);
+  await planner({ models: [], decider: deciderOf({ chooseMapping: async (q) => ((q.requirement.text = "x"), (q.candidates[0].field.name = "x"), null) }) }).inferWorkflow(input);
+  check("decision: it works on a copy of the input", JSON.stringify([input.parsed, input.states]) === text);
+}
+
+async function rulings() {
+  const [carrier, notes] = [at("f:carrier"), at("f:notes")];
+  const replies = { [idA]: mapping([map("r3", "o2", "f:carrier")]), [idB]: mapping([map("r3", "o2", "f:notes")]) };
+  const ruling = (over: Partial<Ruling> = {}): Ruling => ({ itemId: "mapping:r3", answer: notes, among: [notes, carrier], by: "Ada", at: 5, ...over });
+  const run = (...list: Ruling[]) => mapped(usual(), replies, { rulings: list });
+  const fitting = await run(ruling());
+  check("ruling: one that fits settles the item", fitting.item("mapping:r3")?.outcome === "ruled" && fitting.item("mapping:r3")?.applied === notes && fieldOf(fitting.wf, "r3") === "f:notes" && fitting.report.disputes.length === 0 && same([fitting.report.rulingsApplied, fitting.report.rulingsIgnored], [["mapping:r3"], []]));
+  for (const [name, bad] of [
+    ["fewer positions", ruling({ among: [notes] })],
+    ["more positions", ruling({ among: [notes, carrier, at("f:item")] })],
+    ["other positions", ruling({ among: [notes, at("f:item")] })],
+    ["a choice that was not on offer", ruling({ answer: at("f:item") })],
+    ["no list of positions", ruling({ among: undefined as unknown as string[] })],
+    ["another item", ruling({ itemId: "mapping:r1" })],
+    ["an item that does not exist", ruling({ itemId: "mapping:r77" })],
+  ] as const) {
+    const m = await run(bad);
+    check(`ruling: with ${name} it is ignored and named`, m.item("mapping:r3")?.outcome === "disputed" && same([m.report.rulingsApplied, m.report.rulingsIgnored], [[], [bad.itemId]]) && same(m.wf.steps, m.rules.steps), JSON.stringify(m.report.rulingsIgnored));
+  }
+  const newest = await run(ruling({ at: 9, answer: carrier }), ruling({ at: 7 }), ruling({ at: 20, among: [notes] }));
+  check("ruling: the newest that fits counts", fieldOf(newest.wf, "r3") === "f:carrier" && same([newest.report.rulingsApplied, newest.report.rulingsIgnored], [["mapping:r3"], ["mapping:r3"]]));
+  check("ruling: an older one that it replaced is not called ignored", same((await run(ruling({ at: 7 }), ruling({ at: 9, answer: carrier }))).report.rulingsIgnored, []));
+  const mine = await run(ruling({ answer: null }));
+  check("ruling: none of these applies nothing", mine.item("mapping:r3")?.outcome === "ruled" && mine.item("mapping:r3")?.applied === undefined && fieldOf(mine.wf, "r3") === undefined && mine.p.kindFor("mapFields") === "ensemble");
+  const onR2 = { [idA]: mapping([map("r2", "o2", "f:notes")]) };
+  const own = await mapped(usual(), onR2, { rulings: [ruling({ itemId: "mapping:r2", answer: null, among: [notes, at("f:warehouse")] })] });
+  check("ruling: and makes the requirement a judgment, where the rules have it", fieldOf(own.wf, "r2") === "f:warehouse" && stepOn(own.wf, "o2")?.judgment === true && stepOn(own.wf, "o2")?.mode === "guide" && stepOn(own.rules, "o2")?.mode === "assist");
+  const keep = await mapped(usual(), onR2, { rulings: [ruling({ itemId: "mapping:r2", answer: at("f:warehouse"), among: [notes, at("f:warehouse")] })] });
+  check("ruling: for the rules' own place it changes no step, and the kind says a person ruled", same(keep.wf.steps, keep.rules.steps) && keep.item("mapping:r2")?.outcome === "ruled" && keep.p.kindFor("mapFields") === "ensemble");
+
+  const judged = parsedOf(reqOf("r1", "Item code", { judgment: true }), reqOf("r2", "Warehouse"));
+  const toNotes = { [idA]: mapping([map("r1", "o2", "f:notes")]) };
+  const moved = await mapped(judged, toNotes, { rulings: [ruling({ itemId: "mapping:r1", among: [at("f:item"), notes] })] });
+  check("ruling: it moves a judgment requirement to another screen, and both screens stay with the person", fieldOf(moved.wf, "r1") === "f:notes" && moved.item("mapping:r1")?.outcome === "ruled" && stepOn(moved.wf, "o2")?.mode === "guide" && stepOn(moved.wf, "o1")?.judgment === true && stepOn(moved.wf, "o1")?.mode === "guide", JSON.stringify(moved.item("mapping:r1")));
+  check("ruling: without it the requirement stays", fieldOf((await mapped(judged, toNotes)).wf, "r1") === "f:item");
+
+  const shelf = at("f:shelf", RETURN);
+  const away = await mapped(usual(), { [idA]: mapping([map("r1", "r1", "f:shelf")]) }, { rulings: [ruling({ itemId: "mapping:r1", answer: shelf, among: [at("f:item"), shelf] })] });
+  check("ruling: one the plan cannot follow says so, and nothing is moved for it", away.item("mapping:r1")?.outcome === "ruled" && away.item("mapping:r1")?.note === "the plan could not place it there" && same(away.wf.steps, away.rules.steps));
+  // Members pull towards the other form, a person has ruled within this one.
+  const both = parsedOf(reqOf("r1", "Signature", { judgment: true }), reqOf("r2", "zzz qqq"), reqOf("r3", "xxx vvv"), reqOf("r4", "kkk jjj"), reqOf("r5", "Item code"));
+  const pull = [map("r2", "r1", "f:receipt"), map("r3", "r1", "f:damage"), map("r4", "r1", "f:shelf"), map("r5", "o2", "f:notes")];
+  const last = await mapped(both, { [idA]: mapping(pull) }, { rulings: [ruling({ itemId: "mapping:r5", among: [at("f:item"), notes] })] });
+  check("ruling: what a person ruled outlasts members' hints that are given up", fieldOf(last.wf, "r5") === "f:notes" && fieldOf(last.wf, "r1") === "f:signature" && fieldOf(last.wf, "r2") === undefined, JSON.stringify(last.report.items.map((x) => [x.id, x.outcome, x.note])));
+  const alone = await mapped(parsedOf(reqOf("r1", "code zzz qqq")), { [idA]: mapping([map("r1", "r1", "f:shelf")]), [idB]: mapping([map("r1", "r1", "f:damage")]) }, { rulings: [ruling({ itemId: "mapping:r1", answer: shelf, among: [shelf, at("f:damage", RETURN)] })] });
+  check("ruling: a person may choose a field of another form, with its commit", fieldOf(alone.rules, "r1") === "f:item" && fieldOf(alone.wf, "r1") === "f:shelf", JSON.stringify(alone.report.items));
+}
+
+async function modes() {
+  const parsed = parsedOf(reqOf("r1", "Item code", { judgment: true }), reqOf("r2", "Warehouse"), reqOf("r3", "Signature"));
+  const quiet = await mapped(parsed, { [idA]: mapping() });
+  const commit = quiet.rules.steps.at(-1)!;
+  check("the test's plan: guide, assist, then the commit", stepOn(quiet.rules, "o1")?.mode === "guide" && stepOn(quiet.rules, "o2")?.mode === "assist" && commit.commit && commit.screenId === "screen:o3");
+  check("modes: no proposal, no item", quiet.report.items.every((x) => x.kind !== "mode"));
+  const s2 = stepOn(quiet.rules, "o2")!;
+  const raise = await mapped(parsed, { [idA]: mapping([], [mode("o1", "act"), mode("o2", "act"), mode("o3", "guide")]) });
+  check("modes: a proposal never raises a step, and the item shows it", same(raise.wf.steps, raise.rules.steps) && same(raise.item(`mode:${s2.id}`), { id: `mode:${s2.id}`, kind: "mode", job: "mapFields", subject: s2.id, answers: [{ member: "rules", answer: "assist", counted: true }, { member: idA, answer: "act", counted: true }], outcome: "cautious", applied: "assist" }), JSON.stringify(raise.item(`mode:${s2.id}`)));
+  check("modes: the commit step is not changed and has no item", !raise.item(`mode:${commit.id}`) && raise.report.items.filter((x) => x.kind === "mode").length === 2 && raise.p.kindFor("mapFields") === "heuristic");
+  const lower = await mapped(parsed, { [idA]: mapping([], [mode("o2", "act", "no")]), [idB]: mapping([], [mode("o2", "guide", "ask a person")]), [idC]: mapping([], [mode("o2", "guide", "me too")]) });
+  check("modes: the least automation is in force, in the words of the first who proposed it", stepOn(lower.wf, "o2")?.mode === "guide" && stepOn(lower.wf, "o2")?.modeRationale === "ask a person (language model)" && lower.item(`mode:${s2.id}`)?.outcome === "cautious" && lower.item(`mode:${s2.id}`)?.applied === "guide" && lower.p.kindFor("mapFields") === "ensemble");
+  const node = lower.graph.nodes.find((n) => n.type === "step" && n.data?.mode === "guide" && n.description === "ask a person (language model)");
+  check("modes: the graph shows what holds in the end", Boolean(node) && lower.wf.steps.every((s) => lower.graph.nodes.some((n) => n.type === "step" && n.id.endsWith(`/${s.id}`) && n.data?.mode === s.mode && n.data?.judgment === s.judgment && n.description === s.modeRationale)));
+  const equal = await mapped(parsed, { [idA]: mapping([], [mode("o2", "assist", "same")]) });
+  check("modes: all equal is agreed, and the rules' words stay", equal.item(`mode:${s2.id}`)?.outcome === "agreed" && same(equal.wf.steps, equal.rules.steps));
+  const twice = await mapped(parsed, { [idA]: mapping([], [mode("o2", "guide", "first"), mode("o2", "act", "second"), mode("gone", "guide")]) });
+  check("modes: a member that says two things gets the careful one", stepOn(twice.wf, "o2")?.mode === "guide" && stepOn(twice.wf, "o2")?.modeRationale === "first (language model)" && twice.report.items.filter((x) => x.kind === "mode").length === 1);
+  // o1's only requirement moves away. A step with nothing to fill would be "act", which the rules did not give it.
+  const emptied = await mapped(parsedOf(reqOf("r1", "code zzz qqq ppp nnn"), reqOf("r2", "Warehouse")), { [idA]: mapping([map("r1", "o2", "f:notes")]) });
+  check("modes: a step whose requirement moved away automates no more than before", stepOn(emptied.rules, "o1")?.mode === "assist" && stepOn(emptied.wf, "o1")?.requirementIds.length === 0 && stepOn(emptied.wf, "o1")?.mode === "assist" && stepOn(emptied.wf, "o1")?.modeRationale === stepOn(emptied.rules, "o1")?.modeRationale);
+}
+
+async function reports() {
+  const p = planner({ models: [A, B, C] });
+  const waits: (PlannerWait | null)[] = [];
+  p.onWait = (w) => waits.push(w);
+  check("kind: before a job, ensemble when a model would be asked", p.kindFor("parseObjective") === "ensemble" && p.kindFor("mapFields") === "ensemble" && p.kindFor("diagnose") === "heuristic" && p.kindFor("composeAssistance") === "heuristic" && planner({ models: [], decider: deciderOf({}) }).kindFor("mapFields") === "heuristic" && planner({ budget: { maxCalls: 0 } }).kindFor("mapFields") === "heuristic");
+  const since = time.now;
+  await p.inferWorkflow(inputOf(usual()));
+  check("wait: announced when the calls go out and ended once", same(waits, [{ kind: "ensemble", task: "mapFields", since, deadlineMs: REMOTE_DEADLINE_MS }, null]), JSON.stringify(waits));
+
+  const release: Record<string, (r: MemberReply) => void> = {};
+  const meta = { provider: "local", model: "b", modelReported: "b-1", latencyMs: 77, attempts: 2, usage: { inputTokens: 10, outputTokens: 4 }, note: "secret text" };
+  const replies: Record<string, MemberReply> = { [idA]: { ok: false, error: "planner timed out" }, [idB]: { ...mapping([map("r3", "o2", "f:carrier")], [mode("o2", "guide", "secret text")]), meta }, [idC]: mapping([map("r3", "o2", "f:notes")]) };
+  const inOrder = async (order: string[]) => {
+    const q = planner({ models: [A, B, C], call: (m) => new Promise((r) => (release[m.id] = r)) });
+    const job = q.inferWorkflow(inputOf(usual()));
+    await time.settle();
+    const together = Object.keys(release).length;
+    for (const id of order) {
+      release[id](replies[id]);
+      await time.settle();
+    }
+    return { q, steps: (await job).steps, report: q.takeEnsemble(), calls: q.takeCalls(), together };
+  };
+  const one = await inOrder([idA, idB, idC]);
+  const two = await inOrder([idC, idB, idA]);
+  check("order: the models are asked at the same time", one.together === 3);
+  check("order: whoever answers first, plan, report and records are the same", same([one.steps, one.report], [two.steps, two.report]) && same(one.calls.map((c) => ({ ...c, at: 0 })), two.calls.map((c) => ({ ...c, at: 0 }))));
+  const [a, b, c] = one.calls;
+  check("calls: one record each, as RemotePlanner makes them", one.calls.length === 3 && a.fallbackReason === "planner timed out" && a.provider === "claude" && a.model === "a" && same({ ...b, at: 0 }, { at: 0, task: "mapFields", provider: "local", model: "b", modelReported: "b-1", latencyMs: 77, inputTokens: 10, outputTokens: 4, attempts: 2 }) && c.fallbackReason === undefined && c.provider === "grok", JSON.stringify(b));
+  check("calls: handed over once", one.q.takeCalls().length === 0);
+  check("report: a member's job with its status, time and tokens", same(one.report.members.find((m) => m.id === idB), { id: idB, provider: "local", model: "b", kind: "model", jobs: { mapFields: { status: "answered", latencyMs: 77, tokens: 14 } } }));
+  check("report: no request and no reply is in it", !/secret text|because|startUrl/.test(JSON.stringify(one.report)));
+
+  const text = JSON.stringify(one.q.takeEnsemble());
+  const copy = one.q.takeEnsemble();
+  copy.items[0].answers.push({ member: "x", answer: "x", counted: true });
+  copy.disputes[0].options[0].members.push("x");
+  copy.members[0].jobs.mapFields!.status = "failed";
+  copy.budget.limit.maxCalls = 0;
+  copy.rulingsIgnored.push("x");
+  check("copies: changing a report changes nothing in the planner", JSON.stringify(one.q.takeEnsemble()) === text && DEFAULT_ENSEMBLE_BUDGET.maxCalls === 10);
+  const options: EnsembleOptions = { models: [{ ...A }], call: async () => mapping(), now: time.clock, rulings: [] };
+  const holder = new EnsemblePlanner(options);
+  options.models[0].provider = "x";
+  options.rulings!.push(null as unknown as Ruling);
+  await holder.inferWorkflow(inputOf(usual()));
+  check("copies: nor does changing the options afterwards", holder.takeEnsemble().members[3].provider === "claude" && holder.takeEnsemble().rulingsIgnored.length === 0);
+  const talker = planner({ call: async () => ({ ok: true, result: reading({ title: "New title" }) }) });
+  const parsed = await talker.parseObjective({ objectiveText: TEXT, appName: "App" });
+  const objective = JSON.stringify(talker.takeEnsemble());
+  parsed.requirements.splice(0);
+  await talker.inferWorkflow(inputOf(usual()));
+  check("report: the objective job's items are still there after the mapping job, whatever that one did", talker.takeEnsemble().items.filter((x) => x.job === "parseObjective").length === (JSON.parse(objective) as { items: unknown[] }).items.length && talker.takeEnsemble().members[3].jobs.parseObjective?.status === "answered" && talker.takeEnsemble().members[3].jobs.mapFields?.status === "failed");
+  check("the other two jobs are the rules'", same(await p.diagnose({ step: (await rulesPlan(usual())).steps[0], workflow: await rulesPlan(usual()), requirements: [], signals: [] }), await new HeuristicPlanner().diagnose({ step: (await rulesPlan(usual())).steps[0], workflow: await rulesPlan(usual()), requirements: [], signals: [] })));
+}
+
+const LEVEL = { guide: 0, assist: 1, act: 2 };
+/** A repeatable source of numbers in [0, 1). */
+function numbers(seed: number) {
+  return () => {
+    seed = (Math.imul(seed ^ (seed >>> 15), 2246822507) + 0x9e3779b9) | 0;
+    return ((seed ^ (seed >>> 13)) >>> 0) / 4294967296;
+  };
+}
+
+/** The five applications as discovery recorded them: what the ensemble makes of them, and that no reply breaks its promises. */
+async function applications() {
+  for (const id of DISCOVERED_TARGETS) {
+    const { objective, appName, startUrl, states } = loadDiscovered(id);
+    const plan = (p: EnsemblePlanner | HeuristicPlanner, parsed: ParsedObjective) => p.inferWorkflow({ parsed, states, graph: createGraph("g"), startUrl });
+    const alone = planner({ models: [] });
+    const parsed = await alone.parseObjective({ objectiveText: objective, appName });
+    const rules = await plan(new HeuristicPlanner(), parsed);
+    const wf = await plan(alone, parsed);
+    const { items, disputes } = alone.takeEnsemble();
+    const maps = items.filter((x) => x.kind === "mapping");
+    const differs = maps.filter((x) => fieldOf(wf, x.subject) !== fieldOf(rules, x.subject));
+    console.log(`MEASURED ${id}: ${maps.length} mapping items (${maps.map((x) => `${x.subject} ${x.outcome}${x.note ? ` [${x.note}]` : ""}`).join(", ")}); ${disputes.length} dispute(s) without models${disputes.map((d) => ` ${d.requirementId}: ${d.options.map((o) => `${o.label} (${o.members.join(", ")})`).join(" or ")}`).join(";")}; ${differs.length} difference(s) to the rules' plan`);
+    check(`${id}: without models the parse is the rules' own`, same(parsed, await new HeuristicPlanner().parseObjective({ objectiveText: objective, appName })));
+    check(`${id}: and the plan differs only where an item applied a position`, differs.every((x) => x.applied !== undefined) && (differs.length > 0 || same(wf.steps, rules.steps)));
+
+    // Promises under replies made up from the application's own names, some of them impossible.
+    const fields = states.flatMap((s) => s.page.fields.map((f) => ({ s: s.id, k: f.key })));
+    const broken: string[] = [];
+    for (let seed = 1; seed <= 12; seed++) {
+      const random = numbers(seed * 7919);
+      const pick = <T>(list: T[]) => list[Math.floor(random() * list.length)];
+      // Every other round the models favour one form, so that forms compete.
+      const route = pick(states.filter((s) => s.page.fields.length)).route;
+      const pool = seed % 2 ? fields : fields.filter((f) => states.find((s) => s.id === f.s)?.route === route);
+      const reply = (): MemberReply => mapping([...parsed.requirements, { id: "r99" }].filter(() => random() < 0.8).map((r) => { const f = pick(pool); return map(r.id, random() < 0.1 ? "gone" : f.s, f.k, random()); }), states.filter(() => random() < 0.5).map((s) => mode(s.id, pick(["guide", "assist", "act"]))));
+      const replies = { [idA]: reply(), [idB]: reply(), [idC]: reply() };
+      const input = { ...parsed, requirements: parsed.requirements.map((r) => ({ ...r, judgment: random() < 0.3 })) };
+      const own = await plan(new HeuristicPlanner(), input);
+      const p = planner({ models: [A, B, C], call: answering(replies) });
+      const got = await plan(p, input);
+      const report = p.takeEnsemble();
+      const item = (r: string) => report.items.find((x) => x.id === `mapping:${r}`);
+      const [c1, c2] = [own, got].map((w) => w.steps.find((s) => s.commit));
+      const fault = (name: string, bad: boolean) => bad && broken.push(`${seed}: ${name}`);
+      fault("a step rose", got.steps.some((s, i) => !s.commit && (LEVEL[s.mode] > LEVEL[own.steps[i]?.mode] || (own.steps[i]?.judgment && !s.judgment))));
+      fault("the commit step changed", c1?.actions.at(-1)?.target !== c2?.actions.at(-1)?.target || c1?.mode !== c2?.mode || c1?.modeRationale !== c2?.modeRationale || c1?.judgment !== c2?.judgment);
+      fault("a judgment requirement moved", input.requirements.some((r) => r.judgment && fieldOf(own, r.id) !== undefined && fieldOf(own, r.id) !== fieldOf(got, r.id)));
+      fault("something was chosen in a dispute", report.disputes.some((d) => fieldOf(own, d.requirementId) !== fieldOf(got, d.requirementId)));
+      fault("a difference without an item", input.requirements.some((r) => fieldOf(own, r.id) !== fieldOf(got, r.id) && !item(r.id)?.applied?.endsWith(`::${fieldOf(got, r.id)}`)));
+      fault("a mode without an item", got.steps.some((s, i) => /language model/.test(s.modeRationale) && report.items.find((x) => x.id === `mode:${s.id}`)?.applied !== s.mode && s.mode !== own.steps[i].mode));
+      fault("an item says what is not so", report.items.some((x) => x.kind === "mapping" && x.applied !== undefined && !x.applied.endsWith(`::${fieldOf(got, x.subject)}`)));
+    }
+    check(`${id}: no made-up reply raises a step, moves a judgment, touches the commit or decides a dispute`, broken.length === 0, broken.join("; "));
+  }
+}
+
+(async () => {
+  for (const part of [positions, members, budget, guests, objectives, mappings, decisionModel, rulings, modes, reports, applications]) await part();
+  check("nothing was rejected behind the checks' back", unhandled.length === 0, String(unhandled[0]));
+  globalThis.setTimeout = realSetTimeout;
+  console.log(failed ? `\n${failed} of ${count} check(s) failed` : `\nAll checks passed (${count})`);
+  process.exit(failed ? 1 : 0);
+})();

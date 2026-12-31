@@ -53,7 +53,8 @@ export class Positions {
     }
     for (const [route, onRoute] of fields) {
       // The same key again is the same position, so each key is looked at once.
-      const distinct = [...new Map(onRoute.map((x) => [x.field.key, x] as const).reverse()).values()].reverse();
+      const seen = new Set<string>();
+      const distinct = onRoute.filter(({ field }) => !seen.has(field.key) && seen.add(field.key));
       const byKey = new Map<string, PlacedField & { actual: SemanticElement }>();
       for (const { state, field } of distinct) {
         const rep = representative(field, distinct) ?? { state, field };

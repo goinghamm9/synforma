@@ -36,7 +36,6 @@ export interface Ruling {
 
 export type EnsembleJob = "parseObjective" | "mapFields";
 export type MemberStatus = "answered" | "failed" | "dropped" | "not_asked";
-/** One of these, or one of the route's own error texts (ROUTE_ERRORS). */
 export type MemberReason =
   | "no answer in time"
   | "call failed"
@@ -46,7 +45,7 @@ export type MemberReason =
   | "budget: tokens"
   | "budget: time"
   | "job left to the rules"
-  | (string & {});
+  | string; // one of the route's own error texts
 
 export interface MemberReport {
   id: string;

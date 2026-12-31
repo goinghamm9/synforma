@@ -1,4 +1,4 @@
-import type { ZodType } from "zod";
+import type { z, ZodType } from "zod";
 import { PlannerCallMetaSchema, type PlannerRequest } from "../planner/protocol";
 import { ROUTE_ERRORS } from "../planner/remote";
 import type { ParsedObjective, PlannerCallRecord } from "../types";
@@ -14,7 +14,7 @@ export const MAX_ENTRIES = 40;
 
 export const clip = (text: string): string => text.slice(0, MAX_TEXT);
 
-type CallMeta = { [K in keyof ReturnType<typeof PlannerCallMetaSchema.parse>]: ReturnType<typeof PlannerCallMetaSchema.parse>[K] };
+type CallMeta = z.infer<typeof PlannerCallMetaSchema>;
 
 export interface ReadReply<T> {
   /** The validated answer; absent when there is a reason. */
