@@ -34,7 +34,7 @@ function representative(field: SemanticElement, onRoute: { state: DiscoveredStat
   const own = readName(field.name);
   const same = onRoute.map((x) => ({ ...x, ...readName(x.field.name) })).filter((x) => x.base === own.base);
   const inRegion = same.find((x) => x.row === null && x.field.region === field.region);
-  if (own.row === null) return same.find((x) => x.row === null && x.field.region === field.region);
+  if (own.row === null) return same.find((x) => x.row === null && x.field.region === field.region && x.field.role === field.role);
   const lowest = same.filter((x) => x.row !== null).sort((a, b) => a.row! - b.row!)[0];
   return inRegion ?? same.find((x) => x.row === null) ?? lowest;
 }

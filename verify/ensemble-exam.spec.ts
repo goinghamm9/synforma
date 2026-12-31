@@ -1,5 +1,6 @@
 /**
  * Examination of the planning ensemble (lib/synforma/ensemble), written from its brief before any implementation was seen.
+ * The cases called compare-* came later: the points on which three implementations, all of which passed the rest, differed.
  * Run: npx tsx verify/ensemble-exam.spec.ts [part of a case id]
  *
  * Every case has an id and the sentence of the brief it tests. A case that fails prints what was expected and what came.
@@ -2159,13 +2160,13 @@ test("compare-silent-stays", "Silent: the rules' plan stands. A requirement nobo
   for (const id of ["r1", "r2"]) if (m.where(id) !== m.before(id)) same(`what is in force for ${id}`, itemOf(m.report, `mapping:${id}`).applied ?? null, m.where(id) ?? null);
 });
 test("compare-new-objective", "The report is about the objective read last: another objective takes the earlier mapping table and its flags out of it.", async () => {
-  const { planner } = plannerWith({ [A]: maps([mapping("r3", "s1", "f:name")]) }, { decider: deciderOf({ judge: { r2: 0.95 } }) });
+  const { planner } = plannerWith({ [A]: maps([mapping("r3", "s1", "f:name")]) }, { decider: deciderOf({ judge: { r2: 0.95 } }), budget: { maxCalls: 6 } });
   await plan(planner, await read(planner));
   premise("a dispute and a flag of the decision model", planner.takeEnsemble().disputes.length === 1 && judged(planner.takeEnsemble(), "r2").includes("decision"));
   await read(planner, listed("Cargo weight noted", "Pallet count entered", "Zebra crossing"));
   const report = planner.takeEnsemble();
   same("the disputes, the jobs in the items and r2", [report.disputes, [...new Set(report.items.map((i) => i.job))], judged(report, "r2")], [[], ["parseObjective"], "silent: "]);
-  yes("the calls of all jobs still count", report.budget.calls === 6, report.budget.calls);
+  same("the calls of all jobs still count, so no model would be asked for the next mapping", [report.budget.calls, planner.kindFor("mapFields")], [6, "heuristic"]);
 });
 test("compare-union-flag-kept", "A judgment flag is only ever added: one on a requirement that is not listed a second time goes to the one that is.", async () => {
   const twice = await objectiveJob({ [A]: reads({ requirements: [modelReq("Cargo weight noted"), flag("Cargo weight noted")] }) }, PROSE);
@@ -2201,6 +2202,11 @@ test("compare-oversized-objective", "A reading no objective could give is that m
   for (const [name, over] of Object.entries(huge)) {
     const { report, parsed } = await objectiveJob({ [A]: reads(over), [B]: reads({ title: "Beta" }) }, PROSE, { budget: { maxTokens: 10_000_000 } });
     same(`with a huge ${name}`, [fate(report, A, "parseObjective"), fate(report, B, "parseObjective"), parsed.title], ["failed, answer did not match the schema", "answered", "Beta"]);
+  }
+  // Short entries, so that their number alone decides.
+  for (const [n, status] of [[60, "answered"], [61, "failed"]] as const) {
+    const { report } = await objectiveJob({ [A]: reads({ policyConstraints: Array.from({ length: n }, (_, i) => `Zebra${i}`) }) }, PROSE);
+    same(`${n} constraints`, jobOf(report, A, "parseObjective")?.status, status);
   }
 });
 test("compare-long-list-flag", "A model's flag on the last of many requirements counts like one on the first.", async () => {
