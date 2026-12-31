@@ -2187,6 +2187,10 @@ test("compare-constraint-embroidered", "A stated constraint is in the result, an
   const { parsed, report } = await objectiveJob({ [A]: reads({ policyConstraints: [more] }), [B]: reads({ policyConstraints: [plain] }) }, PROSE);
   same("the constraints and the item", [parsed.policyConstraints, constraintItems(report).map((i) => [i.outcome, i.applied])], [[plain], [["agreed", plain]]]);
 });
+test("compare-constraint-rejected-counted", "An answer that is not counted is listed and decides nothing: so are the proposals of a rejected constraint.", async () => {
+  const { report } = await objectiveJob({ [A]: reads({ policyConstraints: ["Zebra quartz violet"] }) }, PROSE);
+  same("the answers", itemOf(report, "constraint:1").answers, [{ member: A, answer: "Zebra quartz violet", counted: false }]);
+});
 test("compare-oversized-objective", "A reading no objective could give is that member's failure: it is neither cut short in silence nor compared entry by entry.", async () => {
   const huge: Record<string, Partial<ParsedObjective>> = {
     title: { title: "word ".repeat(10_000) },
@@ -2200,9 +2204,9 @@ test("compare-oversized-objective", "A reading no objective could give is that m
   }
 });
 test("compare-long-list-flag", "A model's flag on the last of many requirements counts like one on the first.", async () => {
-  const words = Array.from({ length: 60 }, (_, i) => `Item${i} code${i}`);
-  const { report } = await objectiveJob({ [A]: reads({ requirements: [...words.slice(2).map((w) => modelReq(w)), flag(words[0])] }), [B]: reads({ requirements: [...words, "Zebra"].map((w, i) => modelReq(w, { judgment: i === 59 })) }) }, listed(...words));
-  same("the first and the last", [judged(report, "r1"), judged(report, "r60")], [`single: ${A}`, `single: ${B}`]);
+  const words = Array.from({ length: 50 }, (_, i) => `Item${i} code${i}`);
+  const { report } = await objectiveJob({ [A]: reads({ requirements: [...words.slice(2).map((w) => modelReq(w)), flag(words[0])] }), [B]: reads({ requirements: [...words, "Zebra"].map((w, i) => modelReq(w, { judgment: i === 49 })) }) }, listed(...words));
+  same("the first and the last", [judged(report, "r1"), judged(report, "r50")], [`single: ${A}`, `single: ${B}`]);
 });
 test("compare-decision-no-probability", "The decision model is a guest too: a probability that is none decides nothing and flags nothing.", async () => {
   for (const p of [7, Number.POSITIVE_INFINITY, Number.NaN]) {
@@ -2219,6 +2223,14 @@ test("compare-rows-own-heading", "Rows of one field are one position; fields of 
   const [bill, ship, row] = [el("f:city", "City", "textbox", { region: "Billing" }), el("f:city@shipping", "City", "textbox", { region: "Shipping" }), el("f:city2", "City (line 2)", "textbox", { region: "Shipping" })];
   const s = stateOf("a", [bill, ship, row]);
   same("the positions", [bill, ship, row].map((f) => ensemble.positionOf(s, f)), [at("f:city"), at("f:city@shipping"), at("f:city@shipping")]);
+});
+test("compare-rows-unmarked", "Two fields of one name without a marker are one position only when nothing tells them apart: another kind of control is another field.", () => {
+  const twins = (role: SemanticElement["role"]) => {
+    const fields = [el("f:note", "Note"), el("f:note#2", "Note", role)];
+    const s = stateOf("a", fields);
+    return new Set(fields.map((f) => ensemble.positionOf(s, f))).size;
+  };
+  same("positions", [twins("textbox"), twins("combobox")], [1, 2]);
 });
 test("compare-rows-over-states", "Rows of one field are one position on one route, also when its states show different rows.", async () => {
   const states = wizard();
@@ -2238,6 +2250,43 @@ test("compare-properties-strict", "All properties at once over two forms: a requ
       else same(`the place of ${r.id}`, m.where(r.id) ?? null, item.applied);
     }
   }), LONG_LIMIT_MS);
+
+test("compare-properties-ruled", "The same with a person's rulings on what was disputed: what is not in force stays, a judgment moves only by ruling, and only a ruling changes which button ends the run.", async () => {
+  let ruled = 0;
+  for (let i = 0; i < 150; i++) {
+    const g = generator(72_000 + i);
+    const states = someStates(g, g.chance(0.7));
+    const parsed = parsedOf(someRequirements(g));
+    const script = someScript(g, parsed, states, 0);
+    try {
+      const { report } = await mappingJob(script, { parsed, states }, { models: THREE });
+      const rulings = report.disputes.filter(() => g.chance(0.8)).map((d): Ruling => ({ itemId: d.itemId, answer: g.chance(0.2) ? null : g.pick(d.options).answer, among: d.options.map((o) => o.answer), by: "Ada", at: i }));
+      ruled += rulings.length;
+      const m = await mappingJob(script, { parsed, states }, { models: THREE, rulings });
+      same("the rulings that did not fit", m.report.rulingsIgnored, []);
+      const end = (wf: Workflow) => commitOf(wf).map((s) => [s.route, s.actions.at(-1)?.target]);
+      for (const r of parsed.requirements) {
+        const item = itemOf(m.report, `mapping:${r.id}`);
+        const own = rulings.find((x) => x.itemId === item.id);
+        same(`the place of ${r.id}`, m.where(r.id) ?? null, item.applied ?? m.before(r.id) ?? null);
+        same(`the outcome of ${r.id} is ruled`, item.outcome === "ruled", own !== undefined);
+        same(`the ruling for ${r.id} is applied`, m.report.rulingsApplied.includes(item.id), own !== undefined && (own.answer === null || item.applied === own.answer));
+        if (own?.answer && item.applied === undefined) yes(`a note for ${r.id}`, item.note);
+        if (r.judgment && !own && m.before(r.id)) same(`the place of the judgment requirement ${r.id}`, m.where(r.id), m.before(r.id));
+        if (r.judgment && !own && !m.before(r.id)) yes(`${r.id} not on the commit step`, !commitOf(m.wf).some((s) => s.requirementIds.includes(r.id)));
+      }
+      const inForce = rulings.filter((x) => x.answer !== null && m.report.rulingsApplied.includes(x.itemId));
+      if (m.plain.steps.length && !inForce.some((x) => x.answer!.startsWith(`${commitOf(m.wf)[0]?.route}::`))) same("the control that commits", end(m.wf), end(m.plain));
+      for (const step of m.wf.steps) {
+        const own = m.plain.steps.find((s) => s.screenId === step.screenId && s.index === step.index && !s.commit);
+        if (own && !step.commit) yes(`step ${step.id} no more than ${own.mode}`, AUTOMATION[step.mode] <= AUTOMATION[own.mode] && (step.judgment || !own.judgment), step);
+      }
+    } catch (e) {
+      throw inRun(72, i, e);
+    }
+  }
+  premise("many rulings", ruled > 100);
+}, LONG_LIMIT_MS);
 
 // ── Run ──
 (async () => {

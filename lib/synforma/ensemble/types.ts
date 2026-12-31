@@ -91,6 +91,7 @@ export interface EnsembleReport {
   members: MemberReport[];
   items: EnsembleItem[];
   disputes: Dispute[];
+  /** Item ids of the rulings in force. One that settled its item but that the plan could not follow is in neither list; its item has no `applied` and says why. */
   rulingsApplied: string[];
   rulingsIgnored: string[];
   budget: { limit: EnsembleBudget; calls: number; tokens: number; waitedMs: number };

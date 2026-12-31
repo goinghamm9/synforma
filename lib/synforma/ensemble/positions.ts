@@ -27,14 +27,14 @@ export interface PlacedField {
 
 /**
  * The field a field shares its position with. A row goes with the field without a marker, the one in its own region if
- * there are several, else with the lowest row. Fields without a marker are one field only within one region: "City"
- * under Billing address and "City" under Shipping address are not rows of each other.
+ * there are several, else with the lowest row. Fields without a marker are one field only when nothing tells them apart,
+ * neither role nor region: "City" under Billing address and "City" under Shipping address are not rows of each other.
  */
 function representative(field: SemanticElement, onRoute: { state: DiscoveredState; field: SemanticElement }[]) {
   const own = readName(field.name);
   const same = onRoute.map((x) => ({ ...x, ...readName(x.field.name) })).filter((x) => x.base === own.base);
   const inRegion = same.find((x) => x.row === null && x.field.region === field.region);
-  if (own.row === null) return inRegion;
+  if (own.row === null) return same.find((x) => x.row === null && x.field.region === field.region);
   const lowest = same.filter((x) => x.row !== null).sort((a, b) => a.row! - b.row!)[0];
   return inRegion ?? same.find((x) => x.row === null) ?? lowest;
 }
