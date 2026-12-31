@@ -34,9 +34,9 @@ function chooseAmong(q, expected, answerKey) {
   return { type: "choice", choice, confidence: 0.84, probabilities };
 }
 
-/** The name a labelled line of the state carries: `c3: "Refund payment" (menu item)` → Refund payment. */
+/** The name a labelled line of the state carries: `c3: "Refund payment" (menu item)` → Refund payment. The name may hold quotes itself. */
 function labelledName(state, label) {
-  const m = new RegExp(`^${label}: "([^"]+)"`, "m").exec(state || "");
+  const m = new RegExp(`^${label}: "(.+?)"(?: \\(|$)`, "m").exec(state || "");
   return m ? m[1] : "";
 }
 

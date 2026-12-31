@@ -29,6 +29,7 @@ const MANIFEST = [
   { name: "decider-browser", file: "decider-browser.spec.js", minutes: 10, expect: [/^ALL PASS/m] },
   { name: "employee", file: "employee.spec.js", minutes: 5 },
   { name: "demo-advanced", file: "demo-advanced.spec.js", minutes: 4 },
+  { name: "demo-judgment", file: "demo-judgment.spec.js", minutes: 4, expect: [/^ALL PASS/m] },
   { name: "demo-simple", file: "demo-simple.spec.js", minutes: 3 },
   { name: "demo-trust", file: "demo-trust.spec.js", minutes: 3 },
   { name: "connect-resilience", file: "connect-resilience.spec.js", minutes: 3, expect: [/^ALL PASS/m] },

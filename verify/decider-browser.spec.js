@@ -6,7 +6,9 @@
 // demo on both UI versions with the decision counters in the result card and the audit.
 const { chromium } = require("playwright");
 const { mockJev } = require("./fixtures/jev-mock");
-const { CRM_PERSON } = require("./fixtures/judgment");
+const { CRM_PERSON, untilApproval } = require("./fixtures/judgment");
+/** The person's answers on the workspace target. */
+const ASSISTANT_PERSON = { r2: "Approved: Sales research" };
 const BASE = process.env.BASE_URL || "http://localhost:3000";
 let failed = 0;
 const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`); if (!ok) failed += 1; };
@@ -53,9 +55,8 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
   {
     const log = [];
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    // This part counts the decisions of a Mission Control run; the stand-in flags no judgment requirement, because a flagged
-    // one needs a person's answer (part C and the CRM specs cover that).
-    await mockJev(context, { "Deal deadline": "Expected close date", __judgment: [] }, log);
+    // The stand-in flags a requirement of the workspace objective that the rules do not: Mission Control then asks the person.
+    await mockJev(context, { "Deal deadline": "Expected close date" }, log);
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(`pageerror: ${String(e).slice(0, 160)}`));
@@ -115,9 +116,9 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
     check("B demo: the plan line names the decision model", /decisions by Jev/.test(await planned.innerText()), (await planned.innerText()).slice(0, 120));
     const runAndRead = async (label) => {
       await page.getByRole("button", { name: label }).click();
-      const approve = page.getByRole("button", { name: "Approve", exact: true });
-      await approve.waitFor({ timeout: 180000 });
-      await approve.click();
+      const questions = [];
+      const approval = await untilApproval(page, { answers: ASSISTANT_PERSON, questions });
+      await approval.getByRole("button", { name: "Approve", exact: true }).click();
       await page.locator('[data-testid="simple-result"][data-outcome]').waitFor({ timeout: 180000 });
       const card = page.locator('[data-testid="simple-result"]');
       const dec = card.locator('[data-testid="simple-decisions"]');

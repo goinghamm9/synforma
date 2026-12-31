@@ -6,6 +6,7 @@
    advanced Understand at the evidence panel → back to Simple keeps the program → reload keeps it → mobile: no overflow. */
 const path = require("path");
 const { chromium } = require("playwright");
+const { approveAll, decideNext } = require("./fixtures/judgment");
 const { mockSlowPlanner } = require("./fixtures/slow-planner-mock");
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
@@ -22,19 +23,6 @@ async function shot(page, name) {
 const store = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("synforma-store-v1") || "{}").state || {});
 const oneLine = (t) => t.replace(/\s*\n\s*/g, " | ");
 
-/** Approves every request of a run and returns their texts: a control whose name now says it commits asks too, not only the step's commit. */
-async function approveAll(page, done) {
-  const dialog = page.getByRole("dialog", { name: /Approval required/ });
-  const asked = [];
-  await dialog.waitFor({ timeout: 120000 });
-  for (;;) {
-    asked.push((await dialog.innerText()).replace(/\s+/g, " "));
-    await dialog.getByRole("button", { name: "Approve", exact: true }).click();
-    await dialog.waitFor({ state: "hidden", timeout: 10000 });
-    await dialog.or(done).first().waitFor({ timeout: 120000 });
-    if (await done.count()) return asked;
-  }
-}
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
@@ -46,11 +34,8 @@ async function approveAll(page, done) {
     if (m.type() === "error") consoleErrors.push(`console: ${m.text().slice(0, 300)}`);
   });
   const frame = page.frameLocator("iframe");
-  const approve = async (decision) => {
-    const dialog = page.getByRole("dialog", { name: /Approval required/ });
-    await dialog.waitFor({ timeout: 120000 });
-    await dialog.getByRole("button", { name: decision, exact: true }).click();
-  };
+  // The person answers the question about the judgment fields on the way to each approval.
+  const approve = (decision) => decideNext(page, decision);
   try {
     await page.goto(`${BASE}/demo`, { waitUntil: "networkidle", timeout: 120000 });
     await page.evaluate(() => localStorage.clear());
