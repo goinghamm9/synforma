@@ -41,7 +41,7 @@ import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, Diagnose
 const CONFIDENT_HEURISTIC = 0.5;
 
 /** The route's own error texts; only these are copied into a record, so no foreign text can reach it. */
-const ROUTE_ERRORS = ["planner timed out", "planner provider error", "planner provider rate limited", "planner output failed validation", "planner not configured", "rate limit exceeded", "daily planner budget reached", "usage store unavailable", "request origin not allowed", "request body too large", "invalid planner request"];
+export const ROUTE_ERRORS = ["planner timed out", "planner provider error", "planner provider rate limited", "planner output failed validation", "planner not configured", "rate limit exceeded", "daily planner budget reached", "usage store unavailable", "request origin not allowed", "request body too large", "invalid planner request"];
 
 /** Failures described in fixed words: a parser's own message can quote the text it failed on. */
 function describeFailure(e: unknown): string {
