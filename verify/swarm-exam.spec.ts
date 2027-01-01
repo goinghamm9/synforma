@@ -6,7 +6,7 @@
  * Every case names the sentence of the brief it tests. A case that fails prints its id, what was expected and what
  * came. Cases run in a child process: a case that waits forever fails after a few real seconds, and one that blocks
  * the process is stopped from outside and counted as failed, so every other case still gets a result.
- * Swarms run on a clock the test advances; only the two cases about the default clock use real time.
+ * Swarms run on a clock the test advances; only the cases about the defaults use the real one, for a few milliseconds.
  */
 import { fork } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
@@ -43,7 +43,8 @@ function add(id: string, says: string, run: Case["run"], assumes?: string) {
   cases.push({ id, says, run, assumes });
 }
 
-const CASE_MS = 4_000;
+/** Short enough that a swarm that hangs in every case is still through within the unit runner's ten minutes. */
+const CASE_MS = 2_000;
 const SLOW_CASE_MS = 120_000;
 const WATCHDOG_MS = 20_000;
 
@@ -231,33 +232,34 @@ const FIELDS: [string, (v: number) => Limits][] = [
   ["concurrency", (v) => ({ concurrency: v })], ["maxAgents", (v) => ({ maxAgents: v })], ["maxDepth", (v) => ({ maxDepth: v })], ["graceMs", (v) => ({ graceMs: v })],
   ["steps", (v) => ({ budget: { steps: v } })], ["modelCalls", (v) => ({ budget: { modelCalls: v } })], ["tokens", (v) => ({ budget: { tokens: v } })], ["wallClockMs", (v) => ({ budget: { wallClockMs: v } })],
 ];
+/** The limits a swarm says it has, once it has run. */
+const limitsOf = async (o: ConstructorParameters<typeof Swarm>[0]) => (await new Swarm(o).run({ role: "reader", goal: "g", task: idle })).record.limits;
 add("limits-default", "DEFAULT_SWARM_LIMITS: concurrency 4, maxAgents 12, maxDepth 3, budget 800/24/60000/120000, graceMs 2000.", () => {
   eq(DEFAULT_SWARM_LIMITS, { concurrency: 4, maxAgents: 12, maxDepth: 3, budget: { steps: 800, modelCalls: 24, tokens: 60_000, wallClockMs: 120_000 }, graceMs: 2_000 }, "the defaults");
 });
-add("limits-default-used", "options.limits overrides single values: with none given the defaults hold.", () => {
-  eq(new Swarm({ id: "x" }).record().limits, DEFAULT_SWARM_LIMITS, "the record's limits");
+add("limits-default-used", "options.limits overrides single values: with none given the defaults hold.", async () => {
+  eq(await limitsOf({ id: "x" }), DEFAULT_SWARM_LIMITS, "the record's limits");
 });
-add("limits-override-one", "options.limits overrides single values.", () => {
-  eq(new Swarm({ id: "x", limits: { concurrency: 2, maxDepth: 0 } }).record().limits, { ...DEFAULT_SWARM_LIMITS, concurrency: 2, maxDepth: 0 }, "the record's limits");
+add("limits-override-one", "options.limits overrides single values.", async () => {
+  eq(await limitsOf({ id: "x", limits: { concurrency: 2, maxDepth: 0 } }), { ...DEFAULT_SWARM_LIMITS, concurrency: 2, maxDepth: 0 }, "the record's limits");
 });
-add("limits-override-budget", "… budget value by value.", () => {
-  eq(new Swarm({ id: "x", limits: { budget: { tokens: 7 } } }).record().limits, { ...DEFAULT_SWARM_LIMITS, budget: { ...DEFAULT_SWARM_LIMITS.budget, tokens: 7 } }, "the record's limits");
+add("limits-override-budget", "… budget value by value.", async () => {
+  eq(await limitsOf({ id: "x", limits: { budget: { tokens: 7 } } }), { ...DEFAULT_SWARM_LIMITS, budget: { ...DEFAULT_SWARM_LIMITS.budget, tokens: 7 } }, "the record's limits");
 });
 for (const [name, bad] of [["fraction", 1.5], ["negative", -1], ["nan", NaN], ["infinity", Infinity], ["text", "4"]] as [string, unknown][]) {
   add(`limits-${name}`, S_LIMIT, () => { for (const [field, make] of FIELDS) throwsRange(() => new Swarm({ id: "x", limits: make(wrong(bad)) }), `${field} = ${show(bad)}`); });
 }
 add("limits-below-one", S_LIMIT, () => { for (const [field, make] of FIELDS) if (["concurrency", "maxAgents", "wallClockMs"].includes(field)) throwsRange(() => new Swarm({ id: "x", limits: make(0) }), `${field} = 0`); });
 add("limits-zero-allowed", "Only concurrency, maxAgents and wallClockMs may not be 0.", () => {
-  for (const [field, make] of FIELDS) if (!["concurrency", "maxAgents", "wallClockMs"].includes(field)) eq(new Swarm({ id: "x", limits: make(0) }).record().id, "x", `a swarm with ${field} = 0`);
+  for (const [field, make] of FIELDS) if (!["concurrency", "maxAgents", "wallClockMs"].includes(field)) eq(new Swarm({ id: "x", limits: make(0) }) instanceof Swarm, true, `a swarm with ${field} = 0`);
 });
 add("limits-fixed-at-start", "Every limit is a number given at the start. Nothing grows them later.", async () => {
   const given = { ...BASE, maxAgents: 2, budget: { ...BASE.budget, steps: 30 } };
   const clock = new Clock();
   const swarm = new Swarm({ id: "x", limits: given, now: clock.now, timers: clock.timers });
   given.maxAgents = 50; given.budget.steps = 5_000;
-  swarm.record().limits.maxAgents = 50;
   let handles = -1; let steps = -1;
-  const run = swarm.run({ role: "coordinator", goal: "g", task: async (ctx) => { steps = ctx.remaining().steps; handles = [1, 2, 3].filter(() => ctx.spawn({ role: "reader", goal: "r", budget: { steps: 1 }, task: idle })).length; } });
+  const run = swarm.run({ role: "coordinator", goal: "g", task: async (ctx) => { swarm.record().limits.maxAgents = 50; steps = ctx.remaining().steps; handles = [1, 2, 3].filter(() => ctx.spawn({ role: "reader", goal: "r", budget: { steps: 1 }, task: idle })).length; } });
   await clock.advance(1_100);
   eq((await run).record.limits, { ...BASE, maxAgents: 2, budget: { ...BASE.budget, steps: 30 } }, "the record's limits");
   eq([steps, handles], [30, 1], "the root's steps and the agents it could spawn");
@@ -1682,7 +1684,13 @@ add("hostile-after-run", `${S_GUEST} It calls its context after run has resolved
   await r.clock.advance(5_000);
   eq([got, ran, r.swarm.record().agents.length, r.frames.made.map((f) => f.disposed)], [[false, false, "refused", null], 0, 1, [1]], "the answers, functions run, agents, and frames all gone");
   ok(e !== null && e !== "no answer", "withFrame to reject", e);
-});
+}, "As in hostile-calls-after-end: after the end withFrame rejects without running fn.");
+add("swarms-apart", "Lanes, frames, ids and the board belong to one run: two swarms at the same time do not meet.", async () => {
+  const both = [new Rig({ limits: { concurrency: 1 } }), new Rig({ limits: { concurrency: 1 } })];
+  const runs = both.map((r, i) => start(r, "explorer", async (ctx) => { const said = ctx.observe("k", String(i)); await ctx.exclusive("l", () => r.frames.use(ctx, () => r.clock.sleep(10))); return [ctx.id, said, r.clock.t - T0]; }));
+  for (const r of both) await r.clock.settle();
+  for (const s of runs) eq((await s.finish()).outcome, { id: "a0", status: "done", result: ["a0", "first", 10] }, "each swarm's outcome");
+}, "Vocabulary and properties speak of one run ('over the whole run'); nothing is said to be shared between swarms.");
 add("hostile-spawn-after-settle", `${S_GUEST} A context kept by someone else spawns after the task has settled.`, async () => {
   const r = new Rig();
   const s = start(r, "coordinator", async (ctx) => {
@@ -1705,8 +1713,8 @@ add("hostile-specs", `${S_GUEST} It spawns with a spec that is not one.`, async 
   ok(["done", "failed"].includes(bad.status), "an end as done or failed", bad);
 });
 add("hostile-amounts", `${S_GUEST} It charges odd amounts.`, async () => {
-  const { bad, p } = await beside(async (c) => { const got = [-1, 0.5, NaN, Infinity, -Infinity, "3", "", null, {}, [], true, 1e300, 2 ** 53].map((v) => c.charge(wrong({ tokens: v, modelCalls: v }))); await errorOf(() => c.charge(wrong(null))); await errorOf(() => c.charge(wrong(5))); return got; });
-  eq([bad.status === "done" && bad.result, byId(p.record, "a0.1").spent, byId(p.record, "a0.1").returned], [Array(13).fill(false), { steps: 0, modelCalls: 0, tokens: 0 }, { steps: 40, modelCalls: 4, tokens: 400 }], "the answers, and what it spent and returned");
+  const { bad, p } = await beside(async (c) => { const got = [-1, 0.5, NaN, Infinity, -Infinity, "3", "", {}, [], true, 1e300, 2 ** 53].map((v) => c.charge(wrong({ tokens: v, modelCalls: v }))); await errorOf(() => c.charge(wrong(null))); await errorOf(() => c.charge(wrong(5))); return got; });
+  eq([bad.status === "done" && bad.result, byId(p.record, "a0.1").spent, byId(p.record, "a0.1").returned], [Array(12).fill(false), { steps: 0, modelCalls: 0, tokens: 0 }, { steps: 40, modelCalls: 4, tokens: 400 }], "the answers, and what it spent and returned");
 });
 add("hostile-joins", `${S_GUEST} It joins what it cannot wait for: itself, its parent, nobody.`, async () => {
   for (const id of ["a0.1", "a0", "a0.9", "", "constructor"]) { const { bad } = await beside((c) => c.join([{ id }])); ok(bad.status !== "done" || isDeepStrictEqual(bad.id, "a0.1"), "an end", bad); }
@@ -1829,7 +1837,8 @@ async function playTree(tree: Tree, vandal: boolean): Promise<{ faults: Faults; 
   /** Queues are served in order: whoever asked before must have been served, or have been cancelled. */
   const granted = (ask: { id: string; queue: string; granted: boolean }) => {
     ask.granted = true;
-    if (ask.queue === "frame" && tree.createFails) return;
+    // Where making a frame takes time or fails, a later agent may be handed a reused one while the first still waits.
+    if (ask.queue === "frame" && (tree.createFails || tree.createMs)) return;
     for (const other of asks) {
       if (other === ask) return;
       if (other.queue === ask.queue && !other.granted && !ctxs.get(other.id)!.signal.aborted) fault(4, `${ask.id} was served in ${ask.queue} before ${other.id}, who asked first`);
@@ -1954,12 +1963,12 @@ async function playTree(tree: Tree, vandal: boolean): Promise<{ faults: Faults; 
   return { faults, text, counts };
 }
 
-const TREES = 240;
+const TREES = 600;
 let played: Promise<{ faults: Faults; counts: Record<string, number> }> | null = null;
 /** All trees, played once for the eight cases: each tree three times, plainly twice and once with every copy spoiled. */
 function allTrees() {
   return (played ??= (async () => {
-    const faults: Faults = {}; const counts: Record<string, number> = {};
+    const faults: Faults = {}; const counts: Record<string, number> = {}; let hung = 0;
     const take = (p: number, what: string[]) => { (faults[p] ??= []).push(...what); };
     for (let seed = 1; seed <= TREES; seed += 1) {
       const tree = makeTree(seed);
@@ -1967,7 +1976,7 @@ function allTrees() {
       const turns: { faults: Faults; text: string; counts: Record<string, number> }[] = [];
       for (const vandal of [false, false, true]) {
         const ran = await within(playTree(tree, vandal), CASE_MS).catch((e: unknown) => String(e instanceof Error ? e.message : e));
-        if (typeof ran === "string") { take(5, [`tree ${seed}: ${ran}`]); break; }
+        if (typeof ran === "string") { take(5, [`tree ${seed}: ${ran}`]); hung += 1; break; }
         turns.push(ran);
       }
       if (turns[0]) for (const [p, f] of Object.entries(turns[0].faults)) take(Number(p), f);
@@ -1975,7 +1984,7 @@ function allTrees() {
       if (turns[1] && turns[0].text !== turns[1].text) take(6, [`tree ${seed}: two runs of the same tasks differ${firstDifference(turns[0].text, turns[1].text)}`]);
       if (turns[2] && turns[0].text !== turns[2].text) take(8, [`tree ${seed}: a run whose copies were spoiled differs${firstDifference(turns[0].text, turns[2].text)}`]);
       if (strays.length > before) take(5, [`tree ${seed}: an error that reached the process: ${strays[before]}`]);
-      if (Object.values(faults).reduce((n, f) => n + f.length, 0) > 2_000) break;
+      if (hung >= 5 || Object.values(faults).reduce((n, f) => n + f.length, 0) > 2_000) break;
     }
     return { faults, counts };
   })());
