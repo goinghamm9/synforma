@@ -70,6 +70,8 @@ async function everyFormCases() {
   }
   const held = async (el: SemanticElement, requirements: Requirement[] = []) => asked(await run(savingApp([el, CREATE]), flow(step("s1", [commit])), { requirements, ask: nobody }));
   check("unless its own words ask for a judgment or it may answer a flagged requirement [V12]", (await held(text("Approved by", { required: true, value: "Ana" }))) === "Approved by" && (await held(text("Primary contact", { value: "Ana" }), [R1])) === "Primary contact");
+  const contact = text("Primary contact", { value: "Ana" });
+  check("also where the plan would fill it with what the form holds [V12]", asked(await run(savingApp([contact, CREATE]), flow(step("s1", [byKey(contact), commit])), { requirements: [R1], ask: nobody })) === "Primary contact");
   const filled = await run(savingApp([text("Region"), text("Zone", { required: true }), CREATE], {}, undefined, (n, a) => { if (n === "Region") a.show(a.page.elements.map((x) => (x.name === "Zone" ? { ...x, value: "EMEA" } : x)), FORM); }), flow(step("s1", [bound(text("Region")).fill, commit])), { requirements: [bound(text("Region")).need], ask: nobody });
   check("one the application fills only once something was entered is asked about, with what it holds [V12]", asked(filled) === "Zone" && filled.questions[0].fields[0].current === "EMEA", filled.shown);
   const choice = await run(savingApp([list("Plan", ["Basic", "Pro"], { value: "Basic" }), f("Renewal", "switch", { checked: true, required: true }), CREATE]), flow(step("s1", [commit])), { requirements: [], ask: nobody });
@@ -97,6 +99,10 @@ async function boundCases() {
   const judging = await run(swap(text("Description", { description: "The manager's approval" })), flow(step("s1", [description.fill, commit])), { requirements: [description.need], ask: nobody });
   check("unless by then it asks for a judgment [V2, S1]", !judging.value("Description") && asked(judging) === "Decision-maker,Description", judging.shown);
 
+  const turnsInto = swap(f("Description", "combobox", { key: "textbox:description", options: ["A", "B"], value: "" }));
+  const unworded = await run(turnsInto, flow(step("s1", [description.fill, commit])), { requirements: [routine("n1", "What it is about")], ask: nobody });
+  check("nor one that has become a choice no requirement names [V2]", !unworded.ledger.some((e) => e.after) && asked(unworded).includes("Description"), unworded.shown);
+
   // A later fill, a fill on another screen, a field with a like name
   const wizard = (first: SemanticElement) => screensApp([{ els: [first, NEXT] }, { els: [text("Account owner email"), DM, button("Back"), CREATE] }], byWizard);
   const email = bound(text("Account owner email"));
@@ -114,8 +120,16 @@ async function boundCases() {
   const again = bound(text("Amount"), "n1");
   const split = await run(savingApp([text("Title"), text("Amount", { required: true }), NEXT, CREATE]), flow(step("s1", [bound(text("Title"), "n3").fill, N]), step("s2", [again.fill, commit])), { requirements: [bound(text("Title"), "n3").need, again.need], ask: nobody });
   check("a field the plan fills in its next step is not asked about before that", asked(split) === "" && split.app.saved[0]?.Amount === "Confirmed", split.shown);
+  const late = await run(savingApp([text("Amount", { required: true }), CREATE]), flow(step("s1", [commit]), step("s2", [again.fill, commit])), { requirements: [again.need], ask: nobody });
+  check("but at the latest before the next consequential click [V2, V6]", asked(late) === "Amount" && !late.app.saved.length, late.shown);
+  const shared = await run(screensApp([{ els: [text("Amount", { required: true }), text("Title"), NEXT] }, { els: [text("Title"), CREATE] }], byWizard), flow(step("s1", [N]), step("s2", [again.fill, commit])), { requirements: [again.need], ask: nobody });
+  check("also when another field of its screen is still there [V6]", !shared.app.clicked.includes("Create opportunity") && /Amount/.test(shared.error ?? ""), shared.shown);
+  const kind = bound(text("Kind"), "n3");
+  const withdrawing = savingApp([text("Kind"), text("Box 7", { required: true }), CREATE], {}, undefined, (n, a) => { if (n === "Kind") a.show(a.page.elements.filter((x) => x.name !== "Box 7"), FORM); });
+  const withdrawn = await run(withdrawing, flow(step("s1", [kind.fill, commit])), { requirements: [kind.need], ask: nobody });
+  check("a field the form itself takes away after an entry is nobody's any more", withdrawing.saved.length === 1 && asked(withdrawn) === "", withdrawn.shown);
   const never = await run(screensApp([{ els: [text("Amount", { required: true }), NEXT] }, { els: [CREATE] }], byWizard), flow(step("s1", [N]), step("s2", [again.fill, commit])), { requirements: [again.need], ask: nobody });
-  check("but it is not forgotten when its screen is gone by then [V2, V6]", !never.app.clicked.includes("Create opportunity") && /Amount/.test(never.error ?? ""), never.shown);
+  check("and it is not forgotten when its screen is gone by then [V2, V6]", !never.app.clicked.includes("Create opportunity") && /Amount/.test(never.error ?? ""), never.shown);
   const asksLater = savingApp([text("Reference"), CREATE], {}, undefined, (_n, a) => a.show(a.page.elements.map((x) => (x.name === "Reference" ? { ...x, description: "Needs the manager's approval" } : x)), FORM));
   const turned = await run(asksLater, flow(step("s1", [bound(text("Reference")).fill, commit])), { requirements: [bound(text("Reference")).need], ask: nobody });
   check("a field that asks for a judgment once it is filled is asked about after all [INV4-13]", asked(turned) === "Reference" && !asksLater.saved.length, turned.shown);
@@ -192,7 +206,10 @@ async function choiceCases() {
   check("Get It Done returns the boxes of the commit screen for its own approval [V3]", gid.boxes?.map((b) => `${b.name}:${b.statement}`).join() === `${terms.name}:true` && gid.app.page.fields[1].checked === false, gid.shown);
   const live = liveCommit(gid.app.driver, commit)!;
   const tickedRun = await run(gid.app, flow(step("s1", [commit])), { requirements: [AMOUNT.need], actor: "human", policy: { steps: ["s1"], approved: live, approvedValues: shownValues(gid.app.page, gid.entered!), ticked: [terms.name], leave: [] } });
-  check("and ticks exactly the ones that were ticked there, without asking again [V3]", tickedRun.app.saved[0]?.[terms.name] === true && !tickedRun.approvals.length && tickedRun.ledger.find((e) => e.after)?.decidedBy === "person", tickedRun.shown);
+  const tabs = screensApp([{ els: [tab("Main", true), tab("Terms", false), DM, CREATE] }, { els: [tab("Main", false), tab("Terms", true), terms, CREATE] }], byTabs("Main", "Terms"));
+  const behind = await run(tabs, flow(step("s1", [fill(terms, "true"), fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: TOM_SAYS, approve: (q) => ({ decision: "granted", ticked: (q.boxes ?? []).map((b) => b.key) }) });
+  check("a box behind another tab of the commit screen is in the approval as well, with its tab open [V3]", !asked(behind).includes(terms.name) && behind.approvals[0]?.boxes?.[0].name === terms.name && tabs.saved[0]?.[terms.name] === true, behind.shown);
+  check("the commit step after Get It Done ticks exactly the ones that were ticked there, without asking again [V3]", tickedRun.app.saved[0]?.[terms.name] === true && !tickedRun.approvals.length && tickedRun.ledger.find((e) => e.after)?.decidedBy === "person", tickedRun.shown);
 }
 
 // ─────────────── V4, V6, V7: the gate ───────────────
@@ -252,6 +269,11 @@ async function gateCases() {
   const shows = async (definitions: { label: string; value: string }[]) => rows(await run(review(definitions), flow(step("s1", [AMOUNT.fill, N]), step("s2", [NOTE.fill, commit])), { requirements: [AMOUNT.need, NOTE.need] })).split("; ")[0];
   check("a value the review screen shows otherwise is shown as it is there [V6, R4-C12]", (await shows([{ label: "Amount", value: "500" }])) === "Amount=500 (changed n1)" && (await shows([{ label: "Amount", value: "Confirmed" }])) === "Amount=Confirmed (rule n1)" && (await shows([])) === "Amount=Confirmed (rule, unread n1)", await shows([{ label: "Amount", value: "500" }]));
 
+  const pk = box("Primary key", { group: "Columns", description: "Columns" });
+  const key = bound(text("Column name"), "n2");
+  const pkRun = await run(screensApp([{ els: [text("Column name"), pk, NEXT] }, { els: [CREATE], extra: { definitions: [{ label: "Primary key", value: "Confirmed" }] } }], byWizard), flow(step("s1", [key.fill, fill(pk, "{{req:n1}}"), N]), step("s2", [commit])), { requirements: [routine("n1", "A primary key column"), key.need] });
+  check("a line that names a box and shows another field's value says nothing about the tick [V6]", /Primary key=true \(rule, unread n1\)/.test(rows(pkRun)), rows(pkRun));
+
   // A routine field that drifts while the form is filled [V6, records-R4-1]
   const q = (extra: Partial<SemanticElement> = {}) => text("Quantity", { region: "Items (0 of 2 complete)", ...extra });
   const qty = bound(q(), "n1");
@@ -273,6 +295,16 @@ async function gateCases() {
   const keptAgain = await run(kept, flow(step("s1", [commit])), { requirements: [], approve: (_q, a, n) => { if (n === 1) a.show([text("Region", { required: true, value: "APAC" }), CREATE], FORM); return "granted"; } });
   check("also where the form held the value already", keptAgain.approvals.length === 2 && rows(keptAgain, 1) === "Region=APAC (changed)", rows(keptAgain, 1) + keptAgain.shown);
 
+  const appearing = savingApp([text("Amount"), CREATE]);
+  const arrived = await run(appearing, flow(step("s1", [AMOUNT.fill, commit])), { requirements: [AMOUNT.need], ask: nobody, approve: (_q, a, n) => { if (n === 1) a.show([...a.page.elements, text("Box 9", { required: true })], FORM); return "granted"; } });
+  check("a required field that appears while the approval is open is asked about before the click [V4, V6]", asked(arrived) === "Box 9" && !appearing.saved.length, arrived.shown);
+  const behind = screensApp([{ els: [tab("Main", true), tab("Delivery", false), text("Amount"), CREATE] }, { els: [tab("Main", false), tab("Delivery", true), text("Delivery note"), CREATE] }], byTabs("Main", "Delivery"), { onEntry: (n) => { if (n === "Delivery note") behind.change("textbox:amount", { value: "500" }); return undefined; } });
+  const looked = await run(behind, flow(step("s1", [AMOUNT.fill, open("Delivery"), NOTE.fill, commit])), { requirements: [AMOUNT.need, NOTE.need] });
+  check("what the run reads behind a tab before the click is what the approval shows [V6]", /Amount=500 \(changed n1\)/.test(rows(looked)), rows(looked) + looked.shown);
+  const empty = savingApp([text("Amount"), CREATE]);
+  const unseen = await run(empty, flow(step("s1", [AMOUNT.fill, commit])), { requirements: [AMOUNT.need], actor: "human", policy: { steps: ["s1"], approved: liveCommit(empty.driver, commit)!, approvedValues: { fields: [], read: {} } } });
+  check("an approval given outside the run covers no value it did not show [V4]", unseen.approvals.length === 1 && rows(unseen) === "Amount=Confirmed (rule n1)", unseen.shown);
+
   // [V7]
   const submit = (commits: "ask" | "auto") => run(fakeApp(pageWith([people("Signatory", { value: HELEN }), button("Submit request")], { ...FORM, heading: "Request" }), (_n, a) => a.show([text("Delivery note"), button("Done")], { url: "/app/note", heading: "Note" })), flow(step("s1", [click("Submit request")]), step("s2", [NOTE.fill], { route: "/app/note" })), { requirements: [R1, NOTE.need], ask: TOM_SAYS, policy: { commits } });
   const [ask, off] = [await submit("ask"), await submit("auto")];
@@ -282,6 +314,19 @@ async function gateCases() {
   const [way, closed] = [await onTheWay("ask"), await onTheWay("auto")];
   check("of a requirement whose field is still to come it says that, and states nothing [V7]", way.approvals[0].statements?.[0].pending === true && /has no answer yet/.test(way.approvals[0].summary) && !/you have judged it/.test(way.approvals[0].summary) && !way.approvals[1].statements && way.outcome === "completed", way.approvals[0]?.summary);
   check("with approvals off it ends there as well [V7]", !closed.app.clicked.length && /not yet reached/.test(closed.error ?? ""), closed.shown);
+
+  // The last commit without a word that it was accepted
+  const sent = savingApp([DM, CREATE, button("Submit request")]);
+  const create = sent.driver.perform.bind(sent.driver);
+  sent.driver.perform = async (a, c) => { const r = await create(a, c); if (r.ok && a.targetName === "Create opportunity") { sent.show([{ ...DM, value: HELEN }, button("Submit request")], { ...FORM, alerts: ["Opportunity O-1 is on its way"] }); r.page = sent.page; } return r; };
+  const unsaid = await run(sent, flow(step("s1", [fill(DM, "{{req:r1}}"), commit]), step("s2", [click("Submit request")])), { requirements: [R1], ask: TOM_SAYS });
+  check("an answer stands until the application says that it took the last commit [V6]", asked(unsaid) === "Decision-maker" && !sent.clicked.includes("Submit request") && /no longer holds your answer/.test(unsaid.error ?? ""), unsaid.shown);
+  const code = bound(text("Table name"));
+  const taken = await run(savingApp([text("Table name"), NEXT], {}, (_n, a) => a.show([{ ...a.page.fields[0], invalid: true }, NEXT], { ...FORM, alerts: ["This name is taken"] })), flow(step("s1", [code.fill, N])), { requirements: [code.need], ask: nobody });
+  check("what the application refuses a second time is the person's [V2]", taken.app.clicked.length === 2 && /Table name/.test(taken.error ?? ""), taken.shown);
+  const label = savingApp([DM, CREATE], {}, undefined, (_n, a) => a.show([{ ...DM, name: "Contact for Tom Reyes", value: HELEN }, CREATE], FORM));
+  const renamed = await run(label, flow(step("s1", [fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: TOM_SAYS });
+  check("the reason a run gives holds no value of a person's either [records-R4-15]", Boolean(renamed.reason) && !/Reyes/.test(`${renamed.reason} ${renamed.error}`), renamed.reason);
 
   // Approvals off names what goes along undecided [R4-C13]
   const locked = stage("Approval status", { value: "Approved", disabled: true });

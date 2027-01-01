@@ -388,6 +388,9 @@ export function liveCommit(driver: IframeDriver, action: Action): ControlIdentit
 const saysOf = (page: PageModel, e: ApprovalField) => reviewSays({ name: e.name, role: /^(true|false)$/.test(e.value) ? "checkbox" : "textbox" }, e.value, page.definitions, []);
 const fieldOf = (page: PageModel, e: ApprovalField) => sameField(e, page.fields, false);
 const textIn = (f: SemanticElement) => (f.checked !== undefined ? String(f.checked) : (f.value ?? ""));
+/** Under the name of a ticked box a screen can show what the box is about ("Primary key: id"): the value of another field says nothing about the tick. */
+const isAnothers = (page: PageModel, e: ApprovalField, others: { value: string }[]): boolean =>
+  e.value === "true" && shownFor({ name: e.name, role: "checkbox" }, page.definitions, []).every((shown) => others.some((o) => o.value.length > 1 && holds({ key: "", name: "", role: "textbox", visible: true, path: [], value: shown }, o.value)));
 const shownUnderName = (page: PageModel, e: ApprovalField) => shownFor({ name: e.name, role: "textbox" }, page.definitions, []).join("; ");
 
 /**
@@ -401,7 +404,7 @@ export function asHeldNow(page: PageModel, entered: ApprovalField[]): ApprovalFi
     const f = fieldOf(page, e);
     if (f) return holds(f, e.value) ? e : { ...e, value: textIn(f), source: "changed" };
     const says = saysOf(page, e);
-    if (says === "contradicts") return { ...e, value: shownUnderName(page, e), source: "changed" };
+    if (says === "contradicts" && !isAnothers(page, e, entered.filter((x) => x.label !== e.label))) return { ...e, value: shownUnderName(page, e), source: "changed" };
     return says === "repeats" ? e : { ...e, unread: true };
   });
 }
@@ -678,7 +681,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       const review = () => {
         const shown = shownFor({ name, role: "textbox" }, on.definitions, c.met?.shownBefore ?? []).join("; ");
         const says = c.met ? (c.met.live ? reviewOf(c.met, on) : "silent") : saysOf(on, { ...f, label });
-        return says === "repeats" ? entered : says === "contradicts" ? shown : undefined;
+        return says === "repeats" ? entered : says === "contradicts" && !isAnothers(on, { ...f, label }, all.filter((x) => x !== c)) ? shown : undefined;
       };
       const value = heldNow(c, on) ?? readings.get(id) ?? review();
       if (value === undefined) return { ...f, label, unread: true };
@@ -1332,16 +1335,20 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   };
 
   /** A box of the commit screen that no requirement asks for is ticked in the approval, by the person. One that is ticked already is asked about like any choice. */
-  const ticksAtApproval = (m: MetField) => requireApproval && m.live?.role === "checkbox" && !m.live.checked && !m.requirements.length && !locked(m.live) && Boolean(isOn(m, page));
+  const isTickable = (m: MetField) => requireApproval && m.live?.role === "checkbox" && !m.live.checked && !m.requirements.length && !locked(m.live);
+  const ticksAtApproval = (m: MetField) => isTickable(m) && Boolean(isOn(m, page));
+
+  /** A shorter wizard can hold the plan's commit under another name on this screen already: there is no way forward but that. */
+  const endsHere = (step: WorkflowStep) => steps.some((x) => x.commit && x.index >= step.index) && !wayThrough(WIZARD_NAV_RE) && page.actions.some((a) => a.commit && !a.disabled && a.role === "button");
 
   const settle = async (step: WorkflowStep, next: Action | undefined, all: boolean): Promise<void> => {
-    const commits = () => !routineOnly && (next && step.commit && isCommitAction(next, step) ? Boolean(judge(next)) : steps.some((x) => x.commit && x.actions.some((a) => isCommitAction(a, x) && page.actions.some((c) => c.key === a.target && !c.disabled))));
+    const commits = () => !routineOnly && (next && step.commit && isCommitAction(next, step) ? Boolean(judge(next)) : steps.some((x) => x.commit && x.actions.some((a) => isCommitAction(a, x) && page.actions.some((c) => c.key === a.target && !c.disabled))) || endsHere(step));
     for (let round = 0; round < 6; round++) {
       lookAround(step);
       putWaiting(all);
       const atCommit = commits();
       for (const m of met) {
-        if (atCommit && m.state === "open" && ticksAtApproval(m)) Object.assign(m, { state: "boxed", why: UNTICKED });
+        if (atCommit && m.state === "open" && (ticksAtApproval(m) || (!all && isTickable(m) && m.screen === screen))) Object.assign(m, { state: "boxed", why: UNTICKED });
         else if (m.state === "boxed" && all && !(atCommit && ticksAtApproval(m))) Object.assign(m, { state: "open", why: UNDECIDED });
       }
       const open = () => met.filter((m) => m.state === "open");
@@ -1406,9 +1413,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   const reviewOf = (m: MetField, on: PageModel) => says(m, on);
   const says = (m: MetField, on: PageModel) => {
     const said = reviewSays(answeredField(m), m.answer!, on.definitions, m.shownBefore);
-    // Under the name of a ticked box a screen can show what the box is about ("Primary key: id"): the value of another field says nothing about the tick.
-    const isOther = (shown: string) => [...collected.values()].some((c) => c.met !== m && c.value.length > 1 && holds({ ...c.field, options: undefined, checked: undefined, role: "textbox", value: shown }, c.value));
-    return said === "contradicts" && m.answer === "true" && m.live?.checked !== undefined && shownFor(answeredField(m), on.definitions, m.shownBefore).every(isOther) ? "silent" : said;
+    return said === "contradicts" && m.live?.checked !== undefined && isAnothers(on, { key: "", name: m.name, label: m.name, value: m.answer!, source: "person" }, [...collected.values()].filter((c) => c.met !== m)) ? "silent" : said;
   };
 
   /** Whether the screen shows that an answer stands: in the field, or repeated where the field is gone. One read elsewhere stands while the screen says nothing about it. */
@@ -1429,7 +1434,6 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     page = driver.snapshot().page;
     const answered = met.filter((m) => m.state === "answered");
     for (const m of answered) m.readElsewhere = false;
-    readings.clear();
     const changed = new Set<MetField>();
     const unread = () => answered.filter((m) => !m.readElsewhere && !changed.has(m));
     /** Reads what is on the screen; true while an answer is missing. `repeated`: a screen that repeats an answer counts. */
@@ -1461,7 +1465,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
 
   const wayThrough = (re: RegExp) => page.actions.find((a) => a.role === "button" && re.test(a.name) && !a.commit && !a.disabled && a.expanded === undefined);
   const BACK_RE = /^(back|previous)$/i;
-  const canStepBack = () => ways[ways.length - 1] !== false && Boolean(wayThrough(BACK_RE));
+  const canStepBack = () => Boolean(wayThrough(BACK_RE));
 
   /** Steps back through the form while `visit` misses something, and forward again by as many screens. */
   const stepBack = async (step: WorkflowStep, visit: () => Promise<boolean>): Promise<void> => {
@@ -1511,10 +1515,15 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
         broken = await brokenAnswers(step);
         break;
       }
+      // What the approval shows is read from here on.
+      readings.clear();
       lookAround(step);
       await lookBehind(step);
       putWaiting(true);
       broken = await brokenAnswers(step);
+      // The boxes go into the approval as they stand on the screen: the tab they are on is opened for it.
+      const hidden = met.find((m) => m.state === "boxed" && !isOn(m, page));
+      if (hidden) await reach(hidden, step);
       if (!met.some((m) => m.state === "open" || (m.state === "boxed" && !ticksAtApproval(m)))) break;
       await askJudgment(step, next, true);
     }
@@ -1645,6 +1654,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     return repairValidation(page, requirements, { contextFor, personKeys: opts.personKeys, heading: page.heading, planOf: simulated ? undefined : planOf }, (action, source, f) => {
       const planned = simulated ? { ...action, value: undefined } : planOf(f)!;
       repaired.add(entryIn(f, page)?.id ?? fieldId(f, page.url));
+      // The fill was still to come, and is made with this.
+      finishedFills.add(planned);
       return perform(action, step, { planned, field: idOf(f), commit: false, approvals: [], alertsBefore: page.alerts, decided: false, source });
     }, (f) => simulated || (Boolean(planOf(f)) && !judgmentOf(f, page)));
   };
@@ -2008,6 +2019,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       }
       // Resolve templated values against the live field.
       if (isFill(action)) {
+        // A repair has made this entry already, or its field was met on an earlier screen and is the person's.
+        if (!simulated && (finishedFills.has(raw) || met.some((m) => m.key && m.key === action.target && sameControlName(m.name, action.targetName)))) continue;
         firstLook();
         const nearest = findField(page, action, caps, requirements);
         const judged = nearest && judgmentOf(nearest, page);
