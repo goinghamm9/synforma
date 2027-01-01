@@ -269,6 +269,10 @@ async function gateCases() {
   const vanished = await run(vanishing, flow(step("s1", [qty.fill, commit])), { requirements: [qty.need], approve: (_q, a, n) => { if (n === 1) a.show([CREATE], FORM); return "granted"; } });
   check("so is a form on which the approved field is gone [V6]", vanished.approvals.length > 1 && /unread/.test(rows(vanished, 1)), vanished.shown);
 
+  const kept = savingApp([text("Region", { required: true, value: "EMEA" }), CREATE]);
+  const keptAgain = await run(kept, flow(step("s1", [commit])), { requirements: [], approve: (_q, a, n) => { if (n === 1) a.show([text("Region", { required: true, value: "APAC" }), CREATE], FORM); return "granted"; } });
+  check("also where the form held the value already", keptAgain.approvals.length === 2 && rows(keptAgain, 1) === "Region=APAC (changed)", rows(keptAgain, 1) + keptAgain.shown);
+
   // [V7]
   const submit = (commits: "ask" | "auto") => run(fakeApp(pageWith([people("Signatory", { value: HELEN }), button("Submit request")], { ...FORM, heading: "Request" }), (_n, a) => a.show([text("Delivery note"), button("Done")], { url: "/app/note", heading: "Note" })), flow(step("s1", [click("Submit request")]), step("s2", [NOTE.fill], { route: "/app/note" })), { requirements: [R1, NOTE.need], ask: TOM_SAYS, policy: { commits } });
   const [ask, off] = [await submit("ask"), await submit("auto")];
