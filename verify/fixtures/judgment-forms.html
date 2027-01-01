@@ -2,7 +2,8 @@
 <!--
   Forms whose judgment fields a page model alone does not show, for verify/judgment-forms.spec.js: a radio group with a
   disabled choice, a choice built from tabs or toggle buttons, a field behind a tab, two choices of one name, a review
-  screen that repeats nothing, boxes and lists of several kinds, fields nobody can change, groups and sections. The spec serves it from the browser (Playwright route) at /judgment-fixture/new; it is not
+  screen that repeats nothing, boxes and lists of several kinds, fields nobody can change, groups and sections. and choices in a section of their own.
+  The spec serves it from the browser (Playwright route) at /judgment-fixture/new; it is not
   part of the product. The view is read from localStorage ("judgment-fixture"), what was submitted is kept there.
 -->
 <html lang="en">
@@ -36,6 +37,7 @@
     "a region named by a line of text": `<div role="region" aria-labelledby="line"><p id="line">${STEP}</p>${TITLE}${OUTCOME}</div>`,
     "a step with a part": headed(STEP, TITLE + headed("Manager approval", OUTCOME, 3)),
     "a step with a part of the same rank": headed(STEP, TITLE + `<div><h2>Manager approval</h2>${OUTCOME}</div>`),
+    "a part of the same rank after a part": `<h2>Manager approval</h2>${OUTCOME}<section><h2>Delivery</h2>${TITLE}</section>`,
     "a part with a level": headed(STEP, `${TITLE}<div role="heading" aria-level="3">Manager approval</div>${OUTCOME}`),
     "a heading in a tab panel": `<div role="tabpanel">${headed("Manager approval", TITLE + OUTCOME)}</div>`,
     "a dialog a button opens": `<button type="button" aria-controls="dlg" aria-expanded="true">New</button><div role="dialog" id="dlg" aria-labelledby="dt"><h2 id="dt">${STEP}</h2>${TITLE}${OUTCOME}</div>`,
@@ -51,7 +53,22 @@
     "a group named by its heading over everything": `<div role="group" aria-labelledby="g"><h2 id="g">Manager approval</h2>${TITLE}${OUTCOME}</div>`,
     "a heading behind a tab": `<div role="tablist"><button type="button" role="tab" aria-selected="true" aria-controls="p1">Main</button><button type="button" role="tab" aria-selected="false" aria-controls="p2">More</button></div><div id="p1">${headed("Manager approval", TITLE + OUTCOME)}</div><div id="p2" hidden>${text("other", "Other")}</div>`,
   };
+  // A section that holds only a choice, beside one that holds only a field. The menu's value is kept in a hidden input.
+  const NOTE = text("note", "Delivery note");
+  const made = (attribute) => `<div ${attribute === "aria-selected" ? 'role="tablist"' : ""}>${["Requested", "Approved"].map((o, i) => `<button type="button" ${attribute === "aria-selected" ? 'role="tab"' : ""} ${attribute}="${!i}" data-choice onclick="choose(this, '${attribute}')">${o}</button>`).join(" ")}</div>`;
+  const MENU = `<button type="button" aria-haspopup="menu" aria-expanded="false" onclick="const m = this.nextElementSibling; m.hidden = !m.hidden; this.setAttribute('aria-expanded', String(!m.hidden))">Choose</button><div role="menu" hidden>${["Cleared", "Held"].map((o) => `<div role="menuitem" tabindex="0" onclick="document.getElementById('mv').value = this.textContent">${o}</div>`).join("")}</div><input id="mv" type="hidden">`;
+  const LIST = `<div role="listbox">${["Cleared", "Held"].map((o) => `<div role="option" tabindex="0">${o}</div>`).join("")}</div>`;
+  const CHOICES = Object.fromEntries(
+    Object.entries({ "toggle buttons": made("aria-pressed"), tabs: made("aria-selected"), "a menu": MENU, "a standing list": LIST }).flatMap(([name, html]) => [
+      [`${name} before a field`, headed("Budget status", html) + `<section>${NOTE}</section>`],
+      [`${name} before a field with a lower heading`, headed("Budget status", html) + headed("Delivery", NOTE, 3)],
+      [`${name} in a card before a field`, `<div><div><h3>Budget status</h3></div><div>${html}</div></div><div><div>${NOTE}</div></div>`],
+      [`${name} after a field`, headed("Delivery", NOTE) + headed("Budget status", html)],
+      [`${name} outside of a part with a field`, `<section>${html}</section>` + headed("Manager approval", NOTE)],
+    ]),
+  );
   const VIEWS = {
+    ...Object.fromEntries(Object.entries(CHOICES).map(([name, html]) => [name, html + SUBMIT])),
     ...Object.fromEntries(Object.entries(STRUCTURES).map(([name, html]) => [name, html + SUBMIT])),
     "one way": oneWay("Next"),
     "a switch input": DM + `<p><label><input id="sw" type="checkbox" role="switch" checked> Budget approved</label></p>` + SUBMIT,

@@ -233,14 +233,20 @@ const textsOf = (names: Above[]) => names.map((n) => n.text).filter((t, i, all) 
  * one; its part is the nearest container with a field in it. The heading, or the text a landmark refers to for its name,
  * that stands over every field is the screen's own. What a tab or a button shows is a part of the screen, whatever it
  * holds. A name of its own (`aria-label`) is always read. A screen without fields has only its first h1.
+ *
+ * A value is also made with `choices`: toggle buttons, tabs that show nothing, buttons that open a menu. They count like
+ * fields. `items` come and go with the menu or the list they are in: they mark a heading's part, but do not count among
+ * every field, or a heading would change what it is while a list is open.
  */
-function standing(doc: Document, fields: Element[]): (names: Above[]) => string[] {
+function standing(doc: Document, fields: Element[], choices: Element[], items: Element[]): (names: Above[]) => string[] {
+  const every = [...fields, ...choices];
+  const marks = [...every, ...items];
   const headings = Array.from(doc.querySelectorAll(HEADINGS)).filter(isVisible);
   const first = headings.find((h) => h.tagName.toLowerCase() === "h1");
   const rank = (h: Element) => Number(h.getAttribute("aria-level") ?? /^h([1-6])$/i.exec(h.tagName)?.[1] ?? 2);
   const partOf = (h: Element) => {
     let part = h.parentElement;
-    while (part && !fields.some((f) => part!.contains(f))) part = part.parentElement;
+    while (part && !marks.some((f) => part!.contains(f))) part = part.parentElement;
     return part;
   };
   const parts = new Map(headings.map((h) => [h, partOf(h)]));
@@ -257,7 +263,7 @@ function standing(doc: Document, fields: Element[]): (names: Above[]) => string[
   const isOwn = ({ by, from }: Above): boolean => {
     if (by === "name") return false;
     if (!fields.length) return by === "heading" ? from === first : Boolean(first?.id && (from.getAttribute("aria-labelledby") ?? "").split(/\s+/).includes(first.id));
-    const own = known.get(from) ?? (!shownByControl(from) && fields.every((f) => (by === "heading" ? standsOver(from, f) : from.contains(f))));
+    const own = known.get(from) ?? (!shownByControl(from) && every.every((f) => (by === "heading" ? standsOver(from, f) : from.contains(f))));
     known.set(from, own);
     return own;
   };
@@ -544,7 +550,10 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
   }
 
   const fields = models.filter((m) => FIELD_ROLES.has(m.role));
-  const under = standing(doc, fields.map((f) => elements.get(f.key)!));
+  const elementsOf = (list: SemanticElement[]) => list.map((m) => elements.get(m.key)!);
+  const choices = models.filter((m) => m.pressed !== undefined || (m.role === "tab" && !m.panel) || m.popup);
+  const items = models.filter((m) => m.role === "menuitem" || m.role === "option");
+  const under = standing(doc, elementsOf(fields), elementsOf(choices), elementsOf(items));
   for (const m of models) m.under = under(above.get(m)!);
   const actions = models.filter((m) => ["button", "link", "menuitem", "tab"].includes(m.role));
 

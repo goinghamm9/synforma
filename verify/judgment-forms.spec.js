@@ -38,7 +38,7 @@ const NEW = "/judgment-fixture/new";
         const click = (name, commit) => ({ kind: "click", target: `button:${name.toLowerCase().replace(/ /g, "-")}`, targetName: name, targetRole: "button", targetCommit: commit, label: `Click ${name}` });
         const type = (name, role, value) => ({ kind: role === "combobox" ? "select" : "type", target: `${role}:${name.toLowerCase().replace(/ /g, "-")}`, targetName: name, targetRole: role, value, label: `Fill ${name}` });
         const step = (id, index, actions) => ({ id, index, title: id, route: url, actions, requirementIds: [], mode: "act", modeRationale: "", commit: actions.some((a) => a.targetCommit), judgment: false, anchor: {} });
-        const actions = fills.map((f) => (f[0] === "expand" ? { kind: "expand", target: `tab:${f[1].toLowerCase()}`, targetName: f[1], targetRole: "tab", label: `Expand ${f[1]}` } : type(...f)));
+        const actions = fills.map((f) => (f[0] === "expand" ? { kind: "expand", target: `tab:${f[1].toLowerCase()}`, targetName: f[1], targetRole: "tab", label: `Expand ${f[1]}` } : f[0] === "click" ? { kind: "click", target: `menuitem:${f[1].toLowerCase()}`, targetName: f[1], targetRole: "menuitem", targetCommit: false, label: `Choose ${f[1]}` } : type(...f)));
         const steps = twoScreens ? [step("s1", 0, [...actions, click(...next)]), step("s2", 1, [...second.map((f) => type(...f)), click("Create opportunity", true)])] : [step("s1", 0, [...actions, click("Create opportunity", true)])];
         const plan = planned
           ? await s.planner.inferWorkflow({ parsed: s.parsed, states: [{ id: "S", screenNodeId: "n", label: "F", url, route: url, fingerprint: "f", depth: 0, path: [], page: seen, revealed: {} }], graph: { id: "g", nodes: [], edges: [] }, startUrl: url })
@@ -179,7 +179,7 @@ const NEW = "/judgment-fixture/new";
           await driver.goto(url);
           document.querySelector("iframe").contentDocument.querySelector("main").insertAdjacentHTML("beforebegin", before);
           const seen = driver.snapshot().page;
-          return Object.fromEntries([...seen.fields, ...seen.actions.filter((a) => a.pressed !== undefined)].map((f) => [f.name, `${f.under.join(" > ")}|${f.group ?? ""}`]));
+          return Object.fromEntries([...seen.fields, ...seen.elements.filter((a) => a.pressed !== undefined || a.popup || a.role === "tab" || a.role === "option")].map((f) => [f.name, `${f.under.join(" > ")}|${f.group ?? ""}`]));
         },
         { view, before, url: NEW },
       );
@@ -190,6 +190,8 @@ const NEW = "/judgment-fixture/new";
       ["a region named by a line of text", "|", "|"],
       ["a step with a part", "|", `${M}|`],
       ["a step with a part of the same rank", "Step 4 of 4 · Review|", `Step 4 of 4 · Review > ${M}|`],
+      // The same structure with the judgment in the first part: nothing but the rank tells it from a step, so both are read.
+      ["a part of the same rank after a part", `${M} > Delivery|`, `${M}|`],
       ["a part with a level", "|", `${M}|`],
       ["a heading in a tab panel", `${M}|`, `${M}|`],
       ["a dialog a button opens", "New|", "New|"],
@@ -210,6 +212,44 @@ const NEW = "/judgment-fixture/new";
     }
     const beside = await standing("a step", '<input aria-label="Search">');
     check("a field outside of it, and the heading of a step stands over a part of the fields [X2]", beside.Search === "|" && beside.Title === "New opportunity > Step 4 of 4 · Review|", JSON.stringify(beside));
+    // A choice made of toggle buttons, tabs or a menu is a field as well: the heading of its section is not the screen's.
+    const B = "Budget status";
+    for (const [made, control] of [["toggle buttons", "Approved"], ["tabs", "Approved"], ["a menu", "Choose"], ["a standing list", "Cleared"]]) {
+      for (const where of ["before a field", "before a field with a lower heading", "in a card before a field", "after a field"]) {
+        const seen = await standing(`${made} ${where}`);
+        check(`${made} ${where}: the choice stands under the heading of its section [X2]`, (where === "after a field" ? seen[control].endsWith(`${B}|`) : seen[control] === `${B}|`), JSON.stringify(seen));
+      }
+    }
+    const noted = { objective: "1. Delivery note recorded\n2. Budget status confirmed", fills: [["Delivery note", "textbox", "{{req:r1}}"]] };
+    for (const made of ["toggle buttons", "tabs"]) {
+      for (const where of ["before a field", "before a field with a lower heading", "in a card before a field"]) {
+        const left = await run(`${made} ${where}`, { ...noted, answers: { "Delivery note": "At the gate" } });
+        check(`${made} ${where}: the person is asked about the choice, and left, nothing is sent [X2]`, left.asked.flat().includes(B) && !left.sent && !left.approvals.length && /Left for you: Budget status/.test(left.error), JSON.stringify(left));
+      }
+      const unflagged = await run(`${made} before a field`, { ...noted, objective: "1. Delivery note recorded", answers: { "Delivery note": "At the gate" } });
+      check(`${made} before a field: so are they where no requirement is flagged [X2]`, unflagged.asked.flat().includes(B) && !unflagged.sent, JSON.stringify(unflagged));
+      const chosen = await run(`${made} before a field`, { ...noted, answers: { "Delivery note": "At the gate", [B]: "Approved" } });
+      check(`${made} before a field: answered, the form sends the person's choice, and the approval names it [X2]`, chosen.outcome === "completed" && chosen.sent?.budget === "Approved" && chosen.approvals.flat().includes(`${B}=Approved (person)`), JSON.stringify(chosen));
+    }
+    for (const where of ["before a field", "before a field with a lower heading", "in a card before a field"]) {
+      const r = await run(`a menu ${where}`, { ...noted, fills: [["click", "Cleared"], ...noted.fills], answers: { "Delivery note": "At the gate" } });
+      check(`a menu ${where}: the plan chooses nothing in it, and nothing is sent [X2]`, !r.sent && !r.clicked.includes("Cleared") && /Choose \(choose it yourself/.test(r.error), JSON.stringify(r));
+    }
+    for (const made of ["toggle buttons", "tabs", "a menu"]) {
+      const view = `${made} outside of a part with a field`;
+      const seen = await standing(view);
+      const r = await run(view, { ...noted, objective: "1. Delivery note recorded", answers: {} });
+      check(`${view}: that part's heading stands over a part of the screen, and the field in it is the person's [X2]`, seen["Delivery note"] === `${M}|` && r.asked.flat().includes("Delivery note") && !r.sent, JSON.stringify([seen, r]));
+    }
+    const opened = await page.evaluate(async ({ url }) => {
+      const { driver } = window.__synforma;
+      localStorage.setItem("judgment-fixture", "a step");
+      await driver.goto("/sandbox/crm");
+      await driver.goto(url);
+      document.querySelector("iframe").contentDocument.querySelector("main").insertAdjacentHTML("afterend", '<div role="listbox"><div role="option">Low</div></div>');
+      return driver.snapshot().page.fields.map((f) => f.under.join()).join("|");
+    }, { url: NEW });
+    check("a list that opens elsewhere on the page does not make a step's heading a part's [X2]", opened === "|", opened);
     // A screen without fields: nothing tells what stands over all of them, and only the page's own heading is left out.
     const named = (html) => page.evaluate(async ({ html, url }) => { await window.__synforma.driver.goto("/sandbox/crm"); await window.__synforma.driver.goto(url); document.querySelector("iframe").contentDocument.querySelector("main").outerHTML = html; return window.__synforma.driver.snapshot().page.actions.map((a) => a.under.join(" > ")).join(); }, { html, url: NEW });
     const button = '<button type="button" aria-pressed="true">Low</button>';
