@@ -202,7 +202,8 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
       }
       const r = await window.__synforma.act(window.__synforma.defaultContext(), true, { workflowOverride: wf, answers });
       return { outcome: r.result.outcome, met: r.result.requirementsMet.length, decisions: r.result.decisions, regrounded: r.events.filter((e) => e.type === "action_regrounded" && e.data && e.data.decidedBy).map((e) => e.message), decision: r.events.filter((e) => e.type === "decision").map((e) => e.message), planActions: wf.steps.flatMap((s) => s.actions.map((a) => `${a.kind}:${a.targetName ?? a.url ?? ""}`)), tail: r.events.slice(-10).map((e) => `${e.type}${e.stepId ? `@${e.stepId}` : ""}: ${e.message ?? ""}`) };
-    }, CRM_PERSON);
+      // The timeline carries no word of its requirement as it is written here; the model's placement is no reason to choose a value.
+    }, { ...CRM_PERSON, "Decision timeline": "This quarter" });
     console.log("  navigation plan actions: " + nav.planActions.join(" | "));
     if (nav.outcome !== "completed") console.log("  navigation trail:\n   " + nav.tail.join("\n   "));
     const controlRows = log.filter((l) => l.question === "control");

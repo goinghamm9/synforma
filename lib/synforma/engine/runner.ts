@@ -817,7 +817,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const m = meet(field, on, answers);
     const entered = isFill(action) ? action.value : live.name;
     if (ctx?.person?.field === m && ctx.person.value === entered && usableAnswer(entered, field) === entered) return null;
-    return guarded(m.state === "answered" ? `"${live.name}" holds what a person decided; nothing else is entered there` : `"${live.name}" needs a person's judgment; nothing was entered`);
+    return guarded(m.state === "answered" ? `"${live.name}" holds what a person decided; nothing else is entered there` : m.plain ? `this form needs a person's judgment; no value was made up for "${live.name}"` : `"${live.name}" needs a person's judgment; nothing was entered`);
   };
 
   /** The judgment requirements a plain button or a menu item would answer: it is called like a value one accepts, or its menu is called like the field. */
