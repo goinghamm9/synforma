@@ -132,3 +132,41 @@ both specs passed.
   out of records.
 - On the recorded applications without models: five mapping items each, no difference to the rules' plan, one dispute
   (crm, r2).
+
+## What became of them
+
+The checks in `verify/ensemble.spec.ts` carry the reviewers' ids and fail on the code of `105475b`. The five points the
+brief gained after round 1's repair (11 to 15) came into the code at the same time.
+
+- A model's list is aligned with the rules' by id, then by text, then by place (rules-9, safety-r2-4, honesty-3).
+- "One requirement a field" counts everything a plan enters for a requirement: its value, the date that goes with it, and
+  an option its text names (rules-10, safety-r2-1, honesty-1, honesty-2). A date that goes into a free field is in the
+  item's note.
+- A mapping job tries at most 30 positions, and comparing a text again costs little, also a long one (safety-r2-3). An
+  alignment of two lists looks at abbreviations only within a fixed number of steps (safety-r2-2). On the same kind of
+  machine: 215 s became 0.2 s, 48 s became 0.1 s.
+- With an empty plan of reference nothing is tried, and every item has the same reason (rules-12).
+- Labels use what tells most of the fields apart, and number only what is still equal (rules-11).
+- Replies are read after the models and the decision model have both been waited for (honesty-5). A probability is a
+  number from 0 to 1, or there was no answer (safety-r2-5, honesty-10).
+- The report is about the objective that is mapped: the planner keeps each parse it handed out, and leaves out what no
+  longer fits one that was changed (honesty-7). A flag that is neither the rules' nor explained by an item gets one
+  (honesty-6).
+- What a model's own list says beyond its words has an item, `requirement:<id>:expectation` (honesty-4). No object hint is
+  a reading like any other (rules-13). A model's name is recorded when it has the family name of the one that was asked
+  (honesty-8).
+- honesty-9 is what the brief asks for: only aligned requirements count, and the report holds no reply. The table now says
+  how many lines a member had beyond the rules' list, and how many of them it called a judgment, without the lines.
+
+Every rule under "Rules that no spec held" has a check. The one on an answer after the deadline had one before: the spec
+ended without its closing line, which the unit runner takes for a failure, but printed none. It prints one now.
+
+Where the brief leaves a choice, the code does this:
+
+- A hint that the rules do not already follow is a question to a person's ruling, whether or not the plan would need a
+  person for it. Rulings are read before anything is planned, so the positions on offer decide whether one fits; a member
+  does not overrule a person who answered the same question.
+- The date of a requirement and an option its text names count as holding a field.
+- The family name in a reported model id is the first word of the configured id after its last slash.
+- After a mapping job for an objective that this planner did not read, the report keeps how the objective job went for
+  each member, and none of its items.

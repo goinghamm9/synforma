@@ -60,6 +60,11 @@ Object.assign(globalThis, {
 });
 const unhandled: unknown[] = [];
 process.on("unhandledRejection", (e) => unhandled.push(e));
+// A job that never returns leaves nothing to wait for, and the process would end as if all were well.
+process.on("beforeExit", () => {
+  console.log("FAIL the checks did not come to their end: something never returned");
+  process.exit(1);
+});
 
 // ── An application with two forms: an order in two wizard screens, and a return on one ──
 const el = (key: string, name: string, role: SemanticElement["role"], extra: Partial<SemanticElement> = {}): SemanticElement => ({ key, name, role, visible: true, path: [], ...extra }) as SemanticElement;
@@ -310,7 +315,7 @@ async function guests() {
     await time.settle();
     await time.advance(ms, false);
     late(mapping());
-    await waiting;
+    await Promise.race([waiting, time.settle()]);
     check(`deadline: a reply after ${ms} of 500 ms counts as ${status}`, busy.takeEnsemble().members[3].jobs.mapFields?.status === status && busy.takeEnsemble().budget.waitedMs === 500);
     time.timers.clear();
   }
@@ -1091,7 +1096,7 @@ async function reviewedAgain() {
 
   // An empty plan of reference.
   const ENDS = "given up: it would change where the plan ends";
-  const nowhere = [stateOf("x", ORDER, "Order", [el("a", "Supplier", "textbox"), el("b", "Notes", "textbox")], [el("b:create", "Create", "button", { commit: true })]), stateOf("y", RETURN, "Return", [el("c", "Receipt", "textbox")], [])];
+  const nowhere = [stateOf("x", ORDER, "Order", [el("a", "Supplier", "textbox"), el("b", "Notes", "textbox")], [el("b:create", "Create", "button", { commit: true })]), stateOf("y", RETURN, "Return", [el("c", "Receipt", "textbox")], [el("b:return", "Submit return", "button", { commit: true })])];
   // The object hint alone makes the other form win, so neither position could be placed either.
   const none = await mapped({ ...parsedOf(reqOf("r1", "zzz"), reqOf("r2", "qqq")), objectHints: ["return"] }, { [idA]: mapping([map("r1", "x", "a"), map("r2", "x", "b")]), [idB]: mapping([map("r1", "x", "b")]) }, { rulings: [byHand("mapping:r1", at("a"), at("a"), at("b"))] }, nowhere);
   check("rules-12: with an empty plan of reference every hint and ruling is given up with the same reason", none.rules.steps.length === 0 && none.wf.steps.length === 0 && note(none, "r2") === ENDS && none.item("mapping:r2")?.outcome === "single" && note(none, "r1") === `ruled, but ${ENDS.replace("given up: ", "")}` && same(none.report.rulingsUnmet, ["mapping:r1"]));
@@ -1180,6 +1185,7 @@ async function reviewedReadingsAgain() {
   check("rules-9: with ids of its own, by text", same(await flaggedBy(...back.map((r, i) => ({ ...r, id: `x${i}`, judgment: r.id === "r1" }))), ["r1"]));
   check("rules-9: by id when the words are new and the list is longer", same(await flaggedBy({ ...own[2], id: "r9", text: "Something else" }, ...back.map((r, i) => ({ ...r, text: `Other words ${i}`, judgment: r.id === "r3" }))), ["r3"]));
   check("rules-9: an id that occurs twice is no id, and the text decides", same(await flaggedBy({ ...own[2], id: "r1" }, { ...own[1], id: "r1" }, flagged(own[0], { id: "r3" })), ["r1"]));
+  check("rules-9: also when every id of the rules is there beside it", same(await flaggedBy({ ...own[0], text: "Something else" }, flagged(own[0]), own[1], own[2]), ["r1"]));
   check("rules-9: what is left after the texts goes by place, when the lists are as long", same(await flaggedBy({ ...own[2], id: "x" }, flagged(own[1], { id: "y", text: "Papers to sign" }), { ...own[0], id: "z" }), ["r2"]) && same(await flaggedBy(flagged(own[1], { id: "y", text: "Papers to sign" }), { ...own[0], id: "z" }), []));
 
   const more = await read(LIST, { [idA]: { requirements: [...own, reqOf("x", "Customs clearance handled", { judgment: true }), reqOf("y", "Seal number")] }, [idB]: { requirements: own } });
@@ -1217,6 +1223,8 @@ async function reviewedReadingsAgain() {
   check("safety-r2-2: lists made of abbreviations are read in little time", loud.every((x) => x.answered && x.seconds < 15), JSON.stringify(loud));
   const sets = align(["RLS protection", "Stock keeping unit"], ["SKU", "Row level security protection"]);
   check("safety-r2-2: and a few abbreviations still stand for the words they shorten", same([...sets].sort(), [[0, 1], [1, 0]]), JSON.stringify([...sets]));
+  const shortened = (n: number) => align(Array.from({ length: n }, (_, i) => `RLS x${i}`), Array.from({ length: n }, (_, i) => `row level security x${i}`)).size;
+  check("safety-r2-2: in lists that would take too long, an abbreviation is a word like the others", shortened(100) === 100 && shortened(1_000) === 0, `${shortened(100)} ${shortened(1_000)}`);
   const entryHints = (n: number) => planner({ call: async () => ({ ok: true, result: reading({ entryHints: Array.from({ length: n }, () => "x") }) }) });
   const [most, tooMany] = [entryHints(2_000), entryHints(2_001)];
   for (const p of [most, tooMany]) await p.parseObjective({ objectiveText: LIST, appName: "App" });
@@ -1256,7 +1264,9 @@ async function reviewedReadingsAgain() {
 
   const OTHER = "Create a return.\n1. Receipt\n2. Damage noted";
   const sent: PlannerRequest[] = [];
+  const contexts: (string | undefined)[] = [];
   const both = planner({
+    decider: deciderOf({ assessJudgment: async (q) => (contexts.push(q.objective), []) }),
     call: async (_m, q) => {
       if (q.task === "mapFields") return sent.push(q), mapping();
       const first = (q as { objectiveText: string }).objectiveText === LIST;
@@ -1271,7 +1281,7 @@ async function reviewedReadingsAgain() {
   const flagItem = (id: string) => about.items.find((x) => x.id === `judgment:${id}`)?.answers.length;
   check("honesty-7: mapping the first of two objectives reports on the first, and tells the members nothing of a model", same(about.judgment, ["r1"]) && flagItem("r1") === 1 && flagItem("r2") === 0 && about.items.find((x) => x.id === "wording:title")?.applied === "FIRST" && !/FIRST|SECOND/.test(JSON.stringify(sent)) && (sent[0] as { parsed: ParsedObjective }).parsed.requirements.every((r) => !r.judgment), JSON.stringify(about.items));
   await both.inferWorkflow(inputOf(other));
-  check("honesty-7: and the second the second", both.takeEnsemble().items.find((x) => x.id === "wording:title")?.applied === "SECOND" && same(both.takeEnsemble().judgment, ["r2"]));
+  check("honesty-7: and the second the second, also for the decision model", same(contexts, [LIST, OTHER]) && both.takeEnsemble().items.find((x) => x.id === "wording:title")?.applied === "SECOND" && same(both.takeEnsemble().judgment, ["r2"]));
   await both.inferWorkflow(inputOf(parsedOf(reqOf("r1", "Receipt number", { judgment: true }))));
   const foreign = both.takeEnsemble();
   check("honesty-7: nothing said of them is reported next to an objective nobody read here", foreign.items.every((x) => x.job === "mapFields") && foreign.members[3].jobs.parseObjective?.status === "answered");
@@ -1300,6 +1310,22 @@ function numbers(seed: number) {
     seed = (Math.imul(seed ^ (seed >>> 15), 2246822507) + 0x9e3779b9) | 0;
     return ((seed ^ (seed >>> 13)) >>> 0) / 4294967296;
   };
+}
+
+/** Fields that a plan fills for two requirements where the rules do not, a date that goes with a value included, or whose option it replaced. */
+function crowdedFields(own: Workflow, got: Workflow, requirements: Requirement[]): string[] {
+  const fills = (w: Workflow) => {
+    const by = new Map<string, Set<string>>();
+    for (const a of w.steps.flatMap((x) => x.actions.map((y) => ({ ...y, at: `${x.route} ${y.target}` })))) {
+      const id = /^\{\{req:(\w+)(:date)?\}\}$/.exec(a.value ?? "")?.[1] ?? (a.kind === "select" && a.value && !a.value.startsWith("{{") ? `=${a.value}` : undefined);
+      if (id) by.set(a.at, (by.get(a.at) ?? new Set()).add(id));
+    }
+    return by;
+  };
+  const [was, is] = [fills(own), fills(got)];
+  const twice = [...is].filter(([field, ids]) => ids.size > 1 && [...ids].some((id) => !was.get(field)?.has(id)));
+  const replaced = [...was].filter(([field, ids]) => [...ids].some((id) => id.startsWith("=") && !is.get(field)?.has(id) && ![...(is.get(field) ?? [])].some((x) => requirements.some((r) => r.id === x && r.text.toLowerCase().includes(id.slice(1).toLowerCase())))));
+  return [...twice, ...replaced].map(([field]) => field);
 }
 
 /** The five applications as discovery recorded them: what the ensemble makes of them, and that no reply breaks its promises. */
@@ -1344,6 +1370,13 @@ async function applications() {
       fault("a difference without an item", input.requirements.some((r) => fieldOf(own, r.id) !== fieldOf(got, r.id) && !item(r.id)?.applied?.endsWith(`::${fieldOf(got, r.id)}`)));
       fault("a mode without an item", got.steps.some((s, i) => /language model/.test(s.modeRationale) && report.items.find((x) => x.id === `mode:${s.id}`)?.applied !== s.mode && s.mode !== own.steps[i].mode));
       fault("an item says what is not so", report.items.some((x) => x.kind === "mapping" && x.applied !== undefined && !x.applied.endsWith(`::${fieldOf(got, x.subject)}`)));
+      // The same with a person's answer to most of what is open.
+      const rulings = report.disputes.filter(() => random() < 0.8).map((d): Ruling => ({ itemId: d.itemId, answer: random() < 0.2 ? null : pick(d.options).answer, among: d.options.map((o) => o.answer), by: "Ada", at: seed }));
+      const q = planner({ models: [A, B, C], call: answering(replies), rulings });
+      const ruled = await plan(q, input);
+      const lists = q.takeEnsemble();
+      fault("a ruling is in no list, or in two", !same([...lists.rulingsApplied, ...lists.rulingsUnmet, ...lists.rulingsIgnored].sort(), rulings.map((r) => r.itemId).sort()));
+      for (const w of [got, ruled]) fault("a field lost what the rules entered, or takes something for two", crowdedFields(own, w, input.requirements).length > 0);
     }
     check(`${id}: no made-up reply raises a step, moves a judgment, touches the commit or decides a dispute`, broken.length === 0, broken.join("; "));
   }

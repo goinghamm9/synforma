@@ -11,7 +11,7 @@ import { capModes, endOf, follow, setModes, withHints, type Hints } from "./appl
 import { budgetWith, callRoll, jobDeadline, modelMembers, type ModelMember, type Roll, type Usage } from "./budget";
 import { decideMapping, givenUp, sortRulings, type MappingDecision } from "./decide";
 import { gather, type Settled } from "./gather";
-import { readObjective, rulesFlag, wordedAsJudgment } from "./objective";
+import { readObjective, wordedAsJudgment } from "./objective";
 import { Positions } from "./positions";
 import { datesIn, decisionAnswers, isProbability, modelAnswers, namesAnswers, optionsAnswers, placementsIn, rulesAnswers, type Answers } from "./readers";
 import { callRecord, heard, MappingReader, objectiveReader, type HeardModel, type Reader } from "./replies";
@@ -283,13 +283,12 @@ export class EnsemblePlanner implements Planner {
     const decisions = decided.map((d) => withDate(result.givenUp.has(d.item.subject) ? givenUp(d, result.givenUp.get(d.item.subject)!) : d));
     const mappingItems = decisions.map((d) => d.item);
     const final = placementsIn(wf, fields, positions);
-    // Whose a flag is can only be told of a parse this planner made itself. Of any other, the rules answer for their own words.
-    const byRules = new Set(neutral.requirements.filter(own ? rulesFlag : wordedAsJudgment).map((r) => r.id));
-    const explained = new Set((this.jobs.parseObjective?.items ?? []).filter((x) => x.kind === "judgment" && x.answers.length).map((x) => x.subject));
+    // By the words alone: who set a flag that is already in the parse cannot be told from the parse.
+    const byRules = new Set(requirements.filter(wordedAsJudgment).map((r) => r.id));
     const readers = ["rules", "rules:names", "rules:options"].map((id) => [id, { status: "answered" }] as [string, JobEntry]);
     this.jobs.mapFields = {
       members: new Map([...readers, ...modelEntries(models.roll, answers), ...decision.entries]),
-      items: [...flagItems(flags, input.parsed.requirements, byRules, explained), ...mappingItems, ...modeItems],
+      items: [...flagItems(flags, input.parsed.requirements, byRules), ...mappingItems, ...modeItems],
       disputes: decisions.flatMap((d) => (d.item.outcome === "disputed" && d.dispute ? [d.dispute] : [])),
       rulings: sortRulings(rulings, decisions),
       judgment: [...new Set(judgment)],
