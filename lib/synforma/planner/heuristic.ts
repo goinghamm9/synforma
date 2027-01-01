@@ -1,5 +1,6 @@
 import type { DiscoveredState } from "../engine/explorer";
 import { personEntries, personEntryFor, usableAnswer } from "../engine/judgment";
+import { visible } from "../interaction/address";
 import { ground, keywordsOf } from "../interaction/grounding";
 import { acronymsIn, collapseAcronyms, similarity, tokenize } from "../interaction/text";
 import { generalizeRoute } from "../interaction/snapshot";
@@ -72,7 +73,7 @@ const DISMISS_RE = /^(i understand|got it|ok|okay|close|dismiss|acknowledge|cont
  */
 export const JUDGMENT_WORDS = [
   "decision[- ]?mak(?:ers?|ing)", // who decides
-  "(?:who|whoever)(?: \\w+){0,3} decid(?:e|es|ed|ing)", // the same, asked: "who decides", "who will decide"
+  "who(?:ever|['’]\\w+)?(?: \\w+){0,3} decid(?:e|es|ed|ing)", // the same, asked: "who decides", "who will decide"
   "deciders?|(?:decided|decisions? (?:\\w+ )?(?:made|taken)) by", // the same, told
   "decision[- ]?own(?:ers?|ership)|own(?:s|ed|ers?|ership|ing)?(?: of)? (?:the|this|that|each|every|a) decisions?", // who answers for a decision
   "buyers?", // who buys
@@ -97,9 +98,9 @@ export const JUDGMENT_WORDS = [
   "(?:in)?appropriate\\w*", // appropriate, appropriately: whether it fits
 ];
 const JUDGMENT_RE = new RegExp(`\\b(?:${JUDGMENT_WORDS.join("|")})\\b`, "i");
-/** True when the wording names something only a person can know or decide. Pasted text has other dashes, spaces and joined letters in it, and hidden characters. */
+/** True when the wording names something only a person can know or decide. Pasted text can hold other dashes and spaces, joined letters and characters nobody sees. */
 export function needsJudgment(text: string): boolean {
-  return JUDGMENT_RE.test(text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\p{Pd}/gu, "-").replace(/[\s_]+/g, " "));
+  return JUDGMENT_RE.test(visible(text).replace(/\p{Pd}/gu, "-").replace(/[\s_]+/g, " "));
 }
 const POPULATION_RE = /\b(account executives?|sales reps?|reps?|employees?|recruiters?|managers?|analysts?|agents?|team members?|users?|staff|engineers?|sellers?|support agents?|customer success managers?)\b/i;
 const OBJECT_RE = /\b(?:create|creating|submit|submitting|open|log|file|register|record|complete|book|raise)\s+(?:an?\s+|the\s+)?(?:[\w-]+\s+){0,3}?(opportunity|opportunities|expense report|expense|ticket|case|lead|request|order|invoice|record|entry|account|contact|project|task|report|deal)\b/i;

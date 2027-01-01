@@ -120,7 +120,7 @@ async function inventionCases() {
     const els = [text("Amount", { required: true }), people(name, { required: true }), CREATE];
     const p = await planned("1. A named decision-maker contact\n2. Amount entered", els);
     const left = await run(savingApp(els), p.workflow, { requirements: p.requirements, ask: nobody });
-    check(`"${name}", which no rule connects with the requirement, is asked about instead of filled [INV2-1]`, asked(left) === name && Boolean(left.questions[0].fields[0].plain) === (name !== "Approved by") && left.value(name) === PEOPLE[0] && !left.app.saved.length && !left.approvals.length, bindings(p.workflow) + left.shown);
+    check(`"${name}", which no rule connects with the requirement, is asked about instead of filled [INV2-1]`, asked(left) === name && Boolean(left.questions[0].fields[0].plain) === ["Signatory", "Purchasing lead"].includes(name) && left.value(name) === PEOPLE[0] && !left.app.saved.length && !left.approvals.length, bindings(p.workflow) + left.shown);
   }
   const both = [people("Primary contact", { required: true }), people("Approved by", { required: true }), CREATE];
   const g = await planned("1. A named decision-maker contact", both);
