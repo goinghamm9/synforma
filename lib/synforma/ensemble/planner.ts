@@ -294,12 +294,12 @@ export class EnsemblePlanner implements Planner {
     /** What a move or a flag brings along, and what a person's ruling makes the person's own. */
     const withNotes = (d: MappingDecision): MappingDecision => {
       const id = d.item.subject;
-      const notes = [...(result.hints.has(id) || flagged.has(id) ? also(id) : []), ...(asksFor(id, result.hints) ? ["the field asks for a judgment"] : [])];
+      const notes = [...also(id), ...(asksFor(id, result.hints) ? ["the field asks for a judgment"] : [])];
       return notes.length ? { ...d, item: { ...d.item, note: [d.item.note ?? [], ...notes].flat().join("; ") } } : d;
     };
-    /** A flag on a requirement that is none for a field: no mapping item says where it is asked about. */
+    /** A requirement that is none for a field has no mapping item to say where it is asked about now. */
     const withFields = (x: EnsembleItem): EnsembleItem => {
-      const notes = flagged.has(x.subject) && !fields.some((r) => r.id === x.subject) ? also(x.subject) : [];
+      const notes = fields.some((r) => r.id === x.subject) ? [] : also(x.subject);
       return notes.length ? { ...x, note: [x.note ?? [], ...notes].flat().join("; ") } : x;
     };
     const decisions = decided.map((d) => withNotes(result.givenUp.has(d.item.subject) ? givenUp(d, result.givenUp.get(d.item.subject)!) : d));

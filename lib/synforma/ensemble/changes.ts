@@ -146,10 +146,12 @@ const ADDS = "given up: it would add a value the rules did not enter";
 const DROPS = "given up: it would take away what the rules do";
 const REORDERS = "given up: it would change the order of what the plan does";
 
+/** Words for the field that something is entered in. */
+const nameOf = (d: Deed, positions: Positions) => positions.labelAt(d.step.route, d.action.target, d.step.screenId);
 const numberOf = (requirementId: string) => requirementId.replace("r", "");
 
 function inWords(d: Deed, positions: Positions, asks: boolean): string {
-  const label = d.fields.length ? positions.label(d.position) : (d.action.targetName ?? d.action.label);
+  const label = d.fields.length ? nameOf(d, positions) : (d.action.targetName ?? d.action.label);
   if (asks) return `${label} would be asked for requirement ${numberOf(d.holder!)}`;
   if (d.means === "switch" || (d.action.kind === "check" && d.action.value === "true")) return `${label} would be switched on`;
   if (d.means === "option") return `${label} would be set to ${d.action.value}`;
@@ -170,8 +172,11 @@ export function refusal(moving: ReadonlySet<string>, judged: ReadonlySet<string>
   const moves = (d: Deed) => d.holder !== undefined && moving.has(d.holder);
 
   // One requirement a field. A group that changes places is no obstacle to itself.
-  // But an option stays its requirement's when that one moves: its text still names it.
-  const inTheWayOf = (d: Deed): Deed[] => [...after.deeds, ...removed.filter((x) => !moves(x) || x.means === "option")].filter((x) => x.place === d.place && x.holder !== undefined && x.holder !== d.holder);
+  // But an option stays its requirement's when that one moves: its text still names it. So does a field that a judgment is
+  // asked about in besides its own: moving it does not free that one for the next.
+  const isItsPlace = (d: Deed, p: Planned) => p.placed.get(d.holder!) === d;
+  const staysIts = (x: Deed, d: Deed) => x.means === "option" || (x.means === "value" && !isItsPlace(x, before) && moves(d) && isItsPlace(d, after));
+  const inTheWayOf = (d: Deed): Deed[] => [...after.deeds, ...removed.filter((x) => !moves(x) || staysIts(x, d))].filter((x) => x.place === d.place && x.holder !== undefined && x.holder !== d.holder);
   for (const means of ["value", "date", "switch"] as const) {
     const met = added.filter((d) => d.means === means).flatMap(inTheWayOf);
     if (met.length) return { rule: "field taken", note: TAKEN[means]!, holders: new Set(met.map((d) => d.holder!).filter((id) => !moving.has(id))) };
@@ -193,7 +198,7 @@ export function refusal(moving: ReadonlySet<string>, judged: ReadonlySet<string>
   if (extra) return stop(ADDS, extra);
   // An option that was entered for the requirement gives way to the requirement itself. Any other was met above.
   const gone = removed.find((d) => !(moves(d) && (isOwn(d) || (d.means === "option" && taken.has(d.place)))) && d.means !== "opening" && !(d.means === "default" && taken.has(d.place)));
-  if (gone && isQuestion(gone)) return { ...stop(DROPS, gone), note: `${DROPS}: ${positions.label(gone.position)} would no longer be asked for requirement ${numberOf(gone.holder!)}` };
+  if (gone && isQuestion(gone)) return { ...stop(DROPS, gone), note: `${DROPS}: ${nameOf(gone, positions)} would no longer be asked for requirement ${numberOf(gone.holder!)}` };
   if (gone) return { ...stop(DROPS, gone), note: gone.holder !== undefined && !moves(gone) ? TAKEN.value! : `${DROPS}: ${gone.action.label}` };
   // What brings a field up comes right before the first field that needs it, which may be another one now.
   // And where a judgment that moves is still asked about, the rules ask in another turn.
@@ -203,18 +208,17 @@ export function refusal(moving: ReadonlySet<string>, judged: ReadonlySet<string>
 }
 
 /**
- * What else changed with a requirement that was moved or flagged, in words for a person: no member named any of it.
+ * What else changed for a requirement when this one or another was moved or flagged, in words for a person: no member named
+ * any of it.
  * `start` is the plan of reference with the flags that hold, before anything was moved.
  */
 export function alsoChanged(requirementId: string, reference: Planned, start: Planned, final: Planned, positions: Positions): string[] {
   const own = (p: Planned, means: Means) => p.deeds.filter((d) => d.means === means && d.holder === requirementId);
   const places = (deeds: Deed[]) => new Set(deeds.map((d) => d.place));
-  const labels = (deeds: Deed[]) => [...new Set(deeds.map((d) => positions.label(d.position)))].join(", ");
-  /** Where it is asked about without being placed there. */
-  const besides = (p: Planned) => {
-    const placed = p.placed.get(requirementId);
-    return own(p, "value").filter((d) => !placed?.step.requirementIds.includes(requirementId) || d.place !== placed.place);
-  };
+  const labels = (deeds: Deed[]) => [...new Set(deeds.map((d) => nameOf(d, positions)))].join(", ");
+  /** Where the rules placed a requirement, not one of the fields they only ask about it in. */
+  const isItsPlace = (d: Deed, p: Planned) => d.step.requirementIds.includes(d.holder!) && p.placed.get(d.holder!)?.place === d.place;
+  const besides = (p: Planned) => own(p, "value").filter((d) => !isItsPlace(d, p));
 
   const [dateWas, dateIs] = [own(reference, "date")[0], own(final, "date")[0]];
   const [asked, has] = [places(besides(reference)), places(own(final, "value"))];
@@ -224,15 +228,15 @@ export function alsoChanged(requirementId: string, reference: Planned, start: Pl
   const known = new Set(reference.deeds.map((d) => d.id));
   const inItsPlace = final.deeds.filter((d) => isRequired(d) && !known.has(d.id) && left.has(d.place));
   return [
-    ...(dateIs && dateIs.place !== dateWas?.place ? [`its date goes into ${positions.label(dateIs.position)}`] : []),
+    ...(dateIs && dateIs.place !== dateWas?.place ? [`its date goes into ${nameOf(dateIs, positions)}`] : []),
     ...(dateWas && !dateIs ? ["its date is no longer entered"] : []),
     ...(alsoAsked.length ? [`also asked in ${labels(alsoAsked)}`] : []),
     ...(notAsked.length ? [`no longer asked in ${labels(notAsked)}`] : []),
     ...inItsPlace.flatMap((d) => {
-      const label = `${positions.label(d.position)} is required and`;
+      const label = `${nameOf(d, positions)} is required and`;
       if (d.means === "default") return [`${label} now takes a default`];
       // One that was moved here itself has an item of its own that says so.
-      return d.means === "value" && final.placed.get(d.holder!)?.place !== d.place ? [`${label} is now asked for requirement ${numberOf(d.holder!)}`] : [];
+      return d.means === "value" && !isItsPlace(d, final) ? [`${label} is now asked for requirement ${numberOf(d.holder!)}`] : [];
     }),
   ];
 }
