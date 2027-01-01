@@ -1977,8 +1977,10 @@ const nothingRises = ({ m }: Drawn) => {
   for (const step of m.wf.steps) {
     const own = m.plain.steps.find((s) => s.screenId === step.screenId && s.index === step.index && s.commit === step.commit);
     if (step.commit) {
-      same("the commit step's mode and flag", [step.mode, step.judgment], ["act", false]);
-      if (own) same("the commit step", [step.id, step.title, step.modeRationale], [own.id, own.title, own.modeRationale]);
+      // A field that is a person's makes it a step to guide, like any other; nothing else touches its mode.
+      same("the commit step's mode and flag", [step.mode, step.judgment], step.judgment ? ["guide", true] : ["act", false]);
+      if (own) yes("the judgment flag of the commit step", step.judgment || !own.judgment, step);
+      if (own) same("the commit step", [step.id, step.title, ...(step.judgment ? [] : [step.modeRationale])], [own.id, own.title, ...(step.judgment ? [] : [own.modeRationale])]);
       yes("no item for the commit step", !m.report.items.some((i) => i.id === `mode:${step.id}`), step.id);
     } else if (own) {
       yes(`step ${step.id} at most ${own.mode}`, AUTOMATION[step.mode] <= AUTOMATION[own.mode], step.mode);

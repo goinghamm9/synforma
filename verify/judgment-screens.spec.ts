@@ -62,7 +62,7 @@ async function leavingCases() {
   }
   const onlyOne = await run(screensApp([{ els: [people("Decision-maker", { value: HELEN }), NEXT], extra: table }, { els: [text("Delivery note"), CREATE] }], byWizard), flow(step("s1", [N]), step("s2", [NOTE.fill, commit])), { requirements: [R1, NOTE.need], ask: nobody });
   check("also where it is the only one of its requirement: nobody approves the application's default as an open question [R3-C2]", asked(onlyOne) === "Decision-maker" && !onlyOne.approvals.length, onlyOne.shown);
-  const passing = savingApp([people("Budget approver", { value: HELEN }), button("Open")], { ...table, url: "/app/leads", heading: "Leads" }, (n, a) => { if (n === "Open") a.show([DM, CREATE], FORM); });
+  const passing = savingApp([people("Budget approver", { value: HELEN, inForm: false }), button("Open")], { ...table, url: "/app/leads", heading: "Leads" }, (n, a) => { if (n === "Open") a.show([DM, CREATE], FORM); });
   const filter = await run(passing, flow(step("s1", [click("Open", { targetCommit: false, evidence: "navigates", evidenceRoute: "/app/leads" })], { route: "/app/leads" }), step("s2", [fill(DM, "{{req:r1}}"), commit])), TOM_SAYS);
   check("a field of a list the run passes on the way to the form is not asked about, and named at the approval [R3-C2]", asked(filter) === "Decision-maker" && /Nobody decided in this run: "Budget approver" \("Helen Marsh/.test(filter.approvals.at(-1)?.summary ?? ""), filter.approvals.at(-1)?.summary + filter.shown);
 

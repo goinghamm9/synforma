@@ -139,8 +139,9 @@ export function shownBeside(el: Element, name: string): string | undefined {
   walk(el);
   const text = collapse(parts.join(" ") || (el.tagName.toLowerCase() === "input" ? (el as HTMLInputElement).value : ""));
   // "Ac" and "me" in two elements are one word of the name.
-  const named = new Set(wordsIn(name)), whole = wordsIn(name).join("");
-  return wordsIn(text).some((w) => !named.has(w)) && !whole.includes(wordsIn(text).join("")) ? text : undefined;
+  const named = new Set(wordsIn(name)), seen = wordsIn(text);
+  const inPieces = seen.length > 1 && wordsIn(name).join("").includes(seen.join(""));
+  return seen.some((w) => !named.has(w)) && !inPieces ? text : undefined;
 }
 
 /** Group name for radios/checkboxes: the innermost group that has one. */

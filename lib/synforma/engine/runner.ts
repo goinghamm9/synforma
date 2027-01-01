@@ -2,8 +2,8 @@ import type { IframeDriver, Located } from "../interaction/driver";
 import { ground, groundedByEvidence, onPlannedSide, roleCompatible, type GroundingCandidate } from "../interaction/grounding";
 import { ACCEPT_PROBABILITY, type Decider } from "../decisions/types";
 import { generalizeRoute } from "../interaction/snapshot";
-import { classifyControl, explainVerdict } from "../interaction/vocabulary";
-import { hashString, similarity, tokenize } from "../interaction/text";
+import { classifyControl, explainVerdict, isFormStep, readControl, stepOf } from "../interaction/vocabulary";
+import { similarity, tokenize } from "../interaction/text";
 import { anchorMatches, asksForJudgment, carriesWordsOf, CONSENT_RE, contextValueFor, isStatement, judgmentAnsweredBy, resolveValueFrom } from "../planner/heuristic";
 import { FULL_CAPABILITIES, type RunCapabilities } from "../planner/types";
 import type {
@@ -36,7 +36,7 @@ import { asField, besides, choiceKey, choicesOf, choosesValue, isAcceptedValue, 
 import { byPerson, CHOOSE, hasTwins, holds, holdsChoice, JUDGMENT_STOP, LEFT, locked, namesField, offeredOptions, personEntries, personEntryFor, PersonValues, requirementNumber, reviewSays, routineContext, statementText, shownFor, storedPayload, submittedText, undecidedText, usableAnswer, withoutAddresses, withoutParameters, wordsOf } from "./judgment";
 import { backOnForm, fieldValue, keptFormOpen, makeLedgerEntry, performedControls, saysDone } from "./ledger";
 import { stepHeadingOf } from "./demonstration";
-import { classifyAction, evidenceFor, policyFor, sameControlName, stepTrust } from "./trust";
+import { AT_ONCE, classifyAction, classifyEntry, evidenceFor, policyFor, sameControlName, stepTrust } from "./trust";
 
 /**
  * Runner — executes a workflow in Act mode (whole workflow) or Assist mode
@@ -47,6 +47,9 @@ import { classifyAction, evidenceFor, policyFor, sameControlName, stepTrust } fr
  *  - so does any other click whose live target is consequential or unknown (class C); a class the contract forbids is
  *    never performed
  *  - every click is judged on the live control in the moment before it is made; an approval counts for one control
+ *  - an entry outside a form takes effect at once, so it is judged and approved like a click
+ *  - nothing in a dialog is clicked as routine, and with approvals off a run ends in front of a control that agrees to
+ *    something: nobody agrees for a person
  *  - a judgment field takes a person's value for that very field and nothing else; the live field decides whether it is
  *    one, in the moment before anything is entered, whoever asks and in every scope. Without a value it is asked about
  *    once, or left
@@ -154,7 +157,7 @@ export interface RunnerResult {
   /** The error without the sentence about what was performed, where it has one. */
   reason?: string;
   /** Consequential controls the run activated, by their live names, read from its own ledger entries. Empty: nothing was submitted. */
-  consequential: { name: string; keptFormOpen: boolean }[];
+  consequential: { name: string; keptFormOpen: boolean; /** An entry outside a form, and not a click. */ entered?: boolean }[];
   /** The values the run entered in the form that is still open or found in it, with their sources, except what a person decided in this run. */
   entered?: ApprovalField[];
   /** A message with which the application reported that something was done, when the run activated nothing it knows to submit. */
@@ -226,8 +229,10 @@ interface Verdict extends ControlIdentity {
   why: string;
   /** What the dialog around the control says. */
   dialogText?: string;
-  /** It agrees to what a dialog proposes, and the dialog's title does not say what that is. */
+  /** It agrees to something, which only a person can do. */
   agrees?: boolean;
+  /** It sits in a dialog in front of the form and is not the plan's commit: an answer to the dialog, which a person gives. */
+  answers?: boolean;
   model?: SemanticElement;
 }
 
@@ -296,6 +301,7 @@ const CHANGED = "it no longer holds your answer";
 const OTHERWISE = "the screen shows something else than your answer";
 const MOVED_ON = "the form moved on before Synforma could ask about it";
 const UNTICKED = "you did not tick it";
+const AGREEMENT = "it agrees to something, and that is yours to say";
 const PASSED = "on a screen the run passed; nobody was asked about it";
 const UNCONFIRMED = "Synforma cannot see whether the form still holds your answer, so you finish this step";
 const FIXED = "the form does not let it be changed";
@@ -332,36 +338,41 @@ function sameField(a: FieldId, fields: SemanticElement[], here: boolean): Semant
 /** What a screen is called, for somebody who has left it. */
 const screenName = (page: PageModel) => stepHeadingOf(page) ?? (page.heading || generalizeRoute(page.url));
 
-const identityOf = ({ key, name, role, dialog, dialogSays, region, url, actionClass }: ControlIdentity): ControlIdentity => ({ key, name, role, dialog, ...(dialogSays ? { dialogSays } : {}), region, url, actionClass });
+const identityOf = ({ key, name, role, dialog, dialogText, region, url, actionClass }: ControlIdentity): ControlIdentity => ({ key, name, role, dialog, ...(dialogText ? { dialogText } : {}), region, url, actionClass });
 
 /** An approval covers a click when the live control is the one it was given for and is no worse than it was then (the classes sort A to D). */
 function approvalCovers(approved: ControlIdentity, live: ControlIdentity): boolean {
-  return approved.key === live.key && approved.name === live.name && approved.role === live.role && approved.dialog === live.dialog && approved.dialogSays === live.dialogSays && approved.region === live.region && approved.url === live.url && approved.actionClass >= live.actionClass;
+  return approved.key === live.key && approved.name === live.name && approved.role === live.role && approved.dialog === live.dialog && approved.dialogText === live.dialogText && approved.region === live.region && approved.url === live.url && approved.actionClass >= live.actionClass;
 }
 
 /**
  * The class of a click, judged on the live control it lands on rather than on the one the plan remembers: a vendor
  * update can put "Delete" where "Details" was. What makes an unknown name routine is disclosure semantics on that
  * control, or evidence discovery saw on that very control (`evidenceFor`); never a rename, a shared word or the
- * decision model's choice.
+ * decision model's choice. An entry is judged by where its field stands now.
  */
 function verdictOn(located: Located, action: Action, ctx: ClickContext | undefined, url: string): Verdict {
   const m = located.model;
+  const { dialogText } = located;
+  const identity = { key: m.key, name: m.name, role: m.role, dialog: m.dialogName, ...(dialogText ? { dialogText } : {}), region: m.region, url, model: m };
+  if (isFill(action)) return { ...identity, ...classifyEntry(m) };
   const planned = ctx?.planned ?? action;
   const route = generalizeRoute(url);
   const discloses = m.popup || m.expanded !== undefined;
-  const evidence = discloses ? "discloses" : evidenceFor(planned, { name: m.name, role: m.role, route, dialogName: m.dialogName });
+  // Discovery answers no dialog, so nothing it saw speaks for a control in one.
+  const evidence = discloses ? "discloses" : m.dialogName ? undefined : evidenceFor(planned, { name: m.name, role: m.role, route });
   const href = m.role === "link" ? (m.href ?? "") : undefined;
-  const judged = classifyAction({ ...action, kind: "click", targetName: m.name, targetRole: m.role, targetDialog: m.dialogName, targetHref: href, targetCommit: Boolean(action.targetCommit || m.commit), evidence, evidenceRoute: route });
+  const live: Action = { ...action, kind: "click", targetName: m.name, targetRole: m.role, targetDialog: m.dialogName, targetHref: href, targetShows: m.shows, targetInForm: Boolean(m.inForm), targetHolds: m.checked !== undefined || m.pressed !== undefined, targetCommit: Boolean(action.targetCommit || m.commit), evidence, evidenceRoute: route };
+  const judged = classifyAction(live);
   const actionClass = ctx?.commit && !isGated(judged) ? "C_consequential_write" : judged;
-  const said = m.commitReason ? undefined : classifyControl({ name: m.name, role: m.role, dialogName: m.dialogName, href });
-  let why = m.commitReason?.why ?? explainVerdict(said!);
-  if (said && said.class !== "commit" && said.class !== "destructive") {
+  const read = readControl(m);
+  let why = m.commitReason?.why ?? explainVerdict(read);
+  if (!m.commitReason && read.class !== "commit" && read.class !== "destructive") {
     if (ctx?.commit || action.targetCommit) why = "the plan has it as the step's commit";
+    else if (read.class === "safe" && isGated(judged)) why = AT_ONCE;
     else if (planned.evidence && !evidence) why += `; ${lostEvidence(planned, m.name, route)}`;
   }
-  const { dialogText } = located;
-  return { key: m.key, name: m.name, role: m.role, dialog: m.dialogName, ...(dialogText ? { dialogText, dialogSays: hashString(dialogText) } : {}), region: m.region, url, actionClass, why, model: m, ...(said?.doubt === "agrees" && !ctx?.commit ? { agrees: true } : {}) };
+  return { ...identity, actionClass, why, ...(read.doubt === "agrees" ? { agrees: true } : {}), ...(m.dialogName && !ctx?.commit ? { answers: true } : {}) };
 }
 
 /** Why something discovery saw does not vouch for this control. */
@@ -376,7 +387,7 @@ function judgeLive(driver: IframeDriver, action: Action, ctx?: ClickContext): Ve
   if (isKeyPress(action)) return { key: `press:${action.value}`, name: `${action.value} key`, url: driver.snapshot().page.url, actionClass: "C_consequential_write", why: "a key does whatever the focused control does" };
   if (!driver.locate) {
     const name = action.targetName ?? action.label;
-    const judged = classifyAction({ ...action, kind: "click" });
+    const judged = classifyAction(isFill(action) ? action : { ...action, kind: "click" });
     return { key: action.target ?? name, name, role: action.targetRole, dialog: action.targetDialog, url: driver.snapshot().page.url, actionClass: ctx?.commit && !isGated(judged) ? "C_consequential_write" : judged, why: explainVerdict(classifyControl({ name, role: action.targetRole, dialogName: action.targetDialog, href: action.targetHref })) };
   }
   const located = driver.locate(action);
@@ -392,6 +403,8 @@ export function liveCommit(driver: IframeDriver, action: Action): ControlIdentit
 /** The same as `reviewSays`, for a value known by its label: "true" and "false" are a box's. */
 const saysOf = (page: PageModel, e: ApprovalField) => reviewSays({ name: e.name, role: /^(true|false)$/.test(e.value) ? "checkbox" : "textbox" }, e.value, page.definitions, []);
 const fieldOf = (page: PageModel, e: ApprovalField) => sameField(e, page.fields, false);
+/** A screen to be read, with the form an open dialog covers. Nothing there can be entered or clicked. */
+const withCovered = (page: PageModel): PageModel => (page.behind ? { ...page, fields: [...page.fields, ...page.behind.fields], definitions: [...page.definitions, ...page.behind.definitions] } : page);
 const textIn = (f: SemanticElement) => (f.checked !== undefined ? String(f.checked) : (f.value ?? ""));
 /** Under the name of a ticked box a screen can show what the box is about ("Primary key: id"): the value of another field says nothing about the tick. */
 const isAnothers = (page: PageModel, e: ApprovalField, others: { value: string }[]): boolean =>
@@ -434,7 +447,8 @@ function approvalText(live: Verdict, action: Action, ctx: ClickContext, covered:
   if (covered === "values") parts.push("You approved this a moment ago, but the form holds other values now.");
   else if (covered === "boxes") parts.push("You approved this a moment ago. The form also has something for you to tick.");
   else if (ctx.approvals.length) parts.push(`You approved "${ctx.approvals[ctx.approvals.length - 1].name}" a moment ago, but the screen has changed since and that approval does not cover this control.`);
-  if (plannedName) parts.push(`Synforma is about to activate "${live.name}"${where}${values}. When Synforma observed this step, the control was called "${plannedName}". Why it asks: ${live.why}.`);
+  if (isFill(action)) parts.push(`Synforma is about to enter "${action.value ?? ""}" in "${live.name}"${where} (${live.why}). It does not count as a draft.`);
+  else if (plannedName) parts.push(`Synforma is about to activate "${live.name}"${where}${values}. When Synforma observed this step, the control was called "${plannedName}". Why it asks: ${live.why}.`);
   else if (ctx.commit) parts.push(`Synforma is about to ${action.label.toLowerCase()}${where}${values}.`);
   else parts.push(`Synforma is about to activate "${live.name}"${where} (${live.why}). It does not count as routine.`);
   return { title: plannedName ? `Click ${live.name}` : action.label, summary: parts.join(" "), control: identityOf(live), plannedName, commit: ctx.commit };
@@ -491,12 +505,17 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
    * itself) only routine controls pass. A consequential click of a whole agent run passes only for the control the gate
    * has just let through, and while everything the gate read is still so.
    */
-  const refusal = (live: Verdict, ctx?: ClickContext): string | null => {
+  const refusal = (live: Verdict, ctx?: ClickContext, entry = false): string | null => {
     if (opts.signal?.aborted) return "the run was stopped";
+    // "Next PO-1043" is routine, and is no "Next" of this form.
+    const planned = ctx?.planned.targetName;
+    if (!entry && live.model && planned && planned !== live.name && ctx!.planned.targetRole === "button" && !isGated(live.actionClass) && stepOf(planned) && !isFormStep(live.model, stepOf(planned)!)) return `"${live.name}" was not activated: it is no step of this form, and the plan has "${planned}" here`;
     if (!isGated(live.actionClass)) return null;
+    // Somebody who plays a person, and a person's own answer for this very field, need no approval on top.
+    if (entry && (simulated || (ctx?.person && policyFor(policy.trust?.contract, live.actionClass) !== "never"))) return null;
     const allowed = ctx && policyFor(policy.trust?.contract, live.actionClass) !== "never" && (!requireApproval || ctx.approvals.some((a) => approvalCovers(a, live))) && (!wholeAgentRun || (ctx.passed && approvalCovers(ctx.passed, live)));
-    if (!allowed) return `"${live.name}" was not activated: ${live.why}`;
-    const changed = changedSince(ctx);
+    if (!allowed) return entry ? `nothing was entered in "${live.name}": ${live.why}` : `"${live.name}" was not activated: ${live.why}`;
+    const changed = entry ? null : changedSince(ctx);
     return changed ? `"${live.name}" was not activated: ${changed}` : null;
   };
 
@@ -522,10 +541,12 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       else if (refused) r = { ok: false, action, error: refused, refused: true, durationMs: 0 };
       else r = await driver.perform(action, (now) => refusal((live = asChoice(verdictOn(now, action, ctx, now.url ?? before.url), ctx)), ctx) ?? writeRefusal(now.model, action, ctx));
     } else if (isFill(action)) {
-      target = driver.locate ? driver.locate(action)?.model : before.fields.find((f) => f.key === action.target);
-      const refused = writeRefusal(target, action, ctx);
+      const located = driver.locate?.(action);
+      target = located === undefined ? before.fields.find((f) => f.key === action.target) : located?.model;
+      live = located ? verdictOn(located, action, ctx, located.url ?? before.url) : null;
+      const refused = writeRefusal(target, action, ctx) ?? (live && refusal(live, ctx, true));
       if (refused) r = { ok: false, action, error: refused, refused: true, durationMs: 0 };
-      else r = await driver.perform(action, (now) => writeRefusal((target = now.model), action, ctx));
+      else r = await driver.perform(action, (now) => writeRefusal((target = now.model), action, ctx) ?? refusal((live = verdictOn(now, action, ctx, now.url ?? before.url)), ctx, true));
     } else if (isKeyPress(action)) {
       live = judge(action, ctx)!;
       const refused = refusal(live, ctx);
@@ -543,15 +564,15 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     else if (r.ok && r.page && before.fields.length && !before.fields.some((f) => r.page!.fields.some((x) => x.key === f.key))) screen += 1;
     const news = r.ok && r.page ? [...r.page.alerts, ...(r.page.statuses ?? [])].find((a) => saysDone(a) && ![...before.alerts, ...(before.statuses ?? [])].includes(a)) : undefined;
     if (news) said = news;
-    if (r.ok && live) lastClicked = live;
+    if (r.ok && live && !isFill(action)) lastClicked = live;
     if (r.ok && (action.kind === "click" || action.kind === "press" || action.kind === "navigate") && !ctx?.person && live?.model?.role !== "tab" && live?.model?.expanded === undefined) {
       screen += 1;
       // It can also have changed what stands behind a tab.
       seenOpen.clear();
-      if (r.page && (r.page.url !== before.url || !before.fields.some((f) => r.page!.fields.some((x) => x.key === f.key)))) ways.push(action.kind === "click" && WIZARD_NAV_RE.test(live?.name ?? ""));
+      if (r.page && (r.page.url !== before.url || !before.fields.some((f) => r.page!.fields.some((x) => x.key === f.key)))) ways.push(action.kind === "click" && stepOf(live?.name ?? "") === "forward");
     }
     if (r.refused) hooks.onEvent("note", isFill(action) || ctx?.guarded ? { notEntered: target?.name ?? action.targetName, reason: r.error } : { notActivated: live?.name ?? action.targetName, planned: ctx?.planned.targetName ?? null, reason: r.error }, step.id, r.error);
-    else hooks.onEvent("action_executed", { action: { ...action, target: undefined, ...(ctx?.person ? { value: undefined } : {}) }, ...(ctx?.person ? { decidedByPerson: true } : {}), ok: r.ok, durationMs: Math.round(r.durationMs), regrounded: Boolean(r.regrounded), regroundedTo: r.regroundedTo ?? null, regroundedToName: r.regroundedToName ?? null, error: r.error ?? null }, step.id, `${action.label}${r.ok ? "" : ` — ${r.error}`}`);
+    else hooks.onEvent("action_executed", { action: { ...action, target: undefined, targetDialog: undefined, ...(ctx?.person ? { value: undefined } : {}) }, ...(ctx?.person ? { decidedByPerson: true } : {}), ok: r.ok, durationMs: Math.round(r.durationMs), regrounded: Boolean(r.regrounded), regroundedTo: r.regroundedTo ?? null, regroundedToName: r.regroundedToName ?? null, error: r.error ?? null }, step.id, `${action.label}${r.ok ? "" : ` — ${r.error}`}`);
     if (r.regrounded) {
       regroundings += 1;
       hooks.onEvent(
@@ -584,15 +605,15 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       intent: opts.ledger?.intent ?? workflow.title,
       reliedOn: ctx?.person ? ctx.person.field.requirements.map((q) => `requirement:${q.id}`) : reqId ? [`requirement:${reqId}`] : [],
       decidedBy: ctx?.person ? "person" : (opts.ledger?.decidedBy ?? "rule"),
-      actionClass: live && (consequential || action.kind === "click") ? live.actionClass : classifyAction(action),
+      actionClass: live && (consequential || action.kind === "click" || isFill(action)) ? live.actionClass : classifyAction(action),
       // Of a choice the field is named, and the choice is its value.
       action: { ...action, targetName: choice ? ctx!.person!.field.name : (planned.targetName ?? action.targetName) },
       liveName: choice ? undefined : (live?.name ?? before.fields.find((f) => f.key === key)?.name),
       screens: { before: before.url, after: after.url },
-      keptFormOpen: Boolean(consequential && r.ok && (live!.agrees ? backOnForm(before, after) : keptFormOpen(before, after, live!, ctx?.alertsBefore ?? before.alerts))),
+      keptFormOpen: Boolean(consequential && r.ok && (isFill(action) ? before.url === after.url && before.fields.every((f) => after.fields.some((x) => x.key === f.key)) : live!.answers ? backOnForm(before, after) : keptFormOpen(before, after, live!, ctx?.alertsBefore ?? before.alerts))),
       before: was !== undefined && key ? { key, value: was } : undefined,
       after: is !== undefined && key ? { key, value: is } : undefined,
-      approval: live && consequential && ctx?.approvals.some((a) => approvalCovers(a, live)) ? "granted" : "not_required",
+      approval: live && consequential && (ctx?.approvals.some((a) => approvalCovers(a, live)) || (isFill(action) && ctx?.person)) ? "granted" : "not_required",
       result: r.ok ? "ok" : "failed",
       choice: Boolean(choice),
       ...(r.ok && entry && isFill(action) ? { source: entry.source } : {}),
@@ -673,7 +694,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
    * Two fields of one name are told apart by their section.
    */
   const approvalFields = (): (ApprovalField & { id: string })[] => {
-    const on = driver.snapshot().page;
+    const on = withCovered(driver.snapshot().page);
     const all = [...collected.values()];
     const labels = new Set<string>();
     return all.map((c) => {
@@ -710,10 +731,11 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       if (open) return `"${open.name}" needs a value from a person`;
     }
     page = driver.snapshot().page;
-    const broken = met.find((m) => m.state === "answered" && !stands(m, page) && (m.readBack === "here" || isOn(m, page) || says(m, page) === "contradicts"));
+    const shown = withCovered(page);
+    const broken = met.find((m) => m.state === "answered" && !stands(m, shown) && (m.readBack === "here" || isOn(m, shown) || says(m, shown) === "contradicts"));
     if (broken) return `"${broken.name}" does not hold what a person decided`;
     if (!ctx.shown) return null;
-    const other = [...collected.values()].find((c) => ctx.shown!.has(c.id) && (heldNow(c, page) ?? (ctx.visible?.has(c.id) ? undefined : ctx.shown!.get(c.id))) !== ctx.shown!.get(c.id));
+    const other = [...collected.values()].find((c) => ctx.shown!.has(c.id) && (heldNow(c, shown) ?? (ctx.visible?.has(c.id) ? undefined : ctx.shown!.get(c.id))) !== ctx.shown!.get(c.id));
     return other ? `"${other.name}" does not show the value that was approved` : null;
   };
 
@@ -1034,8 +1056,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
    */
   const lookAround = (step: WorkflowStep): void => {
     page = driver.snapshot().page;
-    const forward = page.actions.some((a) => a.role === "button" && WIZARD_NAV_RE.test(a.name));
-    const isForm = step.commit || step.actions.some((a) => isFill(a) || (forward && a.kind === "click" && WIZARD_NAV_RE.test(a.targetName ?? ""))) || (!page.tables.length && (forward || generalizeRoute(page.url) === formRoute));
+    const forward = page.actions.some((a) => a.role === "button" && stepOf(a.name) === "forward");
+    const isForm = step.commit || step.actions.some((a) => isFill(a) || (forward && a.kind === "click" && stepOf(a.targetName ?? "") === "forward")) || (!page.tables.length && (forward || generalizeRoute(page.url) === formRoute));
     for (const a of page.actions) if (a.expanded) seenOpen.add(a.key);
     firstLook();
     for (const c of collected.values()) {
@@ -1347,7 +1369,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   const ticksAtApproval = (m: MetField) => isTickable(m) && Boolean(isOn(m, page));
 
   /** A shorter wizard can hold the plan's commit under another name on this screen already: there is no way forward but that. */
-  const endsHere = (step: WorkflowStep) => steps.some((x) => x.commit && x.index >= step.index) && !wayThrough(WIZARD_NAV_RE) && page.actions.some((a) => a.commit && !a.disabled && a.role === "button");
+  const endsHere = (step: WorkflowStep) => steps.some((x) => x.commit && x.index >= step.index) && !wayThrough("forward") && page.actions.some((a) => a.commit && !a.disabled && a.role === "button");
 
   const settle = async (step: WorkflowStep, next: Action | undefined, all: boolean): Promise<void> => {
     const commits = () => !routineOnly && (next && step.commit && isCommitAction(next, step) ? Boolean(judge(next)) : steps.some((x) => x.commit && x.actions.some((a) => isCommitAction(a, x) && page.actions.some((c) => c.key === a.target && !c.disabled))) || endsHere(step));
@@ -1436,7 +1458,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
    * The answers that do not stand, and why. An answer is read from the live field, or from the screen that repeats it when
    * the field is gone. Only what the screen says nothing about is looked for behind its tabs and closed sections, and then
    * on the screens before it, by the form's own way back; the run returns to where it was. A screen that shows something
-   * else under the field's name is the last word: no field one step back overrules it.
+   * else under the field's name is the last word: no field one step back overrules it. A form that a dialog covers is read
+   * where it stands: covered is not gone, and reading is not acting.
    */
   const brokenAnswers = async (step: WorkflowStep): Promise<Map<MetField, string>> => {
     page = driver.snapshot().page;
@@ -1447,13 +1470,14 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     /** Reads what is on the screen; true while an answer is missing. `repeated`: a screen that repeats an answer counts. */
     const read = (repeated: boolean) => {
       for (const m of unread()) {
-        const f = isOn(m, page);
-        if (f ? holds(f, m.answer!) : repeated && says(m, page) === "repeats") m.readBack = "elsewhere";
+        const on = withCovered(page);
+        const f = isOn(m, on);
+        if (f ? holds(f, m.answer!) : repeated && says(m, on) === "repeats") m.readBack = "elsewhere";
         else if (f) changed.add(m);
       }
       return unread().length > 0;
     };
-    const silent = () => unread().filter((m) => says(m, page) === "silent");
+    const silent = () => unread().filter((m) => says(m, withCovered(page)) === "silent");
     read(true);
     if (silent().length) {
       const view = viewNow();
@@ -1468,14 +1492,15 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     }
     const missing = silent();
     // What stands on the screen now has to stand there until the click.
-    for (const m of answered) if (m.readBack && (isOn(m, page) || says(m, page) === "repeats")) m.readBack = "here";
-    const why = (m: MetField) => (missing.includes(m) ? UNCONFIRMED : changed.has(m) || isOn(m, page) ? CHANGED : OTHERWISE);
-    return new Map(answered.filter((m) => changed.has(m) || !stands(m, page)).map((m) => [m, why(m)]));
+    const shown = withCovered(page);
+    for (const m of answered) if (m.readBack && (isOn(m, shown) || says(m, shown) === "repeats")) m.readBack = "here";
+    const why = (m: MetField) => (missing.includes(m) ? UNCONFIRMED : changed.has(m) || isOn(m, shown) ? CHANGED : OTHERWISE);
+    return new Map(answered.filter((m) => changed.has(m) || !stands(m, shown)).map((m) => [m, why(m)]));
   };
 
-  const wayThrough = (re: RegExp) => page.actions.find((a) => a.role === "button" && re.test(a.name) && !a.commit && !a.disabled && a.expanded === undefined);
-  const BACK_RE = /^(back|previous)$/i;
-  const canStepBack = () => Boolean(wayThrough(BACK_RE));
+  /** The step of this form in that direction, by the one reader for it. */
+  const wayThrough = (direction: "forward" | "back") => page.actions.find((a) => isFormStep(a, direction));
+  const canStepBack = () => Boolean(wayThrough("back"));
 
   /** Steps back through the form while `visit` misses something, and forward again by as many screens. */
   const stepBack = async (step: WorkflowStep, visit: () => Promise<boolean>): Promise<void> => {
@@ -1489,11 +1514,11 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const at = { screen, ways: [...ways] };
     let back = 0;
     const isOpen = (i: number) => at.ways[at.ways.length - 1 - i] !== false;
-    for (let c = wayThrough(BACK_RE); c && isOpen(back) && back < 6 && (await through(c)); c = wayThrough(BACK_RE)) {
+    for (let c = wayThrough("back"); c && isOpen(back) && back < 6 && (await through(c)); c = wayThrough("back")) {
       back += 1;
       if (!(await visit())) break;
     }
-    for (let c = wayThrough(WIZARD_NAV_RE); c && back > 0 && (await through(c)); c = wayThrough(WIZARD_NAV_RE)) back -= 1;
+    for (let c = wayThrough("forward"); c && back > 0 && (await through(c)); c = wayThrough("forward")) back -= 1;
     ({ screen, ways } = at);
     // A form that builds its last screen anew has lost what the run entered there. It was this look that emptied it.
     for (const c of filled) {
@@ -1516,10 +1541,9 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
    * What keeps a run from submitting: every field of the person's met so far, or planned in this step, that nobody has
    * answered for this run or that holds something else than the answer. A field the look itself turns up is asked about.
    * An answer to a judgment field that nothing shows any more ends the run, whoever approves. One to a field that asks for
-   * no judgment is in the approval as not visible; where nobody approves, the run ends for that, too. `covered`: a dialog
-   * in front of the form asks for an answer and the plan's commit is still to come. What the dialog hides is read then.
+   * no judgment is in the approval as not visible; where nobody approves, the run ends for that, too.
    */
-  const openJudgment = async (step: WorkflowStep, next: Action, covered = false): Promise<LeftJudgment[]> => {
+  const openJudgment = async (step: WorkflowStep, next: Action): Promise<LeftJudgment[]> => {
     let broken = new Map<MetField, string>();
     for (let round = 0; round < 4; round++) {
       if (policy.leave) {
@@ -1542,7 +1566,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const open: LeftJudgment[] = [];
     const answered = (r: Requirement) => met.some((m) => m.state === "answered" && m.requirements.includes(r));
     for (const m of met) {
-      const listed = broken.get(m) === UNCONFIRMED && (covered || (requireApproval && m.plain));
+      const listed = broken.get(m) === UNCONFIRMED && requireApproval && m.plain;
       const why = m.state === "answered" ? (listed ? undefined : broken.get(m)) : (m.state === "boxed" && ticksAtApproval(m)) || m.state === "declined" || (m.state === "fixed" && m.requirements.every(answered)) ? undefined : m.why;
       // A person who does a step themselves reads in the approval what was left to them.
       if (why && (wholeAgentRun || m.state === "answered")) open.push({ ...leftJudgment(m), why });
@@ -1786,7 +1810,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   /**
    * The approval gate, in front of every click; returns how the run ends, or null when the click may be tried. Classes C
    * and D follow the Autonomy Contract the way a commit does: "never" is not performed, anything else waits for approval
-   * (unless this run's commits are automatic). An approval counts for the live control it was given for and no other.
+   * (unless this run's commits are automatic). An approval counts for the live control it was given for and no other. An
+   * entry that takes effect at once waits for the same approval; it submits nothing, so the form is not gone through for it.
    */
   const gate = async (action: Action, step: WorkflowStep, ctx: ClickContext): Promise<RunnerResult | null> => {
     let live = judge(action, ctx);
@@ -1803,10 +1828,12 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     };
     const never = forbidden(live);
     if (never) return never;
-    const pending = pendingRequirements();
-    if (!routineOnly && !simulated) {
-      const commitAhead = queue.some((a) => isCommitAction(a, step)) || steps.some((s) => s.index > step.index && s.actions.some((a) => isCommitAction(a, s)));
-      const open = await openJudgment(step, action, Boolean(live.agrees) && commitAhead);
+    // With approvals off nobody would be asked, and nobody agrees for a person.
+    if (live.agrees && !requireApproval && !simulated) return stopForJudgment([{ name, why: AGREEMENT, requirementIds: [] }], step, name);
+    const entry = isFill(action);
+    const pending = entry ? [] : pendingRequirements();
+    if (!routineOnly && !simulated && !entry) {
+      const open = await openJudgment(step, action);
       if (open.length) return stopForJudgment(open, step, name);
       // Where nobody approves, nobody can state that they have judged it.
       const unjudged = requireApproval ? [] : [...unansweredRequirements().map((r) => ({ r, why: "no field was found for it" })), ...(wholeAgentRun ? pending.map((r) => ({ r, why: NOT_REACHED })) : [])];
@@ -1818,15 +1845,15 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       if (changed) return changed;
     }
     // Before the commit nothing is stated for the person; what Get It Done left is named in the request for the commit.
-    const unanswered = routineOnly ? [] : [...unansweredRequirements(), ...pending];
+    const unanswered = routineOnly || entry ? [] : [...unansweredRequirements(), ...pending];
     const now = live;
     const { actionClass, why } = now;
     const stated = unanswered.every((r) => ctx.stated?.includes(r.id));
-    const fields = approvalFields();
+    const fields = entry ? [{ id: `entry:${now.key}`, key: now.key, name, label: name, value: action.value ?? "", source: ctx.source ?? ("rule" as const) }] : approvalFields();
     const boxes = ctx.commit ? boxesHere() : [];
     // An approval counts for the values it showed: one that changed since, and any that was entered since, is shown again.
     const outside = ctx.shown ? [] : changedOutside();
-    const ownEntry = (f: ApprovalField & { id: string }) => !collected.get(f.id)!.kept;
+    const ownEntry = (f: ApprovalField & { id: string }) => !collected.get(f.id)?.kept;
     const seenOutside = (f: ApprovalField) => policy.ticked?.includes(f.name) || policy.approvedValues?.fields.some((x) => x.name === f.name && x.value === f.value);
     const shown = simulated || (ctx.shown ? fields.every((f) => (!ownEntry(f) && !ctx.shown!.has(f.id)) || (ctx.shown!.get(f.id) === f.value && !(f.unread && ctx.visible!.has(f.id)))) : !outside.length && fields.every((f) => !ownEntry(f) || seenOutside(f)));
     if (!requireApproval || (ctx.approvals.some((a) => approvalCovers(a, now)) && shown && !boxes.length && (stated || !wholeAgentRun))) {
@@ -1834,7 +1861,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       return null;
     }
     // A dialog that waits for an answer stops the routine work for good. Whoever asked for that work is there to give it.
-    if (routineOnly && !now.agrees) {
+    if (routineOnly && !now.answers && !now.agrees) {
       hooks.onEvent("run_abandoned", { reason: "needs approval", actionClass, control: name, why }, step.id, `Left "${name}" for you (${why})`);
       return abandon(`"${name}" is not routine: ${why}`);
     }
@@ -1844,11 +1871,11 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const rows = [...again, ...fields.map(withoutId)];
     const statements = statementsFor(unanswered);
     const named = new Set(statements.flatMap((s) => [...(s.left ?? []), ...(s.maybe ?? [])]));
-    const open = routineOnly ? [] : undecided().filter((u) => !named.has(u.name));
+    const open = routineOnly || entry ? [] : undecided().filter((u) => !named.has(u.name));
     const summary = [request.summary, ...statements.map(statementText), undecidedText(open)].filter(Boolean).join(" ");
     const decidedByPerson = rows.filter(byPerson).map((f) => f.label);
     hooks.onEvent("approval_requested", { payload: storedPayload(rows), sources: Object.fromEntries(rows.map((f) => [f.label, f.source])), ...(decidedByPerson.length ? { decidedByPerson } : {}), ...(unanswered.length ? { statements: unanswered.map((r) => r.id) } : {}), ...(boxes.length ? { boxes: boxes.map((b) => b.name) } : {}), ...(open.length ? { undecided: open.map((u) => u.name) } : {}), actionClass, control: live.name, why, ...(request.plannedName ? { plannedName: request.plannedName } : {}) }, step.id, `Approval requested: ${request.title}`);
-    const visible = new Set([...collected.values()].filter((c) => heldNow(c, page) !== undefined).map((c) => c.id));
+    const visible = new Set([...collected.values()].filter((c) => heldNow(c, withCovered(page)) !== undefined).map((c) => c.id));
     const given = await hooks.requestApproval({ stepId: step.id, ...request, ...(now.dialogText ? { dialogText: now.dialogText } : {}), summary, payload: Object.fromEntries(rows.map((f) => [f.label, f.value])), fields: rows, ...(statements.length ? { statements } : {}), ...(open.length ? { undecided: open } : {}), ...(boxes.length ? { boxes } : {}) });
     if (given === "denied") {
       hooks.onEvent("approval_denied", {}, step.id, "Approval denied");
@@ -1946,12 +1973,12 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     let r: ActionResult = { ok: false, action, error: "not performed", durationMs: 0 };
     for (let i = 0; i < MAX_GATE_ROUNDS; i++) {
       // Nobody is asked to approve a click that is not made anyway.
-      const model = isActivation(action) ? judge(action, ctx)?.model : undefined;
-      const stop = (isActivation(action) && !writeRefusal(model, action, ctx)) || isKeyPress(action) ? await gate(action, step, ctx) : null;
+      const model = isKeyPress(action) ? undefined : judge(action, ctx)?.model;
+      const stop = ((isActivation(action) || isFill(action)) && !ctx.person && !writeRefusal(model, action, ctx)) || isKeyPress(action) ? await gate(action, step, ctx) : null;
       if (stop) return { r, stop };
       await openMenuFor(action, step, ctx);
       r = await perform(action, step, ctx);
-      if (!r.refused || ctx.guarded || isFill(action)) break;
+      if (!r.refused || ctx.guarded || (isFill(action) && !isGated(judge(action, ctx)?.actionClass ?? "A_read"))) break;
     }
     return { r, stop: null };
   };
@@ -2114,7 +2141,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       // Decided on the planned action: re-grounding below may change its name, not its place in the step.
       ctx.commit = step.commit && isCommitAction(action, step);
       // A shorter wizard: the screen already holds the commit control and no forward control, so this "Next" has nothing to do.
-      if (action.kind === "click" && WIZARD_NAV_RE.test(action.targetName ?? "") && !page.actions.some((a) => WIZARD_NAV_RE.test(a.name) && !a.disabled) && page.actions.some((a) => a.commit && !a.disabled && a.role === "button")) {
+      if (action.kind === "click" && stepOf(action.targetName ?? "") === "forward" && !page.actions.some((a) => stepOf(a.name) === "forward" && !a.disabled) && page.actions.some((a) => a.commit && !a.disabled && a.role === "button")) {
         hooks.onEvent("note", { skippedNavigation: action.targetName, reason: "commit control already on screen" }, step.id, `"${action.targetName}" is no longer needed here: the commit control is already on this screen`);
         continue;
       }
@@ -2169,7 +2196,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
         // Leave no menu open behind a failure: it would hide the rest of the screen from the next action.
         await perform({ kind: "press", value: "Escape", label: "Close menu" }, step);
       }
-      if (!r.ok && action.kind === "click" && WIZARD_NAV_RE.test(action.targetName ?? "") && page.actions.some((a) => a.commit && !a.disabled)) {
+      if (!r.ok && action.kind === "click" && stepOf(action.targetName ?? "") === "forward" && page.actions.some((a) => a.commit && !a.disabled)) {
         // The wizard got shorter: this screen already holds the commit control, so the missing "Next" is not needed.
         hooks.onEvent("note", { skippedNavigation: action.targetName, reason: "commit control already on screen" }, step.id, `"${action.targetName}" is no longer needed here: the commit control is already on this screen`);
         continue;
@@ -2279,7 +2306,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
         if (!onKnownEarlierScreen) break;
         // A screen the run only passes through can hold a judgment field as well.
         await askJudgment(step);
-        const fwd = now.actions.find((a) => a.role === "button" && WIZARD_NAV_RE.test(a.name) && !a.disabled && !a.commit);
+        const fwd = now.actions.find((a) => isFormStep(a, "forward"));
         if (!fwd) break;
         const r = await perform({ kind: "click", target: fwd.key, targetName: fwd.name, targetRole: "button", targetCommit: false, label: `Move forward (${fwd.name})` }, step);
         if (!r.ok) break;
@@ -2346,8 +2373,6 @@ function isEssential(a: Action, step: WorkflowStep): boolean {
   if (a.kind === "click" && step.actions.filter((x) => x.kind === "click").length <= 2) return true;
   return false;
 }
-
-const WIZARD_NAV_RE = /^(next|continue|proceed)\b/i;
 
 /** A closed tab or collapsed section whose name matches one of the hints; used to find a field a vendor update moved. */
 function revealCandidate(page: PageModel, hints: string[]): SemanticElement | null {

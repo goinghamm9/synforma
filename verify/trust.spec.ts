@@ -3,7 +3,7 @@
  * (engine/trust.ts), what counts as evidence in discovery, and the runner's approval gate over a fake driver.
  * Run from the repository root: npx tsx verify/trust.spec.ts
  */
-import { classifyControl, classifyName, hasDestination, isDismissal, type NameClass } from "../lib/synforma/interaction/vocabulary";
+import { classifyControl, classifyName, hasDestination, type NameClass } from "../lib/synforma/interaction/vocabulary";
 import { classifyAction, defaultContract, evidenceFor, sameControlName, stepTrust } from "../lib/synforma/engine/trust";
 import { explore, observedEvidence, toggleNotTriedReason } from "../lib/synforma/engine/explorer";
 import { createGraph } from "../lib/synforma/graph/work-graph";

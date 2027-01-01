@@ -147,9 +147,18 @@ function verbList(english: string, englishAlsoNouns: string, spanish: string, ac
 /**
  * External or irreversible: something leaves the organization, moves money, or cannot be taken back. The second list
  * holds words that are also everyday nouns ("View archive", "Trash"). In a control's name the word itself is destructive
- * all the same; its plural and the nouns made from it ("Refunds", "Payment") are a commit.
+ * all the same. The nouns made from a word, which name who does it, a list or a thing ("Refunds", "Approvals", "Payment",
+ * "Sender"), are a commit.
  */
 const DESTRUCTIVE_NOUNS_TOO = `pay purchase refund charge transfer archive trash`;
+/** Nouns that name nothing but the destructive act itself. They count as the verb does. */
+const DESTRUCTIVE_ACTS = `
+  deletion deletions removal removals erasure erasures termination terminations deactivation deactivations revocation
+  revocations suspension suspensions withdrawal withdrawals destruction disposal uninstallation disconnection rejection
+  rejections unsubscription truncation
+  eliminacion eliminaciones borrado supresion desactivacion revocacion destruccion desinstalacion desconexion rechazo
+  anulacion anulaciones`;
+const NAMES_ONLY_THE_ACT = words(DESTRUCTIVE_ACTS);
 const DESTRUCTIVE = verbList(
   `delete remove send resend approve publish terminate wipe reset purge erase revoke reject void buy unsubscribe
    deactivate disable destroy discard uninstall disconnect suspend withdraw donate deploy drop truncate kill ban
@@ -158,13 +167,9 @@ const DESTRUCTIVE = verbList(
   `eliminar borrar quitar enviar reenviar mandar pagar aprobar publicar transferir archivar restablecer revocar rechazar
    reembolsar anular comprar desactivar deshabilitar destruir descartar desinstalar desconectar suspender vaciar cobrar
    donar truncar apagar`,
-  `deletion deletions removal removals erasure erasures termination terminations deactivation deactivations revocation
-   revocations suspension suspensions withdrawal withdrawals destruction disposal uninstallation disconnection rejection
-   rejections unsubscription truncation approval approvals publication donation donations deployment deployments
-   disbursement disbursements remittance remittances
-   eliminacion eliminaciones borrado supresion desactivacion revocacion destruccion desinstalacion desconexion rechazo
-   anulacion anulaciones aprobacion aprobaciones donacion donaciones`,
-  `payment payments payee payees archival transference
+  DESTRUCTIVE_ACTS,
+  `payment payments payee payees archival transference approval approvals publication donation donations deployment deployments
+   disbursement disbursements remittance remittances aprobacion aprobaciones donacion donaciones
    envio envios pago pagos cobro cobros reembolso reembolsos transferencia transferencias publicacion publicaciones
    cancellation cancellations cancelation cancelations closure closures cancelacion cancelaciones cierre cierres baja bajas`,
 );
@@ -272,6 +277,8 @@ const CLOSABLE = words(`
   menu menus panel panels dialog window sidebar drawer popup modal toolbar navigation details preview help editing edit search
   ventana ventanas dialogo navegacion detalle detalles ayuda edicion busqueda
 `);
+/** The same where a record's number stands in the name as well: "Close PO-1042 panel", but not "Cancel PO-1042 help". */
+const CLOSABLE_OF_A_RECORD = words(`menu panel dialog window sidebar drawer popup modal details editing ventana dialogo detalles edicion`);
 const SMALL_WORDS = words(`
   the this my all more less to of in for from now and or thanks please
   el la los las este esta mi todo toda todos todas mas menos a al de del en por ahora y o gracias
@@ -439,8 +446,8 @@ function listed(verbs: VerbList, tokens: Token[], i: number, reading: Reading): 
   return verbs.anywhere.has(t) || verbPosition(tokens, i);
 }
 
-/** In a control's name: the plural of a destructive word that is also a noun, or a noun made from it ("Refunds", "Payment"). */
-const namesTheAct = (t: string) => DESTRUCTIVE.alsoNouns.get(t) === "noun";
+/** In a control's name: a noun made from a destructive word that can name a list, a thing or a person ("Refunds", "Payment", "Sender"). */
+const namesMore = (t: string) => (DESTRUCTIVE.anywhere.get(t) ?? DESTRUCTIVE.alsoNouns.get(t)) === "noun" && !NAMES_ONLY_THE_ACT.has(t);
 
 /** "Cancel subscription", "Closing the account", "End trial", and in a control's name "Subscription: cancel": the verb and the object it ends. */
 function endedObject(tokens: Token[], i: number, reading: Reading): string | undefined {
@@ -454,7 +461,8 @@ function endedObject(tokens: Token[], i: number, reading: Reading): string | und
   const object = rest.find(isObject) ?? (reading === "control" && form === "instruction" && !rest.length ? tokens.slice(0, i).map((x) => x.text).find(isObject) : undefined);
   if (object) return object;
   // A dialog that asks "Cancel request?" proposes to cancel it, whatever the request is.
-  return reading === "title" ? rest.find((x) => !INTERFACE_WORDS.has(x) && !SMALL_WORDS.has(x)) : undefined;
+  // That word is the application's own and may be a person's entry, so the verdict does not repeat it.
+  return reading === "title" && rest.some((x) => !INTERFACE_WORDS.has(x) && !SMALL_WORDS.has(x)) ? "" : undefined;
 }
 
 /**
@@ -467,7 +475,7 @@ function endsInterface({ tokens, aside }: Name, i: number): "yes" | "maybe" | "n
   const word = tokens[first]?.text;
   const record = aside.find((a) => a.kind === "identifier" && a.at > i)?.at ?? Infinity;
   if (!INTERFACE_WORDS.has(word) || (record <= first && (first !== record || first !== tokens.length - 1 || tokens[first].startsClause))) return "no";
-  return !CLOSABLE.has(word) || rest.some((t) => JOINERS.has(t) && t !== "to" && t !== "para") ? "maybe" : "yes";
+  return !CLOSABLE_OF_A_RECORD.has(word) || rest.some((t) => JOINERS.has(t) && t !== "to" && t !== "para") ? "maybe" : "yes";
 }
 
 /** "Cancel PO-1042", "INC-2207: close", "End SUB-12": a record can be ended like a business object. */
@@ -487,9 +495,9 @@ function destructiveWord(name: Name, reading: Reading): string | undefined {
   if (phrase) return phrase;
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i].text;
-    if (listed(DESTRUCTIVE, tokens, i, reading) && !(reading === "control" && namesTheAct(t))) return t;
+    if (listed(DESTRUCTIVE, tokens, i, reading) && !(reading === "control" && namesMore(t))) return t;
     const object = endedObject(tokens, i, reading);
-    if (object) return `${t} ${object}`;
+    if (object !== undefined) return `${t} ${object}`.trim();
     if (endsRecord(name, i)) return t;
     if (RUN_VERBS.has(t) && (reading === "control" || verbPosition(tokens, i))) {
       const money = (reading === "control" ? tokens : tokens.slice(i + 1)).find((x) => MONEY_RUNS.has(x.text));
@@ -562,7 +570,7 @@ function classifyTokens(name: Name, reading: Reading): NameVerdict {
   const { tokens } = name;
   const destructive = destructiveWord(name, reading);
   if (destructive) return { class: "destructive", word: destructive, from: "name" };
-  const commit = tokens.find((t, i) => listed(COMMIT, tokens, i, reading) || (reading === "control" && namesTheAct(t.text)))?.text
+  const commit = tokens.find((t, i) => listed(COMMIT, tokens, i, reading) || (reading === "control" && namesMore(t.text)))?.text
     ?? (reading === "title" ? titleNoun(tokens, COMMIT_TITLE_NOUNS) : undefined)
     ?? actsOnMany(tokens.map((t) => t.text));
   if (commit) return { class: "commit", word: commit, from: "name", ...(agreesIn(tokens) ? { doubt: "agrees" as const } : {}) };

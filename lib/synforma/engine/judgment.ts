@@ -53,13 +53,13 @@ export const undecidedText = (fields: NonNullable<ApprovalRequest["undecided"]>)
   fields.length ? `Nobody decided in this run: ${fields.map((u) => `"${u.name}" (${u.value ? `"${u.value}", ` : ""}${u.why})`).join("; ")}. Approving sends ${fields.length === 1 ? "it" : "them"} as ${fields.length === 1 ? "it is" : "they are"}.` : "";
 
 /** What a run did that cannot be taken back, in words, from the list in its result. `said`: a message with which the application reported that something was done. */
-export function submittedText(done: { name: string; keptFormOpen: boolean }[], said?: string): string {
+export function submittedText(done: { name: string; keptFormOpen: boolean; entered?: boolean }[], said?: string): string {
   if (!done.length) return said ? `The application said: "${said.replace(/[.\s]+$/, "")}".` : "Synforma submitted nothing.";
-  return done.map((c) => (c.keptFormOpen ? `"${c.name}" was clicked and the application kept the form open.` : `"${c.name}" was already performed in this run.`)).join(" ");
+  return done.map((c) => (c.entered ? `"${c.name}" was set outside a form, which takes effect at once.` : c.keptFormOpen ? `"${c.name}" was clicked and the application kept the form open.` : `"${c.name}" was already performed in this run.`)).join(" ");
 }
 
 /** How a run ended, in why (without what it had done by then, when the result says that apart), and what `done`, the ledger of everything before, says it did. */
-export function endText(result: { outcome: string; error?: string; reason?: string; said?: string; consequential: { name: string; keptFormOpen: boolean }[] }, done = result.consequential): string {
+export function endText(result: { outcome: string; error?: string; reason?: string; said?: string; consequential: { name: string; keptFormOpen: boolean; entered?: boolean }[] }, done = result.consequential): string {
   const why = (result.reason ?? result.error ?? (result.outcome === "completed" ? "" : `Run ${result.outcome}`)).trim();
   return `${why && !/[.!?]$/.test(why) ? `${why}.` : why} ${submittedText(done, result.said)}`.trim();
 }
@@ -68,8 +68,8 @@ export function endText(result: { outcome: string; error?: string; reason?: stri
  * Whether a run of single steps did what was asked: it went through its actions, and the application did not answer the
  * last consequential click by keeping the form open. `submits`: the step is a commit, so something must have been performed.
  */
-export function finished(result: { outcome: string; consequential: { keptFormOpen: boolean }[] }, submits = false): boolean {
-  const last = result.consequential.at(-1);
+export function finished(result: { outcome: string; consequential: { keptFormOpen: boolean; entered?: boolean }[] }, submits = false): boolean {
+  const last = result.consequential.filter((c) => !c.entered).at(-1);
   return result.outcome === "completed" && (last ? !last.keptFormOpen : !submits);
 }
 
@@ -431,6 +431,10 @@ export const byPerson = (f: Pick<ApprovalField, "source">) => f.source === "pers
 /** What is kept in the place of a value a person gave or may have typed; undefined where the value is Synforma's own. */
 const inPlaceOf = (f: Pick<ApprovalField, "source">): string | undefined => (byPerson(f) ? DECIDED_BY_PERSON : f.source === "changed" ? CHANGED_SINCE : f.source === "application" ? IN_THE_FORM : undefined);
 
+/** Kept in the place of a dialog's title. */
+export const IN_A_DIALOG = "A dialog (its words are not stored)";
+const withoutDialog = (text: string, title: string) => text.replaceAll(`in the dialog "${title}"`, "in a dialog").replaceAll(title, "a dialog");
+
 /**
  * What is kept of an approval request: for a field a person decided, that a person decided it and not the value. `values`
  * are those the run already knows from forms this request no longer lists.
@@ -438,9 +442,13 @@ const inPlaceOf = (f: Pick<ApprovalField, "source">): string | undefined => (byP
 export function storedApproval<T extends Omit<ApprovalRequest, "id" | "runId" | "requestedAt">>(request: T, values = new PersonValues()): T {
   const decided = (request.fields ?? []).filter(byPerson);
   for (const f of decided) values.add(f.label, f.value);
-  const { payload, fields, undecided, summary, ...rest } = request;
-  // A dialog can repeat what somebody entered.
+  const { payload, fields, undecided, control, ...rest } = request;
+  // Nothing of a dialog's words is kept, its title included: it can repeat what somebody entered.
   delete rest.dialogText;
+  const inDialog = control?.dialog;
+  const summary = inDialog ? withoutDialog(request.summary, inDialog) : request.summary;
+  if (inDialog) Object.assign(rest, { title: withoutDialog(rest.title, inDialog) });
+  if (control) Object.assign(rest, { control: { key: control.key, name: control.name, role: control.role, region: control.region, url: control.url, actionClass: control.actionClass, ...(inDialog ? { dialog: IN_A_DIALOG } : {}) } });
   const names = new Set(decided.map((f) => f.label));
   const instead = new Map((request.fields ?? []).map((f) => [f.label, inPlaceOf(f)]));
   // Nobody can say who chose what an undecided field holds: its name and the reason are kept.

@@ -1,8 +1,8 @@
 import type { IframeDriver } from "../interaction/driver";
 import type { Action, ActionClass, LedgerEntry, PageModel, RunActor, SemanticElement, WorkflowStep } from "../types";
 import { shortId } from "@/lib/utils";
-import { classifyControl } from "../interaction/vocabulary";
-import { classifyAction } from "./trust";
+import { isFormStep } from "../interaction/vocabulary";
+import { classifyAction, classifyEntry } from "./trust";
 
 /**
  * Provenance + rollback ledger — git history for enterprise work.
@@ -45,7 +45,8 @@ export function fieldValue(page: PageModel | null | undefined, key: string | und
 }
 
 export function makeLedgerEntry(d: LedgerDraft): LedgerEntry {
-  const reversible = d.action.kind === "type" || d.action.kind === "select" || d.action.kind === "check";
+  // An entry outside a form has taken effect: writing the old value back would be another change, not an undone one.
+  const reversible = (d.action.kind === "type" || d.action.kind === "select" || d.action.kind === "check") && !cannotBeUndone(d.actionClass);
   const rollback: LedgerEntry["rollback"] = reversible
     ? { possible: d.before !== undefined, method: "restore_value", reason: d.before === undefined ? "previous value not captured" : undefined }
     : cannotBeUndone(d.actionClass)
@@ -155,9 +156,9 @@ export function undoScope(runEntries: LedgerEntry[]): UndoScope {
 }
 
 /** What a run did that cannot be taken back: every consequential control it activated, by its live name, and whether the form stayed open. */
-export function performedControls(runEntries: LedgerEntry[]): { name: string; keptFormOpen: boolean }[] {
+export function performedControls(runEntries: LedgerEntry[]): { name: string; keptFormOpen: boolean; /** A value that was entered outside a form, and not a click. */ entered?: boolean }[] {
   const { consequential } = undoScope(runEntries);
-  return runEntries.filter((e) => e.result === "ok" && cannotBeUndone(e.actionClass)).map((e) => ({ name: e.action.liveName ?? e.action.targetName ?? e.action.label, keptFormOpen: !consequential.includes(e) }));
+  return runEntries.filter((e) => e.result === "ok" && cannotBeUndone(e.actionClass)).map((e) => ({ name: e.action.liveName ?? e.action.targetName ?? e.action.label, keptFormOpen: !consequential.includes(e), ...(e.action.kind === "type" || e.action.kind === "select" || e.action.kind === "check" ? { entered: true } : {}) }));
 }
 
 const screensOf = (entries: LedgerEntry[]) => Array.from(new Set(entries.flatMap((e) => (e.screens ? [e.screens.before, e.screens.after] : []))));
@@ -183,18 +184,10 @@ export function formStillOpen(page: PageModel, scope: Pick<UndoScope, "restorabl
   return scope.screens.includes(page.url) && (scope.restorable.some((e) => untouchedField(page, e)) || Boolean(backControl(page)));
 }
 
-/** Proposes the way back; the reader decides. */
-const BACK_RE = /^(back|previous)\b/i;
 const MAX_BACK = 4;
 
-/** The wizard's own way back. "Back up database" is not one: the name must be safe as a whole. "Previous PO-1041" is, and leads to another record. */
-function backControl(page: PageModel): SemanticElement | undefined {
-  return page.actions.find((a) => {
-    if (a.role !== "button" || !BACK_RE.test(a.name) || a.commit || a.disabled) return false;
-    const read = classifyControl({ name: a.name, role: a.role, dialogName: a.dialogName });
-    return read.class === "safe" && !read.aside;
-  });
-}
+/** The wizard's own way back: nothing that leaves the form or leads to another record. */
+const backControl = (page: PageModel): SemanticElement | undefined => page.actions.find((a) => isFormStep(a, "back"));
 
 /** Bring a fill's field back on screen by stepping back through a wizard (never forward, never a commit, never off the form's own screens). */
 async function locateField(driver: IframeDriver, e: LedgerEntry, screens: string[]): Promise<SemanticElement | undefined> {
@@ -204,7 +197,7 @@ async function locateField(driver: IframeDriver, e: LedgerEntry, screens: string
     if (page.fields.some((f) => f.key === e.before?.key || f.name === e.action.targetName)) return untouchedField(page, e);
     const back = backControl(page);
     if (!back || clicks === MAX_BACK) return undefined;
-    const live = (l: { model: SemanticElement }) => (l.model.key === back.key && l.model.name === back.name && l.model.dialogName === back.dialogName ? null : `"${l.model.name}" is not the way back`);
+    const live = (l: { model: SemanticElement }) => (l.model.key === back.key && l.model.name === back.name && l.model.dialogName === back.dialogName && isFormStep(l.model, "back") ? null : `"${l.model.name}" is not the way back`);
     const r = await driver.perform({ kind: "click", target: back.key, targetName: back.name, targetRole: "button", targetCommit: false, label: `Undo: go back via ${back.name}` }, live);
     if (!r.ok) return undefined;
   }
@@ -240,7 +233,8 @@ export async function rollbackEntries(driver: IframeDriver, entries: LedgerEntry
       value: kind === "check" ? (value === "checked" ? "true" : "false") : value,
       label: `Undo: restore ${e.action.targetName ?? e.before.key}`,
     };
-    const r = await driver.perform(action);
+    const isDraft = (f: SemanticElement) => classifyEntry(f).actionClass === "B_reversible_write";
+    const r = await driver.perform(action, ({ model: m }) => (m.key === field.key && m.name === field.name && isDraft(m) ? null : `"${m.name}" is not the field that was filled, or its form is gone`));
     if (r.ok && fieldValue(r.page ?? driver.snapshot().page, field.key) === value) {
       e.rolledBackAt = Date.now();
       restored.push(e);

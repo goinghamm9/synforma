@@ -1,7 +1,7 @@
 import type { DiscoveredState } from "../engine/explorer";
 import { personEntries, personEntryFor, usableAnswer } from "../engine/judgment";
 import { ground, keywordsOf } from "../interaction/grounding";
-import { acronymsIn, collapseAcronyms, similarity, tokenize, unjoined, visible } from "../interaction/text";
+import { acronymsIn, collapseAcronyms, asItLooks, similarity, tokenize, unjoined, visible } from "../interaction/text";
 import { generalizeRoute } from "../interaction/snapshot";
 import { nodeId, upsertEdge, upsertNode } from "../graph/work-graph";
 import type {
@@ -66,40 +66,59 @@ export function routeNoun(route: string): string | undefined {
 const NEXT_RE = /^(next|continue|proceed)\b/i;
 const DISMISS_RE = /^(i understand|got it|ok|okay|close|dismiss|acknowledge|continue|done)\b/i;
 /**
- * The words that make something a person's judgment: an entry per word, with its endings and what it stands for. An ending
- * that only describes a thing counts too ("an approved template"): a needless question costs less than an agent's choice.
- * Left out on purpose: "certificate", a document with a number; "preview", "refund" and "prefund", which are other words.
+ * The words that make something a person's judgment: an entry per act, in English and Spanish, with its endings and what it
+ * stands for. This is a list and no more: an act it lacks is not seen. It only ever adds care, so an ending that merely
+ * describes a thing counts too ("an approved template"): a needless question costs less than an agent's choice. Matched
+ * against text without accents.
+ * Left out on purpose: "certificate" and "agreement number", documents; "signed date" and "decision timeline", which say when
+ * and not who; "revision", "preview", "refund" and "prefund", which are other words.
  */
 export const JUDGMENT_WORDS = [
-  "decision[- ]?mak(?:ers?|ing)", // who decides
-  "who(?:ever|['’]\\w+)?(?: \\w+){0,3} decid(?:e|es|ed|ing)", // the same, asked: "who decides", "who will decide"
-  "deciders?|(?:decided|decisions? (?:\\w+ )?(?:made|taken)) by", // the same, told
-  "decision[- ]?own(?:ers?|ership)|own(?:s|ed|ers?|ership|ing)?(?: of)? (?:the|this|that|each|every|a) decisions?", // who answers for a decision
-  "buyers?", // who buys
+  "decid\\w*", // decide, decided, decider, decidido: who decides, in any order
+  "decision(?:es|s)?(?:[- ]?(?:mak(?:ers?|ing)|own(?:ers?|ership)))?(?![- ](?:time(?:line|frame)?|dates?|references?)\\b)", // decision, decision maker, decision owner
+  "go(?: or |[ /-]+)no[- ]?go|final say", // the same in other words
+  "buyers?|comprador(?:es|as?)?", // who buys
   "stakeholders?", // who has a say
   "champion(?:s|ed|ing)?", // who speaks for it
-  "(?:co|un)?sponsor\\w*", // who stands behind it
-  "(?:un)?budget\\w*", // what may be spent
+  "(?:co|un)?sponsor\\w*|patrocin\\w*", // who stands behind it
+  "(?:un)?budget\\w*|presupuest\\w*", // what may be spent
   "(?:co|un|under|over|de)?fund(?:s|ed|ing|ings|ers?)?", // what is paid for
-  "(?:mis|pre)?judg\\w*", // judge, judgment, judgement: what somebody makes of it
+  "(?:mis|pre)?judg\\w*|juzg\\w*", // judge, judgment, judgement: what somebody makes of it
   "(?:pre|re)?assess\\w*", // assess, assessed, assessment: how it is rated
-  "(?:re|pre)?review\\w*", // review, reviewed, reviewer: who looked at it
-  "(?:dis|pre|un)?approv\\w*", // approve, approved, approval, approver: who allows it
-  "(?:pre|re|un|de)?authori[sz]\\w*", // authorise, authorized, authorisation: who allows it
-  "sign(?:s|ed|ing)?(?: (?:it|this|that|them|(?:the|each|every|a) \\w+))?[- ]?offs?", // sign off, signed off by, sign-off: who lets it go
-  "(?:re|un)?endors\\w*", // endorse, endorsed, endorsement: who backs it
+  "(?:pre|re)?evalua\\w*", // evaluate, evaluation, evaluado: the same
+  "ratings?|(?:rated|scored|graded) by", // how it was rated
+  "(?:re|pre)?rev(?:ie|ei)w\\w*|revis(?:ad[oa]s?|ar|or(?:es|as?)?|ion (?:del? |legal|por )\\w*)", // review, reviewed, reviewer, revisor: who looked at it
+  "(?:dis|pre|un)?ap+r+o+v\\w*|(?:des|pre)?apr(?:ob|ueb)\\w*", // approve, approval, approver, aprobado, aprueba: who allows it
+  "(?:pre|re|un|de)?authori[sz]\\w*|(?:des|pre)?autori[sz]\\w*", // authorise, authorized, autorizado: who allows it
+  "(?:appr|auth|rev|verif|conf)\\.? by", // the same, cut short
+  "permi(?:ssion|so) (?:of|from|by|del?|por)|(?:permitted|allowed|granted|waived) by", // who lets it happen
+  "(?:counter|co-?)?sign(?:s|ed|ing|ers?|ator(?:y|ies)|[- ]?offs?)?(?![- ](?:in|up|out|on|dates?|fees?)\\b)", // sign, signed by, signatory, sign off: who puts their name to it
+  "(?<!\\bdates? of )signatures?(?! dates?\\b)|(?<!\\bfechas? de )firma(?:s|d[oa]s?|ntes?|r)?", // signature, firma, firmado por: the same
+  "visto bueno|v\\.? ?o\\.? ?b\\.? ?o", // the same, in Spanish
+  "(?:re|un)?endors\\w*|aval(?:ad[oa]s?|ar|es)?", // endorse, endorsement, avalado: who backs it
+  "(?:dis|pre)?agree(?:s|d|ing)?|agreements?(?! (?:numbers?|no|ids?|codes?|references?|dates?|types?|names?)\\b)|(?:de )?acuerdo", // agree, agreed with: who goes along
+  "(?:pre|un)?accept(?:s|ed|ing|ance|ers?)?|acept(?:a|ad[oa]s?|ar|acion)", // accept, accepted by, acceptance: who takes it
+  "consent\\w*|conformidad", // consent: who let it happen to them
+  "recom+end\\w*", // recommend, recommended by, recomendado: who would do it
   "(?:re|un|pre|dis)?confirm\\w*", // confirm, confirmed, confirmation: who says it is so
-  "(?:re|un|pre)?verif\\w*", // verify, verified, verification: who checked it
-  "(?:re|un|in|pre)?validat\\w*", // validate, validated, validation: who checked it
-  "(?:re|un|de)?certif(?:y|ying|ie[sd]|iers?|iable|ications?)", // certify, certified, certification: who vouches for it
+  "(?:re|un|pre)?verif(?!\\.)\\w*", // verify, verified, verification, verificado: who checked it
+  "(?:re|un|in|pre)?valida[tdcr]\\w*", // validate, validation, validado: who checked it
+  "(?:checked|audited|inspected|vetted|cleared|ratified) by|auditad[oa]s? por", // who checked it, in other words
+  "(?:re|un|de)?certif(?:y|ying|ie[sd]|iers?|iable|ications?)|certificad[oa]s? por", // certify, certification: who vouches for it
   "(?:un)?attest\\w*", // attest, attested, attestation: who vouches for it
   "(?:in)?accura\\w*", // accurate, accuracy: whether it is right
-  "(?:in)?appropriate\\w*", // appropriate, appropriately: whether it fits
+  "(?:in)?correct(?:ly|ness)?", // correct: the same
+  "(?:in)?appropriate\\w*|(?:un)?suitab\\w*", // appropriate, suitable: whether it fits
 ];
-const JUDGMENT_RE = new RegExp(`\\b(?:${JUDGMENT_WORDS.join("|")})\\b`, "i");
-/** True when the wording names something only a person can know or decide. Pasted text can hold other dashes and spaces, joined letters and characters nobody sees. */
+const JUDGMENT_RE = new RegExp(`(?<![\\p{L}\\p{N}])(?:${JUDGMENT_WORDS.join("|")})(?![\\p{L}\\p{N}])`, "iu");
+/**
+ * True when the wording names something only a person can know or decide. It is read as it is written and again with its
+ * words apart ("managerApproval"). Pasted text can hold other dashes and spaces, joined letters, letters of another
+ * alphabet that look the same, and characters nobody sees.
+ */
 export function needsJudgment(text: string): boolean {
-  return JUDGMENT_RE.test(visible(text).replace(/\p{Pd}/gu, "-").replace(/[\s_]+/g, " "));
+  const seen = asItLooks(visible(text));
+  return [seen, unjoined(seen)].some((t) => JUDGMENT_RE.test(t.normalize("NFD").replace(/\p{M}+/gu, "").replace(/\p{Pd}/gu, "-").replace(/[\s_]+/g, " ")));
 }
 const POPULATION_RE = /\b(account executives?|sales reps?|reps?|employees?|recruiters?|managers?|analysts?|agents?|team members?|users?|staff|engineers?|sellers?|support agents?|customer success managers?)\b/i;
 const OBJECT_RE = /\b(?:create|creating|submit|submitting|open|log|file|register|record|complete|book|raise)\s+(?:an?\s+|the\s+)?(?:[\w-]+\s+){0,3}?(opportunity|opportunities|expense report|expense|ticket|case|lead|request|order|invoice|record|entry|account|contact|project|task|report|deal)\b/i;
@@ -499,10 +518,11 @@ export class HeuristicPlanner implements Planner {
           route: s.route,
           actions: finalActions,
           requirementIds: reqsHere.map((r) => r.id),
-          mode: "act",
-          modeRationale: "The commit only confirms values already decided; it is approval-gated and audited.",
+          // A field that is a person's makes the step one to guide, whatever else the step does.
+          mode: judgment ? mode : "act",
+          modeRationale: judgment ? `${modeRationale} The commit itself is approval-gated and audited.` : "The commit only confirms values already decided; it is approval-gated and audited.",
           commit: true,
-          judgment: false,
+          judgment,
           anchor: { routePattern: s.route, heading: anchorHeading, elementName: commitBtn.name, role: "button", dialogTitle: dialogChild?.page.dialogs[0] },
           expected: `A new ${objectHint || "record"} exists.`,
           reveals,

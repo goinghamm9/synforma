@@ -54,6 +54,9 @@ const MULTIWORD = [...CANONICAL].filter(([term]) => /[ -]/.test(term)).map(([ter
  * number of another kind ("⑤", "²") stays what it is, because it is not read as a plain one.
  */
 export const visible = (s: string) => s.replace(/[^\p{No}]+/gu, (part) => part.normalize("NFKC")).replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]+/gu, "");
+const LOOKALIKES: Record<string, string> = Object.fromEntries([..."аaеeоoрpсcуyхxіiѕsјjԁdАAВBЕEКKМMНHОOРPСCТTХXІIЅSЈJαaοoρpΑAΒBΕEΗHΙIΚKΜMΝNΟOΡPΤTΧXΥYΖZ"].reduce<[string, string][]>((all, c, i, from) => (i % 2 ? all : [...all, [c, from[i + 1]]]), []));
+/** A word of Latin letters with a Cyrillic or Greek one among them that looks the same, as somebody reads it. */
+export const asItLooks = (s: string) => s.replace(/\p{L}+/gu, (w) => (/\p{Script=Latin}/u.test(w) ? w.replace(/[\p{Script=Cyrillic}\p{Script=Greek}]/gu, (c) => LOOKALIKES[c] ?? c) : w));
 /** "DELETEAll", "Delete2", "v1delete": a word ends where the capitals or the digits change. */
 export const apart = (s: string) => s.replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2").replace(/(\p{L})(?=\p{N})/gu, "$1 ").replace(/(\p{N})(?=\p{L})/gu, "$1 ");
 /** "deleteUser": the same where a capital follows a small letter. */

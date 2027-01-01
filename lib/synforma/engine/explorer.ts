@@ -1,9 +1,10 @@
 import type { Action, ActionResult, ActivationEvidence, PageModel, SemanticElement, WorkGraph } from "../types";
-import type { IframeDriver } from "../interaction/driver";
+import type { ClickCheck, IframeDriver } from "../interaction/driver";
 import { COMMIT_PROBABILITY, type Decider } from "../decisions/types";
 import { generalizeRoute, pageStateLabel } from "../interaction/snapshot";
 import { slug } from "../interaction/text";
-import { classifyControl, explainVerdict, hasDestination, isDismissal } from "../interaction/vocabulary";
+import { explainVerdict, hasDestination, isFormStep, openToEvidence, readControl } from "../interaction/vocabulary";
+import { AT_ONCE, classifyEntry, holdsValue } from "./trust";
 import { annotateNode, nodeId, upsertEdge, upsertNode } from "../graph/work-graph";
 
 /**
@@ -15,9 +16,16 @@ import { annotateNode, nodeId, upsertEdge, upsertNode } from "../graph/work-grap
  * commits (create, submit, delete…), whatever its role: discovery never commits.
  * Such a control is recorded with the reason it was not tried (`notTried`).
  *
+ * What was read of a control belongs to that control. Every click and every entry is checked on the live target in the
+ * moment before it is made: the same control, read again, or nothing (`act`). Discovery never takes another one for it.
+ * A dialog is left without answering it, with Escape or by loading the page again.
+ *
  * A menu item whose name says nothing is tried, after the decision model (when
  * there is one) has had its say: most workflows start behind such an item.
  */
+
+/** An action and the control it was read for. */
+interface Step { action: Action; on: SemanticElement }
 
 export interface DiscoveredState {
   id: string;
@@ -66,39 +74,49 @@ export interface ExploreOptions {
   decider?: Decider;
 }
 
-/** Proposes a forward step; `isForward` decides. */
+/** Proposes a forward step for the log; `isFormStep` decides. */
 const NEXT_RE = /^(next|continue|proceed)\b/i;
 
-const reads = (a: SemanticElement) => classifyControl({ name: a.name, role: a.role, dialogName: a.dialogName, href: a.role === "link" ? (a.href ?? "") : undefined });
+/** A link discovery may follow: into the application, and the reader says that it only opens a page. */
+const isFollowed = (a: SemanticElement) => a.role === "link" && Boolean(a.href) && !a.commit && readControl(a).class === "safe";
 
-/** The forward step of a wizard, on the reader's word alone. "Next PO-1043" is safe too, and moves to another record. */
-function isForward(a: SemanticElement): boolean {
-  if (a.role !== "button" || a.commit || a.disabled || !NEXT_RE.test(a.name)) return false;
-  const read = reads(a);
-  return read.class === "safe" && !read.aside;
+/** Why a button that says it opens a menu or a section is not opened; undefined when it may be. */
+function notOpenedReason(a: SemanticElement): string | undefined {
+  const read = readControl(a);
+  if (a.commit) return a.commitReason?.why ?? "a commit";
+  if (a.pressed !== undefined) return AT_ONCE;
+  return read.class === "safe" || openToEvidence(read) ? undefined : explainVerdict(read);
 }
 
-/** A link discovery may follow: into the application, and the reader says that it only opens a page. */
-const isFollowed = (a: SemanticElement) => a.role === "link" && Boolean(a.href) && !a.commit && reads(a).class === "safe";
-
 /** Why discovery left a control alone, for its Work Graph node; undefined when it may be tried. */
-function notTriedReason(a: SemanticElement): string | undefined {
+export function notTriedReason(a: SemanticElement): string | undefined {
   if (a.commit) return a.commitReason?.why ?? "a commit";
-  if (a.role !== "link") return undefined;
+  if (a.role === "tab") return undefined;
+  if (a.dialogName) return "discovery leaves a dialog without answering it";
+  const read = readControl(a);
+  if (a.role === "menuitem") {
+    // An item that is ticked or not sets a value the moment it is clicked.
+    if (holdsValue(a)) return classifyEntry(a).why;
+    return read.class === "safe" || openToEvidence(read) ? undefined : explainVerdict(read);
+  }
+  if (a.role !== "link") return a.popup || a.expanded !== undefined ? notOpenedReason(a) : undefined;
   if (!hasDestination(a.href)) return "a link that leads nowhere is a button of unknown effect";
-  const read = reads(a);
   return read.class === "safe" ? undefined : explainVerdict(read);
 }
 
 /**
- * Why discovery does not flip a switch or a checkbox; undefined when it may. In a form a toggle is a draft until the
- * form is sent; outside one it takes effect at once, whatever it is called.
+ * Why discovery does not flip a switch or a checkbox; undefined when it may. In a form a toggle is a draft until the form
+ * is sent, unless its own words commit to something; outside one it takes effect at once, whatever it is called.
  */
 export function toggleNotTriedReason(t: SemanticElement): string | undefined {
-  const verdict = classifyControl({ name: t.name, role: t.role, dialogName: t.dialogName });
-  if (verdict.class === "destructive" || verdict.class === "commit") return explainVerdict(verdict);
-  return t.inForm ? undefined : "it is not in a form, so flipping it may take effect at once";
+  const verdict = readControl(t);
+  if (verdict.class === "destructive" || verdict.class === "commit" || verdict.doubt === "agrees") return explainVerdict(verdict);
+  const entry = classifyEntry(t);
+  return entry.actionClass === "B_reversible_write" ? undefined : entry.why;
 }
+
+/** The control that was read: nothing that tells two controls apart has changed. */
+const isSame = (a: SemanticElement, b: SemanticElement) => a.key === b.key && a.name === b.name && a.role === b.role && a.dialogName === b.dialogName && a.shows === b.shows && a.href === b.href;
 
 /** The page of one record: its route ends in an identifier, or carries one and shows no form of its own to fill in. */
 function isRecordPage(before: PageModel, after: PageModel): boolean {
@@ -188,6 +206,9 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
   const limits = { maxStates: 40, maxDepth: 5, timeBudgetMs: 120_000, maxInstancesPerRoute: 2, ...(opts.limits ?? {}) };
   const started = performance.now();
   const states = new Map<string, DiscoveredState>();
+  /** For each state, the end of its path that was done on its own page: what brings a freshly loaded page to it. */
+  const stepsOnPage = new Map<string, Step[]>();
+  const onPageOf = (state: DiscoveredState) => stepsOnPage.get(state.id) ?? [];
   const visitedUrls = new Set<string>();
   const instancesPerRoute = new Map<string, number>();
   /** Menus already tried elsewhere (same name, same items): global navigation such as a project or account switcher. */
@@ -229,7 +250,7 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
     return path === basePath || path.startsWith(basePath + "/");
   }
 
-  function registerState(page: PageModel, path: Action[], depth: number, parentId?: string, via?: Action): DiscoveredState | null {
+  function registerState(page: PageModel, path: Action[], onPage: Step[], depth: number, parentId?: string, via?: Action): DiscoveredState | null {
     if (states.has(page.fingerprint)) return null;
     const route = generalizeRoute(page.url);
     const label = pageStateLabel(page);
@@ -248,6 +269,7 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
       screenNodeId,
     };
     states.set(state.id, state);
+    stepsOnPage.set(state.id, onPage);
 
     upsertNode(graph, {
       id: screenNodeId,
@@ -325,55 +347,86 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
     return state;
   }
 
-  async function perform(action: Action): Promise<ActionResult> {
-    const result = await driver.perform(action);
+  async function perform(action: Action, check?: ClickCheck): Promise<ActionResult> {
+    const result = await driver.perform(action, check);
     emit({ type: "action", action, result });
     return result;
   }
 
-  async function dismissDialog(page: PageModel): Promise<PageModel> {
+  /**
+   * Activates or fills the control that was read, and no other. `why` is asked again about the live one: the page can have
+   * changed since, under the same name or into another control, and the driver would take the nearest one.
+   */
+  async function act(action: Action, on: SemanticElement, why: (live: SemanticElement) => string | undefined): Promise<ActionResult> {
+    return perform(action, ({ model }) => (isSame(model, on) ? (why(model) ?? null) : `"${model.name}" is not the control discovery has read`));
+  }
+  /** What a step done before has to pass to be done again. */
+  const notRepeated = (a: Action) => (m: SemanticElement) =>
+    a.kind === "click" || a.kind === "expand" ? (m.role === "button" ? (isFormStep(m, "forward") ? undefined : notOpenedReason(m)) : notTriedReason(m)) : m.role === "checkbox" || m.role === "switch" ? toggleNotTriedReason(m) : notFilledReason(m);
+  const notFilledReason = (m: SemanticElement) => (classifyEntry(m).actionClass === "B_reversible_write" ? undefined : classifyEntry(m).why);
+
+  /**
+   * Leaves the dialogs of a page without answering any of them: Escape, and where that closes nothing the page is loaded
+   * again. What is still open then opens with the page. `fresh`: what had been done on the page is gone.
+   */
+  async function leaveDialog(page: PageModel): Promise<{ page: PageModel; fresh: boolean }> {
     let current = page;
     for (let i = 0; i < 2 && current.dialogs.length; i++) {
-      // Only a control that is plainly the way out (Cancel, Close, No, Keep it), else Escape. Never an acknowledgement
-      // (Continue, OK, Done), which may do what the dialog proposes, nor "Cancel" in "Cancel subscription?", nor anything
-      // the reader is not sure of.
-      const btn = current.actions.find((a) => a.inDialog && a.role === "button" && !a.commit && !a.disabled && isDismissal(a.name, a.dialogName));
-      if (!btn) {
-        const escaped = await perform({ kind: "press", value: "Escape", label: `Dismiss "${current.dialogs[0]}" with Escape` });
-        if (escaped.page) current = escaped.page;
-        break;
-      }
-      const r = await perform({ kind: "click", target: btn.key, targetName: btn.name, targetRole: "button", label: `Dismiss "${current.dialogs[0]}" via ${btn.name}` });
-      if (r.page) current = r.page;
+      const escaped = await perform({ kind: "press", value: "Escape", label: `Leave "${current.dialogs[0]}" with Escape` });
+      if (!escaped.page || escaped.page.dialogs.length >= current.dialogs.length) break;
+      current = escaped.page;
     }
-    return current;
+    if (!current.dialogs.length) return { page: current, fresh: false };
+    log(`Escape does not close "${current.dialogs[0]}"; loading the page again`);
+    return { page: await driver.reload(), fresh: true };
   }
 
-  /** Bring the frame back to a state: open its URL, then replay the in-page actions (fills, Next clicks) that produced it. */
+  /** Bring the frame back to a state: open its URL, then repeat what was done on that page (fills, Next clicks) to reach it. */
   async function restore(state: DiscoveredState): Promise<PageModel> {
     let page = await driver.goto(state.url);
-    let lastNav = -1;
-    state.path.forEach((a, i) => {
-      if (a.kind === "navigate") lastNav = i;
-    });
-    for (const a of state.path.slice(lastNav + 1)) {
-      if (a.kind === "wait" || a.kind === "navigate") continue;
-      const r = await perform(a);
+    for (const { action, on } of onPageOf(state)) {
+      const r = await act(action, on, notRepeated(action));
       if (r.page) page = r.page;
+      // Without this step the next one would be done on another screen.
+      if (!r.ok) break;
     }
-    if (page.dialogs.length) page = await dismissDialog(page);
-    return page;
+    return page.dialogs.length ? (await leaveDialog(page)).page : page;
+  }
+
+  /** The links of a screen that lead into the application, for later: they are opened by their address and not clicked. */
+  function queueLinks(state: DiscoveredState, from: PageModel, before: Action[] = []): void {
+    for (const a of from.actions) {
+      if (a.inDialog || !isFollowed(a) || !inApp(a.href!)) continue;
+      const href = a.href!.split("#")[0];
+      if (href === from.url) continue;
+      const pattern = generalizeRoute(href);
+      const isInstance = pattern !== href;
+      const count = instancesPerRoute.get(pattern) ?? 0;
+      if (isInstance && count >= limits.maxInstancesPerRoute) continue;
+      if (visitedUrls.has(href) || queue.some((q) => q.url === href)) continue;
+      instancesPerRoute.set(pattern, count + 1);
+      const via: Action = { kind: "click", target: a.key, targetName: a.name, targetRole: "link", label: `Open ${a.name}` };
+      queue.push({ url: href, depth: state.depth + 1, parentId: state.id, via, path: [...state.path, ...before, via] });
+    }
   }
 
   /** Explore menus, tabs, disclosures and wizard steps within one URL. */
   async function exploreWithin(state: DiscoveredState): Promise<void> {
     let page = state.page;
 
-    // Spontaneous dialog: record it, then dismiss to reach the underlying screen.
+    // Spontaneous dialog: it is recorded, then left to reach the underlying screen.
     if (page.dialogs.length) {
       const dialogState = state;
-      page = await dismissDialog(page);
-      const underlying = registerState(page, [...state.path, { kind: "wait", label: "Dismiss dialog" }], state.depth, dialogState.id, { kind: "click", label: `Dismiss "${dialogState.page.dialogs[0]}"` });
+      const left = await leaveDialog(page);
+      page = left.page;
+      if (page.dialogs.length) {
+        log(`"${page.dialogs[0]}" opens with the page and stays; only the links beside it are followed`, "warn");
+        queueLinks(state, page);
+        return;
+      }
+      const leave: Action = { kind: "wait", label: "Dismiss dialog" };
+      const path: Action[] = left.fresh ? [{ kind: "navigate", url: page.url, label: `Open ${page.heading || page.url}` }] : [...state.path, leave];
+      const underlying = registerState(page, path, left.fresh ? [] : onPageOf(state), state.depth, dialogState.id, { kind: "click", label: `Dismiss "${dialogState.page.dialogs[0]}"` });
       if (underlying) {
         upsertEdge(graph, dialogState.screenNodeId, underlying.screenNodeId, "navigates_to", "dismiss");
         await exploreWithin(underlying);
@@ -381,28 +434,14 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
       return;
     }
 
-    // Links → queue.
-    for (const a of page.actions) {
-      if (!isFollowed(a) || !inApp(a.href!)) continue;
-      const href = a.href!.split("#")[0];
-      if (href === page.url) continue;
-      const pattern = generalizeRoute(href);
-      const isInstance = pattern !== href;
-      const count = instancesPerRoute.get(pattern) ?? 0;
-      if (isInstance && count >= limits.maxInstancesPerRoute) continue;
-      if (visitedUrls.has(href) || queue.some((q) => q.url === href)) continue;
-      instancesPerRoute.set(pattern, count + 1);
-      queue.push({ url: href, depth: state.depth + 1, parentId: state.id, via: { kind: "click", target: a.key, targetName: a.name, targetRole: "link", label: `Open ${a.name}` }, path: [...state.path, { kind: "click", target: a.key, targetName: a.name, targetRole: "link", label: `Open ${a.name}` }] });
-    }
+    queueLinks(state, page);
 
     // Disclosures (collapsed sections) → expand, record revealed fields.
     for (const a of page.actions) {
       if (overBudget()) return;
-      if (a.role !== "button" || a.expanded !== false || a.commit) continue;
-      const hasPopup = driverHasPopup(a);
-      if (hasPopup) continue;
+      if (a.role !== "button" || a.expanded !== false || driverHasPopup(a) || notOpenedReason(a)) continue;
       const before = new Set(page.fields.map((f) => f.key));
-      const r = await perform({ kind: "expand", target: a.key, targetName: a.name, targetRole: "button", label: `Expand ${a.name}` });
+      const r = await act({ kind: "expand", target: a.key, targetName: a.name, targetRole: "button", label: `Expand ${a.name}` }, a, notOpenedReason);
       if (!r.ok || !r.page) continue;
       if (r.page.fingerprint !== page.fingerprint && r.page.url === page.url) {
         const revealed = r.page.fields.filter((f) => !before.has(f.key)).map((f) => f.key);
@@ -432,10 +471,10 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
       const notTried = toggleNotTriedReason(t);
       if (notTried) annotateNode(graph, nodeId("field", state.route, t.key), { description: [t.role, t.region ? `in ${t.region}` : "", `not tried (${notTried})`].filter(Boolean).join(" · "), data: { notTried } });
     }
-    for (const t of page.fields.filter((f) => (f.role === "switch" || f.role === "checkbox") && !f.checked && !/^(i |we )/i.test(f.name) && !toggleNotTriedReason(f))) {
+    for (const t of page.fields.filter((f) => (f.role === "switch" || f.role === "checkbox") && !f.checked && !toggleNotTriedReason(f))) {
       if (overBudget()) return;
       const before = new Set(page.fields.map((f) => f.key));
-      const on = await perform({ kind: "check", target: t.key, targetName: t.name, targetRole: t.role, value: "true", label: `Turn on ${t.name} (discovery)` });
+      const on = await act({ kind: "check", target: t.key, targetName: t.name, targetRole: t.role, value: "true", label: `Turn on ${t.name} (discovery)` }, t, toggleNotTriedReason);
       if (!on.ok || !on.page) continue;
       const revealed = on.page.fields.filter((f) => !before.has(f.key)).map((f) => f.key);
       if (revealed.length) {
@@ -453,7 +492,7 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
         state.page = { ...state.page, fields: [...state.page.fields, ...on.page.fields.filter((f) => revealed.includes(f.key))] };
         emit({ type: "graph", graph });
       }
-      const off = await perform({ kind: "check", target: t.key, targetName: t.name, targetRole: t.role, value: "false", label: `Turn off ${t.name} (discovery)` });
+      const off = await act({ kind: "check", target: t.key, targetName: t.name, targetRole: t.role, value: "false", label: `Turn off ${t.name} (discovery)` }, t, toggleNotTriedReason);
       page = off.page ?? page;
     }
 
@@ -463,7 +502,8 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
       if (overBudget()) return;
       if (tab.expanded) continue;
       const before = new Set(page.fields.map((f) => f.key));
-      const r = await perform({ kind: "click", target: tab.key, targetName: tab.name, targetRole: "tab", label: `Open tab ${tab.name}` });
+      const openTab: Action = { kind: "click", target: tab.key, targetName: tab.name, targetRole: "tab", label: `Open tab ${tab.name}` };
+      const r = await act(openTab, tab, notTriedReason);
       if (!r.ok || !r.page || r.page.url !== page.url) continue;
       const revealed = r.page.fields.filter((f) => !before.has(f.key)).map((f) => f.key);
       const tabId = nodeId("action", state.route, tab.key);
@@ -486,23 +526,15 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
       page = merged;
       emit({ type: "graph", graph });
       // Links inside tabs.
-      for (const a of r.page.actions) {
-        if (!isFollowed(a) || !a.href || !inApp(a.href) || a.href === page.url) continue;
-        const pattern = generalizeRoute(a.href);
-        const isInstance = pattern !== a.href;
-        const count = instancesPerRoute.get(pattern) ?? 0;
-        if (isInstance && count >= limits.maxInstancesPerRoute) continue;
-        if (visitedUrls.has(a.href) || queue.some((q) => q.url === a.href)) continue;
-        instancesPerRoute.set(pattern, count + 1);
-        queue.push({ url: a.href, depth: state.depth + 1, parentId: state.id, via: { kind: "click", target: a.key, targetName: a.name, targetRole: "link", label: `Open ${a.name}` }, path: [...state.path, { kind: "click", target: tab.key, targetName: tab.name, targetRole: "tab", label: `Open tab ${tab.name}` }, { kind: "click", target: a.key, targetName: a.name, targetRole: "link", label: `Open ${a.name}` }] });
-      }
+      queueLinks(state, r.page, [openTab]);
     }
 
     // Menus → open, enumerate items, try navigational items.
-    const menuButtons = page.actions.filter((a) => a.role === "button" && driverHasPopup(a) && !a.commit);
+    const menuButtons = page.actions.filter((a) => a.role === "button" && driverHasPopup(a) && !notOpenedReason(a));
     for (const mb of menuButtons) {
       if (overBudget()) return;
-      const opened = await perform({ kind: "click", target: mb.key, targetName: mb.name, targetRole: "button", label: `Open menu ${mb.name}` });
+      const openMenu: Action = { kind: "click", target: mb.key, targetName: mb.name, targetRole: "button", label: `Open menu ${mb.name}` };
+      const opened = await act(openMenu, mb, notOpenedReason);
       if (!opened.ok || !opened.page) continue;
       const items = opened.page.actions.filter((a) => a.role === "menuitem");
       if (!items.length) {
@@ -515,14 +547,14 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
       for (const item of items) {
         const itemId = nodeId("action", state.route, mb.key, item.key);
         const notTried = notTriedReason(item);
-        upsertNode(graph, { id: itemId, type: "action", label: item.name, description: `menu item in ${mb.name}${notTried ? ` · commit · not tried (${notTried})` : ""}`, status: "observed", confidence: 0.85, data: { key: item.key, role: "menuitem", menu: mb.name, menuKey: mb.key, commit: Boolean(item.commit), ...(notTried ? { notTried } : {}), screen: state.screenNodeId } });
+        upsertNode(graph, { id: itemId, type: "action", label: item.name, description: `menu item in ${mb.name}${notTried ? ` · ${item.commit ? "commit · " : ""}not tried (${notTried})` : ""}`, status: "observed", confidence: 0.85, data: { key: item.key, role: "menuitem", menu: mb.name, menuKey: mb.key, commit: Boolean(item.commit), ...(notTried ? { notTried } : {}), screen: state.screenNodeId } });
         upsertEdge(graph, menuActionId, itemId, "reveals");
       }
       // Before any item is tried: the decision model says which ones would commit data. The vocabulary's own commits
       // are never downgraded; an item the model marks as a commit (p ≥ COMMIT_PROBABILITY) is never tried; every
       // assessed item's node carries the calibrated probability instead of the placeholder confidence.
       if (opts.decider) {
-        const unsure = items.filter((i) => !i.commit && !i.disabled && reads(i).class !== "safe");
+        const unsure = items.filter((i) => !notTriedReason(i) && !i.disabled && readControl(i).class !== "safe");
         if (unsure.length) {
           const assessed = await opts.decider.assessCommits({ screen: { heading: page.heading, url: page.url }, context: `The items of the menu "${mb.name}"`, controls: unsure });
           if (assessed) {
@@ -564,25 +596,26 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
           log(`Budget exhausted while trying menu "${mb.name}" on ${state.label}`, "warn");
           return;
         }
-        if (item.commit) continue;
+        if (notTriedReason(item)) continue;
         // Re-open the menu (menus close after selection).
         const current = driver.snapshot().page;
         if (!current.actions.some((a) => a.role === "menuitem" && a.key === item.key)) {
-          const reopen = await perform({ kind: "click", target: mb.key, targetName: mb.name, targetRole: "button", label: `Open menu ${mb.name}` });
+          const reopen = await act(openMenu, mb, notOpenedReason);
           if (!reopen.ok) continue;
         }
         const before = driver.snapshot().page;
-        const r = await perform({ kind: "click", target: item.key, targetName: item.name, targetRole: "menuitem", label: `${mb.name} → ${item.name}` });
+        const choose: Action = { kind: "click", target: item.key, targetName: item.name, targetRole: "menuitem", label: `${mb.name} → ${item.name}` };
+        const r = await act(choose, item, notTriedReason);
         if (!r.ok || !r.page) continue;
         // The path carries what was observed here, so a run may repeat these clicks as routine.
         const evidence = observedEvidence(before, r.page);
-        const itemClick: Action = { kind: "click", target: item.key, targetName: item.name, targetRole: "menuitem", ...(evidence ? { evidence, evidenceRoute: generalizeRoute(before.url) } : {}), label: `${mb.name} → ${item.name}` };
-        const menuPath: Action[] = [...state.path, { kind: "click", target: mb.key, targetName: mb.name, targetRole: "button", evidence: "discloses", evidenceRoute: generalizeRoute(before.url), label: `Open menu ${mb.name}` }, itemClick];
+        const itemClick: Action = { ...choose, ...(evidence ? { evidence, evidenceRoute: generalizeRoute(before.url) } : {}) };
+        const menuPath: Action[] = [...state.path, { ...openMenu, evidence: "discloses", evidenceRoute: generalizeRoute(before.url) }, itemClick];
         if (r.page.url !== page.url) {
           // Navigated somewhere: register and continue via the queue with the human path.
           const itemId = nodeId("action", state.route, mb.key, item.key);
           const alreadyVisited = visitedUrls.has(r.page.url);
-          const target = registerState(r.page, menuPath, state.depth + 1, state.id, itemClick);
+          const target = registerState(r.page, menuPath, [], state.depth + 1, state.id, itemClick);
           const targetScreen = target?.screenNodeId ?? states.get(r.page.fingerprint)?.screenNodeId;
           if (targetScreen) upsertEdge(graph, itemId, targetScreen, "navigates_to");
           visitedUrls.add(r.page.url);
@@ -591,9 +624,12 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
           page = await restore(state);
         } else if (r.page.dialogs.length) {
           const itemId = nodeId("action", state.route, mb.key, item.key);
-          const dialogState = registerState(r.page, menuPath, state.depth + 1, state.id, itemClick);
+          const dialogState = registerState(r.page, menuPath, [...onPageOf(state), { action: openMenu, on: mb }, { action: choose, on: item }], state.depth + 1, state.id, itemClick);
           if (dialogState) upsertEdge(graph, itemId, dialogState.screenNodeId, "navigates_to", "opens");
-          page = await dismissDialog(r.page);
+          const left = await leaveDialog(r.page);
+          page = left.fresh && onPageOf(state).length ? await restore(state) : left.page;
+          // It opens with the page now: nothing behind it can be reached.
+          if (page.dialogs.length) return;
         } else {
           page = r.page;
         }
@@ -606,26 +642,38 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
     }
 
     // Wizard: fill and advance through Next/Continue.
-    const nextBtn = page.actions.find(isForward);
+    const nextBtn = page.actions.find((a) => isFormStep(a, "forward"));
     if (!nextBtn && page.actions.some((a) => NEXT_RE.test(a.name))) log(`Wizard on ${state.label}: the forward control is present but disabled, a commit, or named after something Synforma does not know; not advanced`, "warn");
     if (nextBtn && state.depth < limits.maxDepth + 3) {
       log(`Wizard on ${state.label}: advancing through "${nextBtn.name}"`);
-      const fillActions: Action[] = [];
+      const fills: Step[] = [];
+      const fill = async (f: SemanticElement, value: string, label: string): Promise<boolean> => {
+        const action: Action = { kind: f.role === "combobox" || f.role === "radio" ? "select" : "type", target: f.key, targetName: f.name, targetRole: f.role, value, label };
+        const r = await act(action, f, notFilledReason);
+        if (r.ok) fills.push({ action, on: f });
+        return r.ok;
+      };
       for (const f of page.fields) {
         if (f.role === "checkbox" || f.role === "switch") continue;
         if (!f.required) continue; // Only required fields are needed to advance during discovery.
-        if (hasOwnValue(f)) continue; // Keep what the application prefilled (an amount, a default option).
+        if (hasOwnValue(f) || notFilledReason(f)) continue; // Keep what the application prefilled (an amount, a default option).
         const v = discoveryValue(f);
-        if (v === null) continue;
-        const kind: Action["kind"] = f.role === "combobox" || f.role === "radio" ? "select" : "type";
-        const a: Action = { kind, target: f.key, targetName: f.name, targetRole: f.role, value: v, label: `Fill ${f.name} (discovery value)` };
-        const r = await perform(a);
-        if (r.ok) fillActions.push(a);
+        if (v !== null) await fill(f, v, `Fill ${f.name} (discovery value)`);
       }
-      const clickNext: Action = { kind: "click", target: nextBtn.key, targetName: nextBtn.name, targetRole: "button", label: `Click ${nextBtn.name}` };
-      let r = await perform(clickNext);
+      // An entry can turn "Next" into "Next: pay $49.99", so the way forward is read again each time.
+      let forward: Step | undefined;
+      const goOn = async (): Promise<ActionResult | undefined> => {
+        const on = driver.snapshot().page.actions.find((a) => isFormStep(a, "forward"));
+        if (!on) {
+          log(`Wizard on ${state.label}: what led forward is now called something else, or is gone; not advanced`, "warn");
+          return undefined;
+        }
+        forward = { action: { kind: "click", target: on.key, targetName: on.name, targetRole: "button", label: `Click ${on.name}` }, on };
+        return act(forward.action, on, (m) => (isFormStep(m, "forward") ? undefined : "it is no step of the form any more"));
+      };
+      let r = await goOn();
       // Validation stopped us: refill the invalid fields with values derived from the messages and retry, a few times.
-      for (let attempt = 0; attempt < 3 && r.ok && r.page && r.page.fingerprint === page.fingerprint && r.page.alerts.length; attempt++) {
+      for (let attempt = 0; attempt < 3 && r?.ok && r.page && r.page.fingerprint === page.fingerprint && r.page.alerts.length; attempt++) {
         const alerts = r.page.alerts;
         log(`Validation on ${state.label}: ${alerts.join(" / ")}`, "warn");
         const invalid = r.page.fields.filter((x) => x.invalid && x.role !== "checkbox" && x.role !== "switch");
@@ -635,22 +683,18 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
         for (const f of targets) {
           const v = discoveryRetryValue(f, alerts, attempt);
           if (v === null || v === f.value) continue;
-          const kind: Action["kind"] = f.role === "combobox" || f.role === "radio" ? "select" : "type";
-          const a: Action = { kind, target: f.key, targetName: f.name, targetRole: f.role, value: v, label: `Fill ${f.name} (discovery value, retry ${attempt + 1})` };
-          const rr = await perform(a);
-          if (rr.ok) {
-            fillActions.push(a);
-            changed = true;
-          }
+          if (await fill(f, v, `Fill ${f.name} (discovery value, retry ${attempt + 1})`)) changed = true;
         }
         if (!changed) break;
-        r = await perform(clickNext);
+        r = await goOn();
       }
-      if (r.ok && r.page && r.page.fingerprint !== page.fingerprint) {
+      if (r?.ok && r.page && forward && r.page.fingerprint !== page.fingerprint) {
+        const clickNext: Action = { ...forward.action };
         if (r.page.url !== page.url ? observedEvidence(page, r.page) : !r.page.alerts.length) Object.assign(clickNext, { evidence: "navigates", evidenceRoute: generalizeRoute(page.url) });
-        const nextState = registerState(r.page, [...state.path, ...fillActions, clickNext], state.depth + 1, state.id, clickNext);
+        const onPage = r.page.url === state.url ? [...onPageOf(state), ...fills, forward] : [];
+        const nextState = registerState(r.page, [...state.path, ...fills.map((x) => x.action), clickNext], onPage, state.depth + 1, state.id, clickNext);
         if (nextState) {
-          const nextActionId = nodeId("action", state.route, nextBtn.key);
+          const nextActionId = nodeId("action", state.route, forward.on.key);
           upsertEdge(graph, nextActionId, nextState.screenNodeId, "navigates_to");
           await exploreWithin(nextState);
         }
@@ -674,7 +718,7 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
       log(`Failed to open ${item.url}: ${e instanceof Error ? e.message : String(e)}`, "warn");
       continue;
     }
-    const state = registerState(page, item.path, item.depth, item.parentId, item.via);
+    const state = registerState(page, item.path, [], item.depth, item.parentId, item.via);
     if (!state) continue;
     if (item.parentId && item.via) {
       const parent = states.get(item.parentId);

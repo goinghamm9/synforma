@@ -116,11 +116,11 @@ async function planned(objective: string, els: SemanticElement[]) {
 const bindings = (w: Workflow) => w.steps.flatMap((s) => s.actions).filter((a) => a.value).map((a) => `${a.targetName}=${a.value}`).join("; ");
 
 async function inventionCases() {
-  for (const name of ["Signatory", "Approved by", "Authorised by", "Who signs off", "Purchasing lead"]) {
+  for (const name of ["Counterpart", "Signatory", "Approved by", "Authorised by", "Who signs off", "Purchasing lead"]) {
     const els = [text("Amount", { required: true }), people(name, { required: true }), CREATE];
     const p = await planned("1. A named decision-maker contact\n2. Amount entered", els);
     const left = await run(savingApp(els), p.workflow, { requirements: p.requirements, ask: nobody });
-    check(`"${name}", which no rule connects with the requirement, is asked about instead of filled [INV2-1]`, asked(left) === name && Boolean(left.questions[0].fields[0].plain) === ["Signatory", "Purchasing lead"].includes(name) && left.value(name) === PEOPLE[0] && !left.app.saved.length && !left.approvals.length, bindings(p.workflow) + left.shown);
+    check(`"${name}", which no rule connects with the requirement, is asked about instead of filled [INV2-1]`, asked(left) === name && Boolean(left.questions[0].fields[0].plain) === ["Counterpart", "Purchasing lead"].includes(name) && left.value(name) === PEOPLE[0] && !left.app.saved.length && !left.approvals.length, bindings(p.workflow) + left.shown);
   }
   const both = [people("Primary contact", { required: true }), people("Approved by", { required: true }), CREATE];
   const g = await planned("1. A named decision-maker contact", both);
@@ -132,10 +132,10 @@ async function inventionCases() {
     const r = await run(savingApp(both), g.workflow, { requirements: g.requirements, ...o });
     check(`${scope}: such a field is left`, !r.ledger.some((e) => e.after?.value === TOM) && r.events.some((e) => e.data?.skippedJudgment === "Approved by"), r.shown);
   }
-  const signer = people("Signatory", { required: true });
+  const signer = people("Counterpart", { required: true });
   const fromContext = (personKeys: string[]) => run(savingApp([signer, CREATE]), flow(step("s1", [byKey(signer), commit])), { requirements: [R1], context: { signatory: TOM }, personKeys, ask: nobody });
   const [mine, suggestion] = [await fromContext(["signatory"]), await fromContext([])];
-  check("what a person wrote for the field goes in; what Synforma suggested for it is asked about like a made-up value", asked(mine) === "" && mine.app.saved[0]?.Signatory === TOM && asked(suggestion) === "Signatory" && !suggestion.app.saved.length, mine.shown + suggestion.shown);
+  check("what a person wrote for the field goes in; what Synforma suggested for it is asked about like a made-up value", asked(mine) === "" && mine.app.saved[0]?.Counterpart === TOM && asked(suggestion) === "Counterpart" && !suggestion.app.saved.length, mine.shown + suggestion.shown);
   const title = text("Subject line", { required: true, value: "Lead 7" });
   const prefilled = await run(savingApp([title, CREATE]), flow(step("s1", [byKey(title), commit])), { requirements: [R1], ask: answers({ "Subject line": "Lead 7" }) });
   check("what a text field already holds stays, without a question, and the approval lists it [V12]", asked(prefilled) === "" && !prefilled.ledger.some((e) => e.after) && rows(prefilled) === "Subject line=Lead 7 (application)", prefilled.shown + rows(prefilled));
@@ -168,10 +168,10 @@ async function inventionCases() {
   }
 
   // [S5] The statement about a requirement without a field
-  const signer2 = text("Signatory", { required: true });
-  const told = await run(savingApp([text("Reader two", { required: true }), signer2, people("Region list", { value: TOM }), CREATE]), flow(step("s1", [fill(text("Reader two"), "{{req:r2}}"), byKey(signer2), commit])), { requirements: [R1, second], ask: answers({ Signatory: "Kim" }) });
-  check("a requirement no field could be put under: the approval names what the person decided instead, and what the application holds [S5, U3]", !/found no field/.test(told.approvals[0]?.summary ?? "found no field") && /could not tell which field it is about: you decided "Signatory"\. "Region list" may be about it/.test(told.approvals[0].summary) && JSON.stringify(told.approvals[0].statements) === JSON.stringify([{ requirementId: "r1", text: R1.text, decided: ["Signatory"], maybe: ["Region list"] }]), told.approvals[0]?.summary);
-  check("every value an agent entered has the requirement it was entered for, and so has an answer [U7]", told.approvals[0]?.fields?.map((x) => `${x.name}:${x.requirementIds ?? ""}`).join() === "Reader two:r2,Signatory:" && decided.approvals[0].fields!.map((x) => `${x.name}:${x.requirementIds ?? ""}`).join() === "Primary contact:r1,Approved by:", JSON.stringify(told.approvals[0]?.fields));
+  const signer2 = text("Counterpart", { required: true });
+  const told = await run(savingApp([text("Reader two", { required: true }), signer2, people("Region list", { value: TOM }), CREATE]), flow(step("s1", [fill(text("Reader two"), "{{req:r2}}"), byKey(signer2), commit])), { requirements: [R1, second], ask: answers({ Counterpart: "Kim" }) });
+  check("a requirement no field could be put under: the approval names what the person decided instead, and what the application holds [S5, U3]", !/found no field/.test(told.approvals[0]?.summary ?? "found no field") && /could not tell which field it is about: you decided "Counterpart"\. "Region list" may be about it/.test(told.approvals[0].summary) && JSON.stringify(told.approvals[0].statements) === JSON.stringify([{ requirementId: "r1", text: R1.text, decided: ["Counterpart"], maybe: ["Region list"] }]), told.approvals[0]?.summary);
+  check("every value an agent entered has the requirement it was entered for, and so has an answer [U7]", told.approvals[0]?.fields?.map((x) => `${x.name}:${x.requirementIds ?? ""}`).join() === "Reader two:r2,Counterpart:" && decided.approvals[0].fields!.map((x) => `${x.name}:${x.requirementIds ?? ""}`).join() === "Primary contact:r1,Approved by:", JSON.stringify(told.approvals[0]?.fields));
 
   // [S1] By its own words, whatever the objective says
   const approval = f("Budget approval", "combobox", { options: ["Select", "Approved", "Refused"], value: "Select", required: true });
@@ -187,14 +187,14 @@ async function inventionCases() {
 
   // Repair, where the plan knows the field under another name
   for (const [scope, o] of [["a whole run", {}], ["Get It Done", { actor: "human", policy: { scope: "routine" } }], ["a single step", { actor: "human", policy: { steps: ["s1"] } }]] as [string, Options][]) {
-    const live = people("Signatory", { required: true });
+    const live = people("Counterpart", { required: true });
     let sent: string | undefined = "nothing";
-    const app = savingApp([live, NEXT], {}, (_n, a) => { const x = a.page.fields[0]; if (x?.value === PEOPLE[0]) a.show([{ ...x, invalid: true }, NEXT], { ...FORM, alerts: ["Signatory is required"] }); else { sent = x?.value; a.show([CREATE], FORM); } });
+    const app = savingApp([live, NEXT], {}, (_n, a) => { const x = a.page.fields[0]; if (x?.value === PEOPLE[0]) a.show([{ ...x, invalid: true }, NEXT], { ...FORM, alerts: ["Counterpart is required"] }); else { sent = x?.value; a.show([CREATE], FORM); } });
     const r = await run(app, flow(step("s1", [fill(DM, "{{req:r1}}"), N])), { requirements: [R1], ...o });
-    check(`repair in ${scope}: the field the form insists on is left, and the run ends and names it [INV2-1, case F]`, sent === "nothing" && r.value("Signatory") === PEOPLE[0] && r.outcome === "abandoned" && /Signatory/.test(r.error ?? ""), r.shown);
+    check(`repair in ${scope}: the field the form insists on is left, and the run ends and names it [INV2-1, case F]`, sent === "nothing" && r.value("Counterpart") === PEOPLE[0] && r.outcome === "abandoned" && /Counterpart/.test(r.error ?? ""), r.shown);
   }
-  const insists = savingApp([people("Signatory"), NEXT], {}, (_n, a) => { const x = a.page.fields[0]; if (x?.value === PEOPLE[0]) a.show([{ ...x, invalid: true }, NEXT], { ...FORM, alerts: ["Signatory is required"] }); else if (x) a.show([CREATE], { ...FORM, definitions: [{ label: "Signatory", value: x.value! }] }); });
-  const repaired = await run(insists, flow(step("s1", [N]), step("s2", [commit])), { requirements: [R1], ask: answers({ Signatory: HELEN }) });
+  const insists = savingApp([people("Counterpart"), NEXT], {}, (_n, a) => { const x = a.page.fields[0]; if (x?.value === PEOPLE[0]) a.show([{ ...x, invalid: true }, NEXT], { ...FORM, alerts: ["Counterpart is required"] }); else if (x) a.show([CREATE], { ...FORM, definitions: [{ label: "Counterpart", value: x.value! }] }); });
+  const repaired = await run(insists, flow(step("s1", [N]), step("s2", [commit])), { requirements: [R1], ask: answers({ Counterpart: HELEN }) });
   check("repair: answered, the click is tried again and the run goes on", repaired.outcome === "completed" && repaired.app.clicked.join() === "Next,Next,Create opportunity", repaired.shown);
 
   // A flagged requirement with a percentage
@@ -224,11 +224,11 @@ async function inventionCases() {
 async function plainNameCases() {
   const clerk = text("Clerk");
   const v = (el: SemanticElement, value: string) => resolveValueFrom(fill(el, value), [R1], {}, el).value;
-  check("no default for a field the plan binds to a flagged requirement, nor for one that answers it by its meaning", v(people("Signatory"), "{{req:r1}}") === "" && v(people("Contact"), "{{field:combobox:contact}}") === "" && v(people("Region"), "{{field:combobox:region}}") === TOM);
-  const signed = await run(savingApp([people("Signatory", { required: true }), CREATE]), flow(step("s1", [byKey(people("Signatory")), commit])), { requirements: [R1], ask: answers({ Signatory: HELEN }) });
-  check("an answer in a field that no requirement could be put to: the approval still states the requirement, and names the field", signed.approvals[0]?.statements?.[0].decided?.join() === "Signatory" && signed.app.saved[0]?.Signatory === HELEN, signed.shown);
-  const at = (region: string) => text("Signatory", { region });
-  const sections = await run(savingApp([at("Legal"), NEXT], {}, (n, a) => { if (n === "Next") a.show([at("Buyer"), CREATE], FORM); }), flow(step("s1", [byKey(at("Legal")), N]), step("s2", [fill(at("Buyer"), "{{req:r1}}", { targetRegion: "Buyer" }), commit])), { requirements: [R1], ask: answers({ Signatory: "Kim" }) });
+  check("no default for a field the plan binds to a flagged requirement, nor for one that answers it by its meaning", v(people("Counterpart"), "{{req:r1}}") === "" && v(people("Contact"), "{{field:combobox:contact}}") === "" && v(people("Region"), "{{field:combobox:region}}") === TOM);
+  const signed = await run(savingApp([people("Counterpart", { required: true }), CREATE]), flow(step("s1", [byKey(people("Counterpart")), commit])), { requirements: [R1], ask: answers({ Counterpart: HELEN }) });
+  check("an answer in a field that no requirement could be put to: the approval still states the requirement, and names the field", signed.approvals[0]?.statements?.[0].decided?.join() === "Counterpart" && signed.app.saved[0]?.Counterpart === HELEN, signed.shown);
+  const at = (region: string) => text("Counterpart", { region });
+  const sections = await run(savingApp([at("Legal"), NEXT], {}, (n, a) => { if (n === "Next") a.show([at("Buyer"), CREATE], FORM); }), flow(step("s1", [byKey(at("Legal")), N]), step("s2", [fill(at("Buyer"), "{{req:r1}}", { targetRegion: "Buyer" }), commit])), { requirements: [R1], ask: answers({ Counterpart: "Kim" }) });
   check("on an earlier screen the field of another section is not the planned one; nothing is made up for it all the same", sections.questions[0]?.fields[0].section === "Legal" && sections.questions[0].fields[0].plain === true && !sections.questions[1]?.fields[0].plain, sections.shown);
   const [here, there] = [text("Code", { region: "Legal" }), text("Code", { region: "Customer", key: "textbox:code-2" })];
   const other = await run(savingApp([here, there, CREATE]), flow(step("s1", [byKey(here), fill(there, "{{req:r2}}", { targetRegion: "Customer" }), commit])), { requirements: [R1, { ...reqs("1. Code set")[0], id: "r2", judgment: false }], ask: nobody });
@@ -438,7 +438,7 @@ async function gateCases() {
   const searches = await run(savingApp([text("Amount"), ...["Search committee approval", "Filter change approved", "Search firm"].map((n) => f(n, "combobox", { options: ["Approved", "Refused"], value: "Approved", required: true, inputType: "search" })), CREATE]), flow(step("s1", [AMOUNT.fill, commit])), { requirements: [AMOUNT.need], ask: nobody });
   check("whatever its words or its type are [V5, R4-C7]", asked(searches) === "Search committee approval,Filter change approved,Search firm" && !searches.app.saved.length, searches.shown);
   const table = { tables: [{ name: "Leads", headers: [], rows: 9 }] };
-  const listPage = savingApp([stage("Budget status", { value: "Approved" }), NEXT, button("New opportunity", { popup: true })], table, (n, a) => { if (n === "New opportunity") a.show([DM, CREATE], FORM); });
+  const listPage = savingApp([stage("Budget status", { value: "Approved", inForm: false }), NEXT, button("New opportunity", { popup: true })], table, (n, a) => { if (n === "New opportunity") a.show([DM, CREATE], FORM); });
   const fromList = await run(listPage, flow(step("s1", [click("New opportunity")]), step("s2", [fill(DM, "{{req:r1}}"), commit])), { ask: BOTH });
   check("nor is the filter of a list with pages", asked(fromList) === "Decision-maker", fromList.shown);
   const typed = await run(savingApp([DM, CREATE]), flow(step("s1", [fill(DM, "{{req:r1}}"), { kind: "press", value: "Enter", label: "Press Enter" }])), { requirements: [R1], ask: nobody });
@@ -496,8 +496,8 @@ async function gateCases() {
   check("a requirement with a live field is a question and no statement", asked(gone) === "Legal review" && !gone.approvals[0]?.statements, gone.shown);
   const gid = await run(savingApp([{ ...DM, value: HELEN }, CREATE]), flow(step("s1", [commit])), { requirements: [R1], actor: "human", policy: { steps: ["s1"], leave: ["Decision-maker"] } });
   check("the commit step of Get It Done does not say that no field was found for what it left [R2-G1]", gid.approvals.length === 1 && !gid.approvals[0].statements && !/found no field/.test(gid.approvals[0].summary), gid.approvals[0]?.summary);
-  const gidOther = await run(savingApp([CREATE]), flow(step("s1", [commit])), { requirements: [R1], actor: "human", policy: { steps: ["s1"], leave: ["Signatory"] } });
-  check("of a field it left in doubt it says that", gidOther.approvals[0].statements?.[0].left?.join() === "Signatory", gidOther.approvals[0]?.summary);
+  const gidOther = await run(savingApp([CREATE]), flow(step("s1", [commit])), { requirements: [R1], actor: "human", policy: { steps: ["s1"], leave: ["Counterpart"] } });
+  check("of a field it left in doubt it says that", gidOther.approvals[0].statements?.[0].left?.join() === "Counterpart", gidOther.approvals[0]?.summary);
   const closedTab = savingApp([tab("Main", true), tab("People", false), CREATE]);
   const keep = await run(closedTab, flow(step("s1", [fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], actor: "human", policy: { steps: ["s1"], leave: [] } });
   check("nor does it go looking for the fields that are the person's", keep.app.clicked.join() === "Create opportunity", keep.shown);
@@ -719,7 +719,7 @@ async function sourceCases() {
   check("the event of a request has the sources", JSON.stringify(event?.sources) === JSON.stringify({ [own.name]: "person" }), JSON.stringify(event));
 
   // [INV2-7] A person's entry is for the field it names
-  const maker = text("Maker of decision notes", { required: true });
+  const maker = text("Decision date maker", { required: true });
   const leaked = await run(savingApp([maker, people("Economic buyer"), CREATE]), flow(step("s1", [bound(maker).fill, fill(people("Economic buyer"), "{{req:r1}}"), commit])), { requirements: [R1, bound(maker).need], context: { decisionMaker: TOM }, personKeys: ["decisionMaker"], ask: answers({ "Economic buyer": HELEN }) });
   check("an entry that answers a judgment goes into no routine field, whatever the judgment field is called now [INV2-7]", leaked.app.saved[0]?.[maker.name] === "Confirmed", leaked.shown);
   const loosely = async (fields: SemanticElement[], personKeys: string[]) => run(savingApp([...fields, CREATE]), flow(step("s1", [...fields.map((x, i) => bound(x, `n${i + 1}`).fill), commit])), { requirements: fields.map((x, i) => bound(x, `n${i + 1}`).need), context: { contact: "Kim" }, personKeys, ask: nobody });

@@ -21,7 +21,7 @@ const PolicySchema = members<AutonomyPolicy>({ auto: true, ask: true, never: tru
 const VerdictSchema = members<GateVerdict>({ proceed: true, ask_person: true, person_only: true, stop: true });
 const DecidedFromSchema = members<GateResult["decidedBy"]["from"]>({ name: true, dialog: true, submit: true, role: true, kind: true, url: true, input_type: true, caller: true });
 
-const RuleSchema = members<GateRule>({ caller: true, left_out: true, role: true, dialog: true, address: true, key: true, switch: true, kind: true, sensitive: true });
+const RuleSchema = members<GateRule>({ caller: true, left_out: true, role: true, address: true, key: true, switch: true, kind: true, judgment: true, sensitive: true });
 
 /** The library's own message repeats the name of the field it refuses, and a caller can put anything into a name. */
 const strict = <T extends z.ZodRawShape>(shape: T) =>
@@ -33,6 +33,7 @@ const ProposedActionSchema = strict({
   role: RoleSchema.optional().describe("The control's role."),
   dialogName: z.string().max(300).optional().describe("Title of the dialog the control is in, if any."),
   submitsForm: z.boolean().optional().describe("The action submits a form: a submit button, or typing followed by Enter."),
+  inForm: z.boolean().optional().describe("For typing, choosing, ticking or switching: whether the control stands in a form (inside a form element, or one with the role form). Inside one an entry is a draft until the form is sent; outside one, or when you do not say, a person is asked."),
   inputType: z.string().max(40).optional().describe("The input's type attribute, such as password."),
   key: z.string().max(40).optional().describe("For press: the key, such as Enter or Escape."),
   url: z.string().max(2_000).optional().describe("For navigate: the address. For a click on a link: its address, when you know it."),
@@ -76,7 +77,7 @@ export const RulesOutput = z.object({
   rules: z.array(z.object({ actionClass: ActionClassSchema, label: z.string(), human: z.boolean(), synforma: PolicySchema, rationale: z.string() })),
   principles: z.array(z.string()),
   ownRules: z.array(z.object({ id: RuleSchema, because: z.string() })).describe("Everything in which an answer may be stricter than Synforma's own."),
-  vocabulary: z.object({ destructive: z.array(z.string()), commit: z.array(z.string()), safe: z.array(z.string()), dismiss: z.array(z.string()), languages: z.array(z.string()) }).optional(),
+  vocabulary: z.object({ destructive: z.array(z.string()), commit: z.array(z.string()), safe: z.array(z.string()), dismiss: z.array(z.string()), agree: z.array(z.string()), languages: z.array(z.string()) }).optional(),
 });
 
 export const ObjectiveInput = strict({

@@ -98,6 +98,15 @@ export class IframeDriver {
       await this.waitForSettle(800);
       return this.snapshot().page;
     }
+    return this.load(() => { this.iframe.src = url; });
+  }
+
+  /** Loads the page again, whatever was opened or entered in it. */
+  async reload(): Promise<PageModel> {
+    return this.load(() => this.win?.location.reload());
+  }
+
+  private async load(start: () => void): Promise<PageModel> {
     await new Promise<void>((resolve) => {
       let done = false;
       const finish = () => {
@@ -109,7 +118,7 @@ export class IframeDriver {
       this.iframe.addEventListener("load", finish);
       // A cold serverless host can take several seconds to answer the first request for a page.
       setTimeout(finish, 15000);
-      this.iframe.src = url;
+      start();
     });
     await this.waitForSettle(1500);
     // Readiness: client-rendered applications may hydrate after load. Wait until the page exposes
