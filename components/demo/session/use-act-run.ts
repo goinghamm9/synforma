@@ -5,12 +5,8 @@ import { CLASS_SHORT, DECISION_LABEL } from "@/components/trust";
 import { plannerWord } from "@/lib/synforma/planner";
 import { useSynforma } from "@/lib/synforma/store";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
-<<<<<<< HEAD
 import { claimsForRun } from "@/lib/synforma/engine/disputes";
-import { JUDGMENT_STOP, personKeysOf } from "@/lib/synforma/engine/judgment";
-=======
 import { JUDGMENT_STOP, outcomeOf, personKeysOf } from "@/lib/synforma/engine/judgment";
->>>>>>> origin/claude/enhanced-judgment
 import { runWorkflow } from "@/lib/synforma/engine/runner";
 import type { ActionClass, ApprovalDecision, ApprovalRequest, JudgmentAnswer, JudgmentRequest, Run, RunEvent, TrustDecision } from "@/lib/synforma/types";
 import { shortId } from "@/lib/utils";
