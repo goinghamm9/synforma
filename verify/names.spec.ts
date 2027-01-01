@@ -14,6 +14,10 @@ import { classifyAction } from "../lib/synforma/engine/trust";
 import { createGraph } from "../lib/synforma/graph/work-graph";
 import type { IframeDriver, Located } from "../lib/synforma/interaction/driver";
 import type { Action, ApprovalRequest, ElementRole, LedgerEntry, PageModel, Requirement, SemanticElement, Workflow } from "../lib/synforma/types";
+import {
+  address, AGREES, COMMITS, DESTROYS, ENDS, identifier, INSTRUCTIONS, LEAVES, list, MENUS, NAMES_A_RECORD, ORDINARY, pick, random, RESIDUE, rows,
+  SAFE, SHOWS, STORED, UNKNOWN, VIEW,
+} from "./fixtures/control-names";
 import { element, fakeApp, pageWith } from "./fixtures/fake-app";
 import { BOTH, CREATE, DM, fill, flow, FORM, FS, NEXT, run as runForm, savingApp, step, click as press, commit as create } from "./fixtures/judgment-form";
 
@@ -27,53 +31,21 @@ function all<T>(name: string, cases: T[], wrong: (c: T) => string | false | unde
   const bad = cases.flatMap((c) => wrong(c) || []);
   check(`${name} (${cases.length})`, cases.length > 0 && bad.length === 0, `${bad.length} wrong: ${bad.slice(0, 8).join(" | ")}`);
 }
-const list = (s: string) => s.split(";").map((x) => x.trim()).filter(Boolean);
 const button = (name: string, dialogName?: string) => classifyControl({ name, role: "button", dialogName });
 const shown = (v: NameVerdict) => `${v.class}${v.word ? ` "${v.word}"` : ""}${v.from ? ` by ${v.from}` : ""}`;
 
-// A fixed seed: the same names every time.
-let seed = 20270101;
-const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
-const pick = <T>(from: T[]): T => from[random(from.length)];
-const digits = (n: number) => String(1 + random(9)) + Array.from({ length: n - 1 }, () => random(10)).join("");
-
 // ── 1. Nothing is set aside unread ──
 
-// Each safe word in exactly one group, as vocabulary.ts has them.
-const LEAVES = list("cancel; close; dismiss; back; previous; prev; no; later; not now; keep editing; keep it; go back; never mind; cancelar; cancela; cerrar; cierra; atras; volver; anterior; regresar; ahora no; seguir editando");
-const SHOWS = list("next; skip; expand; collapse; show; hide; more; less; open; view; see; filter; search; find; sort; edit; details; preview; refresh; reload; help; learn more; siguiente; omitir; mostrar; ocultar; mas; menos; abrir; ver; filtrar; buscar; ordenar; editar; detalles");
-const AGREES = list("ok; okay; continue; proceed; done; got it; i understand; continuar; entendido");
-const SAFE = [...LEAVES, ...SHOWS, ...AGREES];
-/** After these an identifier names the record that is shown, opened or moved to. */
-const NAMES_A_RECORD = list("view; see; show; open; preview; search; find; details; expand; collapse; next; back; previous; prev; go back; ver; mostrar; abrir; buscar; detalles; siguiente; atras; volver; anterior; regresar");
 const vocabulary = describeVocabulary();
 check("the three groups hold every safe word of the vocabulary once", new Set(SAFE).size === SAFE.length && [...SAFE].sort().join() === [...vocabulary.safe, ...vocabulary.dismiss].sort().join(), [...vocabulary.safe, ...vocabulary.dismiss].filter((w) => !SAFE.includes(w)).join());
 all("every safe word is safe alone", SAFE, (w) => classifyName(w).class !== "safe" && w);
 
-const identifier = () => `${Array.from({ length: 1 + random(5) }, () => pick([..."ABCFGHIJKLMNOPQRTUVWXYZ"])).join("")}-${digits(1 + random(6))}${random(4) ? "" : `-${digits(2)}`}`;
-const RESIDUE: Record<string, () => string> = {
-  "an amount": () => pick([() => `${pick([..."$€£¥₹"])}${digits(1 + random(4))}${random(2) ? `.${digits(2)}` : ""}`, () => `${digits(2)},${digits(2)} €`, () => `${digits(2)}.${digits(2)}`, () => `${digits(2)},-`, () => `${digits(2)} ${digits(2)}`, () => `${digits(1)}\u00a0${digits(3)}`])(),
-  "a percentage": () => `${digits(1 + random(2))}${pick(["%", " %", "％", "‰"])}`,
-  "a decimal or a fraction": () => pick([`${digits(1)}.${digits(1)}`, `${digits(1)},${digits(2)}`, `.${digits(2)}`, "½", "¾"]),
-  "a numbered reference": () => pick([`#${digits(1 + random(5))}`, `# ${digits(2)}`, `No. ${digits(2)}`, `№ ${digits(2)}`, `nº ${digits(2)}`, digits(3 + random(6))]),
-  "a pictograph": () => pick(["🗑", "💳", "✅", "⚠️", "💸", "🛒", "❌", "★", "©", "👨‍💻", "🇪🇸", "☠", "✓", "−"]),
-  "a word nobody knows": () => pick([() => Array.from({ length: 6 + random(4) }, () => pick([..."bcdfgjklmpqvwxz"])).join(""), () => pick(["löschen", "削除", "удалить", "payroll", "percent", "euros", "order", "orden", "deal", "pedido", "everyone"])])(),
-};
-const JOINTS = [" ", " - ", ": ", ", ", " (", " – ", "/", " → ", "\u200b ", " | ", "… "];
-const rows = (residue: () => string, words: string[], n = 1500) =>
-  Array.from({ length: n }, () => {
-    const word = pick(words);
-    const middle = random(3) ? "" : ` ${pick(["details", "the list", "this page", "now", "2"])}`;
-    const part = residue();
-    return random(5) ? `${random(2) ? word : word.toUpperCase()}${middle}${pick(JOINTS)}${part}` : `${part}${pick(JOINTS)}${word}`;
-  });
 for (const [what, residue] of Object.entries(RESIDUE)) all(`a safe word with ${what} is never safe`, rows(residue, SAFE), (n) => classifyName(n).class === "safe" && n);
 all("a go-ahead or a way out with an identifier is never safe, unless it is a piece of interface that is closed", rows(identifier, SAFE.filter((w) => !NAMES_A_RECORD.includes(w))), (n) => classifyName(n).class === "safe" && !/^(cancel|close|cerrar|cierra|cancela|cancelar) (the |this )?(details|list|page)\b/i.test(n) && n);
 all("an identifier in front of a safe word does not belong to it", Array.from({ length: 300 }, () => `${identifier()} ${pick(SAFE)}`), (n) => classifyName(n).class === "safe" && n);
 all("after a word that shows, opens or moves, an identifier names the record", Array.from({ length: 500 }, () => `${pick(NAMES_A_RECORD)} ${identifier()}${random(3) ? "" : " details"}`), (n) => (classifyName(n).class !== "safe" || !classifyName(n).aside?.every((a) => a.kind === "identifier" && a.accounted)) && `${n}: ${shown(classifyName(n))}`);
 all("decoration, pieces of interface and small numbers keep a safe word safe", Array.from({ length: 800 }, () => `${random(4) ? "" : pick(["← ", "× ", "« ", "▸ "])}${pick(SHOWS.filter((w) => w !== "learn more"))}${random(2) ? ` ${pick(["details", "the list", "this page", "step 2", "12 results", "all columns", "la lista", "por ahora"])}` : ""}${pick(["", "…", " →", " >", " ›", "!", " ⋮", " »"])}`), (n) => classifyName(n).class !== "safe" && `${n}: ${shown(classifyName(n))}`);
 
-const ENDS = list("cancel; close; cancelar; cerrar; cancela; cierra; end; stop; detener");
 all("cancelling, closing, ending or stopping an identifier ends the record", Array.from({ length: 900 }, () => { const [verb, id] = [pick(ENDS), identifier()]; return pick([`${verb} ${id}`, `${id}: ${verb}`, `${verb} ${pick(["request", "the", "now"])} ${id}`, `Yes, ${verb} ${id}`, `${verb} (${id})`, `${verb} ${id} and close the menu`]); }), (n) => (button(n).class !== "destructive" || (button("OK", `${n}?`).class !== "destructive")) && `${n}: ${shown(button(n))}, as a title ${shown(button("OK", `${n}?`))}`);
 all("a piece of interface in the name is what is closed", ["Close menu for PO-1042", "Close PO-1042 panel", "Cancel editing PO-1042", "Close details of INC-2207", "Cerrar ventana de PO-1042", "Cancel changes to PO-1042", "Close PO-1042 details"], (n) => button(n).class !== "safe" && `${n}: ${shown(button(n))}`);
 all("neither where it is not clear which", ["Close and view PO-1042", "Close and open PO-1042", "Cancelar y abrir PO-1042", "Close menu and PO-1042", "Closed PO-1042", "Cancel actions for PO-1042"], (n) => button(n).class !== "unknown" && `${n}: ${shown(button(n))}`);
@@ -84,9 +56,7 @@ check("and the reason names it", /a symbol/.test(explainVerdict(button("Next �
 all("characters nobody sees, full-width letters and words run together hide nothing", [["Can\u200bcel PO-1042", "destructive"], ["ＤＥＬＥＴＥ", "destructive"], ["DELETEAll", "destructive"], ["Delete2", "destructive"], ["Next\u200b", "safe"], ["Del\u00adete", "destructive"]] as [string, NameClass][], ([n, c]) => button(n).class !== c && `${JSON.stringify(n)}: ${shown(button(n))}`);
 
 // The tail of a menu's name
-const MENUS = list("More options for; More actions for; Más opciones para; Más acciones de");
 all("a menu of a record is safe", MENUS.flatMap((m) => ["Northwind Systems", "ci-deploy", "PO-1042", "Ana Martínez", "README.md", "order 42", "this order", "this purchase", "invoices and quotes", "este pedido", "this order now", "this order: details"].map((t) => `${m} ${t}`)), (n) => button(n).class !== "safe" && `${n}: ${shown(button(n))}`);
-const INSTRUCTIONS: [string, NameClass][] = [["submit and pay", "destructive"], ["delete", "destructive"], ["pay now", "destructive"], ["cancel the order", "destructive"], ["cerrar orden", "destructive"], ["save", "commit"], ["assign owner", "commit"], ["guardar", "commit"]];
 all("what follows punctuation or \"this order\" there is wording", MENUS.flatMap((m) => INSTRUCTIONS.flatMap(([words, c]) => [`Northwind: ${words}`, `PO-1042 (${words})`, `this order ${words}`, `this order, ${words}`, `esta factura - ${words}`, `Northwind. ${words}`].map((t) => [`${m} ${t}`, c] as const))), ([n, c]) => button(n).class !== c && `${n}: ${shown(button(n))}`);
 all("an instruction in what may be a name leaves it open", MENUS.flatMap((m) => ["Approve flow", "Northwind and delete", "Northwind then pay", "customers delete all", "Transfer money", "this order transfer", "Northwind $49.99", "Northwind 20%", "Northwind 🗑", "order #4521", "this order: gift", "Shut down plan"].map((t) => `${m} ${t}`)), (n) => button(n).class !== "unknown" && `${n}: ${shown(button(n))}`);
 
@@ -101,21 +71,6 @@ all("actions and steps are work as well as interface: shown they are safe, ended
 
 // ── 2. Ordinary names of business applications keep their class ──
 
-const ORDINARY: Record<NameClass, string[]> = {
-  safe: list(`Next; Next step; Next page; Next >; Next →; Next »; Previous; Previous page; Prev; Back; ← Back; Back to list; Back to results; Back to home; Go back; Back to PO-1042; Next PO-1043; Previous INV-2041;
-    Show 10 more; Show 25; Show more; Show less; Show more results; Show all; Show all columns; Show columns; Hide columns; Hide filters; Show filters; Show details; Show PO-1042; Hide details; Hide panel; More; More…; More ⋮; More options; More actions; More details; More information; Less;
-    Expand; Expand all; Expand section; Expand PO-1042; Collapse; Collapse all; Collapse sidebar; Collapse menu; Open; Open menu; Open navigation; Open details; Open filters; Open PAY-3020; Open panel;
-    Close; Close ×; ✕ Close; Close window; Close dialog; Close panel; Close menu; Close menu for PO-1042; Close PO-1042 panel; Close sidebar; Close this tab; Close details; Close preview; Dismiss; Dismiss this; Cancel; Cancel editing; Cancel edit; Cancel changes; Cancel search; Cancel selection; No; No, thanks; No thanks; Not now; Later; Never mind; Keep it; Keep editing;
-    OK; Okay; Got it; I understand; Done; Done editing; Continue; Continue editing; Continue to next step; Continue to details; Continue to results; Continue →; Proceed; Proceed to step 2; Skip; Skip this step; Skip for now; Skip to results;
-    Search; Search results; Search list; Find; Find in page; Find next; Filter; Filter list; Filter results; Sort; Sort columns; Sort results; View; View all; View details; View all details; View PO-1042; View CASE-77 details; View list; View results; Preview; Preview changes; Preview PO-1042; Details; Details PO-1042;
-    Edit; Edit details; Edit columns; Edit view; Edit filters; Edit settings; Edit selection; Refresh; Refresh list; Refresh page; Reload; Reload page; Help; Help for this page; Learn more; See all; See details; See INC-9; More options for ci-deploy; More options for this order; More options for PO-1042; More options for Northwind Systems;
-    Siguiente; Siguiente página; Siguiente paso; Anterior; Atrás; Volver; Volver a la lista; Volver al inicio; Volver a PO-1042; Regresar; Continuar; Continuar al siguiente paso; Omitir; Omitir este paso; Omitir por ahora; Mostrar más; Mostrar todo; Mostrar detalles; Mostrar 10 más; Mostrar filtros; Ocultar; Ocultar filtros; Ocultar columnas;
-    Más; Más opciones; Más información; Más detalles; Más acciones; Más opciones para este pedido; Menos; Ver; Ver todo; Ver detalles; Ver más; Ver PO-1042; Ver lista; Ver resultados; Abrir; Abrir menú; Abrir detalles; Abrir FAC-2041; Cerrar; Cerrar ventana; Cerrar menú; Cerrar panel; Cerrar diálogo; Cancelar; Cancelar edición; Cancelar cambios; Cancelar búsqueda;
-    Buscar; Buscar en la lista; Filtrar; Filtrar resultados; Ordenar; Ordenar columnas; Ordenar por; Editar; Editar detalles; Editar vista; Detalles; Entendido; No, gracias; Ahora no; Seguir editando`),
-  unknown: list(`Duplicate; Export; Export to CSV; Download PDF; Print; Copy link; Upload file; Add line; New order; Select all; Mark as read; Log out; View order; Open ticket; Search customers; Edit customer; View history; First page; Page 2; Actions; Actions for PO-1042; Options; Menu; PO-1042 details; Edit PO-1042; Skip 20%; Cerrar sesión; Exportar; Descargar; Nuevo pedido; Ver pedido; Zoom in; Today`),
-  commit: list(`Clear; Apply filters; Save view; Assign to me; Guardar; Create order; Submit; Confirmar; Generate report`),
-  destructive: list(`Close period; Cancel order; Enviar; Delete filter; Remove column; Reset filters; Send; Approve; Cancel PO-1042; Cerrar FAC-2041; Cancelar pedido`),
-};
 check("the list of ordinary names holds at least 200 of them", Object.values(ORDINARY).flat().length >= 200 && ORDINARY.safe.length >= 180, String(Object.values(ORDINARY).flat().length));
 for (const [c, names] of Object.entries(ORDINARY)) all(`ordinary names that are ${c}`, names, (n) => button(n).class !== c && `${n}: ${shown(button(n))}`);
 
@@ -134,16 +89,11 @@ for (const [n, title, expected] of [["OK", "Are you sure?", "unknown"], ["Contin
 
 // ── 4. Dialogs ──
 
-const VIEW = list("Filters; Columns; Sort; Sorting; Step 2 of 3; Help; Details; View details; Show columns; Filters panel; Search results; Preview; Filtros; Columnas; Paso 1 de 4; Ayuda; Detalles; Filters · Columns");
-const STORED = list("Settings; Options; Preferences; Edit details; Changes; Selection; Editor; Edit columns; Column settings; Actions; Ajustes; Configuración; Opciones; Cambios; Edición; Filters · Settings");
-const UNKNOWN = list("Are you sure?; Data quality reminder; New requisition; Alle Datensätze löschen?; 削除しますか; Dialog; Window; Information; Notice; Order details; Sort order; PO-1042 details; Details $5; Filters 🗑; Step 3 of 3; Paso 2/2; Help, are you sure?; Filters · Are you sure?");
 const own = (w: string) => [...LEAVES, ...SHOWS].includes(w);
 for (const [what, titles] of [["a title about looking at things", VIEW], ["a title about something stored", STORED], ["a title nothing is known about", UNKNOWN]] as const) {
   all(`in a dialog with ${what}, a way out and words that show or step keep their own reading`, titles.flatMap((t) => SAFE.filter(own).map((w) => [w, t])), ([w, t]) => button(w, t).class !== "safe" && `"${w}" in "${t}": ${shown(button(w, t))}`);
   all(`in a dialog with ${what}, agreeing ${titles === VIEW ? "changes only what is shown" : "is for a person"}`, titles.flatMap((t) => AGREES.map((w) => [w, t])), ([w, t]) => (titles === VIEW ? button(w, t).class !== "safe" : button(w, t).class !== "unknown" || button(w, t).doubt !== "agrees" || isDismissal(w, t)) && `"${w}" in "${t}": ${shown(button(w, t))}`);
 }
-const DESTROYS = list("Delete all records?; ¿Eliminar el registro?; Record deletion; Confirmation · Delete all records?; Send invoice; Cancelar orden; Close INC-2207?");
-const COMMITS = list("Create opportunity; Confirmation; Guardar; Order submission");
 for (const [titles, expected] of [[DESTROYS, "destructive"], [COMMITS, "commit"]] as const) {
   all(`in a dialog that is ${expected}, everything but a way out does what the title says`, titles.flatMap((t) => [...SHOWS, ...AGREES, "Yes", "Frobnicate"].map((w) => [w, t])), ([w, t]) => button(w, t).class !== expected && `"${w}" in "${t}": ${shown(button(w, t))}`);
   all(`in a dialog that is ${expected}, a way out stays one`, titles.filter((t) => !/cancel|close/i.test(t)).flatMap((t) => LEAVES.map((w) => [w, t])), ([w, t]) => !(button(w, t).class === "safe" && isDismissal(w, t)) && !/guardar/i.test(t) && `"${w}" in "${t}": ${shown(button(w, t))}`);
@@ -176,8 +126,6 @@ check("a name in another language is a link like any other, at an address that o
 check("agreement in a dialog is no navigation as a link either", link("/x", "OK", "Are you sure?").class === "unknown" && link("/x", "Continue", "Delete all records?").class === "destructive" && link("/x", "OK", "Filters").class === "safe" && link("/x", "Terms", "Are you sure?").class === "safe");
 check("a list of work is a link by its name, not when its address holds the same instruction about one record", link("/requisitions", "Approve requisitions").class === "safe" && link("/requisitions/42/approve", "Approve requisitions").class === "destructive" && link("/requisitions", "Approve requisitions $500").class === "destructive");
 check("the reason names the address", /"cancel" in its address/.test(explainVerdict(link("/x/1/cancel"))) && /address cannot be read/.test(explainVerdict(link("mailto:a@example.com"))));
-const PIECES = list("orders; order; users; 42; PO-1042; cancel; close; delete; deleteUser; cancelorder; sendemail; pay; paid; sent; archive; transfer-orders; approve; history; policy; logout; log-out; edit; new; view; q; action; do; end; start; stop; v1; confirm; save; saved; block; put; put-away; pay-report; order-history; remove%20all; %64elete; orden; cancelar; eliminar; run; payroll; del; end-user; confirmed; 1; true; 2026-01-31");
-const address = () => `/${Array.from({ length: 1 + random(4) }, (_, i) => (i ? pick(["/", "/", "?", "&", "=", "#/", "-"]) : "") + pick(PIECES)).join("")}`;
 all("the worst instruction in an address decides, whatever stands before it", Array.from({ length: 2000 }, () => [address().replace(/[?#].*/, ""), pick(["delete", "remove", "cancel/order/7", "deleteuser", "eliminar"])]), ([before, last]) =>
   [true, false].some((isLink) => readAddress(`${before}/${last}`, { link: isLink }).class !== "destructive") && `${before}/${last}: ${shown(readAddress(`${before}/${last}`) as NameVerdict)}`);
 for (const [href, word] of [["/archive/42/delete", "delete"], ["/transfer-orders/remove", "remove"], ["/submitorder?then=delete", "delete"]]) check(`a link to ${href} is destructive, by "${word}"`, link(href).class === "destructive" && link(href).word === word, shown(link(href)));

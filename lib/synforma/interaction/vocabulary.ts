@@ -589,7 +589,7 @@ const LOOKING = words(`view see show ver mostrar`);
  * Whether a dialog's title is about looking at things and nothing else ("Filters", "Step 2 of 3"), so that agreeing to it
  * changes only what is shown. After the last of the steps comes whatever the steps were for.
  */
-function isViewTitle(dialogName: string): boolean {
+export function isViewTitle(dialogName: string): boolean {
   return dialogName.split(DIALOG_NAME_SEPARATOR).every((part) => {
     const { tokens, aside, tail } = takeApart(visible(part));
     const t = tokens.map((x) => x.text);
@@ -622,7 +622,7 @@ const BACKWARDS = words(`back previous prev atras volver anterior regresar`);
  * of doing ("Cancel" where it speaks of cancelling, closing, stopping or ending in any form; "Dismiss" where of
  * dismissing; "Back" where of going back), and "No" where it asks whether to keep something or go on.
  */
-export function ambiguousAnswer(name: string, title: string): boolean {
+function ambiguousAnswer(name: string, title: string): boolean {
   const said = plainWords(name), asked = plainWords(title);
   if (DECLINING.has(said[0]) || KEEPING.has(said[0]) || (said[0] === "ahora" && said[1] === "no")) return asked.some((w) => KEEPING.has(w) || KEEPING_TOO.has(w));
   if (said.some((w) => DISMISSING.has(w))) return asked.some((w) => DISMISSING.has(w));
@@ -748,97 +748,17 @@ export function describeVocabulary(): { destructive: string[]; commit: string[];
   };
 }
 
-// ── For a reader that is only told about a control (engine/gate.ts) ──
-//
-// The gate's own reading, from before the engine had it. Nothing above this line depends on what follows.
-
-/** Places an application's links and tabs lead to. Plurals only where the singular is also a verb ("Contact", "Record", "Report"). */
-const PLACES = words(`
-  dashboard inbox activity timeline history notes comments files documents attachments customers customer contacts leads
-  products reports people team teams users members profile calendar messages notifications tasks items records
-  general billing about contents catalog data analytics insights
-  clientes cliente contactos productos informes usuarios equipo calendario mensajes notificaciones tareas documentos notas
-  actividad perfil resumen historial ordenes
-`);
-const SHOWING = words(`view see show ver mostrar`);
-/** In a dialog's title these say that something is being changed: "Done" in "Edit details" may store it. */
-const CHANGING = words(`edit edits editing changes edicion cambios`);
-/** Sort order for an interface, a purchase order for a business. A reader that cannot see which takes it for the second. */
-const ORDEN = words(`orden ordenes`);
-/** Places whose name is also an instruction in front of another noun: "Report customer", "Log activity", "Page people". */
-const VERB_OR_PLACE = words(`report log list page plan lease invoice`);
-
-const small = (w: string) => SMALL_WORDS.has(w) || /^\d{1,2}$/.test(w);
-
-/** An amount, a percentage, a numbered reference or a record's identifier. */
-const FIGURE = /\p{Sc}|%|#\s*\d|\d[.,]\d|\b[A-Z]{1,6}-\d/u;
-/** A record's identifier and the record named by a menu button, as the gate looks for them. */
-const RECORD_ID = /\b[A-Z]{1,6}-\d+\b/g;
-const MENU_OF_RECORD = /^((?:more\s+)?(?:actions|options|menu)|(?:mas\s+)?(?:acciones|opciones))\s+(?:for|of|de|para)\s.*$/;
-/** Anything that is not a letter, a digit, punctuation, a sign of comparison, an arrow, a chevron or a cross: "🗑", "💳". */
-const PICTURE = /[^\p{L}\p{M}\p{N}\p{P}\p{Z}\p{Cc}\p{Cf}+<>=|~^`´×÷¬\u2190-\u21FF\u25B2-\u25C5\u2715-\u2718\u27F0-\u27FF\u2900-\u297F\u2A2F\u2B05-\u2B0D]/u;
-
-/** Whether a text holds more than its words say: the word lists drop figures and symbols, and take "orden" for sorting. */
-export function saysMore(text: string): boolean {
-  return FIGURE.test(text) || PICTURE.test(text) || plainWords(text).some((w) => ORDEN.has(w));
-}
-
-/** Whether a name is only words for places in an application: "Orders", "Payment history", "View all invoices". */
-export function namesAPlace(name: string): boolean {
-  if (FIGURE.test(name) || PICTURE.test(name)) return false;
-  const all = plainWords(name);
-  const rest = SHOWING.has(all[0]) ? all.slice(1) : all;
-  if (rest.length === all.length && rest[0] === "report" && rest.length === 1) return false;
-  const last = rest[rest.length - 1];
-  if (rest.length === all.length && VERB_OR_PLACE.has(rest[0]) && rest.slice(1).some((w) => !small(w)) && !PROOF_OF_NOUN.has(last) && !/^(settings|list|log)$/.test(last)) return false;
-  return rest.some((w) => !small(w)) && rest.every((w) => small(w) || PLACES.has(w) || BUSINESS_OBJECTS.has(w) || INTERFACE_WORDS.has(w) || NOUN_HEADS.has(w));
-}
-
-/** Whether a dialog's title speaks of the interface and of nothing else: "Filters", "Step 2 of 3". Every word counts. */
-export function isInterfaceTitle(title: string): boolean {
-  if (saysMore(title)) return false;
-  const all = plainWords(title);
-  return all.some((w) => INTERFACE_WORDS.has(w)) && all.every((w) => small(w) || SHOWING.has(w) || (INTERFACE_WORDS.has(w) && !CHANGING.has(w)));
-}
+// ── Words of an address (address.ts) ──
 
 /** The verb and what it ends or pays when both are among these words, in any order: an address says "cancel/order" and "order/cancel". */
 export function endingAmong(all: string[]): string | undefined {
-  const object = all.find((w) => BUSINESS_OBJECTS.has(w) || ORDEN.has(w));
+  const object = all.find((w) => BUSINESS_OBJECTS.has(w));
   const money = all.find((w) => MONEY_RUNS.has(w));
   for (const w of all) {
     if (object && (CANCEL_OR_CLOSE.has(w) || END_OR_STOP.has(w))) return `${w} ${object}`;
     if (money && RUN_VERBS.has(w)) return `${w} ${money}`;
   }
   return undefined;
-}
-
-/** "Cancel PO-1042", "INC-2207: close", "Cerrar orden": the verb, when what it ends is a record the word lists pass over. */
-export function endedRecord(text: string): string | undefined {
-  const all = plainWords(text);
-  if (!text.match(RECORD_ID) && !all.some((w) => ORDEN.has(w))) return undefined;
-  // "Close menu for PO-1042" and "Cancel editing" end a piece of interface.
-  if (all.some((w) => INTERFACE_NOUNS.has(w) || EDITING_WORDS.has(w))) return undefined;
-  return all.find((w) => [CANCEL_OR_CLOSE.get(w), END_OR_STOP.get(w)].some((form) => form && form !== "participle"));
-}
-
-/**
- * What the reading of "More options for …" leaves out as the name of a record. `certain`: after "this order", where no
- * name can stand. Elsewhere it is a part that begins with a verb or follows an "and", and a record can be called
- * "Approve flow", so that is a reason to ask and no more.
- */
-export function wordsAfterMenu(name: string): { text: string; certain: boolean }[] {
-  const plain = name.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().trim();
-  if (!MENU_OF_RECORD.test(plain)) return [];
-  const rest = plain.replace(/^.*?\s(?:for|of|de|para)\s+/, "");
-  const pointed = /^(?:this|that|these|those|est[ea]s?)\s+\S+\s+(.+)$/.exec(rest);
-  if (pointed) return [{ text: pointed[1], certain: true }];
-  const parts = rest.split(/\s(?:and|then|y|e|luego)\s/);
-  return parts.filter((part) => {
-    const word = classifyName(part).word;
-    // "Actions for order 42": the record, by its kind.
-    if (BUSINESS_OBJECTS.has(plainWords(part)[0])) return false;
-    return word !== undefined && plainWords(part)[0] === word.split(" ")[0];
-  }).map((text) => ({ text, certain: false }));
 }
 
 /** "Sent", "Archived", "Closing": a form that tells what is or was done, and instructs nobody. */
@@ -853,8 +773,6 @@ export const alsoNamesAList = (w: string): boolean => DESTRUCTIVE_OR_NOUN.has(w)
 /** A form of cancel or close that instructs, or, where the caller says so, of end or stop. "Closed" is a state. */
 export const endsWhateverFollows = (w: string, endOrStop: boolean): boolean => CANCEL_OR_CLOSE.get(w) === "instruction" || (endOrStop && END_OR_STOP.get(w) === "instruction");
 export const isProofOfNoun = (w: string): boolean => PROOF_OF_NOUN.has(w);
-/** Whether a word names a place or a thing of the business, so that finding it in an address says nothing about an action. */
-export const isPlaceWord = (w: string): boolean => small(w) || PLACES.has(w) || BUSINESS_OBJECTS.has(w) || INTERFACE_WORDS.has(w) || NOUN_HEADS.has(w);
 
 /** Objects that verbs run into in an address, besides places and business objects. */
 const JOINED_OBJECTS = words(`
@@ -867,6 +785,7 @@ const JOINED_OBJECTS = words(`
 `);
 const JOINED_WHOLE = words(`all now it me`);
 const JOINED_FRONT = words(`do bulk mass quick force ajax`);
+/** Places count as objects too. */
 const isObject = (w: string) => JOINED_OBJECTS.has(w) || PLACES.has(w) || BUSINESS_OBJECTS.has(w);
 
 /**
@@ -885,4 +804,39 @@ export function joinedVerb(word: string, commits: Set<string>): string | undefin
     if ((isObject(front) || JOINED_FRONT.has(front)) && rest.length <= 20 && acts(rest)) return rest;
   }
   return undefined;
+}
+
+// ── Names of places, for a reader that is only told about a control (engine/gate.ts) ──
+//
+// The engine sees that a link is a link and needs no list of what links are called.
+
+/** Places an application's links and tabs lead to. Plurals only where the singular is also a verb ("Contact", "Record", "Report"). */
+const PLACES = words(`
+  dashboard inbox activity timeline history notes comments files documents attachments customers customer contacts leads
+  products reports people team teams users members profile calendar messages notifications tasks items records
+  general billing about contents catalog data analytics insights
+  clientes cliente contactos productos informes usuarios equipo calendario mensajes notificaciones tareas documentos notas
+  actividad perfil resumen historial ordenes
+`);
+/** Places whose name is also an instruction in front of another noun: "Report customer", "Log activity", "Page people". */
+const VERB_OR_PLACE = words(`report log list page plan lease invoice`);
+
+const small = (w: string) => SMALL_WORDS.has(w) || /^\d{1,2}$/.test(w);
+/** Whether a word names a place or a thing of the business, so that finding it in an address says nothing about an action. */
+export const isPlaceWord = (w: string): boolean => small(w) || PLACES.has(w) || BUSINESS_OBJECTS.has(w) || INTERFACE_WORDS.has(w) || NOUN_HEADS.has(w);
+
+/** Whether a name is only words for places in an application: "Orders", "Payment history", "View all invoices". */
+export function namesAPlace(name: string): boolean {
+  const { tokens, aside, tail } = takeApart(visible(name));
+  if (aside.length || tail) return false;
+  const all = tokens.map((t) => t.text);
+  const shows = LOOKING.has(all[0]);
+  const rest = shows ? all.slice(1) : all;
+  if (!shows && VERB_OR_PLACE.has(rest[0])) {
+    // "Report history" is a list. "Report" alone, on somebody's message, reports it.
+    const last = rest[rest.length - 1];
+    if (rest.length === 1 && last === "report") return false;
+    if (rest.slice(1).some((w) => !small(w)) && !PROOF_OF_NOUN.has(last) && !/^(settings|list|log)$/.test(last)) return false;
+  }
+  return rest.some((w) => !small(w)) && rest.every(isPlaceWord);
 }
