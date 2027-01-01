@@ -7,7 +7,6 @@
 import { readAddress } from "../lib/synforma/interaction/address";
 import { classifyControl, classifyName, describeVocabulary, explainVerdict, isDismissal, type NameClass, type NameVerdict } from "../lib/synforma/interaction/vocabulary";
 import { explore } from "../lib/synforma/engine/explorer";
-import { gateAction } from "../lib/synforma/engine/gate";
 import { storedApproval } from "../lib/synforma/engine/judgment";
 import { rollbackEntries, undoScope } from "../lib/synforma/engine/ledger";
 import { runWorkflow, type RunPolicy } from "../lib/synforma/engine/runner";
@@ -91,6 +90,11 @@ const INSTRUCTIONS: [string, NameClass][] = [["submit and pay", "destructive"], 
 all("what follows punctuation or \"this order\" there is wording", MENUS.flatMap((m) => INSTRUCTIONS.flatMap(([words, c]) => [`Northwind: ${words}`, `PO-1042 (${words})`, `this order ${words}`, `this order, ${words}`, `esta factura - ${words}`, `Northwind. ${words}`].map((t) => [`${m} ${t}`, c] as const))), ([n, c]) => button(n).class !== c && `${n}: ${shown(button(n))}`);
 all("an instruction in what may be a name leaves it open", MENUS.flatMap((m) => ["Approve flow", "Northwind and delete", "Northwind then pay", "customers delete all", "Transfer money", "this order transfer", "Northwind $49.99", "Northwind 20%", "Northwind 🗑", "order #4521", "this order: gift", "Shut down plan"].map((t) => `${m} ${t}`)), (n) => button(n).class !== "unknown" && `${n}: ${shown(button(n))}`);
 
+// An instruction about many records that reads like the name of a list
+all("\"Transfer orders\" is a commit on whatever is no link, and \"Purchase orders\" a list", list("Transfer orders; Refund requests; Archive reports; Pay orders; Charge reports"), (n) => (["button", "menuitem", "checkbox"] as ElementRole[]).some((role) => classifyControl({ name: n, role }).class !== "commit") && `${n}: ${shown(button(n))}`);
+all("the names of lists are unknown on a button and places on a link", list("Purchase orders; Pay slips; Transfer history"), (n) => (button(n).class !== "unknown" || classifyControl({ name: n, role: "link", href: "/x" }).class !== "safe") && `${n}: ${shown(button(n))}`);
+check("a link \"Transfer orders\" leads to the list", classifyControl({ name: "Transfer orders", role: "link", href: "/transfers" }).class === "safe");
+
 // A word with a business meaning
 all("\"orden\" is an order before it is a sort order", [["Cancelar orden", "destructive"], ["Cerrar las órdenes", "destructive"], ["Continuar orden", "unknown"], ["Ver orden", "unknown"], ["Omitir orden", "unknown"], ["Ordenar", "safe"], ["Ordenar columnas", "safe"]] as [string, NameClass][], ([n, c]) => button(n).class !== c && `${n}: ${shown(button(n))}`);
 all("actions and steps are work as well as interface: shown they are safe, ended they are not", [["More actions", "safe"], ["Show actions", "safe"], ["Ver acciones", "safe"], ["Next step", "safe"], ["Skip step 2", "safe"], ["Cancel actions", "unknown"], ["Cerrar acciones", "unknown"], ["Cancel step 3", "unknown"], ["Cancelar paso", "unknown"], ["Close actions menu", "safe"]] as [string, NameClass][], ([n, c]) => button(n).class !== c && `${n}: ${shown(button(n))}`);
@@ -172,13 +176,11 @@ check("a name in another language is a link like any other, at an address that o
 check("agreement in a dialog is no navigation as a link either", link("/x", "OK", "Are you sure?").class === "unknown" && link("/x", "Continue", "Delete all records?").class === "destructive" && link("/x", "OK", "Filters").class === "safe" && link("/x", "Terms", "Are you sure?").class === "safe");
 check("a list of work is a link by its name, not when its address holds the same instruction about one record", link("/requisitions", "Approve requisitions").class === "safe" && link("/requisitions/42/approve", "Approve requisitions").class === "destructive" && link("/requisitions", "Approve requisitions $500").class === "destructive");
 check("the reason names the address", /"cancel" in its address/.test(explainVerdict(link("/x/1/cancel"))) && /address cannot be read/.test(explainVerdict(link("mailto:a@example.com"))));
-// The gate reads addresses with rules of its own until it takes this reader.
 const PIECES = list("orders; order; users; 42; PO-1042; cancel; close; delete; deleteUser; cancelorder; sendemail; pay; paid; sent; archive; transfer-orders; approve; history; policy; logout; log-out; edit; new; view; q; action; do; end; start; stop; v1; confirm; save; saved; block; put; put-away; pay-report; order-history; remove%20all; %64elete; orden; cancelar; eliminar; run; payroll; del; end-user; confirmed; 1; true; 2026-01-31");
-const addresses = Array.from({ length: 4000 }, () => `/${Array.from({ length: 1 + random(4) }, (_, i) => (i ? pick(["/", "/", "?", "&", "=", "#/", "-"]) : "") + pick(PIECES)).join("")}`);
-all("without the page, an address is read as the gate reads it", addresses, (url) => {
-  const [gate, read] = [gateAction({ kind: "navigate", url, currentUrl: "https://a.example/start" }, { kind: "outside_agent" }), readAddress(url, { base: "https://a.example/start" })];
-  return ((gate.actionClass === "A_read") !== (read.class === "safe") || gate.decidedBy.word !== read.word) && `${url}: ${gate.actionClass} ${gate.decidedBy.word}, ${shown(read as NameVerdict)}`;
-});
+const address = () => `/${Array.from({ length: 1 + random(4) }, (_, i) => (i ? pick(["/", "/", "?", "&", "=", "#/", "-"]) : "") + pick(PIECES)).join("")}`;
+all("the worst instruction in an address decides, whatever stands before it", Array.from({ length: 2000 }, () => [address().replace(/[?#].*/, ""), pick(["delete", "remove", "cancel/order/7", "deleteuser", "eliminar"])]), ([before, last]) =>
+  [true, false].some((isLink) => readAddress(`${before}/${last}`, { link: isLink }).class !== "destructive") && `${before}/${last}: ${shown(readAddress(`${before}/${last}`) as NameVerdict)}`);
+for (const [href, word] of [["/archive/42/delete", "delete"], ["/transfer-orders/remove", "remove"], ["/submitorder?then=delete", "delete"]]) check(`a link to ${href} is destructive, by "${word}"`, link(href).class === "destructive" && link(href).word === word, shown(link(href)));
 
 // ── 6. Who acts on the reader's word ──
 

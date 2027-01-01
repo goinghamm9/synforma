@@ -527,13 +527,26 @@ function readsAsName(tail: NonNullable<Name["tail"]>): boolean {
 
 // ── What a name says ──
 
+const RECORDS = words(`orders requests reports requisitions slips`);
+/**
+ * "Transfer orders", "Refund requests": an instruction about many records, although it reads like the name of a list.
+ * "Purchase orders" and "Pay slips" are nouns in every application that has them.
+ */
+export function actsOnMany(all: string[]): string | undefined {
+  const verb = all[0];
+  if (all.length < 2 || !DESTRUCTIVE_OR_NOUN.has(verb) || !RECORDS.has(all[all.length - 1])) return undefined;
+  return verb === "purchase" || (verb === "pay" && all[1] === "slips") ? undefined : verb;
+}
+
 function classifyTokens(name: Name, reading: Reading): NameVerdict {
   const { tokens, tail } = name;
   const destructive = destructiveWord(name, reading);
   const tailVerdict = tail && tailSays(tail);
   if (destructive) return { class: "destructive", word: destructive, from: "name" };
   if (tailVerdict?.class === "destructive") return tailVerdict;
-  const commit = tokens.find((_, i) => listed(COMMIT, tokens, i, reading))?.text ?? (reading === "title" ? titleNoun(tokens, COMMIT_TITLE_NOUNS) : undefined);
+  const commit = tokens.find((_, i) => listed(COMMIT, tokens, i, reading))?.text
+    ?? (reading === "title" ? titleNoun(tokens, COMMIT_TITLE_NOUNS) : undefined)
+    ?? (reading === "link" ? undefined : actsOnMany(tokens.map((t) => t.text)));
   if (commit) return { class: "commit", word: commit, from: "name" };
   if (tailVerdict?.class === "commit") return tailVerdict;
   const read = safeName(name);
@@ -806,17 +819,6 @@ export function endedRecord(text: string): string | undefined {
   // "Close menu for PO-1042" and "Cancel editing" end a piece of interface.
   if (all.some((w) => INTERFACE_NOUNS.has(w) || EDITING_WORDS.has(w))) return undefined;
   return all.find((w) => [CANCEL_OR_CLOSE.get(w), END_OR_STOP.get(w)].some((form) => form && form !== "participle"));
-}
-
-const RECORDS = words(`orders requests reports requisitions slips`);
-/**
- * "Transfer orders", "Refund requests": an instruction about many records, although it reads like the name of a list.
- * "Purchase orders" and "Pay slips" are nouns in every application that has them.
- */
-export function actsOnMany(all: string[]): string | undefined {
-  const verb = all[0];
-  if (all.length < 2 || !DESTRUCTIVE_OR_NOUN.has(verb) || !RECORDS.has(all[all.length - 1])) return undefined;
-  return verb === "purchase" || (verb === "pay" && all[1] === "slips") ? undefined : verb;
 }
 
 /**

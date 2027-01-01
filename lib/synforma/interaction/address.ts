@@ -150,25 +150,27 @@ function afterRecord(path: string): string {
   return !/\d/.test(last) && segments.some((p) => /\d/.test(p) && !/^v\d+$/i.test(p)) ? last : "";
 }
 
-const first = <T>(all: T[], read: (one: T) => Found): Found => {
-  for (const one of all) {
-    const found = read(one);
-    if (found) return found;
-  }
-  return undefined;
-};
+/** The worst of several findings, the first of them when they are equal: "/archive/42/delete" deletes, whatever stands before it. */
+const worst = (found: Found[]): Found => found.find((f) => f?.class === "destructive") ?? found.find(Boolean);
 
 /** The word in an address that says it does more than show a page. */
 function actingWord({ path, onRecord, query }: Address): Found {
   const keys = query.flatMap((q) => q.key);
+  const switched = query.filter((q) => q.switchedOn).flatMap((q) => q.key);
   const instructions = query.filter((q) => q.key.flat().some((w) => INSTRUCTING_KEYS.has(w))).flatMap((q) => q.value);
   const pieces = [...path, ...query.flatMap((q) => [...q.key, ...q.value])];
-  const onlyInstructions = [...onRecord, ...instructions];
-  // "/subscriptions/42/cancel", "/cancel/order/42" and "/orders/42?action=cancel" all cancel something.
-  return first(onlyInstructions, verbIn) ?? first(pieces, destructivePiece) ?? destructive(endingAmong(pieces.flat()))
-    ?? first(path, (p) => endingPiece(p)) ?? first(keys, (p) => endingPiece(p, true)) ?? first(query.filter((q) => q.switchedOn).flatMap((q) => q.key), (p) => endingPiece(p) ?? doneToRecord(p))
-    ?? first([...path, ...keys], committingWord) ?? commit(keys.flat().find((w) => COMMITTING_KEYS.has(w)))
-    ?? first(onRecord, instructionIn) ?? first(instructions, instructionIn);
+  return worst([
+    ...[...onRecord, ...instructions].map(verbIn),
+    ...pieces.map(destructivePiece),
+    // "/subscriptions/42/cancel", "/cancel/order/42" and "/orders/42?action=cancel" all cancel something.
+    destructive(endingAmong(pieces.flat())),
+    ...path.map((p) => endingPiece(p)),
+    ...keys.map((p) => endingPiece(p, true)),
+    ...switched.map((p) => endingPiece(p) ?? doneToRecord(p)),
+    ...[...path, ...keys].map(committingWord),
+    commit(keys.flat().find((w) => COMMITTING_KEYS.has(w))),
+    ...[...onRecord, ...instructions].map(instructionIn),
+  ]);
 }
 
 const RECORD = /(?<![^/=&?#;,])([A-Z]{1,6})(?:-\d+)+(?![^/=&?#;,])/g;
