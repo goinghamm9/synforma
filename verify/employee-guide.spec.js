@@ -269,7 +269,7 @@ const stepState = (page, id) => attr(page, `step-${id}`, "data-state");
     await ask.waitFor({ timeout: 30000 });
     await end.getByTestId("deny-commit").click();
     const toast = await toastOf(end);
-    check("'Do this step for me' after one commit was performed and a second denied: the sentence names the first and does not say that nothing was submitted", /Approval denied\. "Create opportunity from lead" was already performed in this run\./.test(toast) && !/Nothing was submitted/.test(toast), toast);
+    check("'Do this step for me' after one commit was performed and a second denied: the sentence names the first and does not say that nothing was submitted", /Approval denied\. "Create opportunity from lead" was already performed in this run\./.test(toast) && !/submitted nothing|Nothing was submitted/.test(toast), toast);
     const last = (await readStore(end)).events.filter((e) => e.type === "assist_completed").pop();
     check("the recorded end of the assist says the same", last.data.outcome === "abandoned" && last.message.includes('Approval denied. "Create opportunity from lead" was already performed in this run.'), last.message);
     await end.getByTestId("abandon-run").click();

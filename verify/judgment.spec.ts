@@ -15,85 +15,14 @@ import { createGraph } from "../lib/synforma/graph/work-graph";
 import { IframeDriver } from "../lib/synforma/interaction/driver";
 import { HeuristicPlanner, judgmentAnsweredBy, parseRequirements, resolveValue } from "../lib/synforma/planner/heuristic";
 import type { Action, ApprovalRequest, ElementRole, JudgmentAnswer, JudgmentRequest, LedgerEntry, PageModel, Program, Requirement, RunActor, RunEvent, SemanticElement, Workflow, WorkflowStep } from "../lib/synforma/types";
-import { element, fakeApp, pageWith, type FakeApp } from "./fixtures/fake-app";
+import { fakeApp, pageWith } from "./fixtures/fake-app";
+import { TOM, HELEN, PEOPLE, STAGES, FORM, REQS, R1, R2, reqs, f, people, stage, box, button, CREATE, NEXT, fill, click, commit, step, flow, run, answers, nobody, savingApp, DM, FS, PLAN, BOTH, type Options, type Request } from "./fixtures/judgment-form";
 
 let failed = 0;
 const check = (name: string, ok: boolean, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail && !ok ? ` — ${detail}` : ""}`);
   if (!ok) failed += 1;
 };
-
-// ─────────────── the form ───────────────
-
-const TOM = "Tom Reyes — Procurement Analyst";
-const HELEN = "Helen Marsh — VP Operations";
-const PEOPLE = ["Select a contact", TOM, HELEN];
-const STAGES = ["Unknown", "Requested", "Approved", "Allocated"];
-const FORM = { url: "/app/new", heading: "New opportunity", headings: ["New opportunity"] };
-
-const REQS = parseRequirements("1. A named decision-maker contact\n2. Budget status confirmed (Approved or Allocated)");
-const [R1, R2] = REQS;
-const reqs = (text: string, ...flagged: string[]): Requirement[] => parseRequirements(text).map((r) => ({ ...r, judgment: flagged.length ? flagged.includes(r.id) : r.judgment }));
-
-const f = (name: string, role: ElementRole, extra: Partial<SemanticElement> = {}) => element(name, role, extra);
-const people = (name: string, extra: Partial<SemanticElement> = {}) => f(name, "combobox", { options: PEOPLE, value: PEOPLE[0], ...extra });
-const stage = (name = "Funding stage", extra: Partial<SemanticElement> = {}) => f(name, "combobox", { options: STAGES, value: "Unknown", ...extra });
-const box = (name: string, extra: Partial<SemanticElement> = {}) => f(name, "checkbox", { checked: false, ...extra });
-const button = (name: string, extra: Partial<SemanticElement> = {}) => f(name, "button", extra);
-const CREATE = button("Create opportunity");
-const NEXT = button("Next");
-
-const kindOf = (role: ElementRole): Action["kind"] => (role === "combobox" || role === "radio" ? "select" : role === "checkbox" || role === "switch" ? "check" : "type");
-const fill = (el: SemanticElement, value: string, extra: Partial<Action> = {}): Action => ({ kind: kindOf(el.role), target: el.key, targetName: el.name, targetRole: el.role, value, label: `Fill ${el.name}`, ...extra });
-const click = (name: string, extra: Partial<Action> = {}): Action => ({ kind: "click", target: `button:${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, targetName: name, targetRole: "button", label: `Click ${name}`, ...extra });
-const commit = click("Create opportunity", { targetCommit: true });
-const step = (id: string, actions: Action[], extra: Partial<WorkflowStep> = {}): WorkflowStep => ({ id, index: Number(id.slice(1)) - 1, title: id, route: FORM.url, actions, requirementIds: [], mode: "act", modeRationale: "", commit: actions.some((a) => a.targetCommit), judgment: false, anchor: {}, ...extra });
-const flow = (...steps: WorkflowStep[]): Workflow => ({ id: "w", title: "W", startUrl: FORM.url, steps, successCriteria: [], confidence: 0.9 });
-
-type Ask = (q: JudgmentRequest, app: FakeApp, n: number) => JudgmentAnswer | Promise<JudgmentAnswer>;
-interface Options { requirements?: Requirement[]; context?: Record<string, string>; personKeys?: string[]; ask?: Ask; policy?: Partial<RunPolicy>; actor?: RunActor; approve?: (q: Request, app: FakeApp, n: number) => "granted" | "denied"; signal?: AbortSignal; decider?: Decider }
-type Request = Omit<ApprovalRequest, "id" | "runId" | "requestedAt">;
-
-/** Runs a workflow over a fake application and keeps everything that left the runner. */
-async function run<A extends FakeApp>(app: A, workflow: Workflow, o: Options = {}) {
-  const questions: JudgmentRequest[] = [];
-  const approvals: Request[] = [];
-  const events: { type: string; data?: Record<string, unknown>; message?: string }[] = [];
-  const ledger: LedgerEntry[] = [];
-  const r = await runWorkflow({
-    driver: app.driver, workflow, requirements: o.requirements ?? REQS, context: o.context ?? {}, personKeys: o.personKeys, actor: o.actor ?? "agent", policy: o.policy, signal: o.signal, decider: o.decider,
-    ledger: { runId: "r", programId: "p" },
-    hooks: {
-      onEvent: (type, data, _s, message) => events.push({ type, data, message }),
-      onLedger: (e) => ledger.push(e),
-      requestApproval: async (q) => { approvals.push(q); return o.approve?.(q, app, approvals.length) ?? "granted"; },
-      ...(o.ask ? { requestJudgment: async (q: JudgmentRequest) => { questions.push(q); return o.ask!(q, app, questions.length); } } : {}),
-    },
-  });
-  const value = (name: string) => { const x = app.page.fields.find((y) => y.name === name); return x && (x.checked !== undefined ? String(x.checked) : x.value); };
-  return { ...r, app, questions, approvals, events, ledger, value, text: JSON.stringify(events), left: (r.leftForYou ?? []).map((l) => `${l.name}: ${l.why}`), shown: JSON.stringify({ outcome: r.outcome, error: r.error, asked: questions.map((q) => q.fields.map((x) => x.name)), approvals: approvals.map((a) => a.payload), clicked: app.clicked, fields: app.page.fields.map((x) => `${x.name}=${x.value ?? x.checked}`), left: r.leftForYou }) };
-}
-
-/** Answers by the field's name; anything else is left. */
-const answers = (map: Record<string, string>): Ask => (q) => Object.fromEntries(q.fields.filter((x) => map[x.name] !== undefined).map((x) => [x.key, map[x.name]]));
-const nobody: Ask = () => null;
-
-/** What the application saves: the form at the moment of the commit. The record opens on another screen. */
-function savingApp(first: SemanticElement[], extra: Partial<PageModel> = {}, onClick?: (name: string, app: FakeApp) => void, onEntry?: (name: string, app: FakeApp) => string | void) {
-  const saved: Record<string, string | boolean | undefined>[] = [];
-  const app = fakeApp(pageWith(first, { ...FORM, ...extra }), (name, a) => {
-    onClick?.(name, a);
-    if (name !== "Create opportunity") return;
-    saved.push(Object.fromEntries(a.page.fields.map((x) => [x.name, x.checked ?? x.value])));
-    a.show([button("Edit")], { url: "/app/opportunities/O-1", heading: "O-1", definitions: [{ label: "Id", value: "O-1" }, { label: "State", value: "Open" }, { label: "Owner", value: "Ana" }] });
-  }, undefined, onEntry);
-  return Object.assign(app, { saved });
-}
-
-const DM = people("Decision-maker");
-const FS = stage();
-const PLAN = flow(step("s1", [fill(DM, "{{req:r1}}"), fill(FS, "{{req:r2}}"), commit]));
-const BOTH = answers({ "Decision-maker": TOM, "Funding stage": "Allocated" });
 
 // ─────────────── values ───────────────
 
@@ -149,7 +78,7 @@ function valueCases() {
   const rep = (answer: string, shown: string, before: { label: string; value: string }[] = [], more: { label: string; value: string }[] = []) => repeatsAnswer({ name: "Decision-maker", role: "combobox" }, answer, [{ label: "Decision maker", value: shown }, ...more], before);
   check("review screen: the same words, number or day under the field's name repeat the answer", rep(TOM, "Tom Reyes (Procurement Analyst)") && rep("48000", "$48,000") && rep("2027-01-14", "Jan 14, 2027") && !rep(TOM, "Tom Reyes") && !rep("Approved", "Not approved") && !rep("48000", "$4,800"));
   check("review screen: a value that stood there before, or two that differ, repeat nothing [commit-8]", !rep(TOM, TOM, [{ label: "Decision maker", value: TOM }]) && !rep(TOM, TOM, [], [{ label: "Decision-maker", value: HELEN }]));
-  const inGroup = (name: string, answer: string, shown: string) => repeatsAnswer({ name, role: "checkbox", group: "Competitors" }, answer, [{ label: "Competitors", value: shown }], []);
+  const inGroup = (name: string, answer: string, shown: string) => repeatsAnswer({ name, role: "checkbox", group: "Competitors", members: ["Contoso", "Fabrikam"] }, answer, [{ label: "Competitors", value: shown }], []);
   check("review screen: a box is repeated by its own line or by the list of its group", inGroup("Contoso", "true", "Fabrikam, Contoso") && inGroup("Contoso", "false", "Fabrikam") && !inGroup("Contoso", "true", "Fabrikam") && !inGroup("Contoso", "false", "Contoso") && repeatsAnswer({ name: "RLS", role: "switch" }, "true", [{ label: "RLS", value: "Enabled" }], []) && !repeatsAnswer({ name: "RLS", role: "switch" }, "true", [{ label: "RLS", value: "Disabled" }], []) && !repeatsAnswer({ name: "RLS", role: "switch" }, "true", [{ label: "RLS", value: "id" }], []));
 
   check("person's entries: only recorded keys, never the entry address, never blank", JSON.stringify(personEntries({ a: "1", b: "2", c: " ", entryUrl: "/x" }, ["a", "c", "entryUrl"])) === '{"a":"1"}' && !Object.keys(personEntries({ a: "1" }, undefined)).length);
@@ -177,7 +106,7 @@ function valueCases() {
 async function questionCases() {
   const alone = await run(savingApp([DM, FS, CREATE]), PLAN);
   check("nobody to ask: the fields stay as they are, nothing is asked for approval, nothing is submitted", alone.outcome === "abandoned" && alone.app.saved.length === 0 && alone.approvals.length === 0 && alone.value("Decision-maker") === PEOPLE[0] && alone.value("Funding stage") === "Unknown", alone.shown);
-  check("nobody to ask: the run names both fields and says that nothing was submitted", /^Left for you: Decision-maker, Funding stage\. Synforma does not choose these\. Nothing was submitted\.$/.test(alone.error ?? "") && alone.left.join("; ") === "Decision-maker: left for you; Funding stage: left for you" && alone.consequential.length === 0, alone.error);
+  check("nobody to ask: the run names both fields and says that Synforma submitted nothing", /^Left for you: Decision-maker, Funding stage\. Synforma does not choose these\. Synforma submitted nothing\.$/.test(alone.error ?? "") && alone.left.join("; ") === "Decision-maker: left for you; Funding stage: left for you" && alone.consequential.length === 0, alone.error);
 
   const done = await run(savingApp([DM, FS, CREATE]), PLAN, { ask: BOTH });
   check("answered: one question with both fields, the answers entered, one approval, submitted", done.outcome === "completed" && done.questions.length === 1 && done.approvals.length === 1 && JSON.stringify(done.app.saved) === JSON.stringify([{ "Decision-maker": TOM, "Funding stage": "Allocated" }]), done.shown);
@@ -399,12 +328,12 @@ async function gateCases() {
 
   const clears = savingApp([DM, FS, CREATE], {}, undefined, (n, a) => { if (n === "Funding stage") a.show(a.page.elements.map((x) => (x.name === "Decision-maker" ? { ...x, value: PEOPLE[0] } : x)), FORM); });
   const cleared = await run(clears, PLAN, { ask: BOTH });
-  check("gate: an answer the application cleared stops the run and says so [commit-4]", cleared.approvals.length === 0 && cleared.app.saved.length === 0 && /Decision-maker \(changed by the application after you decided it\)/.test(cleared.error ?? ""), cleared.shown);
+  check("gate: an answer the application cleared stops the run and says so [commit-4]", cleared.approvals.length === 0 && cleared.app.saved.length === 0 && /Decision-maker \(it no longer holds your answer\)/.test(cleared.error ?? ""), cleared.shown);
   const otherText = savingApp([f("Decision-maker", "textbox"), NEXT, CREATE], {}, (n, a) => { if (n === "Next") a.show([f("Decision-maker", "textbox", { value: "Somebody else" }), NEXT, CREATE], FORM); });
   const text = await run(otherText, flow(step("s1", [fill(f("Decision-maker", "textbox"), "{{req:r1}}"), NEXT_CLICK]), step("s2", [commit])), { requirements: [R1], ask: answers({ "Decision-maker": "Ana Ruiz" }) });
-  check("gate: free text that is no longer the answer stops it as well [commit-4]", text.approvals.length === 0 && /changed by the application/.test(text.error ?? ""), text.shown);
+  check("gate: free text that is no longer the answer stops it as well [commit-4]", text.approvals.length === 0 && /it no longer holds your answer/.test(text.error ?? ""), text.shown);
   const whileAsking = await run(savingApp([DM, FS, CREATE]), PLAN, { ask: BOTH, approve: (_q, a) => { a.show(a.page.elements.map((x) => (x.name === "Decision-maker" ? { ...x, value: HELEN } : x)), FORM); return "granted"; } });
-  check("gate: read again after the approval, right before the click", whileAsking.approvals.length === 1 && whileAsking.app.saved.length === 0 && /changed by the application/.test(whileAsking.error ?? ""), whileAsking.shown);
+  check("gate: read again after the approval, right before the click", whileAsking.approvals.length === 1 && whileAsking.app.saved.length === 0 && /it no longer holds your answer/.test(whileAsking.error ?? ""), whileAsking.shown);
   const ignores = await run(savingApp([DM, CREATE], {}, undefined, (n, a) => { if (n === "Decision-maker") a.show([DM, CREATE], FORM); }), flow(step("s1", [fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: BOTH });
   check("an answer the field did not keep is not an answer", ignores.approvals.length === 0 && /did not take the value/.test(ignores.error ?? ""), ignores.shown);
 
@@ -486,7 +415,7 @@ async function contextCases() {
   check("context: nor into a routine field of a similar name", mail.app.saved[0]?.Contact === TOM && mail.app.saved[0]?.["Contact email"] !== TOM, mail.shown);
   const [mine, theirs] = [people("Contact", { region: "Buyer" }), people("Contact", { region: "Sponsor", key: "combobox:contact@sponsor" })];
   const namesakes = await run(savingApp([mine, theirs, CREATE]), flow(step("s1", [fill(mine, "{{req:r1}}"), fill(theirs, "{{req:r2}}"), commit])), { requirements: reqs("1. The signatory\n2. The countersigner", "r1", "r2"), context: { contact: TOM }, personKeys: ["contact"], ask: nobody });
-  check("context: an entry answers one field, not every field of its name", namesakes.ledger.filter((e) => e.after).length === 1 && namesakes.questions[0]?.fields.length === 1, namesakes.shown);
+  check("context: an entry under a name that two fields have answers neither; both are asked about [INV2-6, records-R2-5]", !namesakes.ledger.some((e) => e.after) && namesakes.questions[0]?.fields.length === 2, namesakes.shown);
   const bad = await run(savingApp([DM, CREATE]), dmOnly, { requirements: [R1], context: { decisionMaker: "Zed Quill" }, personKeys: ["decisionMaker"], ask: BOTH });
   check("context: an entry the field does not offer is asked about", bad.questions.length === 1 && bad.outcome === "completed", bad.shown);
 }
@@ -533,7 +462,7 @@ async function evidenceCases() {
   const terms = box("I confirm this follows the refund policy");
   const fields = [DM, f("Amount", "textbox", { required: true }), f("Title", "textbox", { required: true, value: "Lead 7" }), f("Cost code", "textbox", { required: true }), terms];
   const sources = await run(savingApp([...fields, CREATE]), flow(step("s1", [fill(DM, "{{req:r1}}"), ...fields.slice(1, 4).map((x) => fill(x, `{{field:${x.key}}}`)), fill(terms, "true"), commit])), { requirements: [R1], context: { amount: "500" }, ask: BOTH });
-  check("approval: every value says where it comes from", sources.approvals[0].fields!.map((x) => `${x.name}:${x.source}`).sort().join() === ["Decision-maker:person", "Amount:context", "Title:application", "Cost code:rule", `${terms.name}:statement`].sort().join(), JSON.stringify(sources.approvals[0].fields));
+  check("approval: every value says where it comes from", sources.approvals[0].fields!.map((x) => `${x.name}:${x.source}`).sort().join() === ["Decision-maker:person", "Amount:suggested", "Title:application", "Cost code:rule", `${terms.name}:statement`].sort().join(), JSON.stringify(sources.approvals[0].fields));
   check("approval: the person sees their own values, the event only that they decided", sources.approvals[0].payload["Decision-maker"] === TOM && JSON.stringify(sources.events.find((e) => e.type === "approval_requested")?.data?.decidedByPerson) === '["Decision-maker"]' && !("Decision-maker" in (sources.events.find((e) => e.type === "approval_requested")!.data!.payload as object)));
 }
 
@@ -555,7 +484,7 @@ async function endCases() {
   check("the answers of a form that was submitted do not hold up the next one, nor are its values shown again", over.outcome === "completed" && over.approvals.length === 2 && Object.keys(over.approvals[1].payload).join() === "Account title", over.shown);
   const twoCommits = savingApp([account, button("Create account")], {}, (n, a) => { if (n === "Create account") a.show([DM, FS, CREATE], FORM); });
   const second = await run(twoCommits, flow(step("s1", [fill(account, "Acme"), click("Create account", { targetCommit: true })]), step("s2", PLAN.steps[0].actions)), { ask: nobody });
-  check("a run that stops before its second commit names the first and does not say that nothing was submitted [J1-2]", second.outcome === "abandoned" && second.approvals.length === 1 && !/Nothing was submitted/.test(second.error ?? "") && /"Create account" was already performed in this run/.test(second.error ?? "") && second.consequential.map((c) => c.name).join() === "Create account", second.error);
+  check("a run that stops before its second commit names the first and does not say that nothing was submitted [J1-2]", second.outcome === "abandoned" && second.approvals.length === 1 && !/submitted nothing/.test(second.error ?? "") && /"Create account" was already performed in this run/.test(second.error ?? "") && second.consequential.map((c) => c.name).join() === "Create account", second.error);
   const keptOpen = savingApp([f("Amount", "textbox"), DM, button("Save")], {}, (_n, a) => a.show([f("Amount", "textbox"), { ...DM, invalid: true }, button("Save")], { ...FORM, alerts: ["Choose a decision-maker"] }));
   const refused = await run(keptOpen, flow(step("s1", [save])), { requirements: [R1], actor: "human", policy: { steps: ["s1"] } });
   check("a commit the application refused is said as such", /"Save" was clicked and the application kept the form open/.test(refused.error ?? "") && refused.consequential[0]?.keptFormOpen === true, refused.error);
@@ -698,10 +627,10 @@ async function recordCases() {
   check("a result lists what was entered, without what a person decided", kindly.entered?.map((x) => `${x.label}=${x.value}`).join() === "Cost code=CC-1" && kindly.entered[0].source === "rule", JSON.stringify(kindly.entered));
   const twice = await run(fakeApp(pageWith([button("Create account"), CREATE], FORM)), flow(step("s1", [click("Create account"), commit])), { requirements: [], approve: (_q, _a, n) => (n === 1 ? "granted" : "denied") });
   check("one commit performed and a second denied: the end names the first and does not say that nothing was submitted", endText(twice) === 'Approval denied. "Create account" was already performed in this run.', endText(twice) + twice.shown);
-  check("nothing performed: the end says so once", endText(kindly) === "Approval denied. Nothing was submitted.", endText(kindly));
+  check("nothing performed: the end says so once", endText(kindly) === "Approval denied. Synforma submitted nothing.", endText(kindly));
   const refusing = fakeApp(pageWith([CREATE], FORM), (_n, a) => a.show([CREATE], { ...FORM, alerts: ["The name must be unique"] }));
   const refusedCommit = await run(refusing, flow(step("s1", [commit])), { requirements: [], actor: "human", policy: { steps: ["s1"] } });
-  check("a commit the application refused, with its form still open, is not finished, and the end says so", refusedCommit.outcome === "completed" && !finished(refusedCommit, true) && !finished(refusedCommit) && endText(refusedCommit).endsWith('"Create opportunity" was clicked and the application kept the form open.') && !/already performed|Nothing was/.test(endText(refusedCommit)), endText(refusedCommit) + refusedCommit.shown);
+  check("a commit the application refused, with its form still open, is not finished, and the end says so", refusedCommit.outcome === "completed" && !finished(refusedCommit, true) && !finished(refusedCommit) && endText(refusedCommit).endsWith('"Create opportunity" was clicked and the application kept the form open.') && !/already performed|submitted nothing/.test(endText(refusedCommit)), endText(refusedCommit) + refusedCommit.shown);
   const accepted = await run(savingApp([CREATE]), flow(step("s1", [commit])), { requirements: [], actor: "human", policy: { steps: ["s1"] } });
   const noCommit = { outcome: "completed", consequential: [] };
   check("an accepted commit is finished; a commit step that submitted nothing is not, another step is", finished(accepted, true) && !finished(noCommit, true) && finished(noCommit) && !finished({ ...noCommit, outcome: "abandoned" }), accepted.shown);

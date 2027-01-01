@@ -441,7 +441,7 @@ function PresenterNotes() {
 }
 
 export function SimpleView() {
-  const { ready, program } = useMissionSession();
+  const { ready, program, target } = useMissionSession();
   if (!ready) return <PanelSkeleton />;
   return (
     <div className="space-y-3 p-4 sm:p-5" data-testid="simple-view">

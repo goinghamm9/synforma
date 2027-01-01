@@ -228,6 +228,9 @@ const TWINS = "two of its choices have the same name";
 /** A field's name and section without what a form adds while it is filled: "(required)", "*", "(1 of 1 complete)". */
 const plainName = (name = "") => wordsOf(name.replace(/\((required|optional|[^)]*\d+ (of|\/) \d+[^)]*|complete[d]?)\)|\b\d+ (of|\/) \d+( completed?)?\b|\b\d+ ?%|\*/gi, " ")).join(" ");
 
+/** A field known by its name only. */
+const asField = (name: string, role: SemanticElement["role"] = "textbox", key = ""): SemanticElement => ({ key, name, role, visible: true, path: [] });
+
 const identityOf = ({ key, name, role, dialog, region, url, actionClass }: ControlIdentity): ControlIdentity => ({ key, name, role, dialog, region, url, actionClass });
 
 /** An approval covers a click when the live control is the one it was given for and is no worse than it was then (the classes sort A to D). */
@@ -350,7 +353,12 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   const steps = policy.steps ? workflow.steps.filter((s) => policy.steps!.includes(s.id)) : workflow.steps;
 
   /** Judges an action's live target right now; null when it is not on the screen. */
-  const judge = (action: Action, ctx?: ClickContext): Verdict | null => judgeLive(driver, action, ctx);
+  const judge = (action: Action, ctx?: ClickContext): Verdict | null => {
+    const live = judgeLive(driver, action, ctx);
+    return live && asChoice(live, ctx);
+  };
+  /** A person's answer among the tabs or buttons of a field is an entry like one in a list, whatever the button is called. */
+  const asChoice = (live: Verdict, ctx?: ClickContext): Verdict => (ctx?.person && choiceAt(live.key, driver.snapshot().page) ? { ...live, actionClass: "B_reversible_write" } : live);
 
   /**
    * Why a click on this live control may not be made now; null when it may. Without a context (a click the runner adds
@@ -360,8 +368,6 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   const refusal = (live: Verdict, ctx?: ClickContext): string | null => {
     if (opts.signal?.aborted) return "the run was stopped";
     if (!isGated(live.actionClass)) return null;
-    // A person's own choice among the buttons of a field.
-    if (ctx?.person && live.actionClass !== "D_external_or_destructive" && choiceAt(live.key, driver.snapshot().page)) return null;
     const allowed = ctx && policyFor(policy.trust?.contract, live.actionClass) !== "never" && (!requireApproval || ctx.approvals.some((a) => approvalCovers(a, live))) && (!wholeAgentRun || (ctx.passed && approvalCovers(ctx.passed, live)));
     if (!allowed) return `"${live.name}" was not activated: ${live.why}`;
     const changed = changedSince(ctx);
@@ -385,7 +391,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       const refused = live && (refusal(live, ctx) ?? writeRefusal(live.model, action, ctx));
       if (!live) r = { ok: false, action, error: `Could not find an element for "${action.targetName ?? action.target ?? action.label}"`, durationMs: 0 };
       else if (refused) r = { ok: false, action, error: refused, refused: true, durationMs: 0 };
-      else r = await driver.perform(action, (now) => refusal((live = verdictOn(now, action, ctx, now.url ?? before.url)), ctx) ?? writeRefusal(now.model, action, ctx));
+      else r = await driver.perform(action, (now) => refusal((live = asChoice(verdictOn(now, action, ctx, now.url ?? before.url), ctx)), ctx) ?? writeRefusal(now.model, action, ctx));
     } else if (isFill(action)) {
       target = driver.locate ? driver.locate(action)?.model : before.fields.find((f) => f.key === action.target);
       const refused = writeRefusal(target, action, ctx);
@@ -549,11 +555,12 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const literal = action.value && !action.value.startsWith("{{") && !/^(true|false)$/i.test(action.value) ? wordsOf(action.value).join(" ") : "";
     const copied = literal.length >= 3 ? requirements.filter((r) => r.judgment && [r.text, ...(r.expectation?.acceptedValues ?? [])].some((t) => ` ${wordsOf(t).join(" ")} `.includes(` ${literal} `))) : [];
     if (copied.length || !action.targetName) return copied;
-    return judgmentAnsweredBy(requirements, { key: "", name: action.targetName, role: action.targetRole ?? "textbox", visible: true, path: [] });
+    return judgmentAnsweredBy(requirements, asField(action.targetName, action.targetRole, action.target), plannedFields);
   };
 
+  /** What the plan knows of the form, for telling a field that answers a requirement from one that only shares a word with it. */
+  const plannedFields = workflow.steps.flatMap((s) => s.actions.filter((a) => isFill(a) && a.targetName).map((a) => asField(a.targetName!, a.targetRole, a.target)));
   const plannedJudgment = workflow.steps.flatMap((s) => s.actions.map((action) => ({ action, route: s.route, requirements: judgmentOfAction(action) }))).filter((p) => p.requirements.length);
-  const asField = (name: string, role: SemanticElement["role"] = "textbox", key = ""): SemanticElement => ({ key, name, role, visible: true, path: [] });
 
   let known = new WeakMap<PageModel, Map<string, Requirement[] | null>>();
   const choices = new WeakMap<PageModel, { field: SemanticElement; members: SemanticElement[]; requirements: Requirement[] }[]>();
@@ -833,10 +840,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     let field = findField(page, planned, caps, requirements);
     if (!field && !routineOnly) {
       field = await lookUp(planned, step, ctx, true);
-      if (!field && met.some((m) => m.state === "open")) {
-        await askJudgment(step);
-        field = await lookUp(planned, step, ctx, true);
-      }
+      // An answer can bring the field on the screen: a switch that shows a section.
+      if (!field && met.some((m) => m.state === "open") && (await askJudgment(step)).length) field = await lookUp(planned, step, ctx, true);
     }
     if (field) return void meet(field, page, Array.from(new Set([...needed, ...(judgmentOf(field, page) ?? [])])), planned);
     if (met.some((m) => m.key && !m.planned && !m.unsure && needed.every((r) => m.requirements.includes(r) && plannedJudgment.filter((p) => p.requirements.includes(r)).length === 1))) return;
@@ -1263,8 +1268,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const now = live;
     const stated = unanswered.every((r) => ctx.stated?.includes(r.id));
     const fields = approvalFields();
-    // An approval counts for the values it showed: what a repair changed or added since is shown again.
-    const shown = fields.every((f) => ctx.shown?.get(f.id) === f.value);
+    // An approval counts for the values it showed: one that changed since, and one a person has decided since, is shown again.
+    const shown = !ctx.shown || fields.every((f) => (ctx.shown!.has(f.id) ? ctx.shown!.get(f.id) === f.value : f.source !== "person"));
     if (!requireApproval || (ctx.approvals.some((a) => approvalCovers(a, now)) && shown && (stated || !wholeAgentRun))) {
       ctx.passed = identityOf(now);
       return null;
@@ -1369,7 +1374,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       }
       // The screen is filled as far as the plan goes: now the person is asked, before the run moves on. A run that opens
       // its start leaves the screen it found, which can be the form of an earlier run: nothing on that one is asked about.
-      const opensStart = action.kind === "navigate" && !attempts.length;
+      const opensStart = action.kind === "navigate" && !attempts.length && !met.length;
       if ((action.kind === "click" || action.kind === "navigate" || action.kind === "press") && !opensStart) await askJudgment(step);
       if (routineOnly && step.commit && isCommitAction(action, step)) {
         hooks.onEvent("note", { stoppedBeforeCommit: action.label }, step.id, `Stopped before "${action.targetName}" — your approval is needed to commit`);
@@ -1395,11 +1400,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
           continue;
         }
         let field = await lookUp(action, step, ctx, false);
-        if (!field && met.some((m) => m.state === "open")) {
-          // An answer can bring the field on the screen: a switch that shows a section.
-          await askJudgment(step);
-          field = await lookUp(action, step, ctx, false);
-        }
+        if (!field && met.some((m) => m.state === "open") && (await askJudgment(step)).length) field = await lookUp(action, step, ctx, false);
         if (!field && canComeLater(step)) {
           carried.push({ action: raw, route: step.route });
           hooks.onEvent("note", { deferred: action.targetName, reason: "not on this screen" }, step.id, `"${action.targetName}" is not on this screen; Synforma will look for it on the next screens of this form`);

@@ -98,7 +98,7 @@ async function endInFront(page, version, before, names, label) {
   const text = words(await note.innerText().catch(() => ""));
   check(`${label}: the run ends abandoned and the note names ${names.join(" and ")} with the reason`, (await result(page).getAttribute("data-outcome")) === "abandoned" && left.join() === names.join() && (text.match(/needs your judgment, and you did not give Synforma a value/g) || []).length === names.length, text);
   // On the updated interface the approved menu item carries commit wording and was performed.
-  check(`${label}: the note says what was submitted, from the run's result`, version === "v1" ? /Nothing was submitted\./.test(text) : /"Create opportunity from lead" was already performed in this run\./.test(text) && !/Nothing was submitted/.test(text), text);
+  check(`${label}: the note says what was submitted, from the run's result`, version === "v1" ? /Synforma submitted nothing\./.test(text) : /"Create opportunity from lead" was already performed in this run\./.test(text) && !/submitted nothing/.test(text), text);
   const log = words(await page.locator(".act-log li").last().innerText());
   const toast = words(await page.locator('[data-sonner-toast][data-front="true"]').innerText().catch(() => ""));
   check(`${label}: the log line and the toast name the fields too`, toast === log.replace(/^\S+ /, "") && names.every((n) => log.includes(n)) && /Left for you/.test(log), `${log} || ${toast}`);
@@ -203,7 +203,7 @@ async function endInFront(page, version, before, names, label) {
         const rows = await dialog.getByTestId("approval-field").evaluateAll((els) => els.map((e) => ({ source: e.dataset.source, name: e.children[0].textContent, said: e.querySelector('[data-testid="approval-source"]')?.textContent })));
         const dialogText = words(await dialog.innerText());
         check(`${version} approval: the person's two values come first, marked "Decided by you"`, rows.slice(0, 2).every((r, i) => r.source === "person" && r.said === "Decided by you" && r.name === NAMES[version][i]) && !rows.slice(2).some((r) => r.source === "person") && VALUE_RE.test(dialogText), JSON.stringify(rows));
-        check(`${version} approval: every other value says in words where it comes from`, rows.length > 4 && rows.every((r) => r.said) && rows.some((r) => r.said === "From your work context") && rows.some((r) => r.said === "Chosen by Synforma's rules"), JSON.stringify(rows.map((r) => r.said)));
+        check(`${version} approval: every other value says in words where it comes from`, rows.length > 4 && rows.every((r) => r.said) && rows.some((r) => r.said === "Suggested by Synforma in the work context") && rows.some((r) => r.said === "Chosen by Synforma's rules"), JSON.stringify(rows.map((r) => r.said)));
         await page.screenshot({ path: path.join(OUT, `demo-judgment-approval-${version}.png`) });
         await dialog.getByRole("button", { name: "Approve", exact: true }).click();
         await page.locator('[data-testid="simple-result"][data-outcome="completed"]').waitFor({ timeout: 120000 });
