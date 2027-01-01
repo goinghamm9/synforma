@@ -4,7 +4,7 @@
 // often the rules were unsure, and that a "none" answer never breaks a run.
 const { chromium } = require("playwright");
 const { mockJev } = require("./fixtures/jev-mock");
-const { CRM_PERSON } = require("./fixtures/judgment");
+const { ASSISTANT_PERSON, CRM_PERSON } = require("./fixtures/judgment");
 const BASE = process.env.BASE_URL || "http://localhost:3000";
 const ids = (process.argv[2] || "crm,billing,data,erp,assistant").split(",");
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
@@ -30,14 +30,15 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
       console.log("OUTCOME PATTERN", plan.outcome);
       console.log("REQUIREMENTS", JSON.stringify(plan.requirements));
       console.log("STEPS", JSON.stringify(plan.steps));
-      // Of the five default objectives only the CRM's has judgment requirements: there the spec plays the person, and first
-      // shows on each version that without one the run names the fields and creates no record.
-      const person = id === "crm" ? CRM_PERSON : undefined;
+      // Of the five default objectives the CRM's and the assistant's have judgment requirements: there the spec plays the
+      // person, and first shows on each version that without one the run names the fields and creates no record.
+      const person = { crm: CRM_PERSON, assistant: ASSISTANT_PERSON }[id];
       const alone = [];
       const withoutPerson = async (version) => {
         if (!person) return;
         const r = await page.evaluate(async () => {
-          const count = () => (JSON.parse(localStorage.getItem("meridian-crm-db") || "{}").opportunities || []).length;
+          const size = (key, list) => (JSON.parse(localStorage.getItem(key) || "{}")[list] || []).length;
+          const count = () => size("meridian-crm-db", "opportunities") + size("lumen-workspace-db", "projects");
           const before = count();
           const { result, approvals } = await window.__synforma.act();
           return { outcome: result.outcome, left: (result.leftForYou || []).map((l) => l.name), error: result.error, commits: approvals.filter((a) => a.commit).length, created: count() - before };
@@ -70,10 +71,12 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
   // Gate: every target completes both runs with every requirement verified, and asks once per commit. In v2 of the CRM and
   // of billing the menu item that opens the form is renamed to commit wording ("Create refund"), so it asks as well.
   const approvals = (row) => row.asked[0].length === 1 && row.asked[1].length === (["crm", "billing"].includes(row.id) ? 2 : 1);
-  // Without a person the CRM run stops in front of the commit on both versions, names the fields and creates nothing.
-  const stopped = (row) => row.id !== "crm" || (row.alone.length === 2 && row.alone.every((a) => a.outcome === "abandoned" && a.left.length === 2 && a.left.every((n) => a.error.includes(n)) && a.commits === 0 && a.created === 0));
-  // The person is asked once, about the CRM's two judgment fields; the other four objectives cost no question.
-  const questions = (row) => row.questions.every((q) => q.join() === (row.id === "crm" ? "2" : ""));
+  // Without a person these two runs end on both versions, name the fields and create nothing.
+  const stopped = (row) => !["crm", "assistant"].includes(row.id) || (row.alone.length === 2 && row.alone.every((a) => a.outcome === "abandoned" && a.left.length > 0 && a.left.every((n) => a.error.includes(n)) && a.commits === 0 && a.created === 0));
+  // Fields per question. The CRM: the three no requirement asks for, then the two judgment fields. The assistant: the template
+  // with its instructions, then the reviewer; its second run first finds its project's name taken. The other three: none.
+  const QUESTIONS = { crm: ["3,2", "3,2"], assistant: ["2,1", "1,2,1"] };
+  const questions = (row) => row.questions.map((q) => q.join()).join("|") === (QUESTIONS[row.id] ?? ["", ""]).join("|");
   const bad = summary.filter((row) => row.error || !questions(row) || !stopped(row) || !/^completed (\d+)\/\1\b/.test(row.v1) || !/^completed (\d+)\/\1\b/.test(row.v2) || !approvals(row));
   console.log(bad.length ? `FAIL: ${bad.map((row) => row.id).join(", ")}` : "PASS: all targets 5/5 on both UI versions");
   process.exitCode = bad.length ? 1 : 0;

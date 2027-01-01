@@ -102,7 +102,7 @@ const store = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("syn
     await page.getByTestId("run-workflow").click();
     const questions = [];
     await untilApproval(page, { questions });
-    record("the run asked the person once for the two judgment fields", questions.length === 1 && questions[0].fields.map((f) => f.name).join() === "Decision-maker,Funding stage", questions.map((q) => q.text).join(" || ").slice(0, 200));
+    record("the run asked the person once per screen: what no requirement asks for, then the two judgment fields", questions.map((q) => q.fields.map((f) => f.name).join()).join(" | ") === "Opportunity name,Amount,Expected close date | Decision-maker,Funding stage", questions.map((q) => q.text).join(" || ").slice(0, 200));
     const payloadRows = await page.getByRole("dialog").locator("tbody tr").count();
     record("approval dialog lists payload", payloadRows > 0, `${payloadRows} rows`);
     const noUndo = await page.getByRole("dialog").getByTestId("approval-no-undo").innerText().catch(() => "");

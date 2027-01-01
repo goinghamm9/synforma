@@ -9,6 +9,17 @@ const CRM_BASICS = { "Opportunity name": "Acme Industrial — Expansion", Amount
 /** With the two requirements of the CRM's default objective that the rules flag, on both interface versions. */
 const CRM_PERSON = { ...CRM_BASICS, r1: "Helen Marsh — VP Operations", r2: "Approved" };
 
+/**
+ * The workspace assistant: who reviews, and an approved template with its instructions. The project's name is the plan's; it
+ * is asked about only when the application has one of that name already.
+ */
+const ASSISTANT_PERSON = {
+  "Instruction template": "Approved: Support assistant",
+  Instructions: "Draft replies to support tickets from the connected knowledge. Escalate what it does not cover.",
+  Reviewer: "Daniel Okafor — Security lead",
+  "Project name": "Support triage helper, second",
+};
+
 /** Answers for every field of the CRM form when a model flags all five requirements. The first name is the current release's, the second the update's. */
 const crmPersonForAll = () => ({
   ...CRM_PERSON,
@@ -96,4 +107,4 @@ async function decideNext(page, decision, answers = CRM_PERSON) {
   await dialog.getByRole("button", { name: decision, exact: true }).click();
 }
 
-module.exports = { CRM_BASICS, CRM_PERSON, crmPersonForAll, inDays, readQuestion, answerQuestion, untilApproval, approveAll, decideNext };
+module.exports = { ASSISTANT_PERSON, CRM_BASICS, CRM_PERSON, crmPersonForAll, inDays, readQuestion, answerQuestion, untilApproval, approveAll, decideNext };

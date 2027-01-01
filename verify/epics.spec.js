@@ -2,7 +2,7 @@
 // provenance ledger with undo of reversible fills, Get It Done (routine only), expert demonstration → reconstructed
 // workflow → execution, and skill status. Run: npm run dev (port 3000) then: node verify/epics.spec.js
 const { chromium } = require('playwright');
-const { CRM_PERSON } = require('./fixtures/judgment');
+const { CRM_BASICS, CRM_PERSON } = require('./fixtures/judgment');
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -95,17 +95,17 @@ const { CRM_PERSON } = require('./fixtures/judgment');
   await frame.getByRole('button', { name: 'I understand' }).click();
   await frame.getByRole('button', { name: 'Save opportunity' }).click();
   await page.waitForTimeout(1500);
-  const v2 = await page.evaluate(async () => {
+  const v2 = await page.evaluate(async (answers) => {
     window.__synforma.reconstruct();
     const count = () => (JSON.parse(localStorage.getItem('meridian-crm-db') || '{}').opportunities || []).length;
     const before = count();
     const values = window.__synforma.demonstrated.steps.flatMap((s) => s.actions).filter((a) => a.value).map((a) => `${a.targetName}=${a.value}`);
-    const r = await window.__synforma.act(undefined, true, { workflowOverride: window.__synforma.demonstrated });
+    const r = await window.__synforma.act(undefined, true, { workflowOverride: window.__synforma.demonstrated, answers });
     return { values, result: r.result, created: count() - before, approved: r.approvals.map((a) => a.control.name) };
-  });
-  console.log('DEMONSTRATED ON V2, replayed without a person →', JSON.stringify(v2));
+  }, CRM_BASICS);
+  console.log('DEMONSTRATED ON V2, replayed with the first screen answered only →', JSON.stringify(v2));
   console.log(`${v2.values.includes('Economic buyer={{req:r1}}') && v2.values.includes('Budget confirmation={{req:r2}}') ? 'PASS' : 'FAIL'} demonstrated on v2: both judgment fields are bound to their requirements`);
-  console.log(`${v2.result.outcome === 'abandoned' && v2.created === 0 && v2.approved.join() === 'Create opportunity from lead' && v2.result.leftForYou.map((l) => l.name).join() === 'Economic buyer,Budget confirmation' ? 'PASS' : 'FAIL'} demonstrated on v2, replayed without a person: no record, both fields named`);
+  console.log(`${v2.result.outcome === 'abandoned' && v2.created === 0 && v2.approved.join() === 'Create opportunity from lead' && v2.result.leftForYou.map((l) => l.name).join() === 'Economic buyer,Budget confirmation' ? 'PASS' : 'FAIL'} demonstrated on v2, replayed with the first screen answered only: no record, both judgment fields named`);
   await page.evaluate(() => window.__synforma.vendorUpdate('v1'));
   console.log('SKILL:', JSON.stringify(await page.evaluate(() => window.__synforma.skill())));
   await browser.close();

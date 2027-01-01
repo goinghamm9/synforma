@@ -839,10 +839,10 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     }
     see(m, f, on);
     m.planned ??= planned ?? unfound?.planned ?? plannedFor(f, on)[0]?.action;
-    // It was expected on a later screen, and here it is.
-    const expected = met.findIndex((x) => !x.key && x !== unfound && x.planned === m.planned);
-    if (m.planned && expected >= 0) met.splice(expected, 1);
     for (const r of answers) if (!m.requirements.includes(r)) m.requirements = [...m.requirements, r];
+    // It was expected on a later screen, and here it is.
+    const expected = met.findIndex((x) => !x.key && x.planned && x.planned === m.planned && x.requirements.every((r) => m.requirements.includes(r)));
+    if (expected >= 0) met.splice(expected, 1);
     return m;
   };
 
@@ -1565,7 +1565,9 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     };
     const never = forbidden(live);
     if (never) return never;
-    let unanswered = unansweredRequirements();
+    // A click on the way to the form (a menu item, "New") submits nothing of it: whether a requirement has a field there is not known yet.
+    const beforeForm = !ctx.commit && !collected.size && !met.length && steps.some((s) => s.index > step.index && s.actions.some(isFill));
+    let unanswered = beforeForm ? [] : unansweredRequirements();
     if (!wholeAgentRun) {
       // Nobody may read "Decided by you" next to a value the form does not hold.
       page = driver.snapshot().page;
@@ -1574,7 +1576,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     } else {
       const open = await openJudgment(step);
       if (open.length) return stopForJudgment(open, step, name);
-      unanswered = unansweredRequirements();
+      unanswered = beforeForm ? [] : unansweredRequirements();
       // Where nobody approves, nobody can state that they have judged it.
       if (!requireApproval && unanswered.length) return stopForJudgment(unanswered.map((r) => ({ name: requirementName(r), why: "no field was found for it", requirementIds: [r.id] })), step, name);
       // Looking for an answer behind a tab can have changed the screen.
