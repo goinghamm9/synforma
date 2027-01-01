@@ -1,5 +1,6 @@
 /**
  * Examination of the planning ensemble (lib/synforma/ensemble), written from its brief before any implementation was seen.
+ * Where the brief was amended after the first review round, the case says what the amended text asks for.
  * The cases called compare-* came later: the points on which three implementations, all of which passed the rest, differed.
  * Run: npx tsx verify/ensemble-exam.spec.ts [part of a case id]
  *
@@ -141,7 +142,7 @@ const reqOf = (id: string, wording: string, over: Partial<Requirement> = {}): Re
 const parsedOf = (requirements: Requirement[]): ParsedObjective => ({ title: "Plan", population: "Reps", targetBehavior: "Create a record", requirements, policyConstraints: [], successDefinition: "All met", objectHints: [], entryHints: [], confidence: 0.7 });
 const modelReq = (wording: string, over: Partial<Requirement> = {}): Requirement => ({ id: "x", text: wording, kind: "field", keywords: [], judgment: false, ...over });
 
-/** The brief's rows rule, written again here, over every state with the same route. */
+/** The brief's rows rule, written again here, over every state with the same route. Only a field with a marker is a row, and only of its own region. */
 const ROW = /\s*\((?:line|row|item)\s+(\d+)\)\s*$/i;
 const bare = (name: string) => name.replace(ROW, "").trim();
 const rowNumber = (name: string) => Number(ROW.exec(name)?.[1] ?? -1);
@@ -149,7 +150,8 @@ function position(states: DiscoveredState[], route: string, key: string): string
   const fields = states.filter((s) => s.route === route).flatMap((s) => s.page.fields);
   const own = fields.find((f) => f.key === key);
   if (!own) return `${route}::${key}`;
-  const rows = fields.filter((f) => bare(f.name) === bare(own.name)).sort((a, b) => rowNumber(a.name) - rowNumber(b.name));
+  if (bare(own.name) === own.name.trim()) return `${route}::${key}`;
+  const rows = fields.filter((f) => bare(f.name) === bare(own.name) && f.region === own.region).sort((a, b) => rowNumber(a.name) - rowNumber(b.name));
   return `${route}::${rows[0].key}`;
 }
 /** Where a workflow fills a requirement. */
@@ -420,11 +422,35 @@ test("call-mapping-request", "For mapFields the request is built exactly as Remo
   const { asked } = await mappingJob({}, { parsed, states });
   same("the requests", asked.map((a) => a.request), [sent, sent]);
 });
-test("call-parsed-in-request", "The parsed objective in the mapping request is the one the objective job returned.", async () => {
-  const { asked, parsed } = await bothJobs({ [A]: { ...reads({ title: "From alpha" }), ...maps([]) } });
+test("call-parsed-in-request", "No member's answer is in another member's request: what the objective job returned goes out as the rules read it.", async () => {
+  const flagged = modelReq("An amount recorded", { judgment: true });
+  const alpha = reads({ title: "From alpha", requirements: [flagged], policyConstraints: ["Reps create a qualified opportunity"] });
+  const { asked, parsed } = await bothJobs({ [A]: { ...alpha, ...maps([]) } });
   const requests = asked.filter((a) => a.task === "mapFields").map((a) => a.request as Extract<PlannerRequest, { task: "mapFields" }>);
-  same("the number of mapping requests and the title", [requests.length, parsed.title], [2, "From alpha"]);
-  for (const r of requests) same("parsed", r.parsed, parsed);
+  same("the number of mapping requests, the title, the flag and the constraints", [requests.length, parsed.title, parsed.requirements[2].judgment, parsed.policyConstraints.length], [2, "From alpha", true, 2]);
+  const base = await rulesParse(OBJECTIVE);
+  for (const r of requests) same("parsed", r.parsed, base);
+});
+test("call-parsed-stored", "Value for value: also when the parse was stored and read again, with its keys in another order.", async () => {
+  const set = plannerWith({ [A]: reads({ title: "From alpha" }) });
+  const parsed = await read(set.planner);
+  const stored = Object.fromEntries(Object.entries(JSON.parse(JSON.stringify(parsed)) as ParsedObjective).reverse()) as unknown as ParsedObjective;
+  await plan(set.planner, stored);
+  same("parsed", set.asked.filter((a) => a.task === "mapFields").map((a) => (a.request as { parsed?: ParsedObjective }).parsed), Array(2).fill(await rulesParse(OBJECTIVE)));
+});
+test("call-parsed-other", "Any other parse goes into the request as it is.", async () => {
+  const set = plannerWith({ [A]: reads({ title: "From alpha" }) });
+  const parsed = { ...(await read(set.planner)), population: "Edited by a person" };
+  await plan(set.planner, parsed);
+  for (const a of set.asked.filter((x) => x.task === "mapFields")) same("parsed", (a.request as { parsed?: ParsedObjective }).parsed, parsed);
+});
+test("call-parsed-models-list", "When the rules found no list, the list in force is the models'; their flags stay out of the request.", async () => {
+  const set = plannerWith({ [A]: reads({ requirements: [modelReq("Cargo weight noted", { judgment: true }), modelReq("Budget approved")] }) });
+  const parsed = await read(set.planner, PROSE);
+  await plan(set.planner, parsed);
+  const sent = (set.asked.find((a) => a.task === "mapFields")?.request as { parsed: ParsedObjective }).parsed;
+  same("the list and the flags", sent.requirements.map((r) => [r.id, r.text, r.judgment]), [["r1", "Cargo weight noted", false], ["r2", "Budget approved", true]]);
+  same("the flags of the parse", parsed.requirements.map((r) => r.judgment), [true, true]);
 });
 test("call-same-request", "Every model gets the same request: no member's answer is in another member's request.", async () => {
   const { asked } = await bothJobs({ [A]: { ...reads({ requirements: [modelReq("SECRET-OF-ALPHA")] }), ...maps([{ ...mapping("r4", "s1", "f:name"), rationale: "SECRET-OF-ALPHA" }]) } }, { models: THREE });
@@ -504,11 +530,17 @@ test("call-route-errors-exported", "ROUTE_ERRORS is exported from planner/remote
   const list = (remote as Record<string, unknown>).ROUTE_ERRORS;
   same("the list", list, ["planner timed out", "planner provider error", "planner provider rate limited", "planner output failed validation", "planner not configured", "rate limit exceeded", "daily planner budget reached", "usage store unavailable", "request origin not allowed", "request body too large", "invalid planner request"]);
 });
-test("call-meta", "meta is read with PlannerCallMetaSchema, for the call record and the token count.", async () => {
-  const meta = { provider: "claude", model: "alpha", modelReported: "alpha-2027", latencyMs: 1234, attempts: 2, ...usage(70, 30) };
+test("call-meta", "meta is read for the token count and the reported model name only; provider and model are the member's own and the time is the one measured.", async () => {
+  const meta = { provider: "grok", model: "other", modelReported: "alpha-2027", latencyMs: 1234, attempts: 2, ...usage(70, 30) };
   const { planner, report } = await objectiveJob({ [A]: { parseObjective: ok(reading(), meta) } }, OBJECTIVE, { models: [modelA] });
   same("tokens", [report.budget.tokens, jobOf(report, A, "parseObjective")?.tokens], [100, 100]);
-  same("the record", planner.takeCalls(), [{ at: 1_000_000, task: "parseObjective", provider: "claude", model: "alpha", modelReported: "alpha-2027", latencyMs: 1234, inputTokens: 70, outputTokens: 30, attempts: 2 }]);
+  same("the record", planner.takeCalls(), [{ at: 1_000_000, task: "parseObjective", provider: "claude", model: "alpha", modelReported: "alpha-2027", latencyMs: 0, inputTokens: 70, outputTokens: 30 }]);
+});
+test("call-model-reported", "modelReported is kept only when it is a plain model id.", async () => {
+  for (const [modelReported, kept] of [["org/alpha-2", "org/alpha-2"], ["https://10.0.0.8:8080/v1", undefined], ["10.0.0.8:8080", undefined], ["/srv/models/alpha.gguf", undefined], ["sk-secret", undefined], ["two words", undefined], ["", undefined], [7, undefined]] as const) {
+    const { planner } = await objectiveJob({ [A]: { parseObjective: ok(reading(), { modelReported }) } }, OBJECTIVE, { models: [modelA] });
+    same(String(modelReported), planner.takeCalls()[0].modelReported, kept);
+  }
 });
 test("call-meta-odd", "meta is read leniently: an odd meta does not spoil a good answer.", async () => {
   for (const meta of [42, "meta", [], null, { provider: 7, latencyMs: -1, usage: "many" }, { usage: { inputTokens: -5, outputTokens: 1.5 } }]) {
@@ -907,27 +939,32 @@ test("objective-constraint-numbers", "Constraints are numbered from 1 in order o
   const { report } = await objectiveJob({ [A]: reads({ policyConstraints: [x, y] }), [B]: reads({ policyConstraints: [z, x] }) });
   same("the items", constraintItems(report).map((i) => [i.id, i.subject]), [["constraint:1", RULES_CONSTRAINT], ["constraint:2", x], ["constraint:3", y], ["constraint:4", z]]);
 });
-test("objective-wording-first", "Title, population, target behaviour and success definition: the first answering model's value.", async () => {
+test("objective-wording-first", "Title, population and success definition: the first answering model's value. Target behaviour: the rules' own, always.", async () => {
   const { parsed } = await objectiveJob({ [A]: { parseObjective: refuse("planner timed out") }, [B]: reads({ title: "Beta" }), [C]: reads({ title: "Gamma" }) }, OBJECTIVE, { models: THREE });
-  same("the wording", [parsed.title, parsed.population, parsed.targetBehavior, parsed.successDefinition], ["Beta", "Model population", "Model behavior", "Model success"]);
+  same("the wording", [parsed.title, parsed.population, parsed.targetBehavior, parsed.successDefinition], ["Beta", "Model population", (await rulesParse(OBJECTIVE)).targetBehavior, "Model success"]);
 });
 test("objective-wording-empty", "An empty value is passed over: the next model's is used, else the rules'.", async () => {
   const base = await rulesParse(OBJECTIVE);
   const { parsed } = await objectiveJob({ [A]: reads({ title: "", population: "", targetBehavior: "" }), [B]: reads({ title: "Beta", population: "" }) });
-  same("the wording", [parsed.title, parsed.population, parsed.targetBehavior], ["Beta", base.population, "Model behavior"]);
+  same("the wording", [parsed.title, parsed.population, parsed.targetBehavior], ["Beta", base.population, base.targetBehavior]);
 });
-test("objective-hints", "Object hints and entry hints: the rules' when they have any, else the first answering model's.", async () => {
+test("objective-hints", "Object hints and entry hints are the rules' own, always, also when they have none.", async () => {
   const base = await rulesParse(OBJECTIVE);
   const prose = await rulesParse(PROSE);
   premise("the rules' hints", base.objectHints.length > 0 && base.entryHints.length > 0 && prose.objectHints.length > 0 && prose.entryHints.length === 0);
   const { parsed } = await objectiveJob({ [A]: reads() });
   same("with the rules' hints", [parsed.objectHints, parsed.entryHints], [base.objectHints, base.entryHints]);
   const second = await objectiveJob({ [A]: reads(), [B]: reads({ entryHints: ["other"] }) }, PROSE);
-  same("without an entry hint of the rules", [second.parsed.objectHints, second.parsed.entryHints], [prose.objectHints, ["model entry"]]);
+  same("without an entry hint of the rules", [second.parsed.objectHints, second.parsed.entryHints], [prose.objectHints, []]);
+  const item = itemOf(second.report, "reading:entryHints");
+  same("the item", [item.kind, item.subject, item.outcome, item.applied ?? null, item.note, item.answers.map((a) => [a.member, a.answer])], ["reading", "entryHints", "rejected", null, "not used: a model's reading does not change where the plan ends", [["rules", ""], [A, "model entry"], [B, "other"]]]);
 });
-test("objective-confidence", "Confidence: the largest.", async () => {
-  same("above the rules'", (await objectiveJob({ [A]: reads({ confidence: 0.8 }), [B]: reads({ confidence: 0.95 }) })).parsed.confidence, 0.95);
-  same("below the rules'", (await objectiveJob({ [A]: reads({ confidence: 0.1 }) })).parsed.confidence, 0.7);
+test("objective-confidence", "Confidence is the rules' own, always, and in no item.", async () => {
+  for (const confidence of [0.1, 0.95]) {
+    const { parsed, report } = await objectiveJob({ [A]: reads({ confidence }) });
+    same("the confidence", parsed.confidence, 0.7);
+    yes("no item for it", !report.items.some((i) => i.subject === "confidence"), report.items);
+  }
 });
 
 // ── The mapping job ──
@@ -938,7 +975,7 @@ const outcomeOf = (report: EnsembleReport, id: string) => itemOf(report, `mappin
 const unchanged = (m: { wf: Workflow; plain: Workflow }) => same("the steps", m.wf.steps, m.plain.steps);
 const noteOf = (report: EnsembleReport, id: string) => itemOf(report, `mapping:${id}`).note ?? null;
 const PUT_BACK = "the plan could not place it there";
-const GIVEN_UP = "given up: it would move a judgment requirement";
+const GIVEN_UP = "given up: it would change where the plan ends";
 
 /** Two forms: the rules place r1 on the first without confidence, and a hint for another requirement can make the second win. */
 const WEAK_HINT = "Decision-maker owner of the purchase";
@@ -1126,8 +1163,8 @@ test("mapping-dispute-report", "A dispute has every counted position, with words
       itemId: "mapping:r3",
       requirementId: "r3",
       options: [
-        { answer: at("f:amount"), label: "Amount on Step 1 of 3 · Basics", members: ["rules", "rules:names"] },
-        { answer: at("f:name"), label: "Name on Step 1 of 3 · Basics", members: [A] },
+        { answer: at("f:amount"), label: "Amount on Step 1 of 3 · Basics", members: ["rules", "rules:names"], elsewhere: false },
+        { answer: at("f:name"), label: "Name on Step 1 of 3 · Basics", members: [A], elsewhere: false },
       ],
       inForce: at("f:amount"),
     },
@@ -1146,22 +1183,25 @@ test("mapping-dropped-hint-alone", "The hint that is dropped is the one the plan
   same("the places of r4 and r5", [m.where("r4") ?? null, m.where("r5") ?? null], [null, at("f:name")]);
   same("the notes", [noteOf(m.report, "r4"), noteOf(m.report, "r5")], [PUT_BACK, null]);
 });
-test("mapping-guard", "If the hints make another form win, so that a judgment requirement leaves its screen, every hint is given up, with the note.", async () => {
+test("mapping-guard", "A hint that makes another form win, which would take a judgment requirement off its screen, is given up, with the note of the first rule it breaks.", async () => {
   weakPremise();
   const m = await mappingJob({ [A]: maps([mapping("r2", "s9", "f:case")]) }, { parsed: parsedOf([weakReq(true), zebra]), states: twoForms() });
   same("the place of r1 and the note of r2", [m.where("r1"), noteOf(m.report, "r2")], [at("f:owner"), GIVEN_UP]);
   yes("the position is not in force", itemOf(m.report, "mapping:r2").applied !== at("f:case", CASES), itemOf(m.report, "mapping:r2").applied);
   unchanged(m);
 });
-test("mapping-guard-every", "The guard gives up every hint, each such item with the note.", async () => {
+test("mapping-guard-every", "Each hint is tried alone: every one that makes another form win is given up with the note.", async () => {
   weakPremise();
   const m = await mappingJob({ [A]: maps([mapping("r2", "s9", "f:case"), mapping("r3", "s9", "f:topic")]) }, { parsed: parsedOf([weakReq(true), zebra, reqOf("r3", "Quartz")]), states: twoForms() });
   same("the notes", ["r2", "r3"].map((id) => noteOf(m.report, id)), Array(2).fill(GIVEN_UP));
   unchanged(m);
 });
-test("mapping-other-form", "Without a judgment requirement to lose, hints may make another form win.", async () => {
-  const m = await mappingJob({ [A]: maps([mapping("r2", "s9", "f:case")]) }, { parsed: parsedOf([zebra]), states: twoForms() });
-  same("r2", [m.before("r2") ?? null, m.where("r2")], [null, at("f:case", CASES)]);
+test("mapping-other-form", "Where the plan ends: a hint does not make another form win, also when no judgment requirement would move and when the rules have no plan to lose.", async () => {
+  const m = await mappingJob({ [A]: maps([mapping("r2", "s9", "f:case")]) }, { parsed: parsedOf([weakReq(false), zebra]), states: twoForms() });
+  same("beside a weak place of the rules", [m.where("r2") ?? null, noteOf(m.report, "r2")], [null, GIVEN_UP]);
+  unchanged(m);
+  const none = await mappingJob({ [A]: maps([mapping("r2", "s9", "f:case")]) }, { parsed: parsedOf([zebra]), states: twoForms() });
+  same("where the rules have no plan", [none.plain.steps.length, none.wf.steps.length, noteOf(none.report, "r2")], [0, 0, GIVEN_UP]);
 });
 test("mapping-dispute-other-form", "Property 2: a requirement whose item is disputed is where the rules' plan has it, also when a hint for another would make another form win.", async () => {
   weakPremise();
@@ -1292,15 +1332,21 @@ test("ruling-newer-unfit", "The newest fitting ruling counts: a newer one that d
   yes("the newer one among the ignored", m.report.rulingsIgnored.includes("mapping:r3"), m.report.rulingsIgnored);
 });
 test("ruling-judgment", "A ruling that fits is applied also for a judgment requirement, to another screen of the form if the person chose it.", async () => {
-  const m = await mappingJob({ [A]: maps([mapping("r1", "s1", "f:amount")]) }, {}, { rulings: [ruling(at("f:amount"), { itemId: "mapping:r1", among: [at("f:dm"), at("f:amount")] })] });
+  // Without r3, which has the amount.
+  const all = await rulesParse(OBJECTIVE);
+  const parsed = { ...all, requirements: all.requirements.filter((r) => r.id !== "r3") };
+  const rulings = [ruling(at("f:amount"), { itemId: "mapping:r1", among: [at("f:dm"), at("f:amount")] })];
+  const m = await mappingJob({ [A]: maps([mapping("r1", "s1", "f:amount")]) }, { parsed }, { rulings });
   same("r1", [m.before("r1"), outcomeOf(m.report, "r1"), m.where("r1"), noteOf(m.report, "r1")], [at("f:dm"), "ruled", at("f:amount"), null]);
   same("the step it is on now", [stepOf(m.wf, "s1").mode, stepOf(m.wf, "s1").judgment], ["guide", true]);
   same("the step it left", [stepOf(m.wf, "s2").mode, stepOf(m.wf, "s2").judgment], ["guide", true]);
+  const held = await mappingJob({ [A]: maps([mapping("r1", "s1", "f:amount")]) }, {}, { rulings });
+  same("onto a field that holds r3", [outcomeOf(held.report, "r1"), held.where("r1"), noteOf(held.report, "r1"), held.report.rulingsUnmet], ["disputed", at("f:dm"), "ruled, but the field already holds another requirement", ["mapping:r1"]]);
 });
-test("ruling-unplaceable", "A ruled position is applied like an agreed one: when the plan cannot place it there, the hint is dropped with the note.", async () => {
+test("ruling-unplaceable", "A ruled position is applied like an agreed one: when the plan cannot place it there, the ruling is unmet, with the note.", async () => {
   const there = at("f:find", LIST);
   const m = await mappingJob({ [A]: maps([mapping("r3", "s0", "f:find")]) }, { states: withFind() }, { rulings: [ruling(there, { among: [at("f:amount"), there] })] });
-  same("r3", [noteOf(m.report, "r3"), m.where("r3")], [PUT_BACK, at("f:amount")]);
+  same("r3", [noteOf(m.report, "r3"), m.where("r3")], [`ruled, but ${PUT_BACK}`, at("f:amount")]);
 });
 
 // ── Step modes ──
@@ -1433,7 +1479,7 @@ test("report-so-far", "takeEnsemble is the report of the jobs done so far, and a
   same("the objective job's items", second.items.filter((i) => i.job === "parseObjective"), first.items);
   yes("items of the mapping job", second.items.some((i) => i.job === "mapFields"));
 });
-test("report-latency", "The latency in a record is the route's when it reported one, else measured with the injected clock.", async () => {
+test("report-latency", "The latency in the record and in the report is the time measured with the injected clock, never a number from the reply.", async () => {
   const clock = { t: 1_000_000 };
   const slow: Answer = async () => {
     await sleep(1);
@@ -1443,19 +1489,22 @@ test("report-latency", "The latency in a record is the route's when it reported 
   const first = await objectiveJob({ [A]: { parseObjective: slow } }, OBJECTIVE, { models: [modelA], now: () => clock.t });
   same("measured", first.planner.takeCalls().map((c) => [c.at, c.latencyMs]), [[1_000_000, 250]]);
   const second = await objectiveJob({ [A]: { parseObjective: ok(reading(), { latencyMs: 77 }) } }, OBJECTIVE, { models: [modelA] });
-  same("reported", second.planner.takeCalls().map((c) => c.latencyMs), [77]);
+  same("reported", [second.planner.takeCalls().map((c) => c.latencyMs), jobOf(second.report, A, "parseObjective")?.latencyMs], [[0], 0]);
 });
 test("report-no-secrets", "The report holds model and provider names and nothing else about a model: no key, no address.", async () => {
   const secret = { ...modelA, apiKey: "sk-exam", baseUrl: "http://10.0.0.7" } as ModelStatus;
   const { report, planner } = await bothJobs({ [A]: { parseObjective: ok(reading(), { apiKey: "sk-exam" }), mapFields: refuse("key sk-exam refused at http://10.0.0.7") } }, { models: [secret] });
   yes("no key and no address", !/sk-exam|10\.0\.0\.7/.test(text([report, planner.takeCalls()])), report);
 });
-test("report-no-reply", "The report never holds a request or a reply.", async () => {
+test("report-no-reply", "The report never holds a request or a reply: of a model's own words only what the brief lists, each cut to 300 characters.", async () => {
   const mark = "MARK-OF-A-REPLY";
-  const alpha = { parseObjective: ok({ ...reading({ title: mark, successDefinition: mark }), extra: mark }), mapFields: ok({ mappings: [{ ...mapping("r4", "s1", "f:name"), rationale: mark }], stepModes: [mode("s1", "guide", mark)], extra: mark }) };
+  const alpha = { parseObjective: ok({ ...reading({ requirements: [modelReq(mark, { keywords: [mark], expectation: { fieldHint: mark, acceptedValues: [mark] } })] }), extra: mark }), mapFields: ok({ mappings: [{ ...mapping("r4", "s1", "f:name"), rationale: mark }], stepModes: [mode("s1", "guide", mark)], extra: mark }) };
   const { report, planner } = await bothJobs({ [A]: alpha, [B]: { parseObjective: ok({ odd: mark }), mapFields: () => Promise.reject(new Error(mark)) } });
   yes("no text of a reply", !text([report, planner.takeCalls()]).includes(mark), report);
   yes("no objective text", !text(report).includes("I want reps to create"));
+  const long = await objectiveJob({ [A]: reads({ title: `T${"x".repeat(400)}`, targetBehavior: "y".repeat(400), policyConstraints: [`Reps ${"z".repeat(400)}`] }) });
+  const cut = long.report.items.flatMap((i) => [i.subject, i.applied ?? "", ...i.answers.map((a) => a.answer)]);
+  same("the longest text of a member", Math.max(...cut.map((t) => t.length)), 300);
 });
 test("report-copy", "Property 6: what takeEnsemble returns can be changed by the caller without changing the planner.", async () => {
   const { planner } = await bothJobs({ [A]: { ...reads(), ...maps([mapping("r3", "s1", "f:name")], [mode("s1", "guide")]) } }, { rulings: [ruling(at("f:name"), { among: [] })] });
@@ -1876,7 +1925,19 @@ async function overObjectives(seed: number, runs: number, checkOne: (d: DrawnObj
   }
 }
 
+/** The step that fills a requirement, and every choice entered as it stands in a requirement's text. */
+const fillerOf = (wf: Workflow, id: string) => wf.steps.find((s) => s.actions.some((a) => a.value === `{{req:${id}}}`));
+const enteredIn = (wf: Workflow) => wf.steps.flatMap((s) => s.actions.filter((a) => a.kind === "select" && !a.value?.startsWith("{{")).map((a) => `${s.route} ${a.target} ${a.value}`));
 const nothingRises = ({ m }: Drawn) => {
+  same("the route the plan ends on", m.wf.steps.at(-1)?.route, m.plain.steps.at(-1)?.route);
+  same("what the commit steps fill and click", commitOf(m.wf).map((s) => [s.requirementIds, s.actions]), commitOf(m.plain).map((s) => [s.requirementIds, s.actions]));
+  for (const r of m.parsed.requirements) {
+    const [was, is] = [fillerOf(m.plain, r.id), fillerOf(m.wf, r.id)];
+    if (was && is) yes(`${r.id} filled with no less care than on ${was.mode}`, AUTOMATION[is.mode] <= AUTOMATION[was.mode], is.mode);
+  }
+  yes("no value that the rules did not enter", enteredIn(m.wf).every((x) => enteredIn(m.plain).includes(x)), enteredIn(m.wf));
+  const places = m.parsed.requirements.filter((r) => m.before(r.id) !== m.where(r.id)).map((r) => m.where(r.id));
+  for (const place of places) same(`the requirements at ${place}`, m.parsed.requirements.filter((r) => m.where(r.id) === place).length, 1);
   for (const step of m.wf.steps) {
     const own = m.plain.steps.find((s) => s.screenId === step.screenId && s.index === step.index && s.commit === step.commit);
     if (step.commit) {
@@ -2110,11 +2171,13 @@ test("compare-commit-kept", "Nothing a reader says can touch the commit step: hi
   unchanged(m);
   yes("a note that says why, and no position in force", noteOf(m.report, "r1") && itemOf(m.report, "mapping:r1").applied === undefined, itemOf(m.report, "mapping:r1"));
 });
-test("compare-commit-ruled", "The commit step is held against readers, not against the person: a ruling for another form is followed when nothing else moves.", async () => {
+test("compare-commit-ruled", "A person who ruled on one field did not rule on which form the objective is about: a ruling for another form is unmet.", async () => {
   weakPremise();
   const there = at("f:topic", CASES);
   const m = await mappingJob({ [A]: maps([mapping("r1", "s9", "f:topic")]) }, { parsed: parsedOf([weakReq(true)]), states: twoForms() }, { rulings: [ruling(there, { itemId: "mapping:r1", among: [at("f:owner"), there] })] });
-  same("r1", [outcomeOf(m.report, "r1"), itemOf(m.report, "mapping:r1").applied, m.where("r1"), m.report.rulingsApplied], ["ruled", there, there, ["mapping:r1"]]);
+  same("r1", [outcomeOf(m.report, "r1"), itemOf(m.report, "mapping:r1").applied ?? null, m.where("r1"), m.report.rulingsApplied, m.report.rulingsUnmet, noteOf(m.report, "r1")], ["disputed", null, at("f:owner"), [], ["mapping:r1"], "ruled, but it would change where the plan ends"]);
+  same("the options elsewhere", m.report.disputes[0]?.options.map((o) => [o.answer, o.elsewhere]), [[at("f:owner"), false], [there, true]]);
+  unchanged(m);
 });
 test("compare-ruling-outlives-hints", "A person's ruling is not lost because of what a model said about something else: members' hints are given up first.", async () => {
   weakPremise();
@@ -2129,10 +2192,10 @@ test("compare-ruling-outlives-hints", "A person's ruling is not lost because of 
   same("r1", [outcomeOf(m.report, "r1"), itemOf(m.report, "mapping:r1").applied, m.where("r1"), m.report.rulingsApplied], ["ruled", at("f:remarks"), at("f:remarks"), ["mapping:r1"]]);
   for (const id of Object.keys(wide)) yes(`no position in force for ${id}, and a note`, itemOf(m.report, `mapping:${id}`).applied === undefined && noteOf(m.report, id), itemOf(m.report, `mapping:${id}`));
 });
-test("compare-ruling-not-followed", "rulingsApplied holds rulings that are in force: one the plan could not follow is not in it, and its item says why.", async () => {
+test("compare-ruling-not-followed", "A ruling the plan cannot follow settles nothing: the dispute stays, and the ruling is listed as unmet and nowhere else.", async () => {
   const there = at("f:find", LIST);
   const m = await mappingJob({ [A]: maps([mapping("r3", "s0", "f:find")]) }, { states: withFind() }, { rulings: [ruling(there, { among: [at("f:amount"), there] })] });
-  same("the item and the lists", [outcomeOf(m.report, "r3"), itemOf(m.report, "mapping:r3").applied ?? null, noteOf(m.report, "r3"), m.report.rulingsApplied, m.report.rulingsIgnored], ["ruled", null, PUT_BACK, [], []]);
+  same("the item and the lists", [outcomeOf(m.report, "r3"), itemOf(m.report, "mapping:r3").applied ?? null, noteOf(m.report, "r3"), m.report.rulingsApplied, m.report.rulingsIgnored, m.report.rulingsUnmet, m.report.disputes.map((d) => d.itemId)], ["disputed", null, `ruled, but ${PUT_BACK}`, [], [], ["mapping:r3"], ["mapping:r3"]]);
 });
 test("compare-ruling-answer-not-offered", "A ruling whose answer was not among what was on offer does not fit.", async () => {
   const m = await ruledJob([ruling(at("f:dm"))]);
@@ -2168,12 +2231,12 @@ test("compare-new-objective", "The report is about the objective read last: anot
   same("the disputes, the jobs in the items and r2", [report.disputes, [...new Set(report.items.map((i) => i.job))], judged(report, "r2")], [[], ["parseObjective"], "silent: "]);
   same("the calls of all jobs still count, so no model would be asked for the next mapping", [report.budget.calls, planner.kindFor("mapFields")], [6, "heuristic"]);
 });
-test("compare-union-flag-kept", "A judgment flag is only ever added: one on a requirement that is not listed a second time goes to the one that is.", async () => {
+test("compare-union-flag-kept", "A judgment flag is never lost: the same line twice is one requirement with the flag of either, and a like line of the same model is a requirement of its own.", async () => {
   const twice = await objectiveJob({ [A]: reads({ requirements: [modelReq("Cargo weight noted"), flag("Cargo weight noted")] }) }, PROSE);
   yes("every listed requirement of the first model flagged that it flagged", twice.parsed.requirements.at(-1)?.judgment, twice.parsed.requirements);
   const [near, nearer] = ["Cargo weight noted twice", "Cargo weight noted"];
   const later = await objectiveJob({ [A]: reads({ requirements: [modelReq("Cargo weight noted")] }), [B]: reads({ requirements: [modelReq(nearer), flag(near)] }) }, PROSE);
-  same("one requirement, flagged by beta", [later.parsed.requirements.map((r) => r.judgment), judged(later.report, "r1")], [[true], `single: ${B}`]);
+  same("two requirements, the second flagged by beta", [later.parsed.requirements.map((r) => [r.text, r.judgment]), judged(later.report, "r1"), judged(later.report, "r2")], [[[nearer, false], [near, true]], "silent: ", `single: ${B}`]);
 });
 test("compare-union-own-list", "The list is the first answering model's that has one: requirements of one model that are like each other all stay.", async () => {
   const pair = [modelReq("Cargo weight noted"), modelReq("Cargo weight noted twice")];
@@ -2201,12 +2264,16 @@ test("compare-oversized-objective", "A reading no objective could give is that m
   };
   for (const [name, over] of Object.entries(huge)) {
     const { report, parsed } = await objectiveJob({ [A]: reads(over), [B]: reads({ title: "Beta" }) }, PROSE, { budget: { maxTokens: 10_000_000 } });
-    same(`with a huge ${name}`, [fate(report, A, "parseObjective"), fate(report, B, "parseObjective"), parsed.title], ["failed, answer did not match the schema", "answered", "Beta"]);
+    same(`with a huge ${name}`, [fate(report, A, "parseObjective"), fate(report, B, "parseObjective"), parsed.title], ["failed, answer too large", "answered", "Beta"]);
   }
   // Short entries, so that their number alone decides.
-  for (const [n, status] of [[60, "answered"], [61, "failed"]] as const) {
+  for (const [n, status] of [[2_000, "answered"], [2_001, "failed"]] as const) {
     const { report } = await objectiveJob({ [A]: reads({ policyConstraints: Array.from({ length: n }, (_, i) => `Zebra${i}`) }) }, PROSE);
     same(`${n} constraints`, jobOf(report, A, "parseObjective")?.status, status);
+  }
+  for (const [n, status] of [[60, "answered"], [61, "failed"]] as const) {
+    const { report } = await objectiveJob({ [A]: reads({ requirements: Array.from({ length: n }, (_, i) => modelReq(`Zebra${i}`)) }) }, PROSE);
+    same(`${n} requirements`, jobOf(report, A, "parseObjective")?.status, status);
   }
 });
 test("compare-long-list-flag", "A model's flag on the last of many requirements counts like one on the first.", async () => {
@@ -2230,13 +2297,13 @@ test("compare-rows-own-heading", "Rows of one field are one position; fields of 
   const s = stateOf("a", [bill, ship, row]);
   same("the positions", [bill, ship, row].map((f) => ensemble.positionOf(s, f)), [at("f:city"), at("f:city@shipping"), at("f:city@shipping")]);
 });
-test("compare-rows-unmarked", "Two fields of one name without a marker are one position only when nothing tells them apart: another kind of control is another field.", () => {
+test("compare-rows-unmarked", "Two fields of one name without a marker are two positions.", () => {
   const twins = (role: SemanticElement["role"]) => {
     const fields = [el("f:note", "Note"), el("f:note#2", "Note", role)];
     const s = stateOf("a", fields);
     return new Set(fields.map((f) => ensemble.positionOf(s, f))).size;
   };
-  same("positions", [twins("textbox"), twins("combobox")], [1, 2]);
+  same("positions", [twins("textbox"), twins("combobox")], [2, 2]);
 });
 test("compare-rows-over-states", "Rows of one field are one position on one route, also when its states show different rows.", async () => {
   const states = wizard();
@@ -2257,8 +2324,9 @@ test("compare-properties-strict", "All properties at once over two forms: a requ
     }
   }), LONG_LIMIT_MS);
 
-test("compare-properties-ruled", "The same with a person's rulings on what was disputed: what is not in force stays, a judgment moves only by ruling, and only a ruling changes which button ends the run.", async () => {
+test("compare-properties-ruled", "The same with a person's rulings on what was disputed: what is not in force stays, a judgment moves only by ruling, only a ruling changes what the commit step fills, and nothing changes which button ends the run.", async () => {
   let ruled = 0;
+  let met = 0;
   for (let i = 0; i < 150; i++) {
     const g = generator(72_000 + i);
     const states = someStates(g, g.chance(0.7));
@@ -2275,14 +2343,16 @@ test("compare-properties-ruled", "The same with a person's rulings on what was d
         const item = itemOf(m.report, `mapping:${r.id}`);
         const own = rulings.find((x) => x.itemId === item.id);
         same(`the place of ${r.id}`, m.where(r.id) ?? null, item.applied ?? m.before(r.id) ?? null);
-        same(`the outcome of ${r.id} is ruled`, item.outcome === "ruled", own !== undefined);
-        same(`the ruling for ${r.id} is applied`, m.report.rulingsApplied.includes(item.id), own !== undefined && (own.answer === null || item.applied === own.answer));
-        if (own?.answer && item.applied === undefined) yes(`a note for ${r.id}`, item.note);
+        const unmet = m.report.rulingsUnmet.includes(item.id);
+        same(`the outcome of ${r.id} is ruled`, item.outcome === "ruled", own !== undefined && !unmet);
+        same(`the ruling for ${r.id} is applied`, m.report.rulingsApplied.includes(item.id), own !== undefined && !unmet && (own.answer === null || item.applied === own.answer));
+        if (unmet) yes(`an open dispute and a reason for ${r.id}`, item.outcome === "disputed" && /^ruled, but /.test(item.note ?? "") && m.report.disputes.some((d) => d.itemId === item.id) && m.where(r.id) === m.before(r.id), item);
         if (r.judgment && !own && m.before(r.id)) same(`the place of the judgment requirement ${r.id}`, m.where(r.id), m.before(r.id));
         if (r.judgment && !own && !m.before(r.id)) yes(`${r.id} not on the commit step`, !commitOf(m.wf).some((s) => s.requirementIds.includes(r.id)));
       }
-      const inForce = rulings.filter((x) => x.answer !== null && m.report.rulingsApplied.includes(x.itemId));
-      if (m.plain.steps.length && !inForce.some((x) => x.answer!.startsWith(`${commitOf(m.wf)[0]?.route}::`))) same("the control that commits", end(m.wf), end(m.plain));
+      same("the control that commits", end(m.wf), end(m.plain));
+      met += m.report.rulingsApplied.length;
+      for (const own of commitOf(m.plain)) for (const id of new Set([...own.requirementIds, ...commitOf(m.wf).flatMap((s) => s.requirementIds)])) if (m.before(id) !== m.where(id)) yes(`a ruling behind ${id} on the commit step`, m.report.rulingsApplied.includes(`mapping:${id}`), id);
       for (const step of m.wf.steps) {
         const own = m.plain.steps.find((s) => s.screenId === step.screenId && s.index === step.index && !s.commit);
         if (own && !step.commit) yes(`step ${step.id} no more than ${own.mode}`, AUTOMATION[step.mode] <= AUTOMATION[own.mode] && (step.judgment || !own.judgment), step);
@@ -2291,7 +2361,7 @@ test("compare-properties-ruled", "The same with a person's rulings on what was d
       throw inRun(72, i, e);
     }
   }
-  premise("many rulings", ruled > 100);
+  premise("many rulings, and many that the plan follows", ruled > 100 && met > 50);
 }, LONG_LIMIT_MS);
 
 // ── Run ──

@@ -50,7 +50,7 @@ export function objectiveReader(base: ParsedObjective): Reader<ParsedObjective> 
     return (
       inside.reduce<number>((n, list) => n + entries(list), 0) > MAX_INSIDE ||
       ["title", "population", "targetBehavior", "successDefinition"].some((key) => textIn([p[key]]) > MAX_WORDING) ||
-      [requirements.map((r) => r.text), expected.map((e) => e.fieldHint), inside.flat(), p.policyConstraints, p.objectHints, p.entryHints].some((texts) => textIn(texts) > MAX_LIST_TEXT)
+      [requirements.map((r) => r.text), expected.map((e) => e.fieldHint), inside.flat(), p.policyConstraints, p.objectHints, p.entryHints].some((texts) => textIn(texts) > MAX_LIST_TEXT || (Array.isArray(texts) && texts.some((t) => textIn([t]) > MAX_WORDING)))
     );
   };
   return { schema: ParsedObjectiveSchema, tooLarge };
