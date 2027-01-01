@@ -133,15 +133,14 @@ export function acronymsIn(s: string): string[] {
 /** Replace a run of tokens whose initials spell one of the acronyms with that acronym ("row level security" → "rls"). */
 export function collapseAcronyms(tokens: string[], acronyms: string[]): string[] {
   let out = tokens;
+  // The initials as one text, so that an acronym nobody spells costs one search and not a step for each token.
+  let initials = tokens.map((t) => t[0]).join("");
   for (const acronym of acronyms) {
-    if (out.includes(acronym)) continue;
-    const n = acronym.length;
-    for (let i = 0; i + n <= out.length; i++) {
-      if (out.slice(i, i + n).map((t) => t[0]).join("") === acronym) {
-        out = [...out.slice(0, i), acronym, ...out.slice(i + n)];
-        break;
-      }
-    }
+    const i = initials.indexOf(acronym);
+    if (i < 0 || out.includes(acronym)) continue;
+    const end = i + acronym.length;
+    out = [...out.slice(0, i), acronym, ...out.slice(end)];
+    initials = initials.slice(0, i) + acronym[0] + initials.slice(end);
   }
   return out;
 }

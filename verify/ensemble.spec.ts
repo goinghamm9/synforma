@@ -601,7 +601,7 @@ async function rulings() {
     check(`ruling: with ${name} it is ignored and named`, m.item("mapping:r3")?.outcome === "disputed" && same([m.report.rulingsApplied, m.report.rulingsIgnored], [[], [bad.itemId]]) && same(m.wf.steps, m.rules.steps), JSON.stringify(m.report.rulingsIgnored));
   }
   const newest = await run(ruling({ at: 9, answer: carrier }), ruling({ at: 7 }), ruling({ at: 20, among: [notes] }));
-  check("ruling: the newest that fits counts", fieldOf(newest.wf, "r3") === "f:carrier" && same([newest.report.rulingsApplied, newest.report.rulingsIgnored], [["mapping:r3"], ["mapping:r3"]]));
+  check("ruling: the newest that fits counts", fieldOf(newest.wf, "r3") === "f:carrier" && same([newest.report.rulingsApplied, newest.report.rulingsIgnored], [["mapping:r3"], []]));
   check("ruling: also when it is the later in the list", fieldOf((await run(ruling({ at: 7 }), ruling({ at: 9, answer: carrier }))).wf, "r3") === "f:carrier");
   check("ruling: an item is named once, however many of its rulings do not fit", same((await run(ruling({ among: [] }), ruling({ among: [notes] }))).report.rulingsIgnored, ["mapping:r3"]));
   check("ruling: an older one that it replaced is not called ignored", same((await run(ruling({ at: 7 }), ruling({ at: 9, answer: carrier }))).report.rulingsIgnored, []));
@@ -632,7 +632,7 @@ async function rulings() {
 }
 
 async function modes() {
-  const parsed = parsedOf(reqOf("r1", "Item code", { judgment: true }), reqOf("r2", "Warehouse"), reqOf("r3", "Signature"));
+  const parsed = parsedOf(reqOf("r1", "Item code approval", { judgment: true, expectation: { fieldHint: "Item code" } }), reqOf("r2", "Warehouse"), reqOf("r3", "Signature"));
   const quiet = await mapped(parsed, { [idA]: mapping() });
   const commit = quiet.rules.steps.at(-1)!;
   check("the test's plan: guide, assist, then the commit", stepOn(quiet.rules, "o1")?.mode === "guide" && stepOn(quiet.rules, "o2")?.mode === "assist" && commit.commit && commit.screenId === "screen:o3");
@@ -682,7 +682,7 @@ async function reports() {
   check("order: the models are asked at the same time", one.together === 3);
   check("order: whoever answers first, plan, report and records are the same", same([one.steps, one.report], [two.steps, two.report]) && same(one.calls.map((c) => ({ ...c, at: 0 })), two.calls.map((c) => ({ ...c, at: 0 }))));
   const [a, b, c] = one.calls;
-  check("calls: one record each, with the member as it was asked and the time as it was measured", one.calls.length === 3 && a.fallbackReason === "planner timed out" && a.provider === "claude" && a.model === "a" && same({ ...b, at: 0 }, { at: 0, task: "mapFields", provider: "local", model: "b", modelReported: "b-1", latencyMs: 0, inputTokens: 10, outputTokens: 4 }) && c.fallbackReason === undefined && c.provider === "grok", JSON.stringify(b));
+  check("calls: one record each, with the member as it was asked and the time as it was measured", one.calls.length === 3 && a.fallbackReason === "planner timed out" && a.provider === "claude" && a.model === "a" && same({ ...b, at: 0 }, { at: 0, task: "mapFields", provider: "local", model: "b", modelReported: "b-1", latencyMs: 0, inputTokens: 10, outputTokens: 4, attempts: 2 }) && c.fallbackReason === undefined && c.provider === "grok", JSON.stringify(b));
   check("calls: handed over once", one.q.takeCalls().length === 0);
   check("report: a member's job with its status, time and tokens", same(one.report.members.find((m) => m.id === idB), { id: idB, provider: "local", model: "b", kind: "model", jobs: { mapFields: { status: "answered", latencyMs: 0, tokens: 14 } } }));
   check("report: no request and no reply is in it", !/secret text|because|startUrl/.test(JSON.stringify(one.report)));
@@ -704,8 +704,9 @@ async function reports() {
   const talker = planner({ call: async () => ({ ok: true, result: reading({ title: "New title" }) }) });
   const parsed = await talker.parseObjective({ objectiveText: TEXT, appName: "App" });
   const objective = JSON.stringify(talker.takeEnsemble());
+  const handedOut = structuredClone(parsed);
   parsed.requirements.splice(0);
-  await talker.inferWorkflow(inputOf(usual()));
+  await talker.inferWorkflow(inputOf(handedOut));
   check("report: the objective job's items are still there after the mapping job, whatever that one did", talker.takeEnsemble().items.filter((x) => x.job === "parseObjective").length === (JSON.parse(objective) as { items: unknown[] }).items.length && talker.takeEnsemble().members[3].jobs.parseObjective?.status === "answered" && talker.takeEnsemble().members[3].jobs.mapFields?.status === "failed");
   check("the other two jobs are the rules'", same(await p.diagnose({ step: (await rulesPlan(usual())).steps[0], workflow: await rulesPlan(usual()), requirements: [], signals: [] }), await new HeuristicPlanner().diagnose({ step: (await rulesPlan(usual())).steps[0], workflow: await rulesPlan(usual()), requirements: [], signals: [] })));
 }
@@ -722,7 +723,7 @@ async function reviewed() {
   };
   const note = (m: Mapped, id: string) => m.item(`mapping:${id}`)?.note;
   const quiet = (m: Mapped, id: string, why: string) => note(m, id) === why && m.item(`mapping:${id}`)?.applied === undefined && same(m.wf.steps, m.rules.steps);
-  const FILLS = "given up: it would change what the commit step fills";
+  const FILLS = "needs a person: it would change what the commit step fills";
   const HOLDS = "given up: the field already holds another requirement";
   const VALUE = "given up: it would add a value the rules did not enter";
   const commit = (wf: Workflow) => wf.steps.find((s) => s.commit);
@@ -745,7 +746,7 @@ async function reviewed() {
 
   // Care.
   const care = await mapped(parsedOf(reqOf("r1", "Item code", { judgment: true }), weak("r2", "quantity")), { [idA]: mapping([map("r2", "o2", "f:carrier")]) }, {}, renamed());
-  check("a hint does not move a requirement to a step that automates more", stepOn(care.rules, "o1")?.mode === "guide" && fieldOf(care.rules, "r2") === "f:quantity" && quiet(care, "r2", "given up: it would be filled with less care"), JSON.stringify(care.report.items));
+  check("a hint does not move a requirement to a step that automates more", stepOn(care.rules, "o1")?.mode === "guide" && fieldOf(care.rules, "r2") === "f:quantity" && quiet(care, "r2", "needs a person: it would be filled with less care"), JSON.stringify(care.report.items));
 
   const careless = await mapped(parsedOf(reqOf("r1", "Item code", { judgment: true }), weak("r2", "quantity")), { [idA]: mapping([map("r2", "o2", "f:carrier")]), [idB]: mapping([map("r2", "o2", "f:notes")]) }, { rulings: [byHand("mapping:r2", at("f:carrier"), at("f:carrier"), at("f:notes"))] }, renamed());
   check("a person's ruling does", fieldOf(careless.wf, "r2") === "f:carrier" && stepOn(careless.wf, "o2")?.mode === "assist");

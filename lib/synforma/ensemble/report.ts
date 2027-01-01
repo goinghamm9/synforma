@@ -1,8 +1,8 @@
-import type { ParsedObjective } from "../types";
+import type { ParsedObjective, Requirement } from "../types";
 import type { SortedRulings } from "./decide";
 import type { HeardModel } from "./replies";
 import type { ModelMember, Roll, Usage } from "./budget";
-import { flag, judgmentItem, rulesFlag } from "./objective";
+import { flag, judgmentItem } from "./objective";
 import type { Dispute, EnsembleBudget, EnsembleItem, EnsembleJob, EnsembleReport, MemberReport } from "./types";
 
 /** From what the jobs left behind to the report. Pure. */
@@ -37,9 +37,50 @@ export function modelEntries(roll: Roll, answers: HeardModel<unknown>[]): Map<st
   return entries;
 }
 
-/** The judgment flags of the decision model as items of the mapping job, for the requirements that the objective job has no item for. */
-export function flagItems(flags: Map<string, number>, parsed: ParsedObjective): EnsembleItem[] {
-  return parsed.requirements.flatMap((r) => (flags.has(r.id) ? [judgmentItem(r.id, "mapFields", [...(rulesFlag({ ...r, judgment: false }) ? [flag("rules")] : []), flag("decision", flags.get(r.id))])] : []));
+/** How many requirements two parses share, by id and text. */
+const shared = (a: ParsedObjective, b: ParsedObjective): number => {
+  const mine = new Map(a.requirements.map((r) => [r.id, r.text]));
+  return b.requirements.filter((r) => mine.get(r.id) === r.text).length;
+};
+const sameList = (a: ParsedObjective, b: ParsedObjective) => shared(a, b) === a.requirements.length && a.requirements.length === b.requirements.length;
+
+/**
+ * Of the parses this planner handed out, the one that `parsed` was made from by changing it: the newest with the same
+ * requirements, else the one that shares most of them. None when it shares none.
+ */
+export function originOf<T extends { parsed: ParsedObjective }>(handedOut: T[], parsed: ParsedObjective): T | undefined {
+  const newestFirst = [...handedOut].reverse();
+  const best = (a: T | undefined, b: T) => (shared(b.parsed, parsed) > (a ? shared(a.parsed, parsed) : 0) ? b : a);
+  return newestFirst.find((x) => sameList(x.parsed, parsed)) ?? newestFirst.reduce<T | undefined>(best, undefined);
+}
+
+/**
+ * The items of the objective job that are still true of a parse its caller changed since: not those of a requirement that
+ * is gone or reworded, nor a judgment item when the flag is another now.
+ */
+export function itemsStillTrue(items: EnsembleItem[], was: ParsedObjective, is: ParsedObjective): EnsembleItem[] {
+  const [before, now] = [was, is].map((p) => new Map(p.requirements.map((r) => [r.id, r])));
+  return items.filter((x) => {
+    const r = now.get(x.subject);
+    if ((x.kind !== "judgment" && x.kind !== "requirement") || !before.has(x.subject)) return true;
+    return r?.text === before.get(x.subject)!.text && (x.kind !== "judgment" || r.judgment === (x.applied !== undefined));
+  });
+}
+
+const HANDED_IN = "flagged in the objective as it was handed in";
+
+/**
+ * The judgment flags that the objective job does not explain, as items of the mapping job: those of the decision model,
+ * and those that came in with the parse but are not the rules': a model or a person set them before this planner saw it.
+ * `byRules` are the requirements the rules flag, `explained` those whose flag has an answer in the objective job's item.
+ */
+export function flagItems(flags: Map<string, number>, requirements: Requirement[], byRules: Set<string>, explained: Set<string>): EnsembleItem[] {
+  return requirements.flatMap((r) => {
+    const handedIn = r.judgment && !explained.has(r.id) && !byRules.has(r.id);
+    if (!flags.has(r.id) && !handedIn) return [];
+    const answers = [...(byRules.has(r.id) ? [flag("rules")] : []), ...(flags.has(r.id) ? [flag("decision", flags.get(r.id))] : [])];
+    return [{ ...judgmentItem(r.id, "mapFields", answers), applied: "judgment", ...(handedIn && { note: HANDED_IN }) }];
+  });
 }
 
 /** Items of both jobs. A flag from the mapping job joins the item the objective job made for the same requirement. */

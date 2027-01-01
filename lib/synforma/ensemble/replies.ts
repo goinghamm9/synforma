@@ -109,19 +109,34 @@ export function heard<T>(member: ModelMember, settled: Settled<unknown>, request
 
 /** The usual forms of an API key; some of them would pass for a model id. */
 const KEY_FORM = /^(sk-|xai-|gsk_|AIza)/;
+const wordsIn = (id: string): string[] => id.toLowerCase().match(/[a-z]+/g) ?? [];
 
-/** The member is who was asked, whatever the reply says about it. Of the reply's own account, the record keeps the tokens and a plain model id. */
+/**
+ * A name that a reply claims for its model, when it is plainly one of the model that was asked: the id itself, or a plain
+ * id with the same family name ("claude-opus-latest", answered by "claude-opus-4"). No list of forms is complete, and a
+ * key or a host name cannot be told from an id by its looks.
+ */
+function reportable(claimed: string | undefined, { provider, model }: ModelMember): string | undefined {
+  if (!claimed || claimed === model) return claimed || undefined;
+  const family = wordsIn((model ?? provider).split("/").at(-1)!)[0];
+  return family && isReportableModelId(claimed) && !KEY_FORM.test(claimed) && wordsIn(claimed).includes(family) ? claimed : undefined;
+}
+
+/** How often the vendor was asked for one call. More is no count of a planner route. */
+const isAttempts = (n: number | undefined): n is number => Number.isInteger(n) && n! >= 1 && n! <= 5;
+
+/** The member is who was asked, whatever the reply says about it. Of the reply's own account, the record keeps the tokens, the attempts and the model's name. */
 export function callRecord(task: PlannerCallRecord["task"], at: number, { member, meta, latencyMs, reason }: HeardModel<unknown>): PlannerCallRecord {
-  const claimed = meta?.modelReported;
   return {
     at,
     task,
     provider: member.provider,
     model: member.model,
-    modelReported: claimed && (claimed === member.model || (isReportableModelId(claimed) && !KEY_FORM.test(claimed))) ? claimed : undefined,
+    modelReported: reportable(meta?.modelReported, member),
     latencyMs,
     inputTokens: meta?.usage?.inputTokens,
     outputTokens: meta?.usage?.outputTokens,
+    attempts: isAttempts(meta?.attempts) ? meta?.attempts : undefined,
     fallbackReason: reason,
   };
 }

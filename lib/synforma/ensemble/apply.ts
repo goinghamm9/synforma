@@ -1,8 +1,8 @@
 import type { DiscoveredState } from "../engine/explorer";
 import type { ExecutionMode, Requirement, Workflow, WorkflowStep } from "../types";
-import type { Wanted } from "./decide";
+import { NEEDS_A_PERSON, type Wanted } from "./decide";
 import type { Positions } from "./positions";
-import { placementsIn, type FieldMapping, type Placements } from "./readers";
+import { holdersIn, isOption, placementsIn, type FieldMapping, type Placements } from "./readers";
 import type { EnsembleItem, ItemAnswer } from "./types";
 
 /** Putting decisions into a plan: one wanted position at a time, the rules each must keep to, and step modes. */
@@ -40,6 +40,8 @@ export function capModes(steps: WorkflowStep[], reference: WorkflowStep[]): void
 interface Planned {
   plan: Workflow;
   placed: Placements;
+  /** Position → the requirements something is entered for there. */
+  holders: Map<string, Set<string>>;
 }
 
 /** The route a plan ends on. */
@@ -48,31 +50,44 @@ export const endOf = (plan: Workflow): string | undefined => plan.steps.at(-1)?.
 const ending = ({ plan }: Planned) => JSON.stringify([endOf(plan), plan.steps.filter((s) => s.commit).map((s) => [s.screenId, s.actions.at(-1)?.target])]);
 /** All that the commit step does. */
 const commits = ({ plan }: Planned) => JSON.stringify(plan.steps.filter((s) => s.commit).map((s) => [s.requirementIds, s.actions]));
-/** Choices entered as they stand in a requirement's text, not by reference to a requirement or a field. */
-const literals = ({ plan }: Planned) =>
-  plan.steps.flatMap((s) => s.actions.filter((a) => a.kind === "select" && !/^\{\{(req|field):.*\}\}$/.test(a.value ?? "")).map((a) => JSON.stringify([s.route, a.target, a.value])));
+/** Options entered as they stand in a requirement's text. */
+const options = ({ plan }: Planned) => plan.steps.flatMap((s) => s.actions.filter(isOption).map((a) => JSON.stringify([s.route, a.target, a.value])));
+
+/** Does a field now take something for two requirements that the rules do not both enter there, or nothing any more for one that had it? */
+function crowded(id: string, reference: Planned, before: Planned, after: Planned): boolean {
+  const twoInOne = [...after.holders].some(([position, held]) => held.size > 1 && [...held].some((r) => !reference.holders.get(position)?.has(r)));
+  const pushedOut = [...before.holders].some(([position, held]) => [...held].some((r) => r !== id && !after.holders.get(position)?.has(r)));
+  return twoInOne || pushedOut;
+}
+
+const ENDS_ELSEWHERE = "given up: it would change where the plan ends";
 
 /**
- * The first rule that the plan made with one more wanted position breaks, as the note for its item. The commit step is
- * compared with the plan before, because a ruling kept earlier may have changed it; all else with the plan of reference.
+ * The first rule that the plan made with one more wanted position breaks, as the note for its item. What the commit step
+ * fills and what a field holds are compared with the plan before, because what was kept earlier may have changed it; all
+ * else with the plan of reference.
  */
 function broken(wanted: Wanted, kept: readonly Wanted[], requirements: Requirement[], reference: Planned, before: Planned, after: Planned): string | undefined {
-  const { requirementId: id, position } = wanted;
+  const id = wanted.requirementId;
   const [was, is] = [reference.placed.get(id), after.placed.get(id)];
   const byMembers = wanted.by === "members";
 
   if (!is || [...kept, wanted].some((w) => after.placed.get(w.requirementId)?.position !== w.position)) return "the plan could not place it there";
-  if (ending(after) !== ending(reference)) return "given up: it would change where the plan ends";
+  if (ending(after) !== ending(reference)) return ENDS_ELSEWHERE;
   const ruled = new Set([...kept, wanted].filter((w) => w.by === "ruling").map((w) => w.requirementId));
   const leaves = (r: Requirement) => reference.placed.has(r.id) && reference.placed.get(r.id)!.step.screenId !== after.placed.get(r.id)?.step.screenId;
   if (requirements.some((r) => r.judgment && !ruled.has(r.id) && leaves(r))) return "given up: it would move a judgment requirement";
-  if ([...after.placed].some(([other, place]) => other !== id && place.position === position)) return "given up: the field already holds another requirement";
-  if (byMembers && commits(after) !== commits(before)) return "given up: it would change what the commit step fills";
-  if (byMembers && was && AUTOMATION[is.step.mode] > AUTOMATION[was.step.mode]) return "given up: it would be filled with less care";
-  const entered = new Set(literals(reference));
-  if (literals(after).some((value) => !entered.has(value))) return "given up: it would add a value the rules did not enter";
+  if (crowded(id, reference, before, after)) return "given up: the field already holds another requirement";
+  if (byMembers && commits(after) !== commits(before)) return `${NEEDS_A_PERSON}it would change what the commit step fills`;
+  if (byMembers && was && AUTOMATION[is.step.mode] > AUTOMATION[was.step.mode]) return `${NEEDS_A_PERSON}it would be filled with less care`;
+  const entered = new Set(options(reference));
+  if (options(after).some((value) => !entered.has(value))) return "given up: it would add a value the rules did not enter";
   return undefined;
 }
+
+/** Positions tried in one mapping job, each with a plan of its own. A reply can name a position for every requirement, and each plan reads the whole form again. */
+const MAX_PLANS = 30;
+const NOT_TRIED = "not tried: the job's planning limit was reached";
 
 /**
  * Tries each wanted position on top of those kept before it, rulings first, so that none is lost to what the members
@@ -86,13 +101,19 @@ export async function follow(
   positions: Positions,
   planWith: (hints: Hints) => Promise<Workflow>,
 ): Promise<{ hints: Hints; givenUp: Map<string, string> }> {
-  const look = (plan: Workflow): Planned => ({ plan, placed: placementsIn(plan, requirements, positions) });
+  const look = (plan: Workflow): Planned => ({ plan, placed: placementsIn(plan, requirements, positions), holders: holdersIn(plan, requirements, positions) });
   const hintsOf = (list: Wanted[]): Hints => new Map(list.map((w) => [w.requirementId, w.position]));
   const first = look(reference);
+  // A plan that exists only because members placed its requirements would end on a form nobody chose.
+  if (!first.placed.size) return { hints: new Map(), givenUp: new Map(wanted.map((w) => [w.requirementId, ENDS_ELSEWHERE])) };
   const givenUp = new Map<string, string>();
   const kept: Wanted[] = [];
   let current = first;
-  for (const w of [...wanted.filter((x) => x.by === "ruling"), ...wanted.filter((x) => x.by === "members")]) {
+  for (const [i, w] of [...wanted.filter((x) => x.by === "ruling"), ...wanted.filter((x) => x.by === "members")].entries()) {
+    if (i >= MAX_PLANS) {
+      givenUp.set(w.requirementId, NOT_TRIED);
+      continue;
+    }
     const next = look(await planWith(hintsOf([...kept, w])));
     const note = broken(w, kept, requirements, first, current, next);
     if (note !== undefined) {

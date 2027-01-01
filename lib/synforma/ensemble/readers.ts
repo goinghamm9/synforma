@@ -4,7 +4,7 @@ import { normalizeText, similarity } from "../interaction/text";
 import { requirementFieldScore } from "../planner/heuristic";
 import type { FieldMappingSchema } from "../planner/protocol";
 import type { DiscoveredState } from "../engine/explorer";
-import type { Requirement, SemanticElement, Workflow, WorkflowStep } from "../types";
+import type { Action, Requirement, SemanticElement, Workflow, WorkflowStep } from "../types";
 import type { Positions } from "./positions";
 import type { ItemAnswer } from "./types";
 
@@ -24,7 +24,7 @@ const NAME_LEAD = 0.1;
 const ROUNDING = 1e-9;
 
 /** The decision model is a guest too: what it calls a probability may be none. */
-export const isProbability = (p: number): boolean => p >= 0 && p <= 1;
+export const isProbability = (p: unknown): p is number => typeof p === "number" && p >= 0 && p <= 1;
 
 export type Placements = Map<string, { position: string; field: SemanticElement; step: WorkflowStep }>;
 
@@ -41,6 +41,44 @@ export function placementsIn(plan: Workflow, requirements: Requirement[], positi
   }
   return placed;
 }
+
+/** Requirement id → where a plan enters the date that goes with the requirement's value. */
+export function datesIn(plan: Workflow, requirements: Requirement[], positions: Positions): Map<string, string> {
+  const dates = new Map<string, string>();
+  const ids = new Map(requirements.map((r) => [`{{req:${r.id}:date}}`, r.id]));
+  for (const step of plan.steps) {
+    for (const action of step.actions) {
+      const id = ids.get(action.value ?? "");
+      const hit = id === undefined ? undefined : positions.at(step.route, action.target);
+      if (hit) dates.set(id!, hit.position);
+    }
+  }
+  return dates;
+}
+
+/** An option as the rules look for it in a requirement's text. */
+const names = (text: string, option: string): boolean => new RegExp(`\\b${option.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text);
+
+/**
+ * Position → the requirements a plan enters something for there: a value, the date that goes with a value
+ * (`{{req:<id>:date}}`), or an option that the requirement's text names.
+ */
+export function holdersIn(plan: Workflow, requirements: Requirement[], positions: Positions): Map<string, Set<string>> {
+  const holders = new Map<string, Set<string>>();
+  const ids = new Map(requirements.flatMap((r) => [[`{{req:${r.id}}}`, r.id], [`{{req:${r.id}:date}}`, r.id]]));
+  for (const step of plan.steps) {
+    for (const action of step.actions) {
+      const hit = positions.at(step.route, action.target);
+      const id = ids.get(action.value ?? "") ?? (isOption(action) ? requirements.find((r) => names(r.text, action.value!))?.id : undefined);
+      if (!hit || id === undefined) continue;
+      holders.set(hit.position, (holders.get(hit.position) ?? new Set()).add(id));
+    }
+  }
+  return holders;
+}
+
+/** A choice entered as it stands in a requirement's text, not by reference to a requirement or a field. */
+export const isOption = ({ kind, value }: Action): boolean => kind === "select" && Boolean(value) && !/^\{\{(req|field):.*\}\}$/.test(value!);
 
 /** `rules`: where their own plan has it. Always counted for a judgment requirement, so that none moves without a person. */
 export function rulesAnswers(requirements: Requirement[], placed: Placements): Answers {

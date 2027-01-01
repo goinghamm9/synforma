@@ -530,11 +530,11 @@ test("call-route-errors-exported", "ROUTE_ERRORS is exported from planner/remote
   const list = (remote as Record<string, unknown>).ROUTE_ERRORS;
   same("the list", list, ["planner timed out", "planner provider error", "planner provider rate limited", "planner output failed validation", "planner not configured", "rate limit exceeded", "daily planner budget reached", "usage store unavailable", "request origin not allowed", "request body too large", "invalid planner request"]);
 });
-test("call-meta", "meta is read for the token count and the reported model name only; provider and model are the member's own and the time is the one measured.", async () => {
+test("call-meta", "meta is read for the token count, the reported model name and the attempts only; provider and model are the member's own and the time is the one measured.", async () => {
   const meta = { provider: "grok", model: "other", modelReported: "alpha-2027", latencyMs: 1234, attempts: 2, ...usage(70, 30) };
   const { planner, report } = await objectiveJob({ [A]: { parseObjective: ok(reading(), meta) } }, OBJECTIVE, { models: [modelA] });
   same("tokens", [report.budget.tokens, jobOf(report, A, "parseObjective")?.tokens], [100, 100]);
-  same("the record", planner.takeCalls(), [{ at: 1_000_000, task: "parseObjective", provider: "claude", model: "alpha", modelReported: "alpha-2027", latencyMs: 0, inputTokens: 70, outputTokens: 30 }]);
+  same("the record", planner.takeCalls(), [{ at: 1_000_000, task: "parseObjective", provider: "claude", model: "alpha", modelReported: "alpha-2027", latencyMs: 0, inputTokens: 70, outputTokens: 30, attempts: 2 }]);
 });
 test("call-model-reported", "modelReported is kept only when it is a plain model id.", async () => {
   for (const [modelReported, kept] of [["org/alpha-2", "org/alpha-2"], ["https://10.0.0.8:8080/v1", undefined], ["10.0.0.8:8080", undefined], ["/srv/models/alpha.gguf", undefined], ["sk-secret", undefined], ["two words", undefined], ["", undefined], [7, undefined]] as const) {
@@ -1326,10 +1326,10 @@ test("ruling-two", "The newest fitting ruling for an item counts, whatever the o
   const [old, young] = [ruling(at("f:amount"), { at: 100 }), ruling(at("f:name"), { at: 200 })];
   for (const list of [[old, young], [young, old]]) same("the place of r3", (await ruledJob(list)).where("r3"), at("f:name"));
 });
-test("ruling-newer-unfit", "The newest fitting ruling counts: a newer one that does not fit is ignored and does not cover it.", async () => {
+test("ruling-newer-unfit", "The newest fitting ruling counts: a newer one that does not fit does not cover it, and an item with a ruling in force is not among the ignored.", async () => {
   const m = await ruledJob([ruling(at("f:name"), { at: 100 }), ruling(at("f:amount"), { at: 200, among: [at("f:amount")] })]);
   same("r3", [outcomeOf(m.report, "r3"), m.where("r3"), m.report.rulingsApplied], ["ruled", at("f:name"), ["mapping:r3"]]);
-  yes("the newer one among the ignored", m.report.rulingsIgnored.includes("mapping:r3"), m.report.rulingsIgnored);
+  same("the ignored", m.report.rulingsIgnored, []);
 });
 test("ruling-judgment", "A ruling that fits is applied also for a judgment requirement, to another screen of the form if the person chose it.", async () => {
   // Without r3, which has the amount.
@@ -2005,7 +2005,10 @@ const nothingChosen = ({ m }: Drawn) => {
   for (const i of m.report.items.filter((x) => x.kind === "mapping")) {
     const counted = i.answers.filter((a) => a.counted);
     const places = new Set(counted.map((a) => a.answer)).size;
-    same(`the outcome of ${i.id}`, i.outcome, places === 0 ? "silent" : places > 1 ? "disputed" : counted.length > 1 ? "agreed" : "single");
+    // One position that only a person may allow is a question too: the position, or what the rules have.
+    const asked = places === 1 && /^needs a person: it would (change what the commit step fills|be filled with less care)$/.test(i.note ?? "");
+    if (asked) same(`what is on offer for ${i.subject}`, m.report.disputes.find((d) => d.itemId === i.id)?.options.map((o) => [o.answer, o.members]), [[counted[0].answer, counted.map((a) => a.member)], ...(m.before(i.subject) ? [[m.before(i.subject), ["rules"]]] : [])]);
+    same(`the outcome of ${i.id}`, i.outcome, asked ? "disputed" : places === 0 ? "silent" : places > 1 ? "disputed" : counted.length > 1 ? "agreed" : "single");
     if (i.outcome === "disputed") same(`the place of ${i.subject}, disputed`, m.where(i.subject) ?? null, m.before(i.subject) ?? null);
   }
   same("the disputes", sorted(m.report.disputes.map((d) => d.itemId)), sorted(m.report.items.filter((i) => i.outcome === "disputed").map((i) => i.id)));
