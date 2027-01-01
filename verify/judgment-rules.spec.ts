@@ -133,8 +133,8 @@ async function inventionCases() {
     check(`${scope}: such a field is left`, !r.ledger.some((e) => e.after?.value === TOM) && r.events.some((e) => e.data?.skippedJudgment === "Approved by"), r.shown);
   }
   const signer = people("Counterpart", { required: true });
-  const fromContext = (personKeys: string[]) => run(savingApp([signer, CREATE]), flow(step("s1", [byKey(signer), commit])), { requirements: [R1], context: { signatory: TOM }, personKeys, ask: nobody });
-  const [mine, suggestion] = [await fromContext(["signatory"]), await fromContext([])];
+  const fromContext = (personKeys: string[]) => run(savingApp([signer, CREATE]), flow(step("s1", [byKey(signer), commit])), { requirements: [R1], context: { counterpart: TOM }, personKeys, ask: nobody });
+  const [mine, suggestion] = [await fromContext(["counterpart"]), await fromContext([])];
   check("what a person wrote for the field goes in; what Synforma suggested for it is asked about like a made-up value", asked(mine) === "" && mine.app.saved[0]?.Counterpart === TOM && asked(suggestion) === "Counterpart" && !suggestion.app.saved.length, mine.shown + suggestion.shown);
   const title = text("Subject line", { required: true, value: "Lead 7" });
   const prefilled = await run(savingApp([title, CREATE]), flow(step("s1", [byKey(title), commit])), { requirements: [R1], ask: answers({ "Subject line": "Lead 7" }) });
@@ -719,7 +719,7 @@ async function sourceCases() {
   check("the event of a request has the sources", JSON.stringify(event?.sources) === JSON.stringify({ [own.name]: "person" }), JSON.stringify(event));
 
   // [INV2-7] A person's entry is for the field it names
-  const maker = text("Decision date maker", { required: true });
+  const maker = text("Decision reference maker", { required: true });
   const leaked = await run(savingApp([maker, people("Economic buyer"), CREATE]), flow(step("s1", [bound(maker).fill, fill(people("Economic buyer"), "{{req:r1}}"), commit])), { requirements: [R1, bound(maker).need], context: { decisionMaker: TOM }, personKeys: ["decisionMaker"], ask: answers({ "Economic buyer": HELEN }) });
   check("an entry that answers a judgment goes into no routine field, whatever the judgment field is called now [INV2-7]", leaked.app.saved[0]?.[maker.name] === "Confirmed", leaked.shown);
   const loosely = async (fields: SemanticElement[], personKeys: string[]) => run(savingApp([...fields, CREATE]), flow(step("s1", [...fields.map((x, i) => bound(x, `n${i + 1}`).fill), commit])), { requirements: fields.map((x, i) => bound(x, `n${i + 1}`).need), context: { contact: "Kim" }, personKeys, ask: nobody });
