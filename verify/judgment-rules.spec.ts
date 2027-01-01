@@ -295,7 +295,7 @@ async function choiceCases() {
   check("a tab opened only to look for a field that is not there is left again for the one that was open [INV2-3]", back.app.clicked.join() === "History,Files,Main", back.shown);
   const person = (on: string) => [tab("Tom Reyes", on === "Tom Reyes", { region: "Primary contact" }), tab("Helen Marsh", on === "Helen Marsh", { region: "Primary contact" }), CREATE];
   const whoTabs = await run(savingApp(person("Tom Reyes")), flow(step("s1", [commit])), { requirements: [R1], ask: nobody });
-  check("a section that answers the requirement without a judgment word of its own makes its tabs a choice as well", asked(whoTabs) === "Primary contact" && !whoTabs.questions[0].fields[0].unsure, whoTabs.shown);
+  check("a section that answers the requirement without a judgment word of its own makes its tabs a choice as well", asked(whoTabs) === "Primary contact" && !whoTabs.questions[0].fields[0].plain, whoTabs.shown);
 
   // [S4] Sections, and a field that was found but left
   const sections = (name: string, shown: boolean, more: SemanticElement[] = []) => [button(name, { expanded: shown }), ...(shown ? more : []), CREATE];

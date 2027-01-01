@@ -1207,6 +1207,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
               ...(f.checked !== undefined ? { current: String(f.checked) } : f.value && (!options || holdsChoice(f)) ? { current: f.value } : {}),
               requirements: m.requirements.map(({ id, text, expectation }) => ({ id, text, expectation })),
               ...(m.plain ? { plain: true } : {}),
+              ...(f.invalid ? { refused: page.alerts.join(" / ") } : {}),
             };
           }),
         }),

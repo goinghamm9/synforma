@@ -50,7 +50,7 @@ function Field({ field, answer, describedBy, onChange }: { field: JudgmentField;
   const choices = choicesOf(field);
   const chosen = choices?.find((c) => c.value === answer);
   const current = field.current === undefined ? undefined : (choices?.find((c) => c.value === field.current)?.label ?? field.current);
-  const facts = [field.requirements.length || field.plain ? undefined : "Its name or help text asks for a judgment", field.section, field.description, field.plannedName ? `Called “${field.plannedName}” when Synforma observed it` : undefined].filter(Boolean);
+  const facts = [field.refused === undefined ? undefined : `The application did not accept what the field holds${field.refused ? `: ${field.refused.replace(/[.\s]+$/, "")}` : ""}`, field.requirements.length || field.plain ? undefined : "Its name or help text asks for a judgment", field.section, field.description, field.plannedName ? `Called “${field.plannedName}” when Synforma observed it` : undefined].filter(Boolean);
   const described = [describedBy, facts.length || current !== undefined ? `${id}-facts` : undefined].filter(Boolean).join(" ") || undefined;
   const text = { id, value: answer ?? "", "aria-describedby": described, autoComplete: "off", className: "mt-1.5", "data-testid": "judgment-text" };
   return (
@@ -131,7 +131,7 @@ function Question({ request, step, onAnswer }: Props & { request: JudgmentReques
               </div>
             ) : g.fields[0].plain ? (
               <p id={`${id}-${i}`} className="text-xs leading-relaxed text-graphite" data-testid="judgment-plain">
-                This form needs your judgment, and no requirement says what belongs here. Synforma made nothing up.
+                This form needs your judgment, so Synforma makes up nothing that no requirement asks for.
               </p>
             ) : null}
             {g.fields.map((f) => (
