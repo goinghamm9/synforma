@@ -90,7 +90,14 @@ export function accessibleName(el: Element, doc: Document): string {
   return "";
 }
 
+/** The help text of a control, with its title where that is not its name: a select with a label can say in its title what it is for. */
 export function accessibleDescription(el: Element, doc: Document): string {
+  const help = helpText(el, doc);
+  const title = isFormControl(el) ? collapse(el.getAttribute("title")) : "";
+  return title && title !== help && title !== accessibleName(el, doc) ? [help, title].filter(Boolean).join(" · ") : help;
+}
+
+function helpText(el: Element, doc: Document): string {
   const d = describedBy(el, doc);
   if (d) return d;
   // Help text rendered as a sibling small/p element right after the control.
@@ -105,11 +112,17 @@ export function accessibleDescription(el: Element, doc: Document): string {
   return "";
 }
 
-/** Group name for radios/checkboxes: nearest fieldset legend or labelled group. */
-export function groupName(el: Element, doc: Document): string {
-  const group = el.closest("fieldset, [role='group'], [role='radiogroup']");
-  if (!group) return "";
-  const legend = group.querySelector("legend");
-  if (legend) return textOf(legend);
-  return labelledBy(group, doc) || collapse(group.getAttribute("aria-label"));
+/** The names of every group a control stands in, from the innermost out: a fieldset's legend or a labelled group. One without a name is passed over. */
+export function groupNames(el: Element, doc: Document): string[] {
+  const names: string[] = [];
+  const groups = "fieldset, [role='group'], [role='radiogroup']";
+  for (let group = el.closest(groups); group; group = group.parentElement?.closest(groups) ?? null) {
+    const legend = Array.from(group.querySelectorAll("legend")).find((l) => l.closest(groups) === group);
+    const name = textOf(legend ?? null) || labelledBy(group, doc) || collapse(group.getAttribute("aria-label"));
+    if (name) names.push(name);
+  }
+  return names;
 }
+
+/** Group name for radios/checkboxes: the innermost group that has one. */
+export const groupName = (el: Element, doc: Document): string => groupNames(el, doc)[0] ?? "";
