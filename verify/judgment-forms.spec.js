@@ -1,7 +1,7 @@
 // Judgment fields in forms only a real document can show, with the real driver and snapshot: a radio group with a
 // disabled choice, a choice built from tabs or toggle buttons, a field behind a tab the run opens on its way, two choices
 // of one name, a disabled option, and a review screen that repeats nothing; switches, lists and radio buttons of several
-// kinds; fields nobody can change; and the groups and sections a field stands under, with the planner's own plan. The page is verify/fixtures/judgment-forms.html.
+// kinds; fields nobody can change; the groups and sections a field stands under, and choices in a section of their own, with the planner's own plan. The page is verify/fixtures/judgment-forms.html.
 // Run from synforma/: CHROMIUM_PATH=/path/to/chrome node verify/judgment-forms.spec.js (server on :3000).
 const fs = require("fs");
 const path = require("path");
