@@ -170,6 +170,15 @@ async function recordCases() {
     const r = await run(again(alert, keeps), inOneStep, { requirements: [R1, TITLE.need], ask: answers({ "Decision-maker": TOM }) });
     check(`after "Save and add another" the form of the next record, which ${what}, is asked about again [R3-C7]`, asked(r) === "Decision-maker | Decision-maker" && r.app.saved.length === 2 && !/no longer holds/.test(r.error ?? ""), r.shown);
   }
+  const byEntry = await run(again("Opportunity created", false), inOneStep, { requirements: [R1, TITLE.need], context: { decisionMaker: TOM }, personKeys: ["decisionMaker"], ask: answers({ "Decision-maker": HELEN }) });
+  check("an entry of the work context stands for the first record only [INV3-11]", asked(byEntry) === "Decision-maker" && byEntry.app.saved.map((x) => x["Decision-maker"]).join() === `${TOM},${HELEN}`, byEntry.shown);
+  // The next form has no field for the requirement.
+  const thenTitle = (extra: Partial<PageModel>) => savingApp([DM, text("Amount"), button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([text("Title"), CREATE], { ...FORM, alerts: ["Deal D-1 is on its way"], ...extra }); });
+  const plan = (route: string) => flow(step("s1", [fill(DM, "{{req:r1}}"), AMOUNT.fill, click("Save deal", { targetCommit: true })]), step("s2", [TITLE.fill, commit], { route }));
+  const needs = { requirements: [R1, AMOUNT.need, TITLE.need], ask: answers({ "Decision-maker": TOM }) };
+  const [unclear, moved] = [await run(thenTitle({}), plan(FORM.url), needs), await run(thenTitle({ url: "/app/titles/new" }), plan("/app/titles/new"), needs)];
+  check("where the application does not say that the record was taken, the requirement is stated again for the next click that submits [R3-C7]", unclear.approvals.length === 2 && unclear.approvals[1].statements?.[0].requirementId === "r1", unclear.shown + JSON.stringify(unclear.approvals[1]?.statements));
+  check("another address says it: nothing of the first record is in the next approval [R3-C7]", moved.approvals.length === 2 && !moved.approvals[1].statements && rows(moved, 1) === "Title=Confirmed (rule)", rows(moved, 1) + moved.shown);
 }
 
 // ─────────────── clauses no spec held [R3-C13] ───────────────
