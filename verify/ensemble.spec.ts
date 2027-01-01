@@ -1512,6 +1512,7 @@ async function reviewedThird() {
       ["a default in a field that is not required", [is, other, act("type", "f:warehouse", "{{field:f:warehouse}}"), next], `${ADDS}: Warehouse on Delivery would be filled`],
       ["the requirement where it was as well", [is, was, other, next], `${ADDS}: Warehouse on Delivery would be filled`],
       ["the other requirement in a second field", [is, other, act("type", "f:warehouse", "{{req:r2}}"), next], `${ADDS}: Warehouse on Delivery would be filled`],
+      ["a click into another field", [is, other, act("click", "f:warehouse"), next], `${ADDS}: Warehouse on Delivery would be switched on`],
       ["a button that is gone", [is, other], "given up: it would take away what the rules do: click b:next"],
       ["another order", [is, next, other], "given up: it would change the order of what the plan does"],
     ] as const) {
@@ -1538,12 +1539,13 @@ async function reviewedThird() {
 
   // Several things in the way, and what stands behind one control.
   const hidden = { revealed: { "Public link": ["note", "extra"] } };
-  const crowded = await mapped(parsedOf(reqOf("r1", "Public link"), reqOf("r2", "Link note"), reqOf("r3", "zzz")), { [idA]: given(["r3", "g", "note"]) }, {}, ended([SWITCH, text("note", "Link note")], { revealed: { "Public link": ["note"] } }));
-  check("4: of several things in the way the field itself is named", quiet(crowded, "r3", HOLDS), JSON.stringify(crowded.report.items));
   for (const [name, control, action] of [["section", el("front", "Public link", "button", { expanded: false }), true], ["switch", SWITCH, false]] as const) {
     const behind = await mapped(parsedOf(weak("r1", "note"), reqOf("r2", "Item code"), reqOf("r3", "Extra words")), { [idA]: given(["r1", "g", "notes"]) }, {}, ended([ITEM, ...(action ? [] : [control]), text("note", "Link note"), text("extra", "Extra words"), NOTES], hidden, [...(action ? [control] : []), NEXT]));
     check(`18: a ${name} that is now opened for the next field behind it is no change`, entered(behind.rules, "front").length === 1 && entered(behind.wf, "front").length === 1 && fieldOf(behind.wf, "r1") === "notes" && note(behind, "r1") === undefined, JSON.stringify(behind.report.items));
   }
+
+  const second = await mapped(parsedOf(weak("r1", "note"), reqOf("r2", "zzz"), reqOf("r3", "Item code")), { [idA]: given(["r1", "g", "notes"], ["r2", "g", "extra"]), [idB]: given(["r2", "g", "item"]) }, { rulings: [byHand("r1", at("notes"), at("note")), byHand("r2", at("extra"), at("item"))] }, ended([ITEM, SWITCH, text("note", "Link note"), text("extra", "Extra words"), NOTES], hidden));
+  check("24: what rule 7 stopped is tried again too: here another ruling keeps the switch on", same(second.report.rulingsApplied, ["mapping:r1", "mapping:r2"]) && fieldOf(second.wf, "r1") === "notes" && entered(second.wf, "front").length === 1, JSON.stringify(second.report.items));
 
   // One field, by the field itself.
   const paint = (key: string, name: string) => el(key, name, "combobox", { options: ["Crimson", "Cobalt"] });
@@ -1608,6 +1610,12 @@ async function reviewedThird() {
   const keepsDate = await mapped(parsedOf(dated("r1", "visit zzz"), reqOf("r2", "Item code")), { [idA]: given(["r1", "g", "remarks"], ["r2", "g", "date"]) }, { rulings: [byHand("r2", at("date"), at("item"))] }, visits());
   check("25: a requirement whose date is in the field holds it too", note(keepsDate, "r1") === RULED_ON && note(keepsDate, "r2") === ruled(HOLDS), JSON.stringify(keepsDate.report.items));
 
+  const nobody = await mapped(parsedOf(dated("r1", "zzz qqq"), reqOf("r2", "Site visit"), reqOf("r3", "Site visit date")), { [idA]: given(["r1", "g", "visit"]) }, {}, visits());
+  check("4: of several things in the way the field itself is named", quiet(nobody, "r1", HOLDS), JSON.stringify(nobody.report.items));
+  // The rules themselves put r2 and r3 into one field. r1 waits for both of them, and r3 for a field that two others exchange.
+  const PLACES: [string, string, string][] = [["r1", "item", "visit"], ["r2", "visit", "item"], ["r3", "visit", "remarks"], ["r4", "remarks", "date"], ["r5", "date", "remarks"]];
+  const mixed = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Site visit"), reqOf("r3", "Site visit"), reqOf("r4", "Remarks"), reqOf("r5", "Site visit date")), { [idA]: given(...PLACES.map(([id, , to]): [string, string, string] => [id, "g", to])) }, { rulings: PLACES.map(([id, from, to]) => byHand(id, at(to), at(from))) }, visits());
+  check("24: a ring is tried by itself, without those that only wait for it", same(mixed.report.rulingsApplied, ["mapping:r4", "mapping:r5"]) && same(mixed.report.rulingsUnmet, ["mapping:r1", "mapping:r2", "mapping:r3"]), JSON.stringify(mixed.report.items));
   const inTurn = await mapped(parsedOf(dated("r1", "visit zzz"), reqOf("r2", "Item code Crimson", { expectation: { fieldHint: "Item code" } })), { [idA]: given(["r1", "g", "paint"], ["r2", "g", "date"]) }, { rulings: [byHand("r1", at("paint"), at("visit")), byHand("r2", at("date"), at("item"))] }, visits(paint("paint", "Paint")));
   check("4: a ring does not replace an option that one of its requirements names, in a field that another takes", same(entered(inTurn.rules, "paint"), ["Crimson"]) && unchanged(inTurn) && inTurn.report.rulingsUnmet.length === 2, JSON.stringify(inTurn.report.items));
 
@@ -1630,6 +1638,8 @@ async function reviewedThird() {
     const told = await run(byHand("r2", at("ok")));
     check(`21: ${name}: a ruling is followed, and makes it a judgment`, fieldOf(told.wf, "r2") === "ok" && same(told.report.judgment, ["r2"]) && screenOf(told.wf, "g")?.mode === "guide" && screenOf(told.wf, "g")?.judgment === true && note(told, "r2") === "the field asks for a judgment", JSON.stringify(told.report.items));
   }
+  const otherName = [form([ITEM, text("code", "Dock number")]), stateOf("h", ORDER, "More goods", [text("code", "Budget approval")], [NEXT], "g"), stateOf("e", ORDER, "Finish", [], [CREATE], "h", { depth: 2 })];
+  check("21: it is the field on the screen that is filled that asks", fieldOf((await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "zzz qqq")), { [idA]: given(["r2", "g", "code"]) }, {}, otherName)).wf, "r2") === "code");
   const policyName = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "zzz qqq")), { [idA]: given(["r2", "g", "ok"]) }, {}, ended([ITEM, text("ok", "Policy name")]));
   check("21: a text field called Policy name is none", fieldOf(policyName.wf, "r2") === "ok");
   const flaggedNowhere = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "zzz qqq", { judgment: true })), { [idA]: given(["r2", "g", "ok"]) }, {}, ended([ITEM, text("ok", "Budget approval")]));
@@ -1654,6 +1664,8 @@ async function reviewedThird() {
   // The order of the rules, and what becomes a question.
   const care = await mapped(parsedOf(reqOf("r1", "Item code", { judgment: true }), weak("r2", "quantity")), { [idA]: given(["r2", "e", "memo2"]) }, {}, [form([ITEM, text("q", "Ordered quantity")]), stateOf("e", ORDER, "Extras", [text("memo2", "Memo")], [NEXT], "g"), stateOf("z", ORDER, "Finish", [], [CREATE], "e", { depth: 2 })]);
   check("11: a hint that would be filled with less care becomes a question", quiet(care, "r2", LESS_CARE) && outcome(care, "r2") === "disputed" && same(care.report.disputes[0]?.options.map((o) => o.answer), [at("memo2"), at("q")]), JSON.stringify(care.report.items));
+  const careAsks = await mapped(parsedOf(reqOf("r1", "Item code", { judgment: true }), weak("r2", "quantity")), { [idA]: given(["r2", "e", "memo2"]) }, {}, [form([ITEM, text("q", "Ordered quantity")]), stateOf("e", ORDER, "Extras", [text("memo2", "Budget approval")], [NEXT], "g"), stateOf("z", ORDER, "Finish", [], [CREATE], "e", { depth: 2 })]);
+  check("rules 6 and 8: of both the first is named", quiet(careAsks, "r2", LESS_CARE), JSON.stringify(careAsks.report.items));
   const takenThere = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "zzz")), { [idA]: given(["r2", "g", "item"]) }, {}, [form([ITEM, NOTES], {}, [CREATE])]);
   check("22: a field of the commit step that is taken is no question", quiet(takenThere, "r2", HOLDS) && outcome(takenThere, "r2") === "single" && takenThere.report.disputes.length === 0);
   const band = [form([ITEM, el("band", "Paint band", "combobox", { options: ["Crimson", "Cobalt"] })]), stateOf("e", ORDER, "Finish", [text("signature", "Signature")], [CREATE], "g")];
