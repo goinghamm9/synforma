@@ -3,7 +3,7 @@ import { ground, groundedByEvidence, onPlannedSide, roleCompatible, type Groundi
 import { ACCEPT_PROBABILITY, type Decider } from "../decisions/types";
 import { generalizeRoute } from "../interaction/snapshot";
 import { classifyControl, explainVerdict } from "../interaction/vocabulary";
-import { similarity, tokenize } from "../interaction/text";
+import { hashString, similarity, tokenize } from "../interaction/text";
 import { anchorMatches, asksForJudgment, carriesWordsOf, CONSENT_RE, contextValueFor, isStatement, judgmentAnsweredBy, resolveValueFrom } from "../planner/heuristic";
 import { FULL_CAPABILITIES, type RunCapabilities } from "../planner/types";
 import type {
@@ -32,7 +32,7 @@ import type {
   Workflow,
   WorkflowStep,
 } from "../types";
-import { asField, besides, choiceKey, choicesOf, isAcceptedValue, type Choice } from "./choices";
+import { asField, besides, choiceKey, choicesOf, choosesValue, isAcceptedValue, type Choice } from "./choices";
 import { byPerson, CHOOSE, hasTwins, holds, holdsChoice, JUDGMENT_STOP, LEFT, locked, namesField, offeredOptions, personEntries, personEntryFor, PersonValues, requirementNumber, reviewSays, routineContext, statementText, shownFor, storedPayload, submittedText, undecidedText, usableAnswer, withoutAddresses, withoutParameters, wordsOf } from "./judgment";
 import { fieldValue, keptFormOpen, makeLedgerEntry, performedControls, saysDone } from "./ledger";
 import { stepHeadingOf } from "./demonstration";
@@ -224,6 +224,10 @@ interface ClickContext {
 
 interface Verdict extends ControlIdentity {
   why: string;
+  /** What the dialog around the control says. */
+  dialogText?: string;
+  /** It agrees to what a dialog proposes, and the dialog's title does not say what that is. */
+  agrees?: boolean;
   model?: SemanticElement;
 }
 
@@ -328,11 +332,11 @@ function sameField(a: FieldId, fields: SemanticElement[], here: boolean): Semant
 /** What a screen is called, for somebody who has left it. */
 const screenName = (page: PageModel) => stepHeadingOf(page) ?? (page.heading || generalizeRoute(page.url));
 
-const identityOf = ({ key, name, role, dialog, region, url, actionClass }: ControlIdentity): ControlIdentity => ({ key, name, role, dialog, region, url, actionClass });
+const identityOf = ({ key, name, role, dialog, dialogSays, region, url, actionClass }: ControlIdentity): ControlIdentity => ({ key, name, role, dialog, ...(dialogSays ? { dialogSays } : {}), region, url, actionClass });
 
 /** An approval covers a click when the live control is the one it was given for and is no worse than it was then (the classes sort A to D). */
 function approvalCovers(approved: ControlIdentity, live: ControlIdentity): boolean {
-  return approved.key === live.key && approved.name === live.name && approved.role === live.role && approved.dialog === live.dialog && approved.region === live.region && approved.url === live.url && approved.actionClass >= live.actionClass;
+  return approved.key === live.key && approved.name === live.name && approved.role === live.role && approved.dialog === live.dialog && approved.dialogSays === live.dialogSays && approved.region === live.region && approved.url === live.url && approved.actionClass >= live.actionClass;
 }
 
 /**
@@ -356,7 +360,8 @@ function verdictOn(located: Located, action: Action, ctx: ClickContext | undefin
     if (ctx?.commit || action.targetCommit) why = "the plan has it as the step's commit";
     else if (planned.evidence && !evidence) why += `; ${lostEvidence(planned, m.name, route)}`;
   }
-  return { key: m.key, name: m.name, role: m.role, dialog: m.dialogName, region: m.region, url, actionClass, why, model: m };
+  const { dialogText } = located;
+  return { key: m.key, name: m.name, role: m.role, dialog: m.dialogName, ...(dialogText ? { dialogText, dialogSays: hashString(dialogText) } : {}), region: m.region, url, actionClass, why, model: m, ...(said?.doubt === "agrees" && !ctx?.commit ? { agrees: true } : {}) };
 }
 
 /** Why something discovery saw does not vouch for this control. */
@@ -964,10 +969,10 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     return guarded(m.state === "answered" ? `"${live.name}" holds what a person decided; nothing else is entered there` : m.plain ? `no requirement says what goes into "${live.name}"; no value was made up for it` : `"${live.name}" needs a person's judgment; nothing was entered`);
   };
 
-  /** The judgment requirements a plain button or a menu item would answer: it is called like a value one accepts, or its menu is called like the field. */
+  /** The judgment requirements a button, a link or a menu item would answer: it is called like a value one accepts, or its menu is called like the field. Where a link leads does not matter. */
   const chosenBy = (live: SemanticElement, on: PageModel): Requirement[] => {
     const menu = live.role === "menuitem" ? on.actions.filter((a) => a.popup && a.expanded) : [];
-    return requirements.filter((r) => isAcceptedValue(r, live.name) || menu.some((p) => judgmentAnsweredBy([r], asField(p.name, "combobox")).length > 0));
+    return requirements.filter((r) => isAcceptedValue(r, live.name) || choosesValue(r, live.name) || menu.some((p) => judgmentAnsweredBy([r], asField(p.name, "combobox")).length > 0));
   };
 
   /** Takes note of a judgment field that is on the screen. One that was expected under another name is the same field. */
@@ -1810,7 +1815,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       const changed = forbidden(live);
       if (changed) return changed;
     }
-    const unanswered = [...unansweredRequirements(), ...pending];
+    // Before the commit nothing is stated for the person; what Get It Done left is named in the request for the commit.
+    const unanswered = routineOnly ? [] : [...unansweredRequirements(), ...pending];
     const now = live;
     const { actionClass, why } = now;
     const stated = unanswered.every((r) => ctx.stated?.includes(r.id));
@@ -1825,7 +1831,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       ctx.passed = identityOf(now);
       return null;
     }
-    if (routineOnly) {
+    // A dialog that waits for an answer stops the routine work for good. Whoever asked for that work is there to give it.
+    if (routineOnly && !now.agrees) {
       hooks.onEvent("run_abandoned", { reason: "needs approval", actionClass, control: name, why }, step.id, `Left "${name}" for you (${why})`);
       return abandon(`"${name}" is not routine: ${why}`);
     }
@@ -1835,12 +1842,12 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const rows = [...again, ...fields.map(withoutId)];
     const statements = statementsFor(unanswered);
     const named = new Set(statements.flatMap((s) => [...(s.left ?? []), ...(s.maybe ?? [])]));
-    const open = undecided().filter((u) => !named.has(u.name));
+    const open = routineOnly ? [] : undecided().filter((u) => !named.has(u.name));
     const summary = [request.summary, ...statements.map(statementText), undecidedText(open)].filter(Boolean).join(" ");
     const decidedByPerson = rows.filter(byPerson).map((f) => f.label);
     hooks.onEvent("approval_requested", { payload: storedPayload(rows), sources: Object.fromEntries(rows.map((f) => [f.label, f.source])), ...(decidedByPerson.length ? { decidedByPerson } : {}), ...(unanswered.length ? { statements: unanswered.map((r) => r.id) } : {}), ...(boxes.length ? { boxes: boxes.map((b) => b.name) } : {}), ...(open.length ? { undecided: open.map((u) => u.name) } : {}), actionClass, control: live.name, why, ...(request.plannedName ? { plannedName: request.plannedName } : {}) }, step.id, `Approval requested: ${request.title}`);
     const visible = new Set([...collected.values()].filter((c) => heldNow(c, page) !== undefined).map((c) => c.id));
-    const given = await hooks.requestApproval({ stepId: step.id, ...request, summary, payload: Object.fromEntries(rows.map((f) => [f.label, f.value])), fields: rows, ...(statements.length ? { statements } : {}), ...(open.length ? { undecided: open } : {}), ...(boxes.length ? { boxes } : {}) });
+    const given = await hooks.requestApproval({ stepId: step.id, ...request, ...(now.dialogText ? { dialogText: now.dialogText } : {}), summary, payload: Object.fromEntries(rows.map((f) => [f.label, f.value])), fields: rows, ...(statements.length ? { statements } : {}), ...(open.length ? { undecided: open } : {}), ...(boxes.length ? { boxes } : {}) });
     if (given === "denied") {
       hooks.onEvent("approval_denied", {}, step.id, "Approval denied");
       hooks.onEvent("run_abandoned", { reason: "approval denied" }, step.id);

@@ -1,7 +1,7 @@
 import type { Action, ActionResult, ElementRect, PageModel, SemanticElement } from "../types";
 import { ground } from "./grounding";
 import { accessibleName } from "./accessible-name";
-import { customRadios, notChangeable, optionDisabled, snapshotDocument, type Snapshot } from "./snapshot";
+import { customRadios, dialogTextAt, notChangeable, optionDisabled, snapshotDocument, type Snapshot } from "./snapshot";
 
 /**
  * Universal Interaction Layer — browser driver for a same-origin <iframe>.
@@ -32,6 +32,8 @@ export interface Located {
   regrounded: boolean;
   reasons: string[];
   url?: string;
+  /** What the dialog around it says, when there is one. */
+  dialogText?: string;
 }
 
 /** Called with the live target in the moment before a click or an entry; a returned reason means it is not made. */
@@ -205,7 +207,7 @@ export class IframeDriver {
   locate(action: Action): Located | null {
     const { page } = this.snapshot();
     const r = this.resolve(action);
-    return r ? { model: r.model, regrounded: r.regrounded, reasons: r.reasons, url: page.url } : null;
+    return r ? { model: r.model, regrounded: r.regrounded, reasons: r.reasons, url: page.url, dialogText: dialogTextAt(r.el) } : null;
   }
 
   /** Resolve the live element for an action; re-ground semantically when the key vanished. */
@@ -283,7 +285,7 @@ export class IframeDriver {
       const { page } = this.snapshot();
       resolved = this.resolve(action);
       if (!resolved) return fail(`Could not find an element for "${action.targetName ?? action.target ?? action.label}"`);
-      const refusal = check({ model: resolved.model, regrounded: resolved.regrounded, reasons: resolved.reasons, url: page.url });
+      const refusal = check({ model: resolved.model, regrounded: resolved.regrounded, reasons: resolved.reasons, url: page.url, dialogText: dialogTextAt(resolved.el) });
       if (refusal) return { ...fail(refusal), refused: true };
       ({ el, model, regrounded } = resolved);
     }

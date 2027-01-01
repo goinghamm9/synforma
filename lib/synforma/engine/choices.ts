@@ -19,6 +19,18 @@ export const asField = (name: string, role: SemanticElement["role"] = "textbox",
 
 export const isAcceptedValue = (r: Requirement, name: string) => Boolean(r.judgment && r.expectation?.acceptedValues?.some((v) => wordsOf(v).join(" ") === wordsOf(name).join(" ")));
 
+/** What stands around a value in the name of a control that sets it. */
+const CHOOSING = new Set("choose select pick set mark as to is use elegir seleccionar escoger marcar como poner usar".split(" "));
+/**
+ * The same for a control that is not one of a group: the name may say that it sets the value ("Mark as Approved"), for what
+ * ("Status: Approved"), and how many have it ("Approved (3)"). "Approved requests" is a list.
+ */
+export function choosesValue(r: Requirement, name: string): boolean {
+  const words = wordsOf(name.replace(/^[^:]*:\s*(?=\S)/, "")).filter((w) => !/^\d+$/.test(w));
+  const from = words.findIndex((w) => !CHOOSING.has(w));
+  return from >= 0 && isAcceptedValue(r, words.slice(from).join(" "));
+}
+
 /** The tabs, or the toggle buttons, that stand in one place with this one. */
 export const besides = (a: SemanticElement, on: PageModel) => on.actions.filter((x) => x.role === a.role && (x.role === "tab" || x.pressed !== undefined) && x.dialogName === a.dialogName && x.region === a.region);
 const choiceName = (members: SemanticElement[]) => members[0].region ?? members.map((m) => m.name).join(" or ");

@@ -42,6 +42,9 @@ const FIELD_ROLES = new Set<ElementRole>(["textbox", "textarea", "combobox", "ch
 
 const DIALOG_SELECTOR = "[role='dialog'],[role='alertdialog'],dialog[open]";
 
+/** What a dialog is called that has no name and no heading. */
+const NAMELESS_DIALOG = "Dialog";
+
 const ID_SEGMENT_RE = /^([A-Z]{1,4}-\d+|\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{12,})$/i;
 
 export function generalizeRoute(url: string): string {
@@ -293,6 +296,37 @@ function dialogTitleOf(d: Element, doc: Document): string {
   return heading && !normalizeText(name).includes(normalizeText(heading)) ? [name, heading].join(DIALOG_NAME_SEPARATOR) : name;
 }
 
+/** What a dialog holds besides its own words: what is entered or chosen, and its buttons, whose labels can be values too. */
+const NOT_ITS_TEXT = "input,textarea,select,datalist,output,button,script,style,template,[contenteditable]:not([contenteditable='false']),[role='button'],[role='textbox'],[role='searchbox'],[role='combobox'],[role='listbox'],[role='spinbutton'],[role='slider'],[role='menu']";
+const DIALOG_TEXT_LENGTH = 600;
+
+/**
+ * The text of the dialog a control sits in, for a person who is asked to answer it: what it says under its title, in
+ * plain words and no longer than a request can hold. Read from the live page when it is asked for, and not part of a
+ * snapshot, because a dialog can repeat what somebody entered. What a field holds is left out.
+ */
+export function dialogTextAt(el: Element | undefined): string | undefined {
+  const dialog = el?.closest?.(DIALOG_SELECTOR);
+  if (!dialog) return undefined;
+  const doc = dialog.ownerDocument;
+  const title = normalizeText(dialogNameOf(dialog, doc));
+  const parts: string[] = [];
+  const walk = (node: Element) => {
+    const style = doc.defaultView?.getComputedStyle(node);
+    if (node.matches(NOT_ITS_TEXT) || node.hasAttribute("hidden") || style?.display === "none" || style?.visibility === "hidden") return;
+    if (node.matches(HEADINGS) && normalizeText(headingText(node)) === title) return;
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType === 3) parts.push(child.textContent ?? "");
+      else if (child.nodeType === 1) walk(child as Element);
+    }
+    // Without this the last word of one paragraph runs into the first of the next.
+    if (!/^(a|abbr|b|code|em|i|mark|small|span|strong|sub|sup|u)$/i.test(node.tagName)) parts.push(" ");
+  };
+  walk(dialog);
+  const text = parts.join("").replace(/\s+/g, " ").trim();
+  return text.length > DIALOG_TEXT_LENGTH ? `${text.slice(0, DIALOG_TEXT_LENGTH).replace(/\s+\S*$/, "")} …` : text || undefined;
+}
+
 /** The commit side of a button, a menu item or a link; undefined when its words do not put it there. */
 function classifyCommit(role: ElementRole, name: string, el: Element, dialogName?: string): SemanticElement["commitReason"] {
   const verdict = classifyControl({ name, role, dialogName, submit: el.getAttribute("type") === "submit", href: role === "link" ? (el.getAttribute("href") ?? "") : undefined });
@@ -318,7 +352,7 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
   const keyCounts = new Map<string, number>();
 
   const openDialogs = Array.from(doc.querySelectorAll(DIALOG_SELECTOR)).filter(isVisible);
-  const dialogTitles = openDialogs.map((d) => dialogNameOf(d, doc) || "Dialog");
+  const dialogTitles = openDialogs.map((d) => dialogNameOf(d, doc) || NAMELESS_DIALOG);
 
   const nodes = Array.from(doc.querySelectorAll(INTERACTIVE_SELECTOR));
   const radioGroupsSeen = new Set<string>();
@@ -417,7 +451,8 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
       inDialog,
     };
     above.set(model, names);
-    const dialogName = dialog ? dialogTitleOf(dialog, d) : "";
+    // One without a name says nothing about what agreeing to it does, which is not the same as no dialog.
+    const dialogName = dialog ? dialogTitleOf(dialog, d) || NAMELESS_DIALOG : "";
     if (dialogName) model.dialogName = dialogName;
     if (el.closest("form,[role='form']") || (el as HTMLInputElement).form) model.inForm = true;
     const desc = accessibleDescription(el, d);

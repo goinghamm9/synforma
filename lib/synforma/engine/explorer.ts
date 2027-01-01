@@ -66,12 +66,28 @@ export interface ExploreOptions {
   decider?: Decider;
 }
 
+/** Proposes a forward step; `isForward` decides. */
 const NEXT_RE = /^(next|continue|proceed)\b/i;
+
+const reads = (a: SemanticElement) => classifyControl({ name: a.name, role: a.role, dialogName: a.dialogName, href: a.role === "link" ? (a.href ?? "") : undefined });
+
+/** The forward step of a wizard, on the reader's word alone. "Next PO-1043" is safe too, and moves to another record. */
+function isForward(a: SemanticElement): boolean {
+  if (a.role !== "button" || a.commit || a.disabled || !NEXT_RE.test(a.name)) return false;
+  const read = reads(a);
+  return read.class === "safe" && !read.aside;
+}
+
+/** A link discovery may follow: into the application, and the reader says that it only opens a page. */
+const isFollowed = (a: SemanticElement) => a.role === "link" && Boolean(a.href) && !a.commit && reads(a).class === "safe";
 
 /** Why discovery left a control alone, for its Work Graph node; undefined when it may be tried. */
 function notTriedReason(a: SemanticElement): string | undefined {
   if (a.commit) return a.commitReason?.why ?? "a commit";
-  return a.role === "link" && !hasDestination(a.href) ? "a link that leads nowhere is a button of unknown effect" : undefined;
+  if (a.role !== "link") return undefined;
+  if (!hasDestination(a.href)) return "a link that leads nowhere is a button of unknown effect";
+  const read = reads(a);
+  return read.class === "safe" ? undefined : explainVerdict(read);
 }
 
 /**
@@ -319,7 +335,8 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
     let current = page;
     for (let i = 0; i < 2 && current.dialogs.length; i++) {
       // Only a control that is plainly the way out (Cancel, Close, No, Keep it), else Escape. Never an acknowledgement
-      // (Continue, OK, Done), which may do what the dialog proposes, nor "Cancel" in "Cancel subscription?".
+      // (Continue, OK, Done), which may do what the dialog proposes, nor "Cancel" in "Cancel subscription?", nor anything
+      // the reader is not sure of.
       const btn = current.actions.find((a) => a.inDialog && a.role === "button" && !a.commit && !a.disabled && isDismissal(a.name, a.dialogName));
       if (!btn) {
         const escaped = await perform({ kind: "press", value: "Escape", label: `Dismiss "${current.dialogs[0]}" with Escape` });
@@ -366,8 +383,8 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
 
     // Links → queue.
     for (const a of page.actions) {
-      if (a.role !== "link" || !a.href || a.commit || !inApp(a.href)) continue;
-      const href = a.href.split("#")[0];
+      if (!isFollowed(a) || !inApp(a.href!)) continue;
+      const href = a.href!.split("#")[0];
       if (href === page.url) continue;
       const pattern = generalizeRoute(href);
       const isInstance = pattern !== href;
@@ -470,7 +487,7 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
       emit({ type: "graph", graph });
       // Links inside tabs.
       for (const a of r.page.actions) {
-        if (a.role !== "link" || !a.href || a.commit || !inApp(a.href) || a.href === page.url) continue;
+        if (!isFollowed(a) || !a.href || !inApp(a.href) || a.href === page.url) continue;
         const pattern = generalizeRoute(a.href);
         const isInstance = pattern !== a.href;
         const count = instancesPerRoute.get(pattern) ?? 0;
@@ -505,7 +522,7 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
       // are never downgraded; an item the model marks as a commit (p ≥ COMMIT_PROBABILITY) is never tried; every
       // assessed item's node carries the calibrated probability instead of the placeholder confidence.
       if (opts.decider) {
-        const unsure = items.filter((i) => !i.commit && !i.disabled && classifyControl({ name: i.name, role: "menuitem" }).class !== "safe");
+        const unsure = items.filter((i) => !i.commit && !i.disabled && reads(i).class !== "safe");
         if (unsure.length) {
           const assessed = await opts.decider.assessCommits({ screen: { heading: page.heading, url: page.url }, context: `The items of the menu "${mb.name}"`, controls: unsure });
           if (assessed) {
@@ -589,7 +606,7 @@ export async function explore(opts: ExploreOptions): Promise<{ states: Discovere
     }
 
     // Wizard: fill and advance through Next/Continue.
-    const nextBtn = page.actions.find((a) => a.role === "button" && NEXT_RE.test(a.name) && !a.commit && !a.disabled && classifyControl({ name: a.name, role: "button", dialogName: a.dialogName }).class === "safe");
+    const nextBtn = page.actions.find(isForward);
     if (!nextBtn && page.actions.some((a) => NEXT_RE.test(a.name))) log(`Wizard on ${state.label}: the forward control is present but disabled, a commit, or named after something Synforma does not know; not advanced`, "warn");
     if (nextBtn && state.depth < limits.maxDepth + 3) {
       log(`Wizard on ${state.label}: advancing through "${nextBtn.name}"`);

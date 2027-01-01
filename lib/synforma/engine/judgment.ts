@@ -439,6 +439,8 @@ export function storedApproval<T extends Omit<ApprovalRequest, "id" | "runId" | 
   const decided = (request.fields ?? []).filter(byPerson);
   for (const f of decided) values.add(f.label, f.value);
   const { payload, fields, undecided, summary, ...rest } = request;
+  // A dialog can repeat what somebody entered.
+  delete rest.dialogText;
   const names = new Set(decided.map((f) => f.label));
   const instead = new Map((request.fields ?? []).map((f) => [f.label, inPlaceOf(f)]));
   // Nobody can say who chose what an undecided field holds: its name and the reason are kept.

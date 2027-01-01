@@ -174,12 +174,17 @@ export function formStillOpen(page: PageModel, scope: Pick<UndoScope, "restorabl
   return scope.screens.includes(page.url) && (scope.restorable.some((e) => untouchedField(page, e)) || Boolean(backControl(page)));
 }
 
+/** Proposes the way back; the reader decides. */
 const BACK_RE = /^(back|previous)\b/i;
 const MAX_BACK = 4;
 
-/** The wizard's own way back. "Back up database" is not one: the name must be safe as a whole. */
+/** The wizard's own way back. "Back up database" is not one: the name must be safe as a whole. "Previous PO-1041" is, and leads to another record. */
 function backControl(page: PageModel): SemanticElement | undefined {
-  return page.actions.find((a) => a.role === "button" && BACK_RE.test(a.name) && !a.commit && !a.disabled && classifyControl({ name: a.name, role: a.role, dialogName: a.dialogName }).class === "safe");
+  return page.actions.find((a) => {
+    if (a.role !== "button" || !BACK_RE.test(a.name) || a.commit || a.disabled) return false;
+    const read = classifyControl({ name: a.name, role: a.role, dialogName: a.dialogName });
+    return read.class === "safe" && !read.aside;
+  });
 }
 
 /** Bring a fill's field back on screen by stepping back through a wizard (never forward, never a commit, never off the form's own screens). */

@@ -181,6 +181,7 @@ export function useGetItDone({
         stepId: g.commitStepId,
         title: name,
         control,
+        dialogText: driver.locate(g.actions[0])?.dialogText,
         plannedName,
         commit: true,
         summary: [`Synforma prepared the routine fields and stopped before "${name}".`, leftNames.length ? `Left for you: ${leftNames.join(", ")}.` : nothingLeft ? "Nothing was left for you." : "", ...g.statements.map(statementText), undecidedText(undecided), `Approving commits the record in ${program.application.name}.`].filter(Boolean).join(" "),
@@ -260,7 +261,8 @@ export function useGetItDone({
             }
             if (status === "failed") record("assist_completed", { via: "get_it_done", outcome: "failed" }, step.id, `Synforma could not finish "${step.title}"`);
           },
-          requestApproval: async () => "denied", // never reached: routineOnly stops before the commit
+          // Only for a dialog that waits for an answer; the run stops before the commit.
+          requestApproval: (req) => requestApproval(req),
         },
       });
       const fresh = currentRun();
@@ -297,7 +299,7 @@ export function useGetItDone({
       setCursor(null);
       observerRef.current?.touch();
     }
-  }, [assistingRef, context, currentRun, currentStepRef, decider, dismissIntervention, driverRef, getItDoneRef, interventionRef, ledgerRef, observerRef, openGetItDoneApproval, personKeys, phaseRef, preferenceRef, program.id, record, requirements, runIdRef, setCursor, workflow]);
+  }, [assistingRef, context, currentRun, currentStepRef, decider, dismissIntervention, driverRef, getItDoneRef, interventionRef, ledgerRef, observerRef, openGetItDoneApproval, personKeys, phaseRef, preferenceRef, program.id, record, requestApproval, requirements, runIdRef, setCursor, workflow]);
 
   const getItDoneNowSync = useCallback(() => {
     void getItDoneNow();

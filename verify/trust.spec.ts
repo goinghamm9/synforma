@@ -180,7 +180,9 @@ const rows: Row[] = [
   ["PAY-3020", "link", "safe"],
   // Record names behind a menu button
   ["Actions for ci-deploy", "button", "unknown"],
-  ["More options for Approve flow", "button", "safe", "more"],
+  ["More options for ci-deploy", "button", "safe", "more"],
+  // A record can be called that, and nothing says that it is one
+  ["More options for Approve flow", "button", "unknown"],
   ["Delete PAY-3020", "button", "destructive", "delete"],
 ];
 for (const [name, role, expected, word] of rows) {
@@ -207,14 +209,14 @@ for (const name of ["Cancel", "Close", "Back", "No", "Cancelar", "Cerrar"]) chec
 const titles: [string, NameClass][] = [
   ["Drop table orders?", "destructive"], ["Record deletion", "destructive"], ["Deleting 5 records", "destructive"], ["Eliminación de registros", "destructive"], ["Eliminando 5 registros", "destructive"],
   ["Account closure", "destructive"], ["Cancelación", "destructive"], ["Cancel request?", "destructive"], ["Confirm deletion", "destructive"], ["Confirmation · Delete all records?", "destructive"],
-  ["Delete all records? · Details", "destructive"], ["Confirmation", "commit"], ["Order submission", "commit"], ["Creación de proyecto", "commit"], ["Data quality reminder", "safe"], ["Deletion history", "safe"], ["Cancel editing?", "safe"],
+  ["Delete all records? · Details", "destructive"], ["Confirmation", "commit"], ["Order submission", "commit"], ["Creación de proyecto", "commit"], ["Data quality reminder", "unknown"], ["Deletion history", "unknown"], ["Cancel editing?", "unknown"], ["Filters", "safe"], ["Step 2 of 3", "safe"],
 ];
 for (const [title, expected] of titles) for (const name of ["Continue", "OK", "Done"]) check(`"${name}" in "${title}" → ${expected}`, inDialog(name, title).class === expected, inDialog(name, title).class);
 for (const title of ["Cancel subscription?", "Close account", "Cancel request?", "Confirmation · Cancel subscription?", "Subscription cancellation", "¿Cancelar suscripción?", "Cierre de cuenta"]) {
   for (const name of ["Cancel", "Close", "Cancelar"]) check(`"${name}" in "${title}" is ambiguous: not a dismissal, unknown`, !isDismissal(name, title) && inDialog(name, title).class === "unknown", inDialog(name, title).class);
   for (const name of ["Keep it", "No", "Back", "Close window"]) check(`"${name}" in "${title}" is the way out`, isDismissal(name, title) && inDialog(name, title).class === "safe");
 }
-check('"I understand" in "Data quality reminder" is safe', inDialog("I understand", "Data quality reminder").class === "safe");
+check('"I understand" in "Data quality reminder" is for a person to say', inDialog("I understand", "Data quality reminder").class === "unknown" && inDialog("I understand", "Data quality reminder").doubt === "agrees");
 check("a tab inside a destructive dialog still only switches panels", classifyControl({ name: "Details", role: "tab", dialogName: "Delete all records?" }).class === "safe");
 check('type=submit: "Run" is a commit, "Next" and "Cancel" are not', classifyControl({ name: "Run", role: "button", submit: true }).class === "commit" && classifyControl({ name: "Next", role: "button", submit: true }).class === "safe" && classifyControl({ name: "Cancel", role: "button", submit: true }).class === "safe");
 

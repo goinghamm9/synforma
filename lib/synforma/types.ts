@@ -862,6 +862,8 @@ export interface ControlIdentity {
   name: string;
   role?: ElementRole;
   dialog?: string;
+  /** A fingerprint of what that dialog said, so that an approval does not count for other words under the same title. */
+  dialogSays?: string;
   region?: string;
   url?: string;
   actionClass: ActionClass;
@@ -970,6 +972,8 @@ export interface ApprovalRequest {
   undecided?: { name: string; value?: string; why: string }[];
   /** The live control the decision is about; the approval counts for this one only. */
   control?: ControlIdentity;
+  /** What the dialog around that control says, for whoever is asked to answer it. Shown in the request and not stored. */
+  dialogText?: string;
   /** What the plan calls that control, when it has another name now. */
   plannedName?: string;
   /** False when the control is not the step's commit but a click Synforma may not take as routine. */
