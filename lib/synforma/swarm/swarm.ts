@@ -334,30 +334,35 @@ export class Swarm<F = unknown> {
     }
   }
 
-  /** Does what has fallen due at the clock's reading, the earliest first, and of two at once the deeper agent. */
+  /**
+   * Does what has fallen due at the clock's reading. Every deadline first: an abandoned child may be the last thing
+   * its parent waited for, and a parent that ends now ends after its own deadline too.
+   */
   private catchUp(): void {
-    for (;;) {
-      let next: { agent: Agent; since: number } | undefined;
-      if (this.root?.phase === "ended") return;
-      for (const agent of this.agents.values()) {
-        const since = this.dueSince(agent);
-        if (since === undefined) continue;
-        if (!next || since < next.since || (since === next.since && agent.depth > next.agent.depth)) next = { agent, since };
-      }
-      if (!next) return;
-      if (this.overdue(next.agent)) this.stop(next.agent, "deadline", TIME_UP);
-      else this.abandon(next.agent);
-    }
+    const late = () => this.first((a) => this.overdue(a), (a) => a.deadlineAt);
+    const over = () => this.first((a) => this.graceOver(a), (a) => a.graceEndAt);
+    for (let a = late(); a; a = late()) this.stop(a, "deadline", TIME_UP);
+    for (let a = over(); a; a = over()) this.abandon(a);
   }
 
-  private dueSince(agent: Agent): number | undefined {
-    if (this.overdue(agent)) return agent.deadlineAt;
-    if (agent.phase !== "stopping") return undefined;
+  /** Of the agents something applies to, the one whose moment came first, and of two at once the deeper one. */
+  private first(applies: (agent: Agent) => boolean, moment: (agent: Agent) => number): Agent | undefined {
+    let first: Agent | undefined;
+    for (const agent of this.agents.values()) {
+      if (!applies(agent)) continue;
+      const sooner = first ? moment(agent) - moment(first) : -1;
+      if (sooner < 0 || (sooner === 0 && agent.depth > first!.depth)) first = agent;
+    }
+    return first;
+  }
+
+  private graceOver(agent: Agent): boolean {
+    if (agent.phase !== "stopping") return false;
     // By the clock a turn is over after another grace period: a loop that lets no timer run must not hold the run.
-    if (agent.turn !== "none" && this.at <= agent.turnSince + this.limits.graceMs) return undefined;
-    if (!agent.graceUp && this.at <= agent.graceEndAt) return undefined;
+    if (agent.turn !== "none" && this.at <= agent.turnSince + this.limits.graceMs) return false;
+    if (!agent.graceUp && this.at <= agent.graceEndAt) return false;
     // Children are abandoned before their parents, and a parent may be waiting for just that.
-    return this.stoppingBelow(agent).length ? undefined : agent.graceEndAt;
+    return this.stoppingBelow(agent).length === 0;
   }
 
   private overdue(agent: Agent): boolean {
