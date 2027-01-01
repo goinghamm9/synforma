@@ -1,4 +1,4 @@
-import { mayBeShown } from "../../models/server/secrets";
+import { isSecret, shownName } from "../../models/server/secrets";
 import type { DecisionStatus } from "../protocol";
 import { DEFAULT_CLOUDFLARE_JEV_MODEL, JevCloudflareProvider } from "./jev-cloudflare";
 import { DEFAULT_TYPESAFE_MODEL, JevTypeSafeProvider } from "./jev-typesafe";
@@ -14,8 +14,8 @@ export { DecisionProviderError, redact } from "./provider";
  * configured wins, DECISION_PROVIDER=typesafe|cloudflare pins one:
  *   - TYPESAFE_API_KEY                            → TypeSafe's API (jev-latest)
  *   - CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN → Cloudflare Workers AI (typesafe/jev)
- * JEV_MODEL overrides the model id on either route; the browser is told it, so a
- * key or an address in its place switches the decision model off. Credentials are read here
+ * JEV_MODEL overrides the model id on either route; the browser is told it
+ * when it has the form of a name; a key in its place switches the decision model off. Credentials are read here
  * only, never logged, never returned to the client (see /api/decide/status).
  */
 
@@ -34,7 +34,7 @@ function cached(id: string, make: () => DecisionProvider): DecisionProvider {
 export function getDecisionProvider(): DecisionProvider | null {
   const preferred = (process.env.DECISION_PROVIDER ?? "").trim().toLowerCase();
   const model = (process.env.JEV_MODEL ?? "").trim();
-  if (model && !mayBeShown(model)) return null;
+  if (model && isSecret(model)) return null;
   const candidates: (() => DecisionProvider)[] = [];
 
   const typesafeKey = (process.env.TYPESAFE_API_KEY ?? "").trim();
@@ -57,8 +57,13 @@ export function getDecisionProvider(): DecisionProvider | null {
 /** What the status endpoint may reveal. Never includes a credential. */
 export function describeDecisionProvider(): DecisionStatus {
   const p = getDecisionProvider();
-  return p ? { configured: true, provider: p.name, model: p.model, via: p.via } : { configured: false, provider: "none" };
+  if (!p) return { configured: false, provider: "none" };
+  const model = modelShown(p.model);
+  return { configured: true, provider: p.name, ...(model !== undefined && { model }), via: p.via };
 }
+
+/** The name of a decision model for a browser: the built-in ones, and any other that may be shown. */
+export const modelShown = (model: string): string | undefined => (model === DEFAULT_TYPESAFE_MODEL || model === DEFAULT_CLOUDFLARE_JEV_MODEL ? model : shownName(model));
 
 /**
  * A fixed question with a known good answer, so an operator can see the
@@ -88,7 +93,7 @@ export async function probeDecisionProvider(signal: AbortSignal): Promise<NonNul
     const out = await p.decide({ state: PROBE_QUESTION.state, questions: PROBE_QUESTION.questions, signal });
     const a = out.answers.field;
     const latencyMs = Date.now() - t0;
-    if (a.type !== "choice") return { ok: false, latencyMs, detail: "unexpected answer type", route: out.route, model: out.model };
+    if (a.type !== "choice") return { ok: false, latencyMs, detail: "unexpected answer type", route: out.route, model: modelShown(out.model) };
     const p1 = a.probabilities[a.choice] ?? 0;
     const label = a.choice === "none_of_these" ? "none of these" : PROBE_QUESTION.questions.field.criteria[a.choice as keyof typeof PROBE_QUESTION.questions.field.criteria] ?? a.choice;
     const agrees = a.choice === PROBE_QUESTION.expected;
@@ -96,12 +101,12 @@ export async function probeDecisionProvider(signal: AbortSignal): Promise<NonNul
       ok: true,
       latencyMs,
       route: out.route,
-      model: out.model,
+      model: modelShown(out.model),
       detail: `chose ${label} with p ${p1.toFixed(2)}, confidence ${a.confidence.toFixed(2)}${agrees ? " (the expected answer)" : " (not the expected answer: the renamed field was f1)"}`,
     };
   } catch (e) {
     const latencyMs = Date.now() - t0;
     if (e instanceof DecisionProviderError) return { ok: false, latencyMs, detail: `${e.kind}: ${e.message}` };
-    return { ok: false, latencyMs, detail: e instanceof Error ? e.message : String(e) };
+    return { ok: false, latencyMs, detail: "the decision model could not be asked" };
   }
 }

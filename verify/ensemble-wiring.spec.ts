@@ -14,7 +14,7 @@ import type { Decider } from "../lib/synforma/decisions/types";
 import type { MemberReply, Ruling } from "../lib/synforma/ensemble";
 import { createGraph } from "../lib/synforma/graph/work-graph";
 import { PLANNER_JOBS } from "../lib/synforma/models/jobs";
-import { ROUTE_VARIABLES } from "../lib/synforma/models/server/routing";
+import { participantFor, participants, ROUTE_VARIABLES } from "../lib/synforma/models/server/routing";
 import { createMemberCall, createPlanner, HeuristicPlanner, plannerLabel, programPlannerKind, RemotePlanner, resolvePlannerKind } from "../lib/synforma/planner";
 import { PlannerStatusSchema, type PlannerRequest, type PlannerStatus } from "../lib/synforma/planner/protocol";
 import { ROUTE_ERRORS } from "../lib/synforma/planner/remote";
@@ -129,7 +129,7 @@ async function variable() {
   // A key or an address put where a model belongs is none, whichever provider it was given to and whoever it belongs to.
   const every = { ...base, GEMINI_API_KEY: "AIza-FAKE-cccccccccc", XAI_API_KEY: "xai-FAKE-dddddddddd", XAI_BASE_URL: "https://grok.internal.example/v1", CLOUDFLARE_API_TOKEN: "cf-FAKE-eeeeeeeeee" };
   const FAKE = /FAKE|123456|internal/;
-  for (const [i, entry] of ["openai/sk-FAKE-bbbbbbbbbbbb", "claude/sk-ant-FAKE-aaaaaaaaaaaa", "gemini/AIza-FAKE-cccccccccc", "grok/xai-FAKE-dddddddddd", "xai/grok.internal.example", "claude/sk-FAKE-bbbbbbbbbbbb", "openai/endpoint-key-123456", "gateway/sk-ant-fake-AAAAAAAAAAAA", "local/cf-FAKE-eeeeeeeeee"].entries()) {
+  for (const [i, entry] of ["openai/sk-FAKE-bbbbbbbbbbbb", "claude/sk-ant-FAKE-aaaaaaaaaaaa", "gemini/AIza-FAKE-cccccccccc", "grok/xai-FAKE-dddddddddd", "claude/sk-FAKE-bbbbbbbbbbbb", "openai/endpoint-key-123456", "gateway/sk-ant-fake-AAAAAAAAAAAA", "local/cf-FAKE-eeeeeeeeee"].entries()) {
     warnings.length = 0;
     configure({ ...every, PLANNER_ENSEMBLE: `claude,${",".repeat(20 + i)}${entry},local` });
     const { text } = await status();
@@ -137,6 +137,24 @@ async function variable() {
     const asked = await post({ ...MAP, member: entry });
     check(`safety-8: and a request for it is a stranger's (${i + 1})`, asked.status === 400 && same(asked.body, STRANGER), asked.text);
   }
+  // What is no key and has not the form of a name, or is part of another setting, is used, and its name stays here (point 32).
+  for (const [i, [entry, provider]] of ([["xai/grok.internal.example", "grok"], ["openai/@cf/meta/llama", "openai"], ["claude/grok.internal", "claude"], [`openai/${"m".repeat(101)}`, "openai"]] as const).entries()) {
+    warnings.length = 0;
+    configure({ ...every, PLANNER_ENSEMBLE: `${entry},local` });
+    const { text, parsed } = await status();
+    check(`32: ${entry.slice(0, 30)}: configured, with its name withheld everywhere, and a warning that does not say it`, same(parsed.ensemble, [{ configured: true, provider }, { configured: true, provider: "local", model: "small" }]) && !text.includes(entry.slice(entry.indexOf("/") + 1)) && warnings.length <= 1 && !warnings.join().includes(entry.slice(entry.indexOf("/") + 1)), `${i} ${text} ${warnings.join()}`);
+    const [byName, byProvider] = [participantFor("mapFields", entry), participantFor("mapFields", provider)];
+    check("32: a request names it by its provider, and nobody can find the name by asking for it", byName === null && byProvider?.model === entry.slice(entry.indexOf("/") + 1));
+  }
+  warnings.length = 0;
+  configure({ ...every, PLANNER_ENSEMBLE: "openai/@cf/one,openai/@cf/two" });
+  check("32: two that a browser could not tell apart are one, and a warning says so", participants().length === 1 && /entry 2 cannot be told from an earlier one/.test(warnings.join()), warnings.join());
+  configure({ ...every, PLANNER_ENSEMBLE: "local/other-model,local", HOSTNAME: "runs-other-model-here", ANTHROPIC_MODEL: "other-model" });
+  check("32: a name that is part of another setting is withheld, and one that two model variables share is not", same((await status()).parsed.ensemble, [{ configured: true, provider: "local" }, { configured: true, provider: "local", model: "small" }]));
+  delete process.env.HOSTNAME;
+  configure({ ...every, PLANNER_ENSEMBLE: "local/other-model", ANTHROPIC_MODEL: "other-model" });
+  check("32: (the same without that setting)", (await named()) === "local other-model", await named());
+  delete process.env.ANTHROPIC_MODEL;
   warnings.length = 0;
   configure({ ...every, [ROUTE_VARIABLES.mapFields]: "openai/sk-ant-FAKE-aaaaaaaaaaaa", GEMINI_MODEL: "AIza-FAKE-cccccccccc" });
   delete process.env.CLOUDFLARE_API_TOKEN;
@@ -156,6 +174,8 @@ async function variable() {
     ["a key whose last character is missing", "sk-FAKE-bbbbbbbbbbb"],
     ["a key whose variable holds it in quotes", "xai-FAKE-dddddddddd"],
     ["the same, pasted with them", '"xai-FAKE-dddddddddd"'],
+    ["a key with a character missing in its middle", "sk-FAKEbbbbbbbbbbbb"],
+    ["a token with a character missing in its middle", "agents-token-134567"],
   ];
   for (const variable of ["OPENAI_MODEL", "ANTHROPIC_MODEL", "GEMINI_MODEL", "XAI_MODEL", "JEV_MODEL", "PLANNER_ENSEMBLE", ROUTE_VARIABLES.mapFields]) {
     const shown: string[] = [];

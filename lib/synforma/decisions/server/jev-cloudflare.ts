@@ -1,4 +1,4 @@
-import { DecisionProviderError, extractAnswers, hostErrors, isAbort, normalizeAnswers, redact, type DecideInput, type DecideOutput, type DecisionProvider } from "./provider";
+import { DecisionProviderError, extractAnswers, hostErrors, isAbort, normalizeAnswers, type DecideInput, type DecideOutput, type DecisionProvider } from "./provider";
 
 /** Jev as listed in Cloudflare's model catalog. */
 export const DEFAULT_CLOUDFLARE_JEV_MODEL = "typesafe/jev";
@@ -64,7 +64,7 @@ export class JevCloudflareProvider implements DecisionProvider {
       });
     } catch (e) {
       if (isAbort(e)) throw new DecisionProviderError("decision timed out", "aborted");
-      throw new DecisionProviderError(`Cloudflare unreachable: ${redact(e instanceof Error ? e.message : String(e), this.token)}`, "transport");
+      throw new DecisionProviderError(`Cloudflare unreachable`, "transport");
     }
     const text = await res.text();
     let json: unknown = null;
@@ -73,12 +73,13 @@ export class JevCloudflareProvider implements DecisionProvider {
     } catch {
       json = null;
     }
-    const errors = redact(hostErrors(json), this.token);
-    if (res.status === 401 || res.status === 403) throw new DecisionProviderError(`Cloudflare rejected the API token (${res.status})${errors ? `: ${errors}` : ""}`, "auth");
-    if (res.status === 402 || /billing|payment method|paid plan|insufficient (funds|credit)/i.test(errors)) throw new DecisionProviderError(`Cloudflare needs billing for this model${errors ? `: ${errors}` : ""}`, "billing");
-    if (res.status === 404 || res.status === 405 || res.status === 400) throw new DecisionProviderError(`request form "${route}" not accepted (${res.status})${errors ? `: ${errors}` : ""}`, "route");
-    if (!res.ok) throw new DecisionProviderError(`Cloudflare answered ${res.status}${errors ? `: ${errors}` : ""}`, "transport");
-    if (json && typeof json === "object" && (json as { success?: unknown }).success === false) throw new DecisionProviderError(`Cloudflare reported an error${errors ? `: ${errors}` : ""}`, "output");
+    // What the host wrote decides the kind and goes no further: an error reaches the browser.
+    const errors = hostErrors(json);
+    if (res.status === 401 || res.status === 403) throw new DecisionProviderError(`Cloudflare rejected the API token (${res.status})`, "auth");
+    if (res.status === 402 || /billing|payment method|paid plan|insufficient (funds|credit)/i.test(errors)) throw new DecisionProviderError(`Cloudflare needs billing for this model`, "billing");
+    if (res.status === 404 || res.status === 405 || res.status === 400) throw new DecisionProviderError(`request form "${route}" not accepted (${res.status})`, "route");
+    if (!res.ok) throw new DecisionProviderError(`Cloudflare answered ${res.status}`, "transport");
+    if (json && typeof json === "object" && (json as { success?: unknown }).success === false) throw new DecisionProviderError(`Cloudflare reported an error`, "output");
     const found = extractAnswers(json);
     if (!found) throw new DecisionProviderError("the reply carries no answers", "output");
     return { answers: normalizeAnswers(found.answers, input.questions), model: found.model ?? this.model };

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { routeDeadlineMs } from "@/lib/synforma/planner/deadlines";
 import { PlannerRequestSchema } from "@/lib/synforma/planner/protocol";
-import { credibleUsage, getParticipant, getProvider, MAX_OUTPUT_COUNT, ProviderError, type GenerateJSONResult, type TokenUsage } from "@/lib/synforma/planner/server";
+import { answeredBy, credibleUsage, getParticipant, getProvider, MAX_OUTPUT_COUNT, ProviderError, type GenerateJSONResult, type TokenUsage } from "@/lib/synforma/planner/server";
 import { checkContent } from "@/lib/synforma/planner/server/content-checks";
 import { buildTaskPrompt, correctiveInstruction, summarizeIssues } from "@/lib/synforma/planner/server/prompts";
 import { plannerBudget, refuseForeignOrigin, RequestLimiter, tokensSpent, type Refusal } from "@/lib/synforma/server/guard";
@@ -111,7 +111,7 @@ export async function POST(request: Request) {
     spent.tokens += tokens;
     spent.estimated ||= estimated;
   };
-  const account = () => ({ provider: provider.name, model: provider.model, attempts, latencyMs: Date.now() - startedAt, usage });
+  const account = () => ({ ...answeredBy(provider), attempts, latencyMs: Date.now() - startedAt, usage });
 
   /** Every reply after a provider call goes through here: a call that could not be counted is not answered. One that the vendor refused used nothing, so there is nothing to count. */
   const finish = async (status: number, body: Record<string, unknown>) => {
@@ -151,7 +151,7 @@ export async function POST(request: Request) {
     const validated = prompt.validator.safeParse(prompt.complete(output.value));
     issues = validated.success ? checkContent(parsed.data, validated.data) : summarizeIssues(validated.error);
     if (validated.success && !issues.length) {
-      return finish(200, { result: validated.data, modelReported: output.modelReported, task: prompt.task });
+      return finish(200, { result: validated.data, modelReported: answeredBy(provider, output.modelReported).modelReported, task: prompt.task });
     }
   }
   return finish(502, { error: "planner output failed validation", issues });

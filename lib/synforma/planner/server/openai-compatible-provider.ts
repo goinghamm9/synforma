@@ -1,4 +1,4 @@
-import { ProviderError, redact, tokenUsage, type GenerateJSONInput, type GenerateJSONResult, type LLMProvider } from "./provider";
+import { ProviderError, tokenUsage, type GenerateJSONInput, type GenerateJSONResult, type LLMProvider } from "./provider";
 import { toOutputSchema } from "./anthropic-provider";
 import { reportedModelId } from "../../models/server/model-id";
 
@@ -16,8 +16,7 @@ import { reportedModelId } from "../../models/server/model-id";
  *
  * An endpoint is a server somebody runs, often on a private address, and an
  * error message reaches the browser. So its errors name the endpoint and the
- * status only, never what it answered or where it is; the same holds for a
- * vendor whose base URL the operator set. A redirect of an endpoint is
+ * status only, never what it answered or where it is, and a redirect is
  * refused rather than followed to an address nobody configured. The model id
  * a server reports reaches the browser as well: anything that could be an
  * address, a path or the key is left out (models/server/model-id.ts).
@@ -50,10 +49,8 @@ export interface OpenAICompatibleOptions {
   baseUrl: string;
   /** Default json_schema. */
   structuredOutput?: StructuredOutput;
-  /** A named endpoint rather than a vendor: no guess from the model id, no redirects, and errors without upstream text. */
+  /** A named endpoint rather than a vendor: no guess from the model id, and no redirects. */
   isEndpoint?: boolean;
-  /** A vendor's name at an address the operator set (OPENAI_BASE_URL): who answers there is as unknown as an endpoint, so its errors go without upstream text too. */
-  isOwnServer?: boolean;
   fetchImpl?: typeof fetch;
 }
 
@@ -66,8 +63,6 @@ export class OpenAICompatibleProvider implements LLMProvider {
   private readonly baseUrl: string;
   private readonly structuredOutput: StructuredOutput;
   private readonly isEndpoint: boolean;
-  /** Errors reach the browser. What such a server writes in them can name machines and keys of the operator's network. */
-  private readonly hidesUpstream: boolean;
   private readonly fetchImpl: typeof fetch;
 
   constructor(o: OpenAICompatibleOptions) {
@@ -78,7 +73,6 @@ export class OpenAICompatibleProvider implements LLMProvider {
     this.baseUrl = o.baseUrl.replace(/\/+$/, "");
     this.structuredOutput = o.structuredOutput ?? "json_schema";
     this.isEndpoint = o.isEndpoint ?? false;
-    this.hidesUpstream = this.isEndpoint || (o.isOwnServer ?? false);
     this.fetchImpl = o.fetchImpl ?? fetch;
   }
 
@@ -106,10 +100,9 @@ export class OpenAICompatibleProvider implements LLMProvider {
         ...(this.isEndpoint ? { redirect: "error" as const } : {}),
       });
       text = await res.text();
-    } catch (e) {
+    } catch {
       if (signal?.aborted) throw new ProviderError("planner timed out", "aborted");
-      if (this.hidesUpstream) throw new ProviderError(`${this.vendor} unreachable`, "transport");
-      throw new ProviderError(redact(`${this.vendor} unreachable: ${e instanceof Error ? e.message : String(e)}`, this.apiKey), "transport");
+      throw new ProviderError(`${this.vendor} unreachable`, "transport");
     }
     let json: unknown = null;
     try {
@@ -121,8 +114,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
     const usage = tokenUsage(envelope?.usage?.prompt_tokens, envelope?.usage?.completion_tokens);
     if (res.status === 401 || res.status === 403) throw new ProviderError(`${this.vendor} rejected the API key (${res.status})`, "auth", { status: res.status });
     if (!res.ok) {
-      const message = this.hidesUpstream ? `${this.vendor} answered HTTP ${res.status}` : `${this.vendor} API ${res.status}: ${redact(errorMessage(json) || text.slice(0, 200), this.apiKey)}`;
-      throw new ProviderError(message, "transport", { status: res.status, usage });
+      throw new ProviderError(`${this.vendor} answered HTTP ${res.status}`, "transport", { status: res.status, usage });
     }
     const choice = (json as { choices?: { message?: { content?: unknown; refusal?: unknown }; finish_reason?: string }[] } | null)?.choices?.[0];
     if (!choice) throw new ProviderError(`${this.vendor} returned no choices`, "output", { usage });
@@ -139,13 +131,6 @@ export class OpenAICompatibleProvider implements LLMProvider {
   }
 }
 
-function errorMessage(json: unknown): string {
-  if (typeof json !== "object" || json === null) return "";
-  const err = (json as { error?: unknown }).error;
-  if (typeof err === "string") return err;
-  if (typeof err === "object" && err !== null && typeof (err as { message?: unknown }).message === "string") return (err as { message: string }).message;
-  return "";
-}
 
 /** Models occasionally wrap JSON in a markdown fence despite the response format. */
 function stripFences(text: string): string {

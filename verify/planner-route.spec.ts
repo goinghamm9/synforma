@@ -119,7 +119,7 @@ async function postRequest(body: PlannerRequest, ...prepared: Answer[]) {
   delete process.env.PLANNER_TIMEOUT_MS;
 
   const bad = await post({ status: 400 });
-  check("a vendor error → 502 without the key", bad.status === 502 && !bad.text.includes("FAKEKEY") && bad.text.includes("[redacted]"), bad.text);
+  check("a vendor error → 502 with its status and nothing of what the vendor wrote (point 33 of the wiring brief)", bad.status === 502 && !bad.text.includes("FAKEKEY") && !bad.text.includes("[redacted]") && bad.body.detail === "Anthropic answered HTTP 400", bad.text);
 
   console.log(failed ? `\n${failed} check(s) failed` : "\nAll checks passed");
   process.exit(failed ? 1 : 0);
