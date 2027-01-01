@@ -884,6 +884,8 @@ export interface JudgmentField {
   requirements: Pick<Requirement, "id" | "text" | "expectation">[];
   /** Nothing about the field asks for a judgment: it is asked about because the form needs one and no requirement is bound to it. */
   plain?: boolean;
+  /** The application has marked the field; what it says about it, empty when it says nothing. */
+  refused?: string;
 }
 
 /** One question for every judgment field that is open at that moment. */

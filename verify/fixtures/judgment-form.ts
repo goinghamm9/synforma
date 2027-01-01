@@ -39,7 +39,7 @@ export const step = (id: string, actions: Action[], extra: Partial<WorkflowStep>
 export const flow = (...steps: WorkflowStep[]): Workflow => ({ id: "w", title: "W", startUrl: FORM.url, steps, successCriteria: [], confidence: 0.9 });
 
 export type Ask = (q: JudgmentRequest, app: FakeApp, n: number) => JudgmentAnswer | Promise<JudgmentAnswer>;
-export interface Options { requirements?: Requirement[]; context?: Record<string, string>; personKeys?: string[]; ask?: Ask; policy?: Partial<RunPolicy>; actor?: RunActor; approve?: (q: Request, app: FakeApp, n: number) => "granted" | "denied"; signal?: AbortSignal; decider?: Decider; values?: PersonValues }
+export interface Options { requirements?: Requirement[]; context?: Record<string, string>; personKeys?: string[]; ask?: Ask; policy?: Partial<RunPolicy>; actor?: RunActor; approve?: (q: Request, app: FakeApp, n: number) => "granted" | "denied"; signal?: AbortSignal; decider?: Decider; values?: PersonValues; earlier?: LedgerEntry[] }
 export type Request = Omit<ApprovalRequest, "id" | "runId" | "requestedAt">;
 
 /** Runs a workflow over a fake application and keeps everything that left the runner. */
@@ -49,7 +49,7 @@ export async function run<A extends FakeApp>(app: A, workflow: Workflow, o: Opti
   const events: { type: string; data?: Record<string, unknown>; message?: string }[] = [];
   const ledger: LedgerEntry[] = [];
   const r = await runWorkflow({
-    driver: app.driver, workflow, requirements: o.requirements ?? REQS, context: o.context ?? {}, personKeys: o.personKeys, actor: o.actor ?? "agent", policy: o.policy, signal: o.signal, decider: o.decider, values: o.values,
+    driver: app.driver, workflow, requirements: o.requirements ?? REQS, context: o.context ?? {}, personKeys: o.personKeys, actor: o.actor ?? "agent", policy: o.policy, signal: o.signal, decider: o.decider, values: o.values, earlier: o.earlier,
     ledger: { runId: "r", programId: "p" },
     hooks: {
       onEvent: (type, data, _s, message) => events.push({ type, data, message }),
