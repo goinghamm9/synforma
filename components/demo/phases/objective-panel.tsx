@@ -3,7 +3,9 @@ import * as React from "react";
 import { ArrowLeft, Compass, Loader2, RotateCcw } from "lucide-react";
 import { Badge, Button, Input, Label, Textarea } from "@/components/ui";
 import type { ContextField } from "@/lib/synforma/targets";
+import type { Program } from "@/lib/synforma/types";
 import { Note, PanelHeader } from "../bits";
+import { LostRulings } from "../readers/lost-rulings";
 import { PERSON_ENTRY_NOTE, useWorkContext, type WorkContextInput } from "../session/use-work-context";
 
 interface Props {
@@ -11,6 +13,8 @@ interface Props {
   context: Record<string, string>;
   personKeys: readonly string[];
   contextFields: readonly ContextField[];
+  /** The program these words would be planned for, when there is one. */
+  program: Program | null;
   hasDiscovery: boolean;
   plannerLabel: string;
   busy: boolean;
@@ -18,7 +22,7 @@ interface Props {
   onBack: () => void;
 }
 
-export function ObjectivePanel({ objective, context, personKeys, contextFields, hasDiscovery, plannerLabel, busy, onStart, onBack }: Props) {
+export function ObjectivePanel({ objective, context, personKeys, contextFields, program, hasDiscovery, plannerLabel, busy, onStart, onBack }: Props) {
   const [text, setText] = React.useState(objective);
   const work = useWorkContext(context, personKeys);
   const valid = text.trim().length > 10;
@@ -35,6 +39,7 @@ export function ObjectivePanel({ objective, context, personKeys, contextFields, 
         <Label htmlFor="objective">Objective</Label>
         <Textarea id="objective" value={text} onChange={(e) => setText(e.target.value)} rows={11} className="font-sans leading-relaxed" aria-invalid={!valid} disabled={busy} />
         {!valid ? <p className="text-xs text-signal">Describe the objective in at least one sentence.</p> : null}
+        <LostRulings program={program} text={text} />
       </div>
 
       <fieldset className="space-y-3" disabled={busy}>

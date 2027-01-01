@@ -1,11 +1,12 @@
 import { useSynforma } from "@/lib/synforma/store";
 import { bumpVersion } from "@/lib/synforma/engine/demonstration";
 import { storedReport } from "@/lib/synforma/engine/disputes";
-import { mappingCalls, readerCounts } from "@/lib/synforma/engine/model-activity";
-import { plannerKindOf, plannerLabel, plannerWord } from "@/lib/synforma/planner";
+import { mappingCalls } from "@/lib/synforma/engine/model-activity";
+import { plannerKindOf, plannerLabel, plannerWord, readersNow } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import type { PageModel, PlannerKind, Program, WorkGraph, Workflow } from "@/lib/synforma/types";
 import type { ConnectionInfo, LogLevel, LogLine, PhaseId } from "../types";
+import { plannedBy } from "../readers/words";
 import type { DiscoveryState } from "../phases/discover-panel";
 import type { ActState } from "../phases/act-panel";
 import type { SynthState } from "../phases/guide-panel";
@@ -55,11 +56,11 @@ export function summarizePage(page: PageModel): ConnectionInfo {
  * What planned the program, or before there is a plan, what would. A plan is labelled from its own call record: the
  * server's models can have changed since, and "open" covers every named endpoint.
  */
-export function plannerLabelFor(kind: PlannerKind | null, status: PlannerStatus | null, program: Program | null): string {
+export function plannerLabelFor(kind: PlannerKind | null, status: PlannerStatus | null, program: Program | null, hasDecider = false): string {
   if (!kind) return "Resolving planner…";
   const report = program?.workflow ? storedReport(program) : undefined;
-  // How many read for a plan is in its report and not in the status, which can have changed since.
-  if (kind === "ensemble") return plannerLabel(kind, program?.workflow ? null : status, report && readerCounts(report).answered);
+  // Who planned is in the plan's report and not in the status, which can have changed since.
+  if (kind === "ensemble") return plannerLabel(kind, null, program?.workflow ? report && plannedBy(report).length : status ? readersNow(status, hasDecider) : undefined);
   const calls = program?.workflow ? mappingCalls(program) : [];
   if (kind !== "heuristic") {
     const call = calls.findLast((c) => c.fallbackReason === undefined && plannerKindOf(c.provider) === kind);
@@ -94,14 +95,18 @@ export function patchProgram(id: string, patch: Partial<Program>) {
   s.upsertProgram({ ...current, ...patch });
 }
 
-/** Why a program is planned another time. `ruling`: from what the readers had already said; `ruling-in-full`: after a reload, with everybody asked again. */
-export type Replanned = "rediscovered" | "replanned" | "ruling" | "ruling-in-full";
-const REASON: Record<Replanned, (by: string) => string> = {
-  rediscovered: (by) => `Re-discovered and re-planned by the ${by}`,
-  replanned: (by) => `Re-planned from the existing discovery by the ${by}`,
-  ruling: () => "Planned again after a person ruled; no reader was asked again",
-  "ruling-in-full": () => "Planned again after a person ruled; the readers were asked again",
-};
+/**
+ * Why a program is planned another time. After a ruling, or one that was taken back: `said` from what the readers had
+ * already said, `asked` when a model was asked once more, `rules` when only the rules read again.
+ */
+export type Replanned = "rediscovered" | "replanned" | `${"ruling" | "taken-back"}:${"said" | "asked" | "rules"}`;
+const AGAIN = { said: "no reader was asked again", asked: "the readers were asked again", rules: "the rules read again and no model was asked" };
+function reasonFor(how: Replanned, by: string): string {
+  if (how === "rediscovered") return `Re-discovered and re-planned by the ${by}`;
+  if (how === "replanned") return `Re-planned from the existing discovery by the ${by}`;
+  const [why, who] = how.split(":") as ["ruling" | "taken-back", keyof typeof AGAIN];
+  return `Planned again after a person ${why === "ruling" ? "ruled" : "took a ruling back"}; ${AGAIN[who]}`;
+}
 
 /**
  * Workflow versioning: "1.0" with a changelog entry at first planning; bumped on every re-plan
@@ -109,12 +114,12 @@ const REASON: Record<Replanned, (by: string) => string> = {
  */
 export function versionWorkflow(workflow: Workflow, previous: Workflow | undefined, planner: PlannerKind, how: Replanned): Workflow {
   const version = previous?.version ? bumpVersion(previous.version) : "1.0";
-  const reason = previous ? REASON[how](`${plannerWord(planner)} planner`) : `Inferred from discovery by the ${plannerWord(planner)} planner`;
+  const reason = previous ? reasonFor(how, `${plannerWord(planner)} planner`) : `Inferred from discovery by the ${plannerWord(planner)} planner`;
   return {
     ...workflow,
     version,
     origin: "discovery",
-    changelog: [...(previous?.changelog ?? []), { version, at: Date.now(), reason, source: !previous ? "discovery" : how === "ruling" ? "ruling" : "re-plan" }],
+    changelog: [...(previous?.changelog ?? []), { version, at: Date.now(), reason, source: !previous ? "discovery" : how.endsWith(":said") ? "ruling" : "re-plan" }],
     governance: { status: "discovered" },
   };
 }

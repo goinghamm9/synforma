@@ -112,8 +112,11 @@ export function plannerCallSummary(c: PlannerCallRecord): string {
   return c.fallbackReason ? `Planner ${c.task}: heuristic result used (${c.fallbackReason})` : `Planner ${c.task}: ${who} answered in ${Math.round(c.latencyMs)} ms`;
 }
 
+/** How many would read for a plan now: the rules in three ways, the models that are asked, and the decision model where there is one. */
+export const readersNow = (status: PlannerStatus | null | undefined, hasDecider = false): number => RULE_READERS + askedReaders(status).length + (hasDecider ? 1 : 0);
+
 /** Honest planner label ("Claude planner · claude-opus-5-6", "Open model planner · local · qwen3", "Ensemble planner · 3 readers", "Heuristic planner"). The model is shown only when the status matches the kind. Of an ensemble, `readers` is how many a plan had; without it the status says how many there would be, the decision model not counted, and without either no number is given. */
-export function plannerLabel(kind: PlannerKind | null | undefined, status?: PlannerStatus | null, readers = status ? RULE_READERS + askedReaders(status).length : undefined): string {
+export function plannerLabel(kind: PlannerKind | null | undefined, status?: PlannerStatus | null, readers = status ? readersNow(status) : undefined): string {
   if (!kind || kind === "heuristic") return "Heuristic planner";
   if (kind === "ensemble") return readers === undefined ? "Ensemble planner" : `Ensemble planner · ${readers} readers`;
   if (!status || plannerKindOf(status.provider) !== kind) return `${plannerVendor(kind)} planner`;

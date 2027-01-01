@@ -1,5 +1,6 @@
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui";
 import { ACTIVITY_SOURCES, type ActivitySource, type ModelActivityRow } from "@/lib/synforma/engine/model-activity";
+import type { MemberReport } from "@/lib/synforma/ensemble/types";
 import { PLANNER_JOBS } from "@/lib/synforma/models/jobs";
 import { MAX_EVENTS } from "@/lib/synforma/store";
 
@@ -21,15 +22,43 @@ function Tokens({ value, row }: { value: number | null; row: ModelActivityRow })
 
 const Note = ({ children }: { children: string }) => <span className="mt-0.5 block max-w-56 text-[11px] text-slate [overflow-wrap:anywhere]">{children}</span>;
 
-/** Counts from the stored call records, one table per source; sources are never added together. */
-export function ModelActivityPanel({ rows }: { rows: ModelActivityRow[] }) {
+const ENTRY = { answered: "answered", failed: "gave no answer", dropped: "not asked", not_asked: "not asked" } as const;
+
+/** Its calls are not kept one by one, so what is not known is said and not counted. */
+function DecisionRow({ entry }: { entry: DecisionReader }) {
+  const unknown = <span className="text-slate">not recorded</span>;
+  return (
+    <TableRow className="hover:bg-transparent [&>td]:align-top" data-testid="model-activity-row" data-source="planning" data-task="mapFields" data-provider="decision" data-model="">
+      <th scope="row" className="min-w-44 px-3 py-2.5 text-left align-top font-normal">
+        <span className="block font-medium text-ink">{JOB_LABEL.mapFields}</span>
+        <span className="mt-0.5 block text-[11px] text-slate">The decision model, as a reader of the last plan</span>
+      </th>
+      <TableCell>{unknown}</TableCell>
+      <TableCell>
+        {ENTRY[entry.status]}
+        {entry.reason ? <Note>{entry.reason}</Note> : null}
+      </TableCell>
+      <TableCell>{unknown}</TableCell>
+      <TableCell className="whitespace-nowrap">{entry.latencyMs === undefined ? unknown : <><span className="mono-data">{number.format(Math.round(entry.latencyMs))} ms</span><Note>for all its questions</Note></>}</TableCell>
+      <TableCell>{unknown}</TableCell>
+      <TableCell>{unknown}</TableCell>
+    </TableRow>
+  );
+}
+
+/** The decision model as one of the readers of a plan: what its report says of it. */
+export type DecisionReader = NonNullable<MemberReport["jobs"]["mapFields"]>;
+
+/** Counts from the stored call records, one table per source; sources are never added together. `decision` is there when several readers planned and the decision model was one. */
+export function ModelActivityPanel({ rows, decision, hasReaders = false }: { rows: ModelActivityRow[]; decision?: DecisionReader; /** Several readers planned the program. */ hasReaders?: boolean }) {
   const planning = rows.filter((r) => r.source === "planning");
   const sideBySide = new Set(planning.map((r) => r.task)).size < planning.length;
   return (
     <div className="space-y-6" data-testid="model-activity">
       {ACTIVITY_SOURCES.map((source) => {
         const own = rows.filter((r) => r.source === source);
-        if (!own.length) return null;
+        const isDecided = source === "planning" && decision !== undefined;
+        if (!own.length && !isDecided) return null;
         const heading = `model-activity-${source}`;
         return (
           <section key={source} aria-labelledby={heading}>
@@ -76,6 +105,7 @@ export function ModelActivityPanel({ rows }: { rows: ModelActivityRow[] }) {
                       </TableCell>
                     </TableRow>
                   ))}
+                  {isDecided ? <DecisionRow entry={decision} /> : null}
                 </TableBody>
               </table>
             </div>
@@ -84,6 +114,7 @@ export function ModelActivityPanel({ rows }: { rows: ModelActivityRow[] }) {
       })}
       <p className="text-[12px] leading-relaxed text-slate">
         Counted from the call records in this browser. The last 40 planning calls of a program are kept; calls made during a run are kept with that run&rsquo;s events, of which the browser keeps the last {number.format(MAX_EVENTS)} over all programs, so the calls of older runs can be missing. Tokens include the calls whose answer the rules replaced.
+        {hasReaders ? " The three readings by the rules make no calls and have no row." : null}
         {sideBySide ? " Where several models did one planning job side by side, each has its own row, and a replaced call means that the plan was made without that model's answer." : null}
       </p>
     </div>

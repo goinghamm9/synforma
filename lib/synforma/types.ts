@@ -286,6 +286,8 @@ export interface Requirement {
   keywords: string[];
   /** True when satisfying this requires human judgment (never automated away). */
   judgment: boolean;
+  /** A person took it on ("I do this myself"). It stays a judgment until they take that back or reword it. */
+  takenOn?: { by: string; at: number };
   /** Optional structured expectation used to verify outcomes. */
   expectation?: {
     fieldHint: string;
@@ -414,6 +416,16 @@ export interface StoredRuling extends Ruling {
   about: string;
   /** What was chosen, in the words the person saw. Absent for "none of these". */
   label?: string;
+  /** It came with an imported file, so it is not a ruling of the person who uses this browser. It is open until they renew it. */
+  imported?: true;
+}
+
+/** The report of several readers as a program keeps it. */
+export interface StoredEnsemble extends EnsembleReport {
+  /** The workflow it was made with. About another one it says nothing. */
+  workflowId?: string;
+  /** Words for every answer a person ruled for that the plan follows. */
+  words?: Record<string, string>;
 }
 
 export type ProgramStatus = "draft" | "discovering" | "understood" | "active" | "paused";
@@ -435,9 +447,11 @@ export interface Program {
   /** Calls to the server-side planner made while planning this program (most recent last). */
   plannerCalls?: PlannerCallRecord[];
   /** What every reader said when the ensemble made this plan. Absent when one planner made it. Read it with `storedReport` (engine/disputes.ts): it can have been imported. */
-  ensemble?: EnsembleReport;
-  /** What a person decided where the readers disagreed, kept for every later plan. Read it with `storedRulings`. */
+  ensemble?: StoredEnsemble;
+  /** What a person decided where the readers disagreed, kept for every later plan, whoever makes it. Read it with `storedRulings`. */
   rulings?: StoredRuling[];
+  /** The words of every requirement that a reader called a judgment. A later plan of the same objective keeps these flags. */
+  flagged?: string[];
   createdAt: number;
   updatedAt: number;
   /** Discovery statistics, from actual crawl. */

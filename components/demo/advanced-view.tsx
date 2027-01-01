@@ -1,12 +1,9 @@
 "use client";
 import * as React from "react";
-import { askedFor, modelName, READER_JOBS } from "@/lib/synforma/models/participants";
 import { useSynforma } from "@/lib/synforma/store";
 import { PanelSkeleton } from "./bits";
-import type { RulingsProps } from "./readers/rulings";
-import { lastPlanOf } from "./session/last-plan";
+import { asksAgain, whyNoRuling } from "./session/can-rule";
 import { useMissionSession } from "./session/context";
-import type { MissionSession } from "./session/use-mission-session";
 import { TargetPicker } from "./target-picker";
 import { ConnectPanel } from "./phases/connect-panel";
 import { ObjectivePanel } from "./phases/objective-panel";
@@ -16,13 +13,6 @@ import { ActPanel } from "./phases/act-panel";
 import { GuidePanel } from "./phases/guide-panel";
 import { AdaptPanel } from "./phases/adapt-panel";
 import { MeasurePanel } from "./phases/measure-panel";
-
-/** Who reads again when a person rules now: nobody while the last plan is on this page, else the models the server names and the decision model. */
-function asksAgain({ program, plannerStatus, deciderLabel, settings }: MissionSession): RulingsProps["asksAgain"] {
-  if (program && lastPlanOf(program)) return "nobody";
-  const models = settings.plannerPreference === "heuristic" ? [] : READER_JOBS.flatMap((job) => askedFor(plannerStatus, job).map(modelName));
-  return [...new Set([...models, ...(deciderLabel ? [deciderLabel] : [])])];
-}
 
 /** The eight-phase operator's view: one panel per phase, driven by the shared session. */
 export function AdvancedView() {
@@ -60,6 +50,7 @@ export function AdvancedView() {
         context={s.context}
         personKeys={s.personKeys}
         contextFields={s.target.contextFields}
+        program={program}
         hasDiscovery={Boolean(program?.discovery?.endedAt)}
         plannerLabel={plannerLabel}
         busy={discovery.state.status === "running" || discovery.state.status === "planning"}
@@ -82,6 +73,7 @@ export function AdvancedView() {
       />
     );
   if (!program) return <PanelSkeleton />;
+  const readers = { plannerStatus: s.plannerStatus, preference: settings.plannerPreference, hasDecider: s.hasDecider };
   if (phase === "understand")
     return (
       <UnderstandPanel
@@ -97,9 +89,13 @@ export function AdvancedView() {
           wait: discovery.state.waiting,
           awaited: discovery.state.awaited,
           error: discovery.state.status === "error" ? discovery.state.error : null,
-          asksAgain: asksAgain(s),
+          blocked: whyNoRuling(program, readers),
+          asksAgain: asksAgain(program, readers, s.deciderLabel),
           onRule: discovery.rule,
           onWithdraw: discovery.withdrawRuling,
+          onRenew: discovery.renewRuling,
+          onSetAside: discovery.setReportAside,
+          onPlanAgain: () => void discovery.start(program.objectiveText, { values: s.context, personKeys: s.personKeys }, "replan"),
         }}
         states={states}
         onReviewEvidence={s.reviewEvidence}

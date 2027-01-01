@@ -4,9 +4,9 @@ import { toast } from "sonner";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
 import { endText, finished } from "@/lib/synforma/engine/judgment";
 import { performedControls } from "@/lib/synforma/engine/ledger";
-import { runWorkflow } from "@/lib/synforma/engine/runner";
+import { runProgram } from "@/lib/synforma/engine/run-program";
 import { useSynforma } from "@/lib/synforma/store";
-import type { Requirement, Workflow } from "@/lib/synforma/types";
+import type { Program, Workflow } from "@/lib/synforma/types";
 import type { CurrentRun, GuideRefs, RecordEvent } from "./shared";
 import type { ApprovalsApi } from "./use-approvals";
 import type { InterventionsApi } from "./use-interventions";
@@ -18,12 +18,11 @@ export interface AssistApi {
   assistStep: (stepId: string) => Promise<void>;
 }
 
-/** Single-step assist: `runWorkflow` scoped to one step, recorded as an assist on the person's run. */
+/** Single-step assist: `runProgram` scoped to one step, recorded as an assist on the person's run. */
 export function useAssist({
   refs,
-  programId,
+  program,
   workflow,
-  requirements,
   context,
   personKeys,
   record,
@@ -34,9 +33,8 @@ export function useAssist({
   decider,
 }: {
   refs: GuideRefs;
-  programId: string;
+  program: Program;
   workflow: Workflow;
-  requirements: Requirement[];
   context: Record<string, string>;
   personKeys: readonly string[];
   record: RecordEvent;
@@ -48,6 +46,7 @@ export function useAssist({
   decider: RemoteDecider | null;
 }): AssistApi {
   const { driverRef, runIdRef, phaseRef, interventionRef, assistingRef, observerRef, ledgerRef } = refs;
+  const programId = program.id;
   const [assistingStepId, setAssistingStepId] = useState<string | null>(null);
 
   const assistStep = useCallback(
@@ -63,10 +62,8 @@ export function useAssist({
       st.addAudit({ actor: "human", action: "assist requested", target: step.title, runId: id, programId });
       driver.paceMs = 300;
       try {
-        const result = await runWorkflow({
+        const result = await runProgram(program, {
           driver,
-          workflow,
-          requirements,
           context,
           personKeys,
           actor: "human",
@@ -106,7 +103,7 @@ export function useAssist({
         observerRef.current?.touch();
       }
     },
-    [assistingRef, context, currentRun, decider, dismissIntervention, driverRef, interventionRef, ledgerRef, observerRef, personKeys, phaseRef, programId, record, requestApproval, requirements, runIdRef, setCursor, workflow],
+    [assistingRef, context, currentRun, decider, dismissIntervention, driverRef, interventionRef, ledgerRef, observerRef, personKeys, phaseRef, program, programId, record, requestApproval, runIdRef, setCursor, workflow],
   );
 
   return { assistingStepId, assistStep };

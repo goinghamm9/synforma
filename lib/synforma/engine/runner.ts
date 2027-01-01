@@ -86,8 +86,8 @@ export interface RunnerHooks {
  *           "routine" → routine actions only: judgment fields are left for the person, whoever wrote what in the
  *                       context, and the run stops in front of the commit control ("Get It Done")
  *  steps    limit the run to these step ids (single-step assist, resuming after a stop); omit for the whole workflow
- *  trust    the Autonomy Contract and evidence that gate autonomy; omit for simulations and single-step assists,
- *           which are never blocked by a contested claim
+ *  trust    the Autonomy Contract and evidence that gate autonomy; what runs a program's workflow never sets it itself:
+ *           ./run-program.ts reads from the program what is open about its plan, and that stops any kind of run
  */
 export interface RunPolicy {
   commits: "ask" | "auto";

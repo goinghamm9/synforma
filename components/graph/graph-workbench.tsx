@@ -4,6 +4,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { ArrowUpRight, CircleDashed, Layers, Play, Search, Square, X } from "lucide-react";
 import type { GraphNode, NodeType, Program, WorkGraph } from "@/lib/synforma/types";
+import { storedReport } from "@/lib/synforma/engine/disputes";
 import { ACTIVITY_SOURCES, modelActivity, type ActivitySource, type ModelActivityRow } from "@/lib/synforma/engine/model-activity";
 import { useSynforma } from "@/lib/synforma/store";
 import { ModelActivityPanel } from "@/components/models/model-activity-panel";
@@ -225,7 +226,10 @@ export function GraphWorkbench() {
 
   // ── Which model did what: from the stored call records, on the two lenses about what happened ──
   const showModelCalls = hydrated && view === "map" && (lens === "runs" || lens === "evidence");
+  const report = React.useMemo(() => (program && showModelCalls ? storedReport(program) : undefined), [program, showModelCalls]);
+  const decision = report?.members.find((m) => m.kind === "decision")?.jobs.mapFields;
   const activity = React.useMemo(() => (program && showModelCalls ? modelActivity(program, runs, events) : []), [program, showModelCalls, runs, events]);
+  const hasActivity = activity.length > 0 || decision !== undefined;
   const [activityOpen, setActivityOpen] = React.useState(false);
 
   // ── Selection and focus ──
@@ -499,7 +503,7 @@ export function GraphWorkbench() {
       {program && showModelCalls ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface px-4 py-1.5 text-xs text-graphite sm:px-6" data-testid="graph-model-calls">
           <span>{modelCallLine(activity)}</span>
-          {activity.length ? (
+          {hasActivity ? (
             <button type="button" onClick={() => setActivityOpen(true)} className="text-ink underline decoration-line-strong underline-offset-2 hover:decoration-ink cursor-pointer">
               Which model did what
             </button>
@@ -606,11 +610,11 @@ export function GraphWorkbench() {
         </aside>
       </div>
 
-      <Dialog open={activityOpen && activity.length > 0} onOpenChange={setActivityOpen}>
+      <Dialog open={activityOpen && hasActivity} onOpenChange={setActivityOpen}>
         <DialogContent side="right" className="max-w-3xl">
           <DialogTitle>Which model did what</DialogTitle>
           <DialogDescription className="mb-5 mt-2">Calls to language models stored for this program, by where they were made. An answer is only used after it passes the server&rsquo;s checks; otherwise the rules do the job.</DialogDescription>
-          <ModelActivityPanel rows={activity} />
+          <ModelActivityPanel rows={activity} decision={decision} hasReaders={report !== undefined} />
         </DialogContent>
       </Dialog>
 

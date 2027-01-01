@@ -4,10 +4,11 @@ import { toast } from "sonner";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
 import { endText, finished, statementText, storedPayload, undecidedText } from "@/lib/synforma/engine/judgment";
 import { performedControls } from "@/lib/synforma/engine/ledger";
-import { asHeldNow, liveCommit, runWorkflow, shownValues, type ShownValues } from "@/lib/synforma/engine/runner";
+import { runProgram } from "@/lib/synforma/engine/run-program";
+import { asHeldNow, liveCommit, shownValues, type ShownValues } from "@/lib/synforma/engine/runner";
 import { sameControlName } from "@/lib/synforma/engine/trust";
 import { useSynforma } from "@/lib/synforma/store";
-import type { Action, ApprovalBox, ApprovalField, ApprovalRequest, AssistancePreference, ControlIdentity, Program, Requirement, Workflow } from "@/lib/synforma/types";
+import type { Action, ApprovalBox, ApprovalField, ApprovalRequest, AssistancePreference, ControlIdentity, Program, Workflow } from "@/lib/synforma/types";
 import type { CurrentRun, GuideRefs, RecordEvent } from "./shared";
 import type { GetItDoneState } from "./types";
 import type { ApprovalsApi } from "./use-approvals";
@@ -60,7 +61,6 @@ export function useGetItDone({
   refs,
   program,
   workflow,
-  requirements,
   context,
   personKeys,
   record,
@@ -74,7 +74,6 @@ export function useGetItDone({
   refs: GuideRefs;
   program: Program;
   workflow: Workflow;
-  requirements: Requirement[];
   context: Record<string, string>;
   personKeys: readonly string[];
   record: RecordEvent;
@@ -113,13 +112,11 @@ export function useGetItDone({
       if (through) gidRef.current = null;
       setGid((prev) => ({ ...prev, status: through ? "idle" : "ready", error: text, submitted: performedControls(ledgerRef.current) }));
     };
-    // Only the actions from the commit control onward: the routine run already did the rest of this step.
-    const trimmed: Workflow = { ...workflow, steps: workflow.steps.map((s) => (s.id === step.id ? { ...s, actions: g.actions } : s)) };
     try {
-      const result = await runWorkflow({
+      const result = await runProgram(program, {
         driver,
-        workflow: trimmed,
-        requirements,
+        // From the commit control onward: the routine run already did the rest of this step.
+        onlyActions: { stepId: step.id, actions: g.actions },
         context,
         personKeys,
         actor: "human",
@@ -156,7 +153,7 @@ export function useGetItDone({
       setCursor(null);
       observerRef.current?.touch();
     }
-  }, [assistingRef, context, currentRun, decider, driverRef, ledgerRef, observerRef, personKeys, phaseRef, program.id, record, requestApproval, requirements, runIdRef, setCursor, workflow]);
+  }, [assistingRef, context, currentRun, decider, driverRef, ledgerRef, observerRef, personKeys, phaseRef, program, record, requestApproval, runIdRef, setCursor, workflow]);
 
   const openGetItDoneApproval = useCallback(() => {
     const g = gidRef.current;
@@ -228,10 +225,8 @@ export function useGetItDone({
     const handled: string[] = [];
     const stopped: { label: string | null } = { label: null };
     try {
-      const result = await runWorkflow({
+      const result = await runProgram(program, {
         driver,
-        workflow,
-        requirements,
         context,
         personKeys,
         actor: "human",
@@ -297,7 +292,7 @@ export function useGetItDone({
       setCursor(null);
       observerRef.current?.touch();
     }
-  }, [assistingRef, context, currentRun, currentStepRef, decider, dismissIntervention, driverRef, getItDoneRef, interventionRef, ledgerRef, observerRef, openGetItDoneApproval, personKeys, phaseRef, preferenceRef, program.id, record, requirements, runIdRef, setCursor, workflow]);
+  }, [assistingRef, context, currentRun, currentStepRef, decider, dismissIntervention, driverRef, getItDoneRef, interventionRef, ledgerRef, observerRef, openGetItDoneApproval, personKeys, phaseRef, preferenceRef, program, record, runIdRef, setCursor, workflow]);
 
   const getItDoneNowSync = useCallback(() => {
     void getItDoneNow();
