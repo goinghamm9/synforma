@@ -969,7 +969,7 @@ answer, shown, before)`, `personKeysOf(program)`, `personEntries(context, person
 judgment requirement is `judgmentAnsweredBy(requirements, field)` in `planner/heuristic`, whether one asks for a
 judgment by its own words `asksForJudgment(field)`, whether a choice carries words of a requirement
 `carriesWordsOf(requirement, field, heading?)`.
-`verify/judgment.spec.ts`, `judgment-rules.spec.ts`, `judgment-bound.spec.ts` and `judgment-anyform.spec.ts` (what an agent may enter, on any form),
+`verify/judgment.spec.ts`, `judgment-rules.spec.ts`, `judgment-bound.spec.ts`, `judgment-readback.spec.ts` and `judgment-anyform.spec.ts` (what an agent may enter, on any form),
 `judgment-screens.spec.ts` (screens, review, records) and `judgment-stored.spec.ts` (approvals outside a run, the filter)
 hold every rule of "Judgment fields" in place, `verify/judgment-forms.spec.js` those that need a real document.
 
