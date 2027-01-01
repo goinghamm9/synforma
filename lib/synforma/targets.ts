@@ -254,7 +254,7 @@ Team leads must not share projects outside the organization. Success is every ne
     "Connect to an AI-assistant workspace: projects, knowledge sources, members, a four-step wizard.",
     "Objective: a platform lead's rules for new projects, approved instructions from the start.",
     "Discover and plan: the New project wizard, its four steps and the Create project commit.",
-    "Run it: name, template, knowledge source, retention and reviewer are filled; creating waits for approval.",
+    "Run it: name, knowledge source and retention are filled; template and reviewer are yours to decide; creating waits for approval.",
     "Vendor update: controls are renamed and retention moves into a Governance tab; run again.",
     "Approved template, connected source, retention within policy, reviewer assigned: five of five verified.",
   ],
