@@ -33,7 +33,7 @@ const agreement = (answers: unknown[]): ItemOutcome => (answers.length > 1 ? "ag
 /** Whether the rules call these words a judgment, whatever flag came with them. */
 export const wordedAsJudgment = (r: Requirement): boolean => needsJudgment(`${r.text} ${r.expectation?.fieldHint ?? ""}`);
 /** The same for a requirement whose flag is the rules' own. */
-export const rulesFlag = (r: Requirement): boolean => r.judgment || wordedAsJudgment(r);
+const rulesFlag = (r: Requirement): boolean => r.judgment || wordedAsJudgment(r);
 
 /** A requirement, what the models that listed it call it when the rules did not, and the models that call it a judgment. */
 interface Listed {
