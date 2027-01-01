@@ -1,6 +1,8 @@
 /**
  * Examination of the planning ensemble (lib/synforma/ensemble), written from its brief before any implementation was seen.
  * Where the brief was amended after the first review round, the case says what the amended text asks for.
+ * The same holds for the additions of the stage after: a flag on a line that matches no requirement (two cases), the kind of
+ * a dispute, and the dispute about the form, which is no dispute about a requirement (two cases).
  * The cases called compare-* came later: the points on which three implementations, all of which passed the rest, differed.
  * Run: npx tsx verify/ensemble-exam.spec.ts [part of a case id]
  *

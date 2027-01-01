@@ -311,7 +311,7 @@ export class EnsemblePlanner implements Planner {
   private async planFrom(input: InferWorkflowInput, heard: Heard): Promise<Workflow> {
     const { states } = input;
     const { rulings } = this;
-    const { answers, decisions: choices } = heard;
+    const { answers, decisions } = heard;
     const background = valuesOf(input.parsed) === heard.values ? heard.background : this.backgroundOf(input.parsed);
     const { from } = background;
 
@@ -322,7 +322,7 @@ export class EnsemblePlanner implements Planner {
     // Normalise. The decision model's flags count from here on: they can only make a requirement more careful. It is asked
     // about field requirements only, and what it says of another is no answer: a flag there would put a new question into the plan.
     const askedAbout = new Set(input.parsed.requirements.filter((r) => r.kind === "field").map((r) => r.id));
-    const flags = new Map(choices.judgment.filter((j) => askedAbout.has(j.requirementId) && isProbability(j.probability) && j.probability >= JUDGMENT_PROBABILITY).map((j) => [j.requirementId, j.probability]));
+    const flags = new Map(decisions.judgment.filter((j) => askedAbout.has(j.requirementId) && isProbability(j.probability) && j.probability >= JUDGMENT_PROBABILITY).map((j) => [j.requirementId, j.probability]));
     const requirements = input.parsed.requirements.map((r) => ({ ...r, judgment: r.judgment || flags.has(r.id) }));
     const fields = requirements.filter((r) => r.kind === "field");
     const short = lean(requirements);
@@ -330,7 +330,7 @@ export class EnsemblePlanner implements Planner {
       namesAnswers(fields, positions),
       optionsAnswers(fields, positions),
       ...answers.map((a) => modelAnswers(a.member.id, a.answer?.mappings ?? [], fields, states, positions)),
-      decisionAnswers(choices, states, positions),
+      decisionAnswers(decisions, states, positions),
     ];
 
     // Decide, one requirement at a time, against the plan that all is held to. What that plan has only because somebody
@@ -403,8 +403,8 @@ export class EnsemblePlanner implements Planner {
       const notes = [...alsoChanged(id, rulesOwn, final, positions), ...(asksFor(id, result.hints) ? ["the field asks for a judgment"] : [])];
       return notes.length ? { ...d, item: { ...d.item, note: [d.item.note ?? [], ...notes].flat().join("; ") } } : d;
     };
-    const decisions = decided.map((d) => withNotes(result.givenUp.has(d.item.subject) ? givenUp(d, result.givenUp.get(d.item.subject)!) : d));
-    const mappingItems = decisions.map((d) => d.item);
+    const settled = decided.map((d) => withNotes(result.givenUp.has(d.item.subject) ? givenUp(d, result.givenUp.get(d.item.subject)!) : d));
+    const mappingItems = settled.map((d) => d.item);
     // By the words alone: who set a flag that is already in the parse cannot be told from the parse.
     const byRules = new Set(requirements.filter(wordedAsJudgment).map((r) => r.id));
     for (const id of judgment) heard.reported.add(id);
@@ -414,8 +414,8 @@ export class EnsemblePlanner implements Planner {
     this.jobs.mapFields = {
       members: heard.members,
       items: [...(destination ? [destination.item] : []), ...flagItems(flags, input.parsed.requirements, byRules), ...mappingItems, ...modeItems],
-      disputes: [...(destination ? [destination] : []), ...decisions].flatMap((d) => (d.item.outcome === "disputed" && d.dispute ? [d.dispute] : [])),
-      rulings: sortRulings(rulings, [...(destination ? [destination] : []), ...decisions]),
+      disputes: [...(destination ? [destination] : []), ...settled].flatMap((d) => (d.item.outcome === "disputed" && d.dispute ? [d.dispute] : [])),
+      rulings: sortRulings(rulings, [...(destination ? [destination] : []), ...settled]),
       judgment: [...new Set(judgment)],
       onCommit: judgment.filter((id) => final.deeds.some((d) => d.means === "value" && d.holder === id && d.step.commit)),
     };

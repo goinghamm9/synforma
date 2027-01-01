@@ -1543,6 +1543,10 @@ async function reviewedThird() {
     }
   }
 
+  const flip = act("check", "f:signature", "true");
+  check("0.7: made-up plans: a switch right in front of the field that is left may go", (await madeUp([flip, was, other, next], [is, other, next], "members")) === undefined);
+  check("0.7: made-up plans: one in front of anything else may not", (await madeUp([was, other, flip, next], [is, other, next], "members")) === "given up: it would take away what the rules do: check f:signature" && (await madeUp([was, flip, other, next], [is, other, next], "ruling")) !== undefined);
+
   // The same with fields that are required, and an option that a requirement's text names.
   const filling = appStates();
   for (const f of filling[2].page.fields) f.required = f.key !== "f:notes";
