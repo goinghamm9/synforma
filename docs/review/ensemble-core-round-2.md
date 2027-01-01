@@ -160,3 +160,13 @@ brief gained after round 1's repair (11 to 15) came into the code at the same ti
 
 Every rule under "Rules that no spec held" has a check. The one on an answer after the deadline had one before: the spec
 ended without its closing line, which the unit runner takes for a failure, but printed none. It prints one now.
+
+Where the brief leaves a choice, the code does this:
+
+- A hint that the rules do not already follow is a question to a person's ruling, whether or not the plan would need a
+  person for it. Rulings are read before anything is planned, so the positions on offer decide whether one fits; a member
+  does not overrule a person who answered the same question.
+- The date of a requirement and an option its text names count as holding a field.
+- The family name in a reported model id is the first word of the configured id after its last slash.
+- After a mapping job for an objective that this planner did not read, the report keeps how the objective job went for
+  each member, and none of its items.
