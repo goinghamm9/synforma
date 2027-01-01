@@ -58,10 +58,16 @@ export interface SemanticElement {
   options?: string[];
   /** Those of them the application has disabled. */
   disabledOptions?: string[];
+  /** Those of them the application itself marks as no choice: without a value of their own, or hidden. */
+  blankOptions?: string[];
   inputType?: string;
   href?: string;
   required?: boolean;
   disabled?: boolean;
+  /** The form shows the value and does not let anyone change it (readonly, aria-readonly). */
+  readOnly?: boolean;
+  /** A list in which several choices can be made; `value` names all that are, joined by "; ". */
+  multiple?: boolean;
   invalid?: boolean;
   checked?: boolean;
   /** For a toggle button (`aria-pressed`). */
@@ -72,6 +78,8 @@ export interface SemanticElement {
   visible: boolean;
   /** Nearest landmark / section heading. */
   region?: string;
+  /** The group a field stands in by the form's own word: the legend of its fieldset or the label of its group. */
+  group?: string;
   /** Container path: landmark and heading names from the root down. */
   path: string[];
   rect?: ElementRect;
@@ -800,6 +808,8 @@ export interface LedgerEntry {
   after?: { key: string; value: string };
   approval: "granted" | "denied" | "not_required";
   result: "ok" | "failed";
+  /** Where the value of an entry came from, for a later run over the same form. */
+  source?: ValueSource;
   regrounded?: boolean;
   rollback: { possible: boolean; method: "restore_value" | "compensating_action" | "none"; reason?: string };
   rolledBackAt?: number;
@@ -837,10 +847,11 @@ export interface ControlIdentity {
 
 /**
  * Where a value in an approval request comes from: a person decided it; a person wrote it in the work context; Synforma
- * suggested it there and nobody changed it; Synforma's rules chose it; the application already held it, or put it in the
- * place of what the run had entered; or it is a box that states something in the person's name, which approving states.
+ * suggested it there and nobody changed it; Synforma's rules chose it; the application already held it; the field holds
+ * something else than the run entered, and nobody can tell who changed it; the screen does not show whether it still holds
+ * it; or it is a box that states something in the person's name, which approving states.
  */
-export type ValueSource = "person" | "context" | "suggested" | "rule" | "application" | "changed" | "statement";
+export type ValueSource = "person" | "context" | "suggested" | "rule" | "application" | "changed" | "unread" | "statement";
 
 export interface ApprovalField {
   /** The live field's key. */
@@ -901,6 +912,8 @@ export interface ApprovalRequest {
   fields?: ApprovalField[];
   /** Judgment requirements no field answers: approving is the person's statement that they have judged them. */
   statements?: { requirementId: string; text: string; /** Fields that may be about it, as the application calls them. */ maybe?: string[]; /** What the rules chose on the same form, where the field is not known. */ chosen?: { name: string; value: string }[] }[];
+  /** Judgment fields that nobody decided in this run and that go along as they are, with what they hold where it is the application's. */
+  undecided?: { name: string; value?: string; why: string }[];
   /** The live control the decision is about; the approval counts for this one only. */
   control?: ControlIdentity;
   /** What the plan calls that control, when it has another name now. */

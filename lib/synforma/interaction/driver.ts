@@ -1,6 +1,7 @@
 import type { Action, ActionResult, ElementRect, PageModel, SemanticElement } from "../types";
 import { ground } from "./grounding";
-import { optionDisabled, snapshotDocument, type Snapshot } from "./snapshot";
+import { accessibleName } from "./accessible-name";
+import { customRadios, notChangeable, optionDisabled, snapshotDocument, type Snapshot } from "./snapshot";
 
 /**
  * Universal Interaction Layer — browser driver for a same-origin <iframe>.
@@ -287,6 +288,8 @@ export class IframeDriver {
       ({ el, model, regrounded } = resolved);
     }
 
+    if ((action.kind === "type" || action.kind === "select" || action.kind === "check") && model.role !== "radio" && notChangeable(el)) return fail(`"${model.name}" cannot be changed on this form`);
+
     try {
       switch (action.kind) {
         case "click":
@@ -407,7 +410,13 @@ export class IframeDriver {
       const labelOf = (r: HTMLInputElement) =>
         (r.id ? doc.querySelector(`label[for="${CSS.escape(r.id)}"]`)?.textContent : r.closest("label")?.textContent)?.trim().toLowerCase() ?? r.value.toLowerCase();
       const match = group.find((r) => labelOf(r) === target) ?? group.find((r) => labelOf(r).includes(target));
-      if (!match || match.disabled) return false;
+      if (!match || notChangeable(match)) return false;
+      this.click(match);
+      return true;
+    }
+    if (el.getAttribute("role") === "radio") {
+      const match = customRadios(el).find((r) => accessibleName(r, el.ownerDocument).trim().toLowerCase() === target);
+      if (!match || notChangeable(match)) return false;
       this.click(match);
       return true;
     }

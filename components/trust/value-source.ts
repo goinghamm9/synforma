@@ -8,6 +8,7 @@ export const SOURCE_TEXT: Record<ValueSource, string> = {
   suggested: "Suggested by Synforma in the work context",
   rule: "Chosen by Synforma's rules",
   application: "Already in the form",
-  changed: "Changed by the application",
+  changed: "Changed since Synforma filled it",
+  unread: "Entered by Synforma; this screen does not show whether it still holds",
 };
 export const SOURCE_ORDER = Object.keys(SOURCE_TEXT) as ValueSource[];

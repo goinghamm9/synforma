@@ -26,7 +26,10 @@ export interface LedgerDraft {
   after?: { key: string; value: string };
   approval: LedgerEntry["approval"];
   result: LedgerEntry["result"];
+  source?: LedgerEntry["source"];
   regrounded?: boolean;
+  /** The click made a person's choice among tabs or buttons. */
+  choice?: boolean;
   /** What the control was called when it was activated. */
   liveName?: string;
   screens?: LedgerEntry["screens"];
@@ -47,6 +50,8 @@ export function makeLedgerEntry(d: LedgerDraft): LedgerEntry {
     ? { possible: d.before !== undefined, method: "restore_value", reason: d.before === undefined ? "previous value not captured" : undefined }
     : cannotBeUndone(d.actionClass)
       ? { possible: false, method: "compensating_action", reason: "cannot be undone here: it needs a compensating action in the application itself" }
+      : d.choice
+        ? { possible: false, method: "none", reason: "a choice made with a tab or a button is not put back here; make the other choice in the application" }
       : d.action.kind !== "click"
         ? { possible: false, method: "none", reason: "no state change to reverse" }
         : { possible: false, method: "none", reason: "navigation-only click" };
@@ -68,6 +73,7 @@ export function makeLedgerEntry(d: LedgerDraft): LedgerEntry {
     after: d.after,
     approval: d.approval,
     result: d.result,
+    ...(d.source ? { source: d.source } : {}),
     regrounded: d.regrounded,
     rollback,
   };
@@ -83,7 +89,7 @@ export function stepCannotBeUndone(step: WorkflowStep): boolean {
   return step.commit || step.actions.some((a) => cannotBeUndone(classifyAction(a)));
 }
 
-const DONE_RE = /\b(created|issued|submitted|saved|sent|approved|completed|updated|success(ful(ly)?)?|cread[oa]s?|emitid[oa]s?|enviad[oa]s?|guardad[oa]s?|aprobad[oa]s?|completad[oa]s?|exito)\b/i;
+const DONE_RE = /\b(created|added|placed|stored|recorded|registered|booked|published|issued|submitted|saved|sent|approved|completed|updated|success(ful(ly)?)?|cread[oa]s?|emitid[oa]s?|enviad[oa]s?|guardad[oa]s?|aprobad[oa]s?|completad[oa]s?|exito)\b/i;
 const NOT_DONE_RE = /\b(not|cannot|could not|can't|couldn't|wasn't|unable|failed|must|before|no se|no pudo|debe)\b/i;
 
 /** A message that says the application did what was asked ("Settings saved"), not "Not saved" or "Must be approved". */
