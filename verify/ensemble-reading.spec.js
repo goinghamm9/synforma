@@ -229,6 +229,22 @@ async function flags(browser) {
   await context.close();
 }
 
+/** "Plan again" takes its own panel away while it plans. */
+async function again(browser) {
+  const { context, page } = await open(browser, { settings: { plannerPreference: "ensemble" } });
+  await plan(page);
+  await change(page, 'program.workflow.id = "wf_else"');
+  await page.reload({ waitUntil: "networkidle" });
+  await understand(page);
+  const button = page.locator('[data-testid="open-point"][data-status="replaced"]').getByRole("button", { name: /^Plan again/ });
+  await page.waitForTimeout(1500);
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await planned(page, "wf_else");
+  record("honesty-r2-11: after “Plan again” the focus is on the questions of the new plan", (await page.evaluate(() => document.activeElement?.dataset.testid)) === "rulings", await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 150)));
+  await context.close();
+}
+
 // ── 6 Without the ensemble ──
 async function without(browser) {
   const { context, page } = await open(browser, {});
@@ -265,7 +281,7 @@ async function calls(browser) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const only = process.env.PART?.split(",");
-  const parts = { proposal, oneModel, moved, interrupted, flags, without, calls };
+  const parts = { proposal, oneModel, moved, interrupted, flags, again, without, calls };
   try {
     for (const [name, run] of Object.entries(parts)) {
       if (only && !only.includes(name)) continue;

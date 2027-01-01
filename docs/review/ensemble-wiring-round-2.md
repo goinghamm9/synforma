@@ -202,3 +202,28 @@ Each was broken alone in a private copy and the unit specs still passed, or the 
 - The route's `member` parameter (38 forms), origin check, size limit, rate limit, deadline and daily budget.
 - Hostile reply shapes change nothing where the rules found a list; markup in a model's words does not run; the server log holds no key and no address.
 - The ruling block: options by label, one button variant, no default, no reader count, no rationale; focus after a ruling; announcements; the numbers in the Readers table match the requests.
+
+## What the repair did, by cause
+
+The amendment of 18:10 UTC at the top of the wiring brief (points 21 to 38) decided the causes before the repair. It also
+took back part of a first attempt at this repair: the list joined from all models, each model's list as a way to a form, the
+question asked only where an end destroys or sends, and the reading of what an objective "excludes". What of that attempt
+stayed: a ruling found by its words, one source for who is asked, and a check of a name's form.
+
+1. **A list that models wrote was in force like the objective's own** (safety-r2-1, rules-r2-2, rules-r2-4, honesty-r2-4,
+   honesty-r2-13): it is a proposal until a person accepts it (`engine/own-list.ts`), and the list of an unchanged objective
+   does not move, whoever plans.
+2. **What a person ruled on was found by its number as well as by its words** (rules-r2-1, rules-r2-3, honesty-r2-5,
+   safety-r2-5): the words are the only key, for rulings, for what a person took on and for flags; whether a plan follows a
+   ruling is read from the workflow.
+3. **A model's reading of what a requirement accepts was merged into the rules' reading** (safety-r2-3, safety-r2-4): it is
+   compared as a whole, and a difference makes the requirement a person's.
+4. **Two functions said who is asked** (rules-r2-5, rules-r2-6, honesty-r2-1, honesty-r2-2): one does, and a check compares
+   it with the calls over every state of server, settings, program and button.
+5. **A sentence was made from a part of what is stored** (honesty-r2-3, honesty-r2-6 to honesty-r2-10, honesty-r2-12,
+   safety-r2-6, rules-r2-7): what is open and what is counted come from the function that stops runs; a report that
+   contradicts itself cannot be read as a whole; a plan that stays keeps all it was made from.
+6. **What may reach a browser was decided by lists of what may not** (safety-r2-2, safety-r2-8): a name needs the form of a
+   name, and no text of an upstream server is passed on.
+7. **Single gaps**: one limit for all that a program keeps of its readers' texts (safety-r2-7), the focus after "Plan
+   again" (honesty-r2-11), the decision model in two sentences of the documents (honesty-r2-14).

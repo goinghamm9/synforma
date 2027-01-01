@@ -308,6 +308,11 @@ async function route(mock: Mock) {
     const gateway = await post({ ...MAP, member: vendor });
     check(`safety-r2-8: what a server behind ${vendor}'s base URL writes in an error stays on the server`, gateway.status === 502 && !/internal|10\.2\.3|AKIA/.test(gateway.text) && /answered HTTP 400/.test(gateway.text), gateway.text);
   }
+  // A withheld name is withheld in every answer as well, also when the server itself says it back (point 32).
+  configure({ ...on, PLANNER_ENSEMBLE: "local/@hidden/one" });
+  mock.prepare({ ...(completion(MAPPING) as object), model: "@hidden/one" } as never, { status: 400, body: wrote });
+  const [named200, named502] = [await post({ ...MAP, member: "local" }), await post({ ...MAP, member: "local" })];
+  check("32: nor is a withheld name in an answer, whichever it is", named200.status === 200 && named502.status === 502 && !/hidden/.test(named200.text + named502.text) && !("model" in named200.body), `${named200.text} ${named502.text}`);
   configure(on);
   mock.prepare(completion({ mappings: "none" }), completion(MAPPING));
   const corrected = await post({ ...MAP, member });
