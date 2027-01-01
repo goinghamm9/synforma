@@ -1,6 +1,6 @@
 import type { Action, ActionClass, ActivationEvidence, AutonomyContract, AutonomyPolicy, AutonomyRule, Claim, TrustDecision, Workflow, WorkflowStep } from "../types";
 import { classifyControl } from "../interaction/vocabulary";
-import { DISPUTED } from "./disputes";
+import { DISPUTED, isReadersClaim } from "./disputes";
 
 /**
  * Trust + Autonomy engine.
@@ -135,14 +135,23 @@ const entersFor = (step: WorkflowStep, requirementId: string): boolean => {
 /** Readers disagree about where the requirement goes, and this step enters something for it. */
 const isDisputedIn = (step: WorkflowStep, claim: Claim): boolean => claim.predicate === DISPUTED.mapping && entersFor(step, claim.subject.replace("requirement:", ""));
 
-/** Per-step trust decision for the runner and the UI. A contested claim about the workflow as a whole concerns every step. */
+/** The step that submits the record. */
+const commits = (step: WorkflowStep): boolean => step.commit || step.actions.some((a) => a.targetCommit);
+
+/**
+ * Whether a contested claim stops this step. One about the workflow as a whole stops every step. An open question about the
+ * plan, whatever it is about, stops the step that commits: a requirement the plan places nowhere has no step of its own.
+ */
+const stops = (claim: Claim, step: WorkflowStep): boolean => claim.status === "contested" && (claim.subject === "workflow" || isDisputedIn(step, claim) || (commits(step) && isReadersClaim(claim)));
+
+/** Per-step trust decision for the runner and the UI. */
 export function stepTrust(step: WorkflowStep, workflow: Workflow, contract: AutonomyContract | undefined, claims: Claim[], userHistory?: number): TrustResult & { actionClass: ActionClass } {
   const actions = step.actions.length ? step.actions : [{ kind: "wait", label: "noop" } as Action];
   const classes = actions.map((a) => classifyAction(a));
   const worst = (["D_external_or_destructive", "C_consequential_write", "B_reversible_write", "A_read"] as ActionClass[]).find((c) => classes.includes(c)) ?? "A_read";
   const profile = CLASS_PROFILE[worst];
   const stepClaims = claims.filter((c) => c.status !== "retired" && (step.requirementIds.some((rid) => c.subject === `requirement:${rid}` || c.object === `requirement:${rid}`)));
-  const conflicting = stepClaims.some((c) => c.status === "contested") || claims.some((c) => c.status === "contested" && (c.subject === "workflow" || isDisputedIn(step, c)));
+  const contested = claims.filter((c) => stops(c, step) || (c.status === "contested" && stepClaims.includes(c)));
   const sourceConfidence = stepClaims.length ? Math.min(...stepClaims.map((c) => c.confidence)) : 0.8;
   const result = decideTrust({
     modelConfidence: workflow.confidence,
@@ -150,10 +159,11 @@ export function stepTrust(step: WorkflowStep, workflow: Workflow, contract: Auto
     reversibility: profile.reversibility,
     consequence: profile.consequence,
     externalVisibility: profile.externalVisibility,
-    conflictingSources: conflicting,
+    conflictingSources: contested.length > 0,
     userHistory,
     policy: policyFor(contract, worst),
     judgment: step.judgment,
   });
-  return { ...result, actionClass: worst };
+  // What is open, so that the person who reads why a run stopped can go and settle it.
+  return { ...result, reasons: [...result.reasons, ...contested.filter(isReadersClaim).map((c) => c.statement)], actionClass: worst };
 }

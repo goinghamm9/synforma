@@ -2,9 +2,9 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { useSynforma } from "@/lib/synforma/store";
-import { trustWhereReadersDisagree } from "@/lib/synforma/engine/disputes";
+import { openQuestions } from "@/lib/synforma/engine/disputes";
 import { personKeysOf } from "@/lib/synforma/engine/judgment";
-import { runWorkflow } from "@/lib/synforma/engine/runner";
+import { runProgram } from "@/lib/synforma/engine/run-program";
 import { decide } from "@/lib/synforma/engine/adoption";
 import { FRICTION_SHORT } from "@/lib/synforma/engine/friction";
 import { PERSONAS, type Persona } from "@/lib/synforma/engine/synthetic";
@@ -109,7 +109,7 @@ export function useSyntheticRuns({ connection, programId, context }: Options): S
     driver.paceMs = 0;
     driverLogSinkRef.current = null;
     setSynth({ status: "running", currentPersonaId: null, completed: 0, error: null });
-    const trust = trustWhereReadersDisagree(prog);
+    const isOpen = openQuestions(prog).length > 0;
     let stoppedByReaders = 0;
     let completed = 0;
     let newInterventions = 0;
@@ -208,17 +208,15 @@ export function useSyntheticRuns({ connection, programId, context }: Options): S
       s.addEvent({ runId, type: "run_started", data: { actor: "synthetic", persona: persona.id, capabilities: { ...persona.capabilities }, preference: SYNTHETIC_PREFERENCE, simulated: true } });
       s.addAudit({ actor: "synthetic", action: `Simulation started: ${persona.name}`, runId, programId: prog.id, detail: "synthetic user — labeled simulation, excluded from human timing" });
       try {
-        const result = await runWorkflow({
+        const result = await runProgram(prog, {
           driver,
-          workflow,
-          requirements: parsed.requirements,
           context: prog.context ?? context,
           personKeys: personKeysOf(prog),
           actor: "synthetic",
           capabilities: persona.capabilities,
-          // Of all contested claims only what readers disagree about stops a simulation: which field, or which form, is the question
-          // it would answer by itself. No ledger: simulation stays out of provenance and undo.
-          policy: { commits: "auto", scope: "all", trust },
+          // Of all contested claims only what is open about the plan stops a simulation: that is the question it would answer by
+          // itself. No ledger: simulation stays out of provenance and undo.
+          policy: { commits: "auto", scope: "all" },
           signal: ac.signal,
           hooks: {
             onEvent: (type, data, stepId, message) => {
@@ -259,7 +257,7 @@ export function useSyntheticRuns({ connection, programId, context }: Options): S
           },
         });
         useSynforma.getState().updateRun(runId, { endedAt: Date.now(), outcome: result.outcome, requirementsMet: result.requirementsMet, regroundings: result.regroundings });
-        useSynforma.getState().addAudit({ actor: "synthetic", action: `Simulation ${result.outcome}: ${persona.name}`, runId, programId: prog.id, detail: `${result.requirementsMet.length} requirements verified${result.outcome !== "completed" && trust && result.error ? ` · ${result.error}` : ""}` });
+        useSynforma.getState().addAudit({ actor: "synthetic", action: `Simulation ${result.outcome}: ${persona.name}`, runId, programId: prog.id, detail: `${result.requirementsMet.length} requirements verified${result.outcome !== "completed" && isOpen && result.error ? ` · ${result.error}` : ""}` });
       } catch (e) {
         const aborted = ac.signal.aborted;
         useSynforma.getState().addEvent({ runId, type: aborted ? "run_abandoned" : "run_failed", data: { reason: aborted ? "stopped by operator" : errorMessage(e), simulated: true } });
@@ -275,7 +273,7 @@ export function useSyntheticRuns({ connection, programId, context }: Options): S
     const stopped = ac.signal.aborted;
     setSynth({ status: stopped ? "stopped" : "done", currentPersonaId: null, completed, error: null });
     toast(stopped ? `Simulation stopped after ${completed} synthetic run${completed === 1 ? "" : "s"}` : `${completed} synthetic runs finished (simulation)`, {
-      description: `${newInterventions ? `${newInterventions} intervention${newInterventions === 1 ? "" : "s"} proposed from observed struggle` : "No new interventions proposed"} · Synforma stayed quiet ${quiet} time${quiet === 1 ? "" : "s"}${stoppedByReaders ? ` · ${stoppedByReaders} run${stoppedByReaders === 1 ? "" : "s"} stopped where readers disagree: a person must rule first` : ""}`,
+      description: `${newInterventions ? `${newInterventions} intervention${newInterventions === 1 ? "" : "s"} proposed from observed struggle` : "No new interventions proposed"} · Synforma stayed quiet ${quiet} time${quiet === 1 ? "" : "s"}${stoppedByReaders ? ` · ${stoppedByReaders} run${stoppedByReaders === 1 ? "" : "s"} stopped at an open question about the plan: a person must settle it first` : ""}`,
     });
   }, [abortRef, context, driverLogSinkRef, getDriver, hideOverlays, programId, syncUrl]);
 

@@ -86,6 +86,8 @@ interface Expected {
   conflicts: string[];
   /** What the objective does not say. */
   unstated: string[];
+  /** The fields they name for it, when there are several. */
+  named: string[];
 }
 
 /** Words in a row, whatever stands between them: " net 30 days ". */
@@ -131,7 +133,7 @@ function settle(given: { member: string; requirement: Requirement }[], objective
   const kinds = new Set(given.map((x) => x.requirement.kind));
   const kind = kinds.has("field") ? "field" : first.kind;
   const requirement = { ...first, kind, expectation: all.some((x) => x.e) ? expectation : undefined };
-  return { requirement, settled: { conflicts, unstated: [...unstated] } };
+  return { requirement, settled: { conflicts, unstated: [...unstated], named: hints.length > 1 ? hints : [] } };
 }
 
 const textsOf = (requirements: Requirement[]) => requirements.map((r) => r.text);
@@ -212,7 +214,7 @@ function originItems({ requirement: r, listedBy, given = [], settled }: Listed):
   const inForce = shown(expectationOf(r));
   const answers = expected.map((x) => ({ ...x, counted: x.answer === inForce || inForce !== ITS_WORDS }));
   const outcome = answers.every((x) => x.answer === inForce) ? agreement(answers) : inForce === ITS_WORDS ? "rejected" : "cautious";
-  const notes = [...(settled?.conflicts ?? []), ...(settled?.unstated.length ? [`not stated in the objective: ${settled.unstated.join(", ")}`] : [])];
+  const notes = [...(settled?.conflicts ?? []), ...(settled?.unstated.length ? [`not stated in the objective: ${settled.unstated.join(", ")}`] : []), ...(settled?.named.length ? [`no field is named, because they name several: ${settled.named.join(", ")}`] : [])];
   return [origin, { ...origin, id: expectationId(r.id), answers, outcome, applied: inForce, ...(notes.length && { note: shown(notes.join("; ")) }) }];
 }
 

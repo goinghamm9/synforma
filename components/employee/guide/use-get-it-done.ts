@@ -4,7 +4,8 @@ import { toast } from "sonner";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
 import { endText, finished, statementText, storedPayload, undecidedText } from "@/lib/synforma/engine/judgment";
 import { performedControls } from "@/lib/synforma/engine/ledger";
-import { asHeldNow, liveCommit, runWorkflow, shownValues, type ShownValues } from "@/lib/synforma/engine/runner";
+import { runProgram } from "@/lib/synforma/engine/run-program";
+import { asHeldNow, liveCommit, shownValues, type ShownValues } from "@/lib/synforma/engine/runner";
 import { sameControlName } from "@/lib/synforma/engine/trust";
 import { useSynforma } from "@/lib/synforma/store";
 import type { Action, ApprovalBox, ApprovalField, ApprovalRequest, AssistancePreference, ControlIdentity, Program, Requirement, Workflow } from "@/lib/synforma/types";
@@ -113,13 +114,11 @@ export function useGetItDone({
       if (through) gidRef.current = null;
       setGid((prev) => ({ ...prev, status: through ? "idle" : "ready", error: text, submitted: performedControls(ledgerRef.current) }));
     };
-    // Only the actions from the commit control onward: the routine run already did the rest of this step.
-    const trimmed: Workflow = { ...workflow, steps: workflow.steps.map((s) => (s.id === step.id ? { ...s, actions: g.actions } : s)) };
     try {
-      const result = await runWorkflow({
+      const result = await runProgram(program, {
         driver,
-        workflow: trimmed,
-        requirements,
+        // From the commit control onward: the routine run already did the rest of this step.
+        onlyActions: { stepId: step.id, actions: g.actions },
         context,
         personKeys,
         actor: "human",
@@ -228,10 +227,8 @@ export function useGetItDone({
     const handled: string[] = [];
     const stopped: { label: string | null } = { label: null };
     try {
-      const result = await runWorkflow({
+      const result = await runProgram(program, {
         driver,
-        workflow,
-        requirements,
         context,
         personKeys,
         actor: "human",

@@ -29,7 +29,7 @@ function parseRoute(value: string): ModelRef | null {
   return provider && isModelId(model) ? { provider, model } : null;
 }
 
-const NOT_CONFIGURED = "names a provider that is not configured, or an endpoint's own host or key as its model";
+const NOT_CONFIGURED = "names a provider that is not configured, or a key or a host in place of a model";
 
 export function providerForTask(task: PlannerTask): LLMProvider | null {
   const variable = ROUTE_VARIABLES[task];

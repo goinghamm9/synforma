@@ -3,16 +3,16 @@ import * as React from "react";
 import { useSynforma } from "@/lib/synforma/store";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
 import { summarizePlanDecisions } from "@/lib/synforma/decisions/planning";
-import { disputesOf, rulingOn, storedRulings, withRuling } from "@/lib/synforma/engine/disputes";
+import { disputesOf, rulingEntries, rulingOn, rulingsAfterEdit, storedRulings, withRuling, type DisputeView } from "@/lib/synforma/engine/disputes";
 import { explore, type DiscoveredState } from "@/lib/synforma/engine/explorer";
 import { readingSummary } from "@/lib/synforma/engine/model-activity";
 import { planAgain, planProgram, type PlannedProgram } from "@/lib/synforma/engine/plan-program";
-import { createPlanner, fetchPlannerStatus, plannerKindOf, plannerVendor, plannerWord, programPlannerKind, resolvePlannerKind } from "@/lib/synforma/planner";
+import { createPlanner, fetchPlannerStatus, HeuristicPlanner, plannerKindOf, plannerVendor, plannerWord, programPlannerKind, resolvePlannerKind } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import { askedFor } from "@/lib/synforma/models/participants";
 import { cloneGraph, countByType, createGraph } from "@/lib/synforma/graph/work-graph";
 import type { TargetApp } from "@/lib/synforma/targets";
-import type { PlannerKind, Program, WorkGraph } from "@/lib/synforma/types";
+import type { PlannerKind, Program, StoredRuling, WorkGraph } from "@/lib/synforma/types";
 import { shortId } from "@/lib/utils";
 import type { LogLevel, PhaseId } from "../types";
 import { writePrefs } from "../demo-prefs";
@@ -21,6 +21,7 @@ import type { ConnectionApi } from "./use-connection";
 import type { WorkContextInput } from "./use-work-context";
 import { EMPTY_COUNTERS, INITIAL_DISCOVERY, appendLog, errorMessage, mkLine, patchProgram, stripPlan, versionWorkflow, type Replanned } from "./helpers";
 import { forgetPlan, keepPlan, lastPlanOf } from "./last-plan";
+import { whyNoRuling } from "./can-rule";
 
 /** One model makes two calls a plan, and several readers up to ten; this keeps the last four to twenty plans of a program. */
 const MAX_PLANNER_CALLS = 40;
@@ -40,8 +41,12 @@ export interface DiscoveryApi {
    * do this myself". False when nothing was stored: no such open question, no such choice, or Synforma is at work.
    */
   rule: (itemId: string, answer: string | null) => boolean;
-  /** Takes the ruling back and, when the plan rests on it, plans again. The question is open from that moment. False when there is none to take back. */
-  withdrawRuling: (itemId: string) => boolean;
+  /** Takes a ruling back, by the key of its question, and plans again when the plan rests on it. The question is open from that moment. False when there is none to take back. */
+  withdrawRuling: (key: string) => boolean;
+  /** Makes a ruling that came with an imported file the person's own. */
+  renewRuling: (key: string) => boolean;
+  /** The person keeps a plan that replaced the one the readers reported on: their report is set aside. */
+  setReportAside: () => boolean;
   reset: () => void;
 }
 
@@ -85,7 +90,9 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
       const placed = decisions.mappings.filter((m) => m.accepted).length;
       const flagged = decisions.judgment.filter((j) => j.applied).length;
       const fallback = kind !== "heuristic" ? ((planner as { lastError?: string | null }).lastError ?? null) : null;
-      const effectiveKind: PlannerKind = fallback ? "heuristic" : (planner.kindFor?.("mapFields") ?? kind);
+      // A reader's words, list, flag or placement can be in force after either job.
+      const bySeveral = report && (["parseObjective", "mapFields"] as const).some((job) => planner.kindFor?.(job) === "ensemble");
+      const effectiveKind: PlannerKind = fallback ? "heuristic" : report ? (bySeveral ? "ensemble" : "heuristic") : (planner.kindFor?.("mapFields") ?? kind);
       const calls = planner.takeCalls?.() ?? [];
       // `lastError` is about the last call, and the jobs can have different models.
       const unavailable = plannerVendor(calls.length ? plannerKindOf(calls[calls.length - 1].provider) : kind);
@@ -97,7 +104,7 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
       // Planning has no run: its planner calls are kept with the program they produced.
       const plannerCalls = [...(s.programs[prog.id]?.plannerCalls ?? []), ...calls].slice(-MAX_PLANNER_CALLS);
       // A plan of one planner has no report, and that of the plan before says nothing about it.
-      patchProgram(prog.id, { parsed, workflow, title: parsed.title, status: "understood", planner: effectiveKind, ensemble: report, ...(plannerCalls.length ? { plannerCalls } : {}) });
+      patchProgram(prog.id, { parsed, workflow, title: parsed.title, status: "understood", planner: effectiveKind, ensemble: report, flagged: made.flagged, ...(plannerCalls.length ? { plannerCalls } : {}) });
       keepPlan(prog.id, made);
       s.addAudit({
         actor: "synforma",
@@ -118,8 +125,11 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
       const planner = createPlanner(kind, status, { decider });
       const known = status ?? plannerStatus;
       planner.onWait = (waiting) => setDiscovery((d) => ({ ...d, waiting, awaited: waiting?.kind === "ensemble" && known ? askedFor(known, waiting.task).length : undefined }));
-      const rulings = storedRulings(useSynforma.getState().programs[prog.id] ?? prog);
-      store(prog, await planProgram({ planner, objectiveText: prog.objectiveText, appName: target.name, states, graph, startUrl: target.baseUrl, decider, rulings }), graph, kind, how);
+      const stored = useSynforma.getState().programs[prog.id] ?? prog;
+      const made = await planProgram({ planner, objectiveText: prog.objectiveText, appName: target.name, states, graph, startUrl: target.baseUrl, decider, rulings: storedRulings(stored), flagged: stored.flagged });
+      // A model that was to be asked and could not be reached was asked.
+      const askedAgain = made.report ? made.report.members.some((m) => m.kind !== "rules" && Object.values(m.jobs).some((j) => j.status === "answered" || j.status === "failed")) : kind !== "heuristic" || made.decisions.asked > 0;
+      store(prog, made, graph, kind, how.endsWith(":asked") && !askedAgain ? (how.replace(":asked", ":rules") as Replanned) : how);
     },
     [decider, plannerStatus, store, target],
   );
@@ -155,7 +165,7 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
   }, []);
 
   const followRulings = React.useCallback(
-    async (id: string) => {
+    async (id: string, why: "ruling" | "taken-back") => {
       const s = useSynforma.getState();
       const prog = s.programs[id];
       if (!prog?.workflow) return;
@@ -166,10 +176,11 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
         const graph = stripPlan(cloneGraph(s.graphs[prog.graphId] ?? createGraph(prog.graphId)));
         const last = lastPlanOf(prog);
         const made = last && (await planAgain(last, states, graph, storedRulings(prog)));
-        if (made) return store(prog, made, graph, "ensemble", "ruling");
-        // The plan is not on this page any more, so the readers read again. Under "Heuristic only" no model is one of them.
+        if (made) return store(prog, made, graph, "ensemble", `${why}:said`);
+        // The plan is not on this page any more, so whoever made it reads again. Under "Heuristic only" no model is one of them.
         const rulesOnly = s.settings.plannerPreference === "heuristic";
-        await plan(prog, states, graph, "ensemble", "ruling-in-full", rulesOnly ? null : (plannerStatus ?? (await fetchPlannerStatus())));
+        const kind = prog.ensemble ? "ensemble" : programPlannerKind(prog, s.settings.plannerPreference);
+        await plan(prog, states, graph, kind, `${why}:asked`, rulesOnly ? null : plannerStatus);
       } catch (e) {
         // The plan stays, and so does the open question: the report still says so.
         pushDiscoveryLog("warn", `Planning after the ruling failed: ${errorMessage(e)}`);
@@ -179,43 +190,76 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
     [plan, plannerStatus, pushDiscoveryLog, store],
   );
   const planFor = React.useCallback(
-    (id: string) => {
-      turn.current = turn.current.then(() => followRulings(id));
+    (id: string, why: "ruling" | "taken-back") => {
+      turn.current = turn.current.then(() => followRulings(id, why));
     },
     [followRulings],
   );
+  /** The program, unless Synforma is at work on its plan. */
+  const atRest = React.useCallback(() => (programId && !working.current ? useSynforma.getState().programs[programId] : undefined), [programId]);
+  const canPlan = React.useCallback((prog: Program) => whyNoRuling(prog, { plannerStatus, preference: useSynforma.getState().settings.plannerPreference, hasDecider: decider !== null }) === null, [decider, plannerStatus]);
+  const aboutOf = (d: DisputeView) => (d.kind === "destination" ? "Which form the objective is about" : d.requirement ? `Requirement ${d.requirement.number}: ${d.requirement.text}` : (d.ruling?.about ?? "A ruling that cannot be read"));
+  const said = (r: StoredRuling | undefined, words?: string) => (!r ? "not readable" : r.answer === null ? "none of these, done by a person" : (words ?? r.label ?? r.answer));
 
   const rule = React.useCallback(
     (itemId: string, answer: string | null) => {
-      const s = useSynforma.getState();
-      const prog = programId ? s.programs[programId] : undefined;
-      const ruling = prog && !working.current ? rulingOn(prog, itemId, answer, "you") : null;
+      const prog = atRest();
+      const ruling = prog && canPlan(prog) ? rulingOn(prog, itemId, answer, "you") : null;
       if (!prog || !ruling) return false;
-      const about = disputesOf(prog).find((d) => d.itemId === itemId);
-      patchProgram(prog.id, { rulings: withRuling(storedRulings(prog), ruling) });
-      s.addAudit({ actor: "admin", action: "Ruling given", programId: prog.id, target: about?.requirement ? `Requirement ${about.requirement.number}: ${about.requirement.text}` : "Which form the objective is about", detail: `${ruling.label ?? "none of these, done by a person"} · among ${about?.options.map((o) => o.label).join(", ")}` });
-      planFor(prog.id);
+      const about = disputesOf(prog).find((d) => d.key === itemId)!;
+      patchProgram(prog.id, { rulings: withRuling(rulingEntries(prog), ruling) });
+      useSynforma.getState().addAudit({ actor: "admin", action: "Ruling given", programId: prog.id, target: aboutOf(about), detail: `${said(ruling)} · among ${about.options.map((o) => o.label).join(", ")}` });
+      planFor(prog.id, "ruling");
       return true;
     },
-    [planFor, programId],
+    [atRest, canPlan, planFor],
   );
 
   const withdrawRuling = React.useCallback(
-    (itemId: string) => {
-      const s = useSynforma.getState();
-      const prog = programId ? s.programs[programId] : undefined;
-      const rulings = prog && !working.current ? storedRulings(prog) : [];
-      const taken = rulings.findLast((r) => r.itemId === itemId);
+    (key: string) => {
+      const prog = atRest();
+      const taken = prog && disputesOf(prog).find((d) => d.key === key && d.entry !== undefined);
       if (!prog || !taken) return false;
-      const inUse = disputesOf(prog).some((d) => d.itemId === itemId && d.ruling);
-      patchProgram(prog.id, { rulings: rulings.filter((r) => r.itemId !== itemId) });
-      s.addAudit({ actor: "admin", action: "Ruling taken back", programId: prog.id, target: itemId === "destination" ? "Which form the objective is about" : taken.about, detail: taken.label ?? "none of these, done by a person" });
-      // The plan follows only a ruling that fits. Taking back another one changes nothing in it.
-      if (inUse) planFor(prog.id);
+      const rest = rulingEntries(prog).filter((_, i) => i !== taken.entry) as StoredRuling[];
+      // The plan is made again only when it rests on this ruling: then the question would stay, settled by nobody.
+      const isLeft = disputesOf({ ...prog, rulings: rest }).some((d) => d.status === "unfounded" && d.itemId === taken.itemId);
+      const rests = taken.status !== "unfollowed" && taken.status !== "unreadable" && (taken.status !== "imported" || isLeft || taken.ruling?.answer === null);
+      if (rests && !canPlan(prog)) return false;
+      patchProgram(prog.id, { rulings: rest });
+      useSynforma.getState().addAudit({ actor: "admin", action: "Ruling taken back", programId: prog.id, target: aboutOf(taken), detail: said(taken.ruling, taken.chosen) });
+      if (rests) planFor(prog.id, "taken-back");
       return true;
     },
-    [planFor, programId],
+    [atRest, canPlan, planFor],
   );
+
+  const renewRuling = React.useCallback(
+    (key: string) => {
+      const prog = atRest();
+      const old = prog && disputesOf(prog).find((d) => d.key === key && d.status === "imported");
+      if (!prog || !old?.ruling) return false;
+      const { itemId, answer, among, about, label } = old.ruling;
+      const own: StoredRuling = { itemId, answer, among, about, ...(label !== undefined && { label }), by: "you", at: Date.now() };
+      const rulings = withRuling(rulingEntries(prog), own);
+      // One that the plan follows already changes nothing in it.
+      const isFollowed = disputesOf({ ...prog, rulings }).some((d) => d.status === "ruled" && d.ruling?.at === own.at && d.itemId === old.itemId);
+      if (!isFollowed && !canPlan(prog)) return false;
+      patchProgram(prog.id, { rulings });
+      useSynforma.getState().addAudit({ actor: "admin", action: "Imported ruling renewed", programId: prog.id, target: aboutOf(old), detail: said(own, old.chosen) });
+      if (!isFollowed) planFor(prog.id, "ruling");
+      return true;
+    },
+    [atRest, canPlan, planFor],
+  );
+
+  const setReportAside = React.useCallback(() => {
+    const prog = atRest();
+    const open = prog ? disputesOf(prog) : [];
+    if (!prog || !open.some((d) => d.status === "replaced")) return false;
+    patchProgram(prog.id, { ensemble: undefined });
+    useSynforma.getState().addAudit({ actor: "admin", action: "Readers' report set aside", programId: prog.id, detail: `The person keeps the plan that replaced the readers' one · open in that report: ${open.filter((d) => d.earlier).map(aboutOf).join("; ") || "nothing"}` });
+    return true;
+  }, [atRest]);
 
   const discover = React.useCallback(
     async (prog: Program, kind: PlannerKind) => {
@@ -328,8 +372,13 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
         s.saveGraph(createGraph(prog.graphId));
         s.addAudit({ actor: "admin", action: "Program created", programId: prog.id, target: target.name, detail: `planner: ${plannerWord(kind)}` });
       } else {
-        prog = { ...prog, objectiveText, planner: kind, context: work.values, personKeys: work.personKeys };
+        // Another wording ends what was ruled about words that are gone, and every reader's flag: both pages said so beforehand.
+        const isEdited = objectiveText !== prog.objectiveText;
+        const { requirements } = await new HeuristicPlanner().parseObjective({ objectiveText, appName: target.name });
+        const { kept, lost } = rulingsAfterEdit(prog, objectiveText, requirements.map((r) => r.text));
+        prog = { ...prog, objectiveText, planner: kind, context: work.values, personKeys: work.personKeys, ...(isEdited && { rulings: kept as StoredRuling[], flagged: undefined }) };
         s.upsertProgram(prog);
+        if (lost.length) s.addAudit({ actor: "admin", action: "Rulings ended by an edit of the objective", programId: prog.id, detail: lost.map((r) => `${r.about}: ${said(r)}`).join("; ") });
       }
       setWork({ values: work.values, personKeys: work.personKeys });
       writePrefs(prog.id, { phase: "discover" });
@@ -366,5 +415,5 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
     forgetPlan();
   }, []);
 
-  return { state: discovery, liveGraph, start, stop, restart, rule, withdrawRuling, reset };
+  return { state: discovery, liveGraph, start, stop, restart, rule, withdrawRuling, renewRuling, setReportAside, reset };
 }

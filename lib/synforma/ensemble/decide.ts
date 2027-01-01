@@ -77,7 +77,7 @@ export function decideMapping(r: Requirement, answers: ItemAnswer[], standing: S
   const at = (position: string, by: Wanted["by"]) => ({ applied: position, ...(position !== inForce && { wanted: { requirementId: r.id, position, by } }) });
   const taken = { item: { ...item, outcome: "ruled" as const, note: "left to the person" }, personal: true };
   // What a person took on is theirs also when nobody asks about it any more.
-  const isTaken = rulingFor(rulings.filter((x) => x?.answer === null), item.id, []) !== undefined;
+  const isTaken = rulings.filter((x) => x?.itemId === item.id).reduce<Ruling | undefined>((newest, x) => (newest && newest.at > x.at ? newest : x), undefined)?.answer === null;
   if (!options.length) return isTaken ? taken : { item: { ...item, outcome: "silent" } };
   const agreed = options.length === 1 ? at(options[0].answer, "members") : undefined;
   const outcome = counted.length > 1 ? "agreed" : "single";

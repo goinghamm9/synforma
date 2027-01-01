@@ -77,18 +77,20 @@ export function itemsStillTrue(items: EnsembleItem[], was: ParsedObjective, is: 
 }
 
 const HANDED_IN = "flagged in the objective as it was handed in";
+const KEPT = "flagged in an earlier plan of this objective";
 
 /**
  * The judgment flags that the objective job does not explain, as items of the mapping job: those of the decision model,
  * and those that came in with the parse but are not the rules': a model or a person set them before this planner saw it.
  * `byRules` are the requirements the rules flag. One that the objective job's item explains keeps that item (`joinItems`).
  */
-export function flagItems(flags: Map<string, number>, requirements: Requirement[], byRules: Set<string>): EnsembleItem[] {
+export function flagItems(flags: Map<string, number>, requirements: Requirement[], byRules: Set<string>, kept: ReadonlySet<string> = new Set()): EnsembleItem[] {
   return requirements.flatMap((r) => {
     const handedIn = r.judgment && !byRules.has(r.id);
-    if (!flags.has(r.id) && !handedIn) return [];
+    const isKept = kept.has(r.id) && !r.judgment && !flags.has(r.id);
+    if (!flags.has(r.id) && !handedIn && !isKept) return [];
     const answers = [...(byRules.has(r.id) ? [flag("rules")] : []), ...(flags.has(r.id) ? [flag("decision", flags.get(r.id))] : [])];
-    return [{ ...judgmentItem(r.id, "mapFields", answers), applied: "judgment", ...(handedIn && { note: HANDED_IN }) }];
+    return [{ ...judgmentItem(r.id, "mapFields", answers), applied: "judgment", ...(handedIn ? { note: HANDED_IN } : isKept && { note: KEPT }) }];
   });
 }
 
@@ -98,7 +100,9 @@ function joinItems(objective: EnsembleItem[], mapping: EnsembleItem[]): Ensemble
   const known = new Set(objective.filter(isFlag).map((x) => x.id));
   const joined = objective.map((x) => {
     const more = isFlag(x) ? mapping.find((y) => y.id === x.id) : undefined;
-    return more ? { ...x, ...judgmentItem(x.subject, x.job, [...x.answers, ...more.answers.filter((a) => a.member === "decision")]) } : x;
+    if (!more) return x;
+    const keeps = more.note === KEPT && x.applied === undefined;
+    return { ...x, ...judgmentItem(x.subject, x.job, [...x.answers, ...more.answers.filter((a) => a.member === "decision")]), ...(keeps && { applied: more.applied, note: KEPT }) };
   });
   const added = mapping.filter((x) => isFlag(x) && !known.has(x.id));
   return [...joined, ...added, ...mapping.filter((x) => !isFlag(x))];

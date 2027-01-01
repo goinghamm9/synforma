@@ -94,14 +94,18 @@ export function patchProgram(id: string, patch: Partial<Program>) {
   s.upsertProgram({ ...current, ...patch });
 }
 
-/** Why a program is planned another time. `ruling`: from what the readers had already said; `ruling-in-full`: after a reload, with everybody asked again. */
-export type Replanned = "rediscovered" | "replanned" | "ruling" | "ruling-in-full";
-const REASON: Record<Replanned, (by: string) => string> = {
-  rediscovered: (by) => `Re-discovered and re-planned by the ${by}`,
-  replanned: (by) => `Re-planned from the existing discovery by the ${by}`,
-  ruling: () => "Planned again after a person ruled; no reader was asked again",
-  "ruling-in-full": () => "Planned again after a person ruled; the readers were asked again",
-};
+/**
+ * Why a program is planned another time. After a ruling, or one that was taken back: `said` from what the readers had
+ * already said, `asked` when a model was asked once more, `rules` when only the rules read again.
+ */
+export type Replanned = "rediscovered" | "replanned" | `${"ruling" | "taken-back"}:${"said" | "asked" | "rules"}`;
+const AGAIN = { said: "no reader was asked again", asked: "the readers were asked again", rules: "the rules read again and no model was asked" };
+function reasonFor(how: Replanned, by: string): string {
+  if (how === "rediscovered") return `Re-discovered and re-planned by the ${by}`;
+  if (how === "replanned") return `Re-planned from the existing discovery by the ${by}`;
+  const [why, who] = how.split(":") as ["ruling" | "taken-back", keyof typeof AGAIN];
+  return `Planned again after a person ${why === "ruling" ? "ruled" : "took a ruling back"}; ${AGAIN[who]}`;
+}
 
 /**
  * Workflow versioning: "1.0" with a changelog entry at first planning; bumped on every re-plan
@@ -109,12 +113,12 @@ const REASON: Record<Replanned, (by: string) => string> = {
  */
 export function versionWorkflow(workflow: Workflow, previous: Workflow | undefined, planner: PlannerKind, how: Replanned): Workflow {
   const version = previous?.version ? bumpVersion(previous.version) : "1.0";
-  const reason = previous ? REASON[how](`${plannerWord(planner)} planner`) : `Inferred from discovery by the ${plannerWord(planner)} planner`;
+  const reason = previous ? reasonFor(how, `${plannerWord(planner)} planner`) : `Inferred from discovery by the ${plannerWord(planner)} planner`;
   return {
     ...workflow,
     version,
     origin: "discovery",
-    changelog: [...(previous?.changelog ?? []), { version, at: Date.now(), reason, source: !previous ? "discovery" : how === "ruling" ? "ruling" : "re-plan" }],
+    changelog: [...(previous?.changelog ?? []), { version, at: Date.now(), reason, source: !previous ? "discovery" : how.endsWith(":said") ? "ruling" : "re-plan" }],
     governance: { status: "discovered" },
   };
 }

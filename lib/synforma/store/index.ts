@@ -13,11 +13,13 @@ import type {
   Program,
   Run,
   RunEvent,
+  StoredRuling,
   StruggleSignal,
   SynformaSettings,
   WorkGraph,
 } from "../types";
 import { DEFAULT_SETTINGS } from "../types";
+import { rulingEntries } from "../engine/disputes";
 import type { DiscoveredState } from "../engine/explorer";
 import type { StimulusAnalysis } from "../analysis/stimulus";
 import { shortId } from "@/lib/utils";
@@ -90,6 +92,12 @@ export interface SynformaState {
   exportJSON: () => string;
   importJSON: (json: string) => boolean;
 }
+
+/** A ruling in a file was made by whoever made it there. Here it is open until the person renews it (engine/disputes.ts). */
+const importedRulings = (program: Program): Pick<Program, "rulings"> => {
+  const entries = rulingEntries(program);
+  return entries.length ? { rulings: entries.map((x) => (x && typeof x === "object" ? { ...x, imported: true } : x)) as StoredRuling[] } : {};
+};
 
 const empty = () => ({
   programs: {},
@@ -206,7 +214,7 @@ export const useSynforma = create<SynformaState>()(
           if (!data || typeof data !== "object" || !data.programs) return false;
           forgetValues();
           // Who wrote an entry of the work context was known in the browser it was written in. Here it is a suggestion like any other.
-          const programs = Object.fromEntries(Object.entries(data.programs as Record<string, Program>).map(([id, p]) => [id, { ...p, personKeys: [] }]));
+          const programs = Object.fromEntries(Object.entries(data.programs as Record<string, Program>).map(([id, p]) => [id, { ...p, personKeys: [], ...importedRulings(p) }]));
           set({ ...empty(), ...data, programs, activeProgramId: Object.keys(data.programs)[0] ?? null });
           return true;
         } catch {

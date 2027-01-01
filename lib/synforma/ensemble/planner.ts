@@ -109,6 +109,8 @@ export class EnsemblePlanner implements Planner {
   /** By their values, the newest last: a caller can read several objectives and then map any of them. */
   private readonly readings = new Map<string, HandedOut>();
   private rulings: Ruling[];
+  /** Requirements that an earlier plan of the same objective called a judgment. */
+  private kept: ReadonlySet<string> = new Set();
   private heard?: Heard;
   /** Settles when the job before has returned. */
   private turn: Promise<unknown> = Promise.resolve();
@@ -223,12 +225,15 @@ export class EnsemblePlanner implements Planner {
 
   /**
    * The mapping job again, from the answers this planner already has, with these rulings in place of the earlier ones.
-   * Nobody is asked and nothing is spent. Without such answers, or for another input, it is the job in full.
+   * Nobody is asked and nothing is spent. Without such answers, or for another input, it is the job in full. `kept` are ids
+   * of requirements that stay judgments, because an earlier plan of the same objective had them so; no member is told.
    */
-  replan(input: InferWorkflowInput, rulings: Ruling[]): Promise<Workflow> {
+  replan(input: InferWorkflowInput, rulings: Ruling[], kept: readonly string[] = []): Promise<Workflow> {
     const given = structuredClone(rulings);
+    const flags = new Set(kept);
     return this.inTurn(() => {
       this.rulings = given;
+      this.kept = flags;
       const { heard } = this;
       const requirements = heard && placesOf(input.states) === heard.states ? this.requirementsOf(heard, input.parsed) : undefined;
       return heard && requirements ? this.planFrom({ ...input, parsed: { ...input.parsed, requirements } }, heard) : this.mapTheFields(input);
@@ -325,7 +330,7 @@ export class EnsemblePlanner implements Planner {
     // about field requirements only, and what it says of another is no answer: a flag there would put a new question into the plan.
     const askedAbout = new Set(input.parsed.requirements.filter((r) => r.kind === "field").map((r) => r.id));
     const flags = new Map(decisions.judgment.filter((j) => askedAbout.has(j.requirementId) && isProbability(j.probability) && j.probability >= JUDGMENT_PROBABILITY).map((j) => [j.requirementId, j.probability]));
-    const requirements = input.parsed.requirements.map((r) => ({ ...r, judgment: r.judgment || flags.has(r.id) }));
+    const requirements = input.parsed.requirements.map((r) => ({ ...r, judgment: r.judgment || flags.has(r.id) || this.kept.has(r.id) }));
     const fields = requirements.filter((r) => r.kind === "field");
     const short = lean(requirements);
     const others: Answers[] = [
@@ -415,7 +420,7 @@ export class EnsemblePlanner implements Planner {
     if (from) this.did.set("parseObjective", from.kind);
     this.jobs.mapFields = {
       members: heard.members,
-      items: [...(destination ? [destination.item] : []), ...flagItems(flags, input.parsed.requirements, byRules), ...mappingItems, ...modeItems],
+      items: [...(destination ? [destination.item] : []), ...flagItems(flags, input.parsed.requirements, byRules, this.kept), ...mappingItems, ...modeItems],
       disputes: [...(destination ? [destination] : []), ...settled].flatMap((d) => (d.item.outcome === "disputed" && d.dispute ? [d.dispute] : [])),
       rulings: sortRulings(rulings, [...(destination ? [destination] : []), ...settled]),
       judgment: [...new Set(judgment)],

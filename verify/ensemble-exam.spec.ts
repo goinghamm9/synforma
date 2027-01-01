@@ -660,9 +660,10 @@ test("budget-tokens-4", "Counts of 0 that are reported are reported: they are no
   const { report } = await objectiveJob({ [A]: { parseObjective: ok(reading(), usage(0, 0)) } }, OBJECTIVE, { models: [modelA] });
   same("tokens", report.budget.tokens, 0);
 });
-test("budget-tokens-5", "The tokens of every call are added up, a failed one's as well.", async () => {
+test("budget-tokens-5", "The tokens of every call are added up, a failed one's as well, each count no larger than its text can hold.", async () => {
   const { report } = await bothJobs({ [A]: { parseObjective: ok(reading(), usage(1, 2)), mapFields: ok(NOTHING, usage(10, 20)) }, [B]: { parseObjective: refuse("planner timed out", usage(100, 200)), mapFields: ok("odd", usage(1000, 2000)) } });
-  same("tokens", report.budget.tokens, 3333);
+  // Of the refused call there is no answer, and the answer "odd" is five characters with its quotes.
+  same("tokens", report.budget.tokens, 1 + 2 + 10 + 20 + 100 + 2 + 1000 + 5);
 });
 test("budget-tokens-6", "A call without a result counts its request and JSON.stringify of an empty result.", async () => {
   const { report } = await objectiveJob({ [A]: { parseObjective: refuse("planner timed out") } }, OBJECTIVE, { models: [modelA] });
@@ -877,10 +878,10 @@ test("objective-union-order", "The first answering model is the first in member 
   const { parsed } = await running;
   same("title and requirements", [parsed.title, parsed.requirements.map((r) => r.text)], ["Alpha", ["Contact phone entered", "Region set"]]);
 });
-test("objective-union-later", "Then each requirement of a later model that aligns with none already in the list; wording and expectation are the first member's.", async () => {
+test("objective-union-later", "Then each requirement of a later model that aligns with none already in the list; the wording is the first member's, and of two names for the field none is taken.", async () => {
   const first = modelReq("Cargo weight noted", { expectation: { fieldHint: "Weight" } });
   const { parsed } = await objectiveJob({ [A]: reads({ requirements: [first] }), [B]: reads({ requirements: [modelReq("Cargo weight", { expectation: { fieldHint: "Mass" } }), modelReq("Pallet count entered")] }) }, PROSE);
-  same("the requirements", parsed.requirements.map((r) => [r.id, r.text, r.expectation?.fieldHint ?? null]), [["r1", "Cargo weight noted", "Weight"], ["r2", "Pallet count entered", null]]);
+  same("the requirements", parsed.requirements.map((r) => [r.id, r.text, r.expectation?.fieldHint ?? null]), [["r1", "Cargo weight noted", "Cargo weight noted"], ["r2", "Pallet count entered", null]]);
 });
 test("objective-union-same-length", "In the union lists are compared by text, also when two models' lists have the same length.", async () => {
   const { parsed } = await objectiveJob({ [A]: reads({ requirements: [modelReq("Cargo weight noted")] }), [B]: reads({ requirements: [flag("Pallet count entered")] }) }, PROSE);
@@ -2148,22 +2149,28 @@ test(
       const limit = { maxMembers: g.upTo(5), maxCalls: g.upTo(7), maxTokens: g.pick([0, 50, 100, 60_000]) };
       const models = many(1 + g.upTo(5));
       const spent: Record<EnsembleJob, number> = { parseObjective: 0, mapFields: 0 };
-      const answer = (task: EnsembleJob, result: unknown): Answer => {
+      const firstOf = new Map<string, number>();
+      const answer = (id: string, task: EnsembleJob, result: unknown): Answer => {
         const [a, b, fails] = [g.upTo(40), g.upTo(40), g.chance(0.3)];
+        // No count is larger than its text. Every request is longer than forty characters.
+        const counted = a + Math.min(b, JSON.stringify(fails ? "" : result).length);
         return async () => {
-          spent[task] += a + b;
+          spent[task] += counted;
+          if (task === "parseObjective") firstOf.set(id, counted);
           return fails ? { ok: false, error: "x", meta: usage(a, b) } : { ok: true, result, meta: usage(a, b) };
         };
       };
-      const script: Script = Object.fromEntries(models.map((_, n) => [nth(n + 1), { parseObjective: answer("parseObjective", reading()), mapFields: answer("mapFields", NOTHING) }]));
+      const script: Script = Object.fromEntries(models.map((_, n) => [nth(n + 1), { parseObjective: answer(nth(n + 1), "parseObjective", reading()), mapFields: answer(nth(n + 1), "mapFields", NOTHING) }]));
       try {
         const { report, askedFor } = await bothJobs(script, { models, budget: limit });
         const allowed = Math.min(models.length, limit.maxMembers);
         const first = limit.maxTokens > 0 ? Math.min(allowed, limit.maxCalls) : 0;
-        const second = spent.parseObjective < limit.maxTokens ? Math.min(allowed, limit.maxCalls - first) : 0;
         const names = (n: number) => Array.from({ length: n }, (_, k) => nth(k + 1));
-        same(`who was asked, of ${models.length} models with ${text(limit)}`, [sorted(askedFor("parseObjective")), sorted(askedFor("mapFields"))], [names(first), names(second)]);
-        same("calls and tokens", [report.budget.calls, report.budget.tokens], [first + second, spent.parseObjective + spent.mapFields]);
+        // Each that could be asked again has an equal share, and one that used its own up is left out alone.
+        const again = names(Math.max(0, Math.min(allowed, limit.maxCalls - first)));
+        const second = again.filter((id) => (firstOf.get(id) ?? 0) < limit.maxTokens / again.length);
+        same(`who was asked, of ${models.length} models with ${text(limit)}`, [sorted(askedFor("parseObjective")), sorted(askedFor("mapFields"))], [names(first), second]);
+        same("calls and tokens", [report.budget.calls, report.budget.tokens], [first + second.length, spent.parseObjective + spent.mapFields]);
       } catch (e) {
         throw inRun(42, i, e);
       }

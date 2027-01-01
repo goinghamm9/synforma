@@ -5,9 +5,8 @@ import { CLASS_SHORT, DECISION_LABEL } from "@/components/trust";
 import { plannerWord } from "@/lib/synforma/planner";
 import { useSynforma } from "@/lib/synforma/store";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
-import { claimsForRun } from "@/lib/synforma/engine/disputes";
 import { JUDGMENT_STOP, outcomeOf, personKeysOf } from "@/lib/synforma/engine/judgment";
-import { runWorkflow } from "@/lib/synforma/engine/runner";
+import { runProgram } from "@/lib/synforma/engine/run-program";
 import type { ActionClass, ApprovalDecision, ApprovalRequest, JudgmentAnswer, JudgmentRequest, Run, RunEvent, TrustDecision } from "@/lib/synforma/types";
 import { shortId } from "@/lib/utils";
 import type { ChangeRecord, LogLevel, UiVariant } from "../types";
@@ -116,18 +115,15 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
     };
     let regroundings = 0;
     let stoppedForJudgment = false;
-    // Trust layer: the workflow's Autonomy Contract and the current evidence gate every step; every action goes to the ledger.
-    const contract = s.contracts[workflow.id];
-    const claims = claimsForRun(prog, s.claims[prog.id] ?? []);
     try {
-      const result = await runWorkflow({
+      const result = await runProgram(prog, {
         driver,
-        workflow,
-        requirements: parsed.requirements,
         context: prog.context ?? context,
         personKeys: personKeysOf(prog),
         actor: "agent",
-        policy: { commits: s.settings.requireApprovalForCommit ? "ask" : "auto", scope: "all", trust: { contract, claims } },
+        policy: { commits: s.settings.requireApprovalForCommit ? "ask" : "auto", scope: "all" },
+        // Trust layer: the workflow's Autonomy Contract and the current evidence gate every step; every action goes to the ledger.
+        evidence: { contract: s.contracts[workflow.id], claims: s.claims[prog.id] ?? [] },
         signal: ac.signal,
         ledger: { runId, programId: prog.id, intent: workflow.title, decidedBy: prog.planner },
         decider: decider ?? undefined,
