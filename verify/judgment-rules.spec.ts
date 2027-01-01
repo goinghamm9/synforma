@@ -203,6 +203,34 @@ async function inventionCases() {
   check("demonstration: a judgment a field answers goes before a better fit with another requirement", date === "Budget approval date={{req:r2}}", date);
 }
 
+/** Fields whose names have no word that asks for a judgment: only the plan, the requirement or the earlier run says that they are one. */
+async function plainNameCases() {
+  const clerk = text("Clerk");
+  const v = (el: SemanticElement, value: string) => resolveValueFrom(fill(el, value), [R1], {}, el).value;
+  check("no default for a field the plan binds to a flagged requirement, nor for one that answers it by its meaning", v(people("Signatory"), "{{req:r1}}") === "" && v(people("Contact"), "{{field:combobox:contact}}") === "" && v(people("Region"), "{{field:combobox:region}}") === TOM);
+  const signed = await run(savingApp([people("Signatory", { required: true }), CREATE]), flow(step("s1", [byKey(people("Signatory")), commit])), { requirements: [R1], ask: answers({ Signatory: HELEN }) });
+  check("an answer in a field that was asked about in doubt does not settle the requirement: the approval still states it, and names the field", signed.approvals[0]?.statements?.[0].maybe?.join() === "Signatory" && signed.app.saved[0]?.Signatory === HELEN, signed.shown);
+  const at = (region: string) => text("Signatory", { region });
+  const sections = await run(savingApp([at("Legal"), NEXT], {}, (n, a) => { if (n === "Next") a.show([at("Buyer"), CREATE], FORM); }), flow(step("s1", [byKey(at("Legal")), N]), step("s2", [fill(at("Buyer"), "{{req:r1}}", { targetRegion: "Buyer" }), commit])), { requirements: [R1], ask: answers({ Signatory: "Kim" }) });
+  check("on an earlier screen the field of another section is not the planned one; nothing is made up for it all the same", sections.questions[0]?.fields[0].section === "Legal" && sections.questions[0].fields[0].unsure === true && !sections.questions[1]?.fields[0].unsure, sections.shown);
+  const [here, there] = [text("Code", { region: "Legal" }), text("Code", { region: "Buyer", key: "textbox:code-2" })];
+  const other = await run(savingApp([here, there, CREATE]), flow(step("s1", [byKey(here), fill(there, "{{req:r2}}", { targetRegion: "Buyer" }), commit])), { requirements: [R1, { ...reqs("1. Code set")[0], id: "r2", judgment: false }], ask: nobody });
+  check("a field is not bound because one of its name in another section is", asked(other) === "Code" && other.questions[0].fields[0].section === "Legal", other.shown);
+  const leftBefore = await run(savingApp([text("Contact"), text("Contact email"), CREATE]), flow(step("s1", [byKey(text("Contact"))])), { requirements: [], actor: "human", policy: { steps: ["s1"], leave: ["Contact"] } });
+  check("a fill meant for a field that was left goes into no other field", !leftBefore.value("Contact") && !leftBefore.value("Contact email"), leftBefore.shown);
+  const perStep = await run(savingApp([text("Note"), clerk, CREATE]), flow(step("s1", [fill(text("Note"), "x")]), step("s2", [fill(text("Clerk desk"), "Kim"), fill(text("Clerk x"), "{{req:r1}}"), commit])), { requirements: [R1], ask: nobody });
+  check("which field the plan leads to is read again in every step", perStep.value("Clerk") !== "Kim" && asked(perStep) === "Clerk", perStep.shown);
+  const handler = (region: string) => text("Handler", { region, key: `textbox:handler-${region.toLowerCase()}` });
+  const entry = { requirements: [R1], context: { handler: "Kim" }, personKeys: ["handler"], ask: nobody };
+  const bindA = fill(handler("Legal"), "{{req:r1}}");
+  const onPage = await run(savingApp([handler("Legal"), handler("Buyer"), CREATE]), flow(step("s1", [bindA, commit])), entry);
+  const onLater = await run(savingApp([handler("Legal"), NEXT], {}, (n, a) => { if (n === "Next") a.show([handler("Buyer"), CREATE], FORM); }), flow(step("s1", [bindA, N]), step("s2", [fill(handler("Buyer"), "{{req:r1}}"), commit])), entry);
+  const single = await run(savingApp([handler("Legal"), CREATE]), flow(step("s1", [bindA, commit])), entry);
+  check("an entry under a name that a second field has, on the screen or in the plan, answers none of them", asked(onPage).startsWith("Handler") && onLater.questions[0]?.fields[0].section === "Legal" && asked(single) === "" && single.app.saved[0]?.Handler === "Kim", onPage.shown + onLater.shown + single.shown);
+  const near = await run(savingApp([DM, clerk, text("Clerk desk"), CREATE]), flow(step("s1", [fill(DM, "{{req:r1}}"), fill(text("Clerk x"), "{{req:r1}}"), byKey(text("Clerk desk")), commit])), { requirements: [R1], context: { clerk: "Kim" }, ask: answers({ "Decision-maker": HELEN, Clerk: "Ana" }) });
+  check("what the context has under the live name of a judgment field goes into no routine field", near.app.saved[0]?.Clerk === "Ana" && near.app.saved[0]?.["Clerk desk"] === "Synforma", near.shown);
+}
+
 // ─────────────── choices that are not fields ───────────────
 
 async function choiceCases() {
@@ -257,6 +285,10 @@ async function choiceCases() {
   const looking = savingApp(pane("Main"), {}, (n, a) => { if (!["Main", "History", "Files"].includes(n)) return; if (a.page.fields.length) held = a.page.fields; a.show(pane(n).map((e) => held.find((h) => h.key === e.key) ?? e), FORM); });
   const back = await run(looking, flow(step("s1", [fill(DM, "{{req:r1}}"), byKey(text("Cost note"))])), { requirements: [R1], actor: "human", policy: { steps: ["s1"] } });
   check("a tab opened only to look for a field that is not there is left again for the one that was open [INV2-3]", back.app.clicked.join() === "History,Files,Main", back.shown);
+  const person = (on: string) => [tab("Tom Reyes", on === "Tom Reyes", { region: "Primary contact" }), tab("Helen Marsh", on === "Helen Marsh", { region: "Primary contact" }), CREATE];
+  const whoTabs = await run(savingApp(person("Tom Reyes")), flow(step("s1", [commit])), { requirements: [R1], ask: nobody });
+  check("a section that answers the requirement without a judgment word of its own makes its tabs a choice as well", asked(whoTabs) === "Primary contact" && !whoTabs.questions[0].fields[0].unsure, whoTabs.shown);
+
   // [S4] Sections, and a field that was found but left
   const sections = (name: string, shown: boolean, more: SemanticElement[] = []) => [button(name, { expanded: shown }), ...(shown ? more : []), CREATE];
   const section = (name: string, more: SemanticElement[], actions: Action[], o: Options = {}) => run(savingApp(sections(name, false), {}, (n, a) => { if (n === name) a.show(sections(name, a.page.actions[0].expanded !== true, more), FORM); }), flow(step("s1", [...actions, commit])), { requirements: [R1], ...o });
@@ -814,6 +846,7 @@ async function recordCases() {
 void (async () => {
   recognitionCases();
   await inventionCases();
+  await plainNameCases();
   await choiceCases();
   await gateCases();
   await questionCases();
