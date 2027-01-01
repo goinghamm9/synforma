@@ -363,7 +363,7 @@ async function whatIsOpen() {
   const alone = asCase(await byRules(rulings), rulings);
   for (const [who, c] of [["with no model answering", failing], ["by the rules alone", alone]] as const) {
     const r = await run(c, "whole run");
-    check(`rules-3: what a person took on is theirs in a plan made ${who}`, requirement(c).judgment && requirement(c).takenOn?.by === "you" && requirement(c).takenOn?.at === 100 && !requirement(c, "r2").judgment && statuses(c) === "mapping:r1 ruled" && !r.entered.includes("Goods note"), `${statuses(c)} ${JSON.stringify(r)}`);
+    check(`rules-3: what a person took on is theirs in a plan made ${who}`, requirement(c).judgment && requirement(c).takenOn?.by === "you" && requirement(c).takenOn?.at === 100 && !requirement(c, "r2").judgment && statuses(c) === "mapping:r1 ruled" && !r.entered.includes("Goods note") && c.plan.workflow.steps.find((s) => s.requirementIds.includes("r1"))?.mode === "guide", `${statuses(c)} ${JSON.stringify(r)}`);
   }
   const moved = asCase(await byRules(rulings, { text: TEXT.replace("1. Goods note\n2. Number of pieces", "1. Number of pieces\n2. Goods note") }), rulings);
   check("rules-3: it follows the requirement's words and not its place in the list", requirement(moved, "r2").judgment && !requirement(moved).judgment && statuses(moved) === "mapping:r2 ruled", statuses(moved));

@@ -199,7 +199,7 @@ async function byKeyboard(browser) {
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await settledAs(page, "mapping:r2", "open");
-  record("Change my ruling brings the question back", (await options(block)).length === 2 && (await programOf(page)).rulings.length === 0 && (await focused(page)) === "dispute mapping:r2");
+  record("Change my ruling brings the question back", (await options(block)).length === 2 && (await programOf(page)).rulings.length === 0 && (await focused(page)) === "dispute mapping:r2", `${await focused(page)} ${(await programOf(page)).rulings.length} ${(await options(block)).length}`);
 
   await block.getByRole("button", { name: /^None of these: I do this myself, for requirement 2$/ }).click();
   await settledAs(page, "mapping:r2", "ruled");
@@ -327,7 +327,7 @@ async function flagged(browser) {
   record("a model's flag on what the last step fills is in the program's requirements", step?.commit === true && r5.answers.map((a) => a.member).join() === "model:local/b" && program.parsed.requirements.find((r) => r.id === "r5").judgment === true, `${step?.title} · ${JSON.stringify(r5)}`);
   // The person answers the rest and leaves the box. Where the run gets to an approval nevertheless, it is denied.
   await start(page);
-  const approval = await untilApproval(page, { answers: ASSISTANT_PERSON, done: page.getByTestId("simple-result") });
+  const approval = await untilApproval(page, { answers: { ...ASSISTANT_PERSON, [POLICY]: undefined }, done: page.getByTestId("simple-result") });
   if (approval) await approval.getByRole("button", { name: "Deny", exact: true }).click();
   await page.getByTestId("simple-result").waitFor({ timeout: 120000 });
   const { run, entered } = await lastRun(page);

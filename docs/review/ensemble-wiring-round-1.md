@@ -346,3 +346,18 @@ With six participants Settings lists all six and marks the last "not asked: a pl
 - Settings names each participant by provider and model, and marks one that is not asked.
 - OPERATIONS.md and .env.example say that every participant gets the objective and the field names; with participants set this matches the captured requests. OPERATIONS.md says at most the first five are asked.
 - The label of an ensemble plan counts the readers that answered in at least one job, from the report and not from the status.
+
+## What the repair did, by cause
+
+1. **The stop hung on a step that holds the requirement** (rules-1, safety-1), **on the caller** (rules-2, safety-2) **and
+   on what could be read** (safety-3, safety-9): whatever is open about a plan stops the step that commits, one function runs
+   every workflow of a program and reads what is open itself, and what cannot be read is open.
+2. **A ruling lived only as long as the same readers asked the same question** (rules-3): what a person took on is applied to
+   every plan; any other ruling that the plan does not follow is an open question; readers' flags are kept for the objective.
+3. **A ruling could be given that could not take effect** (rules-4, rules-5, honesty-4).
+4. **The line, the label and the sentences said what was meant to happen and not what did** (rules-6, rules-7, safety-10,
+   honesty-1 to honesty-7, honesty-8, honesty-11 to honesty-14).
+5. **The core let one member decide for the others**: by its token count (safety-4), by its expectation of a requirement
+   (safety-7), by hints that lead to a destructive button (safety-5), by its words for a requirement (safety-6).
+6. **A key in place of a model was looked for with endpoints only** (safety-8).
+7. **Focus and names of buttons** (honesty-9, honesty-10).
