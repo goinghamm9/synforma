@@ -1,5 +1,5 @@
 /** When an agent splits its work. A pure function of its input; the numbered rules are those of the brief. */
-import { isCount, share } from "./ledger";
+import { CARVED, isCount, share } from "./ledger";
 import { ROLE_PROFILES, type AgentBudget, type AgentRole, type SwarmLimits } from "./types";
 
 export interface WorkItem {
@@ -64,21 +64,25 @@ function group(items: WorkItem[], min: number): { groups: WorkItem[][]; rest: Wo
 }
 
 export function planHandoff(input: HandoffInput): HandoffPlan {
-  const { remaining, limits, agents } = input;
+  const { remaining, limits, agents, depth, minStepsPerAgent = DEFAULT_MIN_STEPS } = input;
   const items = input.items.map((item) => ({ ...item }));
-  for (const item of items) {
-    if (!isCount(item.estimateSteps)) throw new RangeError("an estimate must be a whole number of at least 0");
-  }
+  const count = (name: string, value: unknown) => {
+    if (!isCount(value)) throw new RangeError(`${name} must be a whole number of at least 0`);
+  };
+  for (const item of items) count("an estimate", item.estimateSteps);
+  for (const d of [...CARVED, "wallClockMs"] as const) count(`remaining.${d}`, remaining[d]);
+  count("depth", depth);
+  count("agents", agents);
+  count("minStepsPerAgent", minStepsPerAgent);
   const keepAll = KEEP_ALL.find((rule) => rule.applies(input));
   if (keepAll) return { keep: items, give: [], backlog: [], why: keepAll.why };
 
-  const { groups, rest } = group(items.slice(1), input.minStepsPerAgent ?? DEFAULT_MIN_STEPS);
+  const { groups, rest } = group(items.slice(1), minStepsPerAgent);
   const keep = [items[0], ...rest];
   const reserve = stepsFor(keep);
   const give: HandoffPlan["give"] = [];
   let backlog: WorkItem[] = [];
   let stepsLeft = remaining.steps;
-  let whyNot: string | undefined;
 
   // Rules 3 and 4. Every group is looked at, so a small one may still fit after a large one did not.
   for (const items of groups) {
@@ -98,8 +102,9 @@ export function planHandoff(input: HandoffInput): HandoffPlan {
       });
     } else {
       backlog = [...backlog, ...items];
-      whyNot ??= slot ? "no budget for a split" : "agent limit";
     }
   }
-  return { keep, give, backlog, why: give.length ? "split" : (whyNot ?? "nothing worth an agent of its own") };
+  // Rule 1 left a slot for the first group, so when nothing was given the budget was the reason.
+  const whyNot = groups.length ? "no budget for a split" : "nothing worth an agent of its own";
+  return { keep, give, backlog, why: give.length ? "split" : whyNot };
 }

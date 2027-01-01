@@ -42,14 +42,14 @@ export const DEFAULT_SWARM_LIMITS: SwarmLimits = Object.freeze({
   graceMs: 2_000,
 });
 
-export interface AgentSpec<R = unknown> {
+export interface AgentSpec<R = unknown, F = unknown> {
   role: AgentRole;
   /** What the agent is for, in a few words for a person. Cut to 200 characters. */
   goal: string;
   /** The part of the work it owns, for a person: a route, an application. Cut to 200 characters. */
   area?: string;
   budget: Partial<AgentBudget> & { steps: number };
-  task: (ctx: AgentContext) => Promise<R>;
+  task: (ctx: AgentContext<F>) => Promise<R>;
 }
 
 export type RefusalReason = "role" | "depth" | "agents" | "budget" | "cancelled" | "ended";
@@ -59,6 +59,7 @@ export interface AgentHandle<R> {
   readonly __result?: R;
 }
 
+/** The outcome is a copy; the result in it is the task's own value, handed on as it is. */
 export type AgentOutcome<R> =
   | { id: string; status: "done"; result: R }
   | { id: string; status: "failed"; reason: string }
@@ -108,7 +109,8 @@ export interface AgentRecord {
 }
 
 export type AgentEventKind =
-  | "spawned" | "refused" | "step" | "budget" | "frame_wait" | "frame" | "frame_released" | "conflict" | "ended";
+  | "spawned" | "refused" | "step" | "budget" | "frame_wait" | "frame" | "frame_released" | "frame_failed"
+  | "lane_wait" | "lane" | "lane_released" | "lane_failed" | "conflict" | "ended";
 
 export interface AgentEvent {
   /** 1, 2, 3, … over the whole run. */
@@ -132,9 +134,13 @@ export interface SwarmRecord {
   endedAt?: number;
   /** In id order: a0, a0.1, a0.1.1, a0.2, … */
   agents: AgentRecord[];
+  /** The first 200; the rest is counted. */
   conflicts: SwarmConflict[];
+  conflictsNotListed: number;
+  /** The first 200; the rest is counted. */
   refusals: { agentId: string; reason: RefusalReason; goal: string; at: number }[];
-  /** The reason, when the whole run was cancelled. */
+  refusalsNotListed: number;
+  /** The reason, when the whole run or the root was cancelled. A deadline is in the root's own reason. */
   cancelled?: string;
 }
 
@@ -147,13 +153,14 @@ export interface AgentContext<F = unknown> {
   readonly id: string;
   readonly role: AgentRole;
   readonly depth: number;
+  /** A listener put on it must not throw: in some hosts that error reaches the process, past the swarm. */
   readonly signal: AbortSignal;
   /** wallClockMs: what is left until the deadline, never below 0. */
   remaining(): AgentBudget;
   step(label: string, detail?: { ok?: boolean; durationMs?: number }): boolean;
   charge(cost: { modelCalls?: number; tokens?: number }): boolean;
   canSpawn(budget?: Partial<AgentBudget>): { ok: true } | { ok: false; reason: RefusalReason };
-  spawn<R>(spec: AgentSpec<R>): AgentHandle<R> | null;
+  spawn<R>(spec: AgentSpec<R, F>): AgentHandle<R> | null;
   join<R>(handles: AgentHandle<R>[]): Promise<AgentOutcome<R>[]>;
   withFrame<T>(fn: (frame: F) => Promise<T>): Promise<T>;
   exclusive<T>(lane: string, fn: () => Promise<T>): Promise<T>;
