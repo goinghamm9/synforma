@@ -173,6 +173,10 @@ async function storeCases() {
   // [records-R3-14]
   const values = () => s().valuesOf({ programId: "p" });
   begin();
+  event("went to /app/contacts?name=Bo+Chen", "wrong_screen", { url: "/app/contacts?name=Bo+Chen" });
+  s().addSignal({ runId: "r", stepId: "s1", type: "wrong_screen", magnitude: 1, t: 0, detail: "/app/contacts?name=Bo+Chen", evidence: ["/app/contacts?name=Bo+Chen"] } as unknown as Omit<StruggleSignal, "id">);
+  check("the store keeps no parameter of an address, whoever writes it and whoever's it is [records-R3-4]", !/Chen/.test(JSON.stringify([s().events, s().signals])) && s().events.at(-1)?.data?.url === "/app/contacts?name=:v", JSON.stringify([s().events.at(-1), s().signals.at(-1)]));
+  begin();
   values().add("Decision-maker", TOM);
   const signal = s().addSignal({ runId: "r", stepId: "s1", type: "hesitation", magnitude: 1, t: 0, detail: "x", evidence: ["near Tom Reyes"] } as unknown as Omit<StruggleSignal, "id">);
   check("14.5: the evidence of a signal is filtered", !/Tom/.test(JSON.stringify(signal)) && /\[Decision-maker\]/.test(JSON.stringify(signal)), JSON.stringify(signal));
