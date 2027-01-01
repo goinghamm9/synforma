@@ -144,8 +144,9 @@ async function withReaders({ planner, objectiveText, startUrl, read, decidedBy, 
   const now = new Map(
     report.items.flatMap((x) => {
       if (x.kind !== "judgment" || x.applied === undefined) return [];
-      // A flag that no reader set by itself: what its writers say does not hold together, or it is kept from an earlier plan.
-      const flaggedBy = x.answers.length ? x.answers.map((a) => a.member) : before.kept.has(x.subject) ? [] : (writers.get(x.subject) ?? []);
+      // Without an answer it is kept from an earlier plan, or what those who wrote the line say of it does not hold together.
+      if (!x.answers.length && before.kept.has(x.subject)) return [];
+      const flaggedBy = x.answers.length ? x.answers.map((a) => a.member) : (writers.get(x.subject) ?? []);
       // What the rules flag in their own list they flag again. In words that a model wrote they may not the next time.
       const isOwn = !writers.has(x.subject) && flaggedBy.every((m) => m === "rules");
       return isOwn ? [] : [[x.subject, flaggedBy.map(name)] as const];

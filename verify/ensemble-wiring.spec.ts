@@ -9,6 +9,7 @@
  */
 import { POST } from "../app/api/planner/route";
 import { GET } from "../app/api/planner/status/route";
+import { describeDecisionProvider } from "../lib/synforma/decisions/server";
 import type { Decider } from "../lib/synforma/decisions/types";
 import type { MemberReply, Ruling } from "../lib/synforma/ensemble";
 import { createGraph } from "../lib/synforma/graph/work-graph";
@@ -141,6 +142,34 @@ async function variable() {
   delete process.env.CLOUDFLARE_API_TOKEN;
   const routedText = (await status()).text;
   check("safety-8: a job's route and a vendor's own variable are held to the same", !FAKE.test(routedText) && !FAKE.test(warnings.join()) && warnings.length === 2 && (JSON.parse(routedText) as PlannerStatus).jobs?.mapFields?.configured === false, `${routedText} ${warnings.join(" | ")}`);
+  // Whatever stands where a model belongs is held to the same rule, also in the vendors' own variables (safety-r2-2).
+  const SECRET = /user:pass|internal|10\.0\.0|FAKE|OTHER|agents-token|account-id|typesafe\.example/;
+  const more = { ...every, SYNFORMA_MCP_TOKEN: "agents-token-1234567", CLOUDFLARE_ACCOUNT_ID: "account-id-0987654321", TYPESAFE_BASE_URL: "https://typesafe.example/v1", XAI_API_KEY: '"xai-FAKE-dddddddddd"' };
+  const pasted: [string, string][] = [
+    ["an address with user name and password", "https://user:pass@proxy.internal.corp/v1"],
+    ["an address in the local network", "http://10.0.0.5:8000/v1"],
+    ["a host and port", "gpu.internal.corp:8000"],
+    ["the token of the agent endpoint", "agents-token-1234567"],
+    ["the account", "account-id-0987654321"],
+    ["the decision model's host", "typesafe.example"],
+    ["a key that is set in no variable", "sk-proj-OTHER-KEY-9999999999"],
+    ["a key whose last character is missing", "sk-FAKE-bbbbbbbbbbb"],
+    ["a key whose variable holds it in quotes", "xai-FAKE-dddddddddd"],
+    ["the same, pasted with them", '"xai-FAKE-dddddddddd"'],
+  ];
+  for (const variable of ["OPENAI_MODEL", "ANTHROPIC_MODEL", "GEMINI_MODEL", "XAI_MODEL", "JEV_MODEL", "PLANNER_ENSEMBLE", ROUTE_VARIABLES.mapFields]) {
+    const shown: string[] = [];
+    for (const [what, value] of pasted) {
+      configure({ ...more, PLANNER_ENSEMBLE: "openai,claude,gemini,grok,local", TYPESAFE_API_KEY: "ts-FAKE-ffffffffff", [variable]: variable.startsWith("PLANNER") ? `openai/${value}` : value });
+      const { text } = await status();
+      if (SECRET.test(text) || SECRET.test(JSON.stringify(describeDecisionProvider())) || Boolean((JSON.parse(text) as PlannerStatus).ensemble?.some((m) => m.provider === "local")) === (variable === "PLANNER_ENSEMBLE")) shown.push(`${what}: ${text}`);
+    }
+    check(`safety-r2-2: no address, key or token put into ${variable} reaches the browser, and the other models stay`, shown.length === 0, shown.join(" | "));
+  }
+  for (const name of ["JEV_MODEL", "OPENAI_MODEL", "XAI_MODEL", "GEMINI_MODEL", "TYPESAFE_API_KEY", "TYPESAFE_BASE_URL", "SYNFORMA_MCP_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"]) delete process.env[name];
+  check("safety-r2-2: nor is one of them in a line of the log", !SECRET.test(warnings.join()), warnings.join(" | "));
+  configure({ ...base, PLANNER_ENSEMBLE: "local/sk-learn,gateway/xai-org/grok-1,local/hf_small" });
+  check("safety-r2-2: an ordinary id that begins like a key is an id", (await named()) === "local sk-learn, gateway xai-org/grok-1, local hf_small", await named());
   configure({ ...base, MODEL_ENDPOINT_LOCAL_API_KEY: "large", PLANNER_ENSEMBLE: "gateway/large,local" });
   check("safety-8: a placeholder for a key rules out no other provider's model of that name", (await named()) === "gateway large, local small", await named());
 
@@ -252,6 +281,14 @@ async function route(mock: Mock) {
   mock.prepare({ status: 429, body: { error: "busy" } });
   const busy = await post({ ...MAP, member });
   check("2 a vendor's rate limit is that member's: 502 with its own words and the member's name", busy.status === 502 && busy.body.error === "planner provider rate limited" && busy.body.provider === "local", busy.text);
+  const wrote = JSON.stringify({ error: { message: "upstream http://llm-7.internal.corp:9000/v1 (10.2.3.4) refused; org key AKIA-OTHER-KEY-123" } });
+  for (const vendor of ["openai", "grok"]) {
+    configure({ ...on, [vendor === "openai" ? "OPENAI_API_KEY" : "XAI_API_KEY"]: "sk-FAKE-bbbbbbbbbbbb", [vendor === "openai" ? "OPENAI_BASE_URL" : "XAI_BASE_URL"]: mock.baseUrl, PLANNER_ENSEMBLE: `${vendor},local` });
+    mock.prepare({ status: 400, body: wrote });
+    const gateway = await post({ ...MAP, member: vendor });
+    check(`safety-r2-8: what a server behind ${vendor}'s base URL writes in an error stays on the server`, gateway.status === 502 && !/internal|10\.2\.3|AKIA/.test(gateway.text) && /answered HTTP 400/.test(gateway.text), gateway.text);
+  }
+  configure(on);
   mock.prepare(completion({ mappings: "none" }), completion(MAPPING));
   const corrected = await post({ ...MAP, member });
   check("2 a member gets the corrective retry from the same model", corrected.status === 200 && corrected.body.attempts === 2 && mock.requests.slice(-2).every((r) => r.body.model === "small"), corrected.text);
