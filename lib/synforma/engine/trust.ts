@@ -1,5 +1,5 @@
 import type { Action, ActionClass, ActivationEvidence, AutonomyContract, AutonomyPolicy, AutonomyRule, Claim, TrustDecision, Workflow, WorkflowStep } from "../types";
-import { classifyControl } from "../interaction/vocabulary";
+import { classifyControl, explainVerdict, openToEvidence, type ControlDescription } from "../interaction/vocabulary";
 
 /**
  * Trust + Autonomy engine.
@@ -45,22 +45,58 @@ export function evidenceFor(planned: Action, live: { name: string; role: string;
   return sameControlName(planned.targetName, live.name) ? planned.evidence : undefined;
 }
 
+/** Why an entry outside a form is no draft. */
+export const AT_ONCE = "it is not in a form, so it may take effect at once";
+
+/** A control that somebody ticks, switches, chooses in or types in. */
+export interface EntryControl extends Pick<ControlDescription, "name" | "shows" | "dialogName"> {
+  role?: string;
+  inForm?: boolean;
+  /** Ticked or not, pressed or not: a value of its own, also where the role is not a field's. */
+  checked?: boolean;
+  pressed?: boolean;
+}
+
+/** Whether activating a control changes a value it holds: a field, a toggle button, an item of a menu that is ticked or not. */
+export const holdsValue = (c: EntryControl): boolean => Boolean(c.role && VALUE_ROLES.has(c.role)) || c.checked !== undefined || c.pressed !== undefined;
+
+/**
+ * What entering something in a control comes to, for discovery, runs, Undo and the gate alike. In a form it is a draft
+ * until the form is sent. Anywhere else, and always in a menu, it takes effect at once: its name is read like that of a
+ * button, and it is never less than consequential.
+ */
+export function classifyEntry(c: EntryControl): { actionClass: ActionClass; why: string } {
+  if (c.inForm && c.role !== "menuitem") return { actionClass: "B_reversible_write", why: "a draft until the form is sent" };
+  const read = classifyControl({ name: c.name, shows: c.shows, role: "button", dialogName: c.dialogName });
+  if (read.class === "destructive") return { actionClass: "D_external_or_destructive", why: explainVerdict(read) };
+  return { actionClass: "C_consequential_write", why: read.class === "commit" ? `${explainVerdict(read)}, and ${AT_ONCE}` : AT_ONCE };
+}
+
 /**
  * The class of one action. For clicks the control's own words decide first (interaction/vocabulary.ts), then the
- * planner's commit flag, then the evidence the action carries. A click nothing vouches for is consequential: Synforma
+ * planner's commit flag, then the evidence the action carries, which speaks only for a name the reader has nothing against. A click nothing vouches for is consequential: Synforma
  * does not know what it does, and `targetCommit: false` only says that nobody recognised it. Evidence that does not
  * say where it was observed is not evidence.
  */
 export function classifyAction(action: Action): ActionClass {
+  const name = action.targetName ?? action.label;
   if (action.kind === "navigate" || action.kind === "wait") return "A_read";
-  if (action.kind === "type" || action.kind === "select" || action.kind === "check" || action.kind === "expand") return "B_reversible_write";
+  // A plan that does not say where the field stands leaves that to the live one.
+  const entry = () => classifyEntry({ name, shows: action.targetShows, role: action.targetRole, dialogName: action.targetDialog, inForm: action.targetInForm !== false }).actionClass;
+  if (action.kind === "type" || action.kind === "select" || action.kind === "check") return entry();
+  if (action.kind === "expand") return "B_reversible_write";
   // Escape closes what is open; any other key does whatever the focused control does.
   if (action.kind === "press") return (action.value ?? "Escape") === "Escape" ? "A_read" : "C_consequential_write";
-  const verdict = classifyControl({ name: action.targetName ?? action.label, role: action.targetRole, dialogName: action.targetDialog, href: action.targetHref });
+  const verdict = classifyControl({ name, shows: action.targetShows, role: action.targetRole, dialogName: action.targetDialog, href: action.targetHref });
   if (verdict.class === "destructive") return "D_external_or_destructive";
   if (action.targetCommit || verdict.class === "commit") return "C_consequential_write";
-  if (verdict.class === "safe" || (action.evidence && action.evidenceRoute !== undefined)) return "A_read";
-  return action.targetRole && VALUE_ROLES.has(action.targetRole) ? "B_reversible_write" : "C_consequential_write";
+  const field = Boolean(action.targetRole && VALUE_ROLES.has(action.targetRole));
+  if (field || action.targetHolds) {
+    const entered = entry();
+    if (entered !== "B_reversible_write" || !field) return entered === "B_reversible_write" && verdict.class !== "safe" ? "C_consequential_write" : entered;
+  }
+  if (verdict.class === "safe" || (action.evidence && action.evidenceRoute !== undefined && openToEvidence(verdict))) return "A_read";
+  return field ? "B_reversible_write" : "C_consequential_write";
 }
 
 /** Reversibility 0..1 and consequence 0..1 by class. */

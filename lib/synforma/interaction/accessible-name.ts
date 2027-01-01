@@ -124,5 +124,25 @@ export function groupNames(el: Element, doc: Document): string[] {
   return names;
 }
 
+const wordsIn = (s: string) => s.normalize("NFKC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+
+/**
+ * The text somebody sees on a control, when it has a word that the accessible name leaves out: a hidden label "Close" on
+ * a button that reads "Close account". Parts that only assistive technology skips are seen like the rest.
+ */
+export function shownBeside(el: Element, name: string): string | undefined {
+  const parts: string[] = [];
+  const walk = (node: Node) => {
+    if (node.nodeType === 3) parts.push(node.textContent ?? "");
+    else if (node.nodeType === 1 && !/^(script|style|svg|template)$/i.test((node as Element).tagName)) node.childNodes.forEach(walk);
+  };
+  walk(el);
+  const text = collapse(parts.join(" ") || (el.tagName.toLowerCase() === "input" ? (el as HTMLInputElement).value : ""));
+  // "Ac" and "me" in two elements are one word of the name.
+  const named = new Set(wordsIn(name)), seen = wordsIn(text);
+  const inPieces = seen.length > 1 && wordsIn(name).join("").includes(seen.join(""));
+  return seen.some((w) => !named.has(w)) && !inPieces ? text : undefined;
+}
+
 /** Group name for radios/checkboxes: the innermost group that has one. */
 export const groupName = (el: Element, doc: Document): string => groupNames(el, doc)[0] ?? "";

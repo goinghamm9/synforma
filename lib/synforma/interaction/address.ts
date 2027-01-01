@@ -1,4 +1,5 @@
-import { actsOnMany, alsoNamesAList, classifyName, endingAmong, endsWhateverFollows, isOnlyAVerb, isProofOfNoun, joinedVerb, onlyTells, type NameClass } from "./vocabulary";
+import { actsOnMany, alsoNamesAList, classifyPlaceName, endingAmong, endsWhateverFollows, isOnlyAVerb, isProofOfNoun, joinedVerb, onlyTells, type NameClass } from "./vocabulary";
+import { unjoined, visible } from "./text";
 
 /**
  * Address reader: what opening an address would do, by its own words.
@@ -8,8 +9,12 @@ import { actsOnMany, alsoNamesAList, classifyName, endingAmong, endsWhateverFoll
  * changes, the route after "#" included. Pure: no DOM, no network.
  *
  * Limits: English and Spanish only ("/supprimer/42" reads like a page), an encoded value is not decoded ("?q=ZGVsZXRl"),
- * and a word in a host or a user name is not read.
+ * a word in a host or a user name is not read, and no more than MAX_WORDS words are: what an address holds after them is
+ * unknown.
  */
+
+/** Each word is read with the ones after it, and a caller can send an address of any length. */
+const MAX_WORDS = 60;
 
 export interface AddressVerdict {
   /** `safe`: opening it reads a page. `unknown`: it cannot be read, or is no web page. */
@@ -54,15 +59,9 @@ export function unescapeAll(s: string): string | undefined {
   return undefined;
 }
 
-/** Characters nobody sees are gone, and full-width or ligature forms are ordinary letters. */
-export const visible = (s: string) => s.normalize("NFKC").replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]+/gu, "");
-/** "DELETEAll", "Delete2", "v1delete", "deleteUser": the word ends where the capitals or the digits change. */
-const apart = (s: string) =>
-  s.replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2").replace(/(\p{L})(?=\p{N})/gu, "$1 ").replace(/(\p{N})(?=\p{L})/gu, "$1 ").replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2");
-
 /** The words of an address, one path segment, query key or query value at a time. */
 export function piecesOf(text: string): string[][] {
-  return text.split(/[/;=&?#:,|\\]+/).map((p) => apart(visible(p)).normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().match(/\p{L}+/gu) ?? []).filter((p) => p.length);
+  return text.split(/[/;=&?#:,|\\]+/).map((p) => unjoined(visible(p)).normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().match(/\p{L}+/gu) ?? []).filter((p) => p.length);
 }
 
 // ── Words that do something when the page opens ──
@@ -75,7 +74,7 @@ const SHORT = set(`del rm`);
 /** Opening one of these can already do it. "create", "register", "order" or "checkout" usually open a form. */
 const COMMITS = set(`
   confirm accept submit resubmit save activate enable restore merge assign logout logoff signout
-  clear apply grant finish complete generate authorize
+  clear apply grant finish finalize finalise complete generate authorize authorise
   confirmar aceptar guardar activar restaurar limpiar aplicar autorizar finalizar completar terminar generar asignar habilitar
 `);
 const LEAVING = /^(log|sign) (out|off)$/;
@@ -99,7 +98,7 @@ const commit = (word: string | undefined): Found => (word ? { word, class: "comm
 const byWord = (word: string | undefined): Found => (word && COMMITS.has(word) ? commit(word) : destructive(word));
 
 /** The word that decided, without what stands next to it in the address: in "cancel ana" the verb alone; "cancel order" stays. */
-const ownWord = (word: string | undefined) => (word?.includes(" ") && classifyName(word).class !== "destructive" ? word.split(" ")[0] : word);
+const ownWord = (word: string | undefined) => (word?.includes(" ") && classifyPlaceName(word).class !== "destructive" ? word.split(" ")[0] : word);
 
 function destructivePiece(piece: string[]): Found {
   if (piece.length === 1 && SHORT.has(piece[0])) return destructive(piece[0]);
@@ -107,7 +106,7 @@ function destructivePiece(piece: string[]): Found {
   for (let i = 0; i < piece.length; i++) {
     // Read from each word on, because "/order-pay" has its verb last. The end counts too: "/pay-report" is a report.
     const from = [...piece.slice(i, i + 4), ...(i + 4 < piece.length ? [last] : [])].join(" ");
-    const verdict = classifyName(from);
+    const verdict = classifyPlaceName(from);
     // "/archive" and "/refunds/transfer" can be the list as well as the instruction.
     if (verdict.class === "destructive") return piece.length === 1 && alsoNamesAList(piece[0]) ? commit(piece[0]) : destructive(ownWord(verdict.word));
     const joined = JOINED.exec(piece[i])?.[0] ?? joinedVerb(piece[i], COMMITS);
@@ -131,7 +130,7 @@ const doneToRecord = (piece: string[]) => commit(DONE_TO_RECORD.has(piece[0]) ? 
 /** Any instruction of the vocabulary, for a place in an address where only an instruction can stand. */
 function instructionIn(piece: string[]): Found {
   const noun = piece.length > 1 && isProofOfNoun(piece[piece.length - 1]); // "/orders/42/order-history"
-  const all = [classifyName(piece.join(" ")), ...(noun ? [] : piece.map((w) => classifyName(w)))];
+  const all = [classifyPlaceName(piece.join(" ")), ...(noun ? [] : piece.map((w) => classifyPlaceName(w)))];
   return commit(all.find((v) => v.class === "commit")?.word) ?? endingPiece(piece) ?? doneToRecord(piece) ?? commit(piece.length === 1 && /^(put|patch)$/.test(piece[0]) ? piece[0] : undefined);
 }
 /** There "archive" and "pay" are no lists either. */
@@ -178,27 +177,48 @@ const RECORD = /(?<![^/=&?#;,])([A-Z]{1,6})(?:-\d+)+(?![^/=&?#;,])/g;
 /** Somewhere for a relative address to start from. Its own words are not read. */
 const SOMEWHERE = "http://localhost/";
 
+/** What a link adds to the address of the page it is on. A link that stays there says nothing with the words that were there already. */
+function addedTo(url: URL, page: URL | undefined): { path: string; pairs: [string, string][]; hash: string } {
+  const all = { path: url.pathname, pairs: [...url.searchParams] as [string, string][], hash: url.hash };
+  if (!page || url.origin !== page.origin || url.pathname !== page.pathname || url.href === page.href) return all;
+  const had = new Set([...page.searchParams].map((p) => p.join("=")));
+  return { path: "", pairs: all.pairs.filter((p) => !had.has(p.join("="))), hash: url.hash === page.hash ? "" : url.hash };
+}
+
 /**
  * What opening an address does. Without `base`, a relative one is read on its own. `link`: the address of a link on a page
  * somebody sees. There, as in the link's name, a form that only tells is a place ("/mail/sent", "/invoices/paid"), and an
- * identifier is a record ("/payments/PAY-3020").
+ * identifier is a record ("/payments/PAY-3020"). `stays`: the base is the page the link is on, so that "#details" or
+ * "?page=2" is read as what it adds to it.
  */
-export function readAddress(address: string, { base = SOMEWHERE, link = false }: { base?: string; link?: boolean } = {}): AddressVerdict {
+export function readAddress(address: string, { base = SOMEWHERE, link = false, stays = false }: { base?: string; link?: boolean; stays?: boolean } = {}): AddressVerdict {
   const url = parseAddress(address, base);
   if (!url) return { class: "unknown", why: "the address cannot be read" };
   if (url.protocol === "javascript:" || url.protocol === "data:") return { class: "destructive", why: "the address carries code or content of its own instead of naming a page" };
   if (url.protocol !== "http:" && url.protocol !== "https:") return { class: "unknown", why: "the address is not a web page" };
+  const own = addedTo(url, stays ? parseAddress(base) : undefined);
   // A single-page application keeps its route after "#", and a value can hold an address of its own.
-  const [route, ...routeQuery] = url.hash.split(/[?&]/);
-  const pairs = [...url.searchParams, ...new URLSearchParams(routeQuery.join("&"))];
-  const texts = [url.pathname, route, ...pairs.flat()].map(unescapeAll);
+  const [route, ...routeQuery] = own.hash.split(/[?&]/);
+  const pairs = [...own.pairs, ...new URLSearchParams(routeQuery.join("&"))];
+  const texts = [own.path, route, ...pairs.flat()].map(unescapeAll);
   if (texts.some((t) => t === undefined)) return { class: "unknown", why: "the address cannot be read" };
-  const pieces = (text: string, isKey = false) => piecesOf(link ? text.replace(RECORD, (id, letters: string) => (isOnlyAVerb(letters.toLowerCase()) ? id : "")) : text).map((p) => (link ? p.filter((w) => !onlyTells(w) || (isKey && COMMITTING_KEYS.has(w))) : p)).filter((p) => p.length);
+  let left = MAX_WORDS, cut = false;
+  const pieces = (text: string, isKey = false) => {
+    const all = piecesOf(link ? text.replace(RECORD, (id, letters: string) => (isOnlyAVerb(letters.toLowerCase()) ? id : "")) : text).map((p) => (link ? p.filter((w) => !onlyTells(w) || (isKey && COMMITTING_KEYS.has(w))) : p)).filter((p) => p.length);
+    return all.flatMap((p) => {
+      if (p.length > left) cut = true;
+      const read = p.slice(0, left);
+      left -= read.length;
+      return read.length ? [read] : [];
+    });
+  };
   const [path, hash, ...rest] = texts.map((t, i) => pieces(t!, i >= 2 && i % 2 === 0));
+  const last = (text: string) => { left += 4; return pieces(text); };
   const acts = actingWord({
     path: [...path, ...hash],
-    onRecord: [...pieces(afterRecord(texts[0]!)), ...pieces(afterRecord(texts[1]!))],
+    onRecord: [...last(afterRecord(texts[0]!)), ...last(afterRecord(texts[1]!))],
     query: pairs.map(([, value], i) => ({ key: rest[2 * i], value: rest[2 * i + 1], switchedOn: SWITCHED_ON.test(value.trim()) })),
   });
-  return acts ? { ...acts, why: `the address says "${acts.word}"` } : { class: "safe", why: "opening a page reads it" };
+  if (acts && (acts.class === "destructive" || !cut)) return { ...acts, why: `the address says "${acts.word}"` };
+  return cut ? { class: "unknown", why: "the address is too long to be read" } : { class: "safe", why: "opening a page reads it" };
 }

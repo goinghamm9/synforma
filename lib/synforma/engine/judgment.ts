@@ -431,6 +431,10 @@ export const byPerson = (f: Pick<ApprovalField, "source">) => f.source === "pers
 /** What is kept in the place of a value a person gave or may have typed; undefined where the value is Synforma's own. */
 const inPlaceOf = (f: Pick<ApprovalField, "source">): string | undefined => (byPerson(f) ? DECIDED_BY_PERSON : f.source === "changed" ? CHANGED_SINCE : f.source === "application" ? IN_THE_FORM : undefined);
 
+/** Kept in the place of a dialog's title. */
+export const IN_A_DIALOG = "A dialog (its words are not stored)";
+const withoutDialog = (text: string, title: string) => text.replaceAll(`in the dialog "${title}"`, "in a dialog").replaceAll(title, "a dialog");
+
 /**
  * What is kept of an approval request: for a field a person decided, that a person decided it and not the value. `values`
  * are those the run already knows from forms this request no longer lists.
@@ -438,9 +442,13 @@ const inPlaceOf = (f: Pick<ApprovalField, "source">): string | undefined => (byP
 export function storedApproval<T extends Omit<ApprovalRequest, "id" | "runId" | "requestedAt">>(request: T, values = new PersonValues()): T {
   const decided = (request.fields ?? []).filter(byPerson);
   for (const f of decided) values.add(f.label, f.value);
-  const { payload, fields, undecided, summary, ...rest } = request;
-  // A dialog can repeat what somebody entered.
+  const { payload, fields, undecided, control, ...rest } = request;
+  // Nothing of a dialog's words is kept, its title included: it can repeat what somebody entered.
   delete rest.dialogText;
+  const inDialog = control?.dialog;
+  const summary = inDialog ? withoutDialog(request.summary, inDialog) : request.summary;
+  if (inDialog) Object.assign(rest, { title: withoutDialog(rest.title, inDialog) });
+  if (control) Object.assign(rest, { control: { key: control.key, name: control.name, role: control.role, region: control.region, url: control.url, actionClass: control.actionClass, ...(inDialog ? { dialog: IN_A_DIALOG } : {}) } });
   const names = new Set(decided.map((f) => f.label));
   const instead = new Map((request.fields ?? []).map((f) => [f.label, inPlaceOf(f)]));
   // Nobody can say who chose what an undecided field holds: its name and the reason are kept.

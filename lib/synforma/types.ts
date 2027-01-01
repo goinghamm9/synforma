@@ -72,6 +72,8 @@ export interface SemanticElement {
   checked?: boolean;
   /** For a toggle button (`aria-pressed`). */
   pressed?: boolean;
+  /** The text somebody sees on the control, where its accessible name leaves some of it out. */
+  shows?: string;
   /** For tabs, collapsibles and menus. */
   expanded?: boolean;
   /** For a tab: it has a panel of its own with something in it (`aria-controls`), so it leads to a part of the screen. */
@@ -126,6 +128,8 @@ export interface PageModel {
   tables: { name: string; headers: string[]; rows: number }[];
   /** Definition lists (label → value): how record detail pages expose data. */
   definitions: { label: string; value: string }[];
+  /** The fields and definition lists that an open dialog covers, where the document still holds them. To be read, never acted on. */
+  behind?: Pick<PageModel, "fields" | "definitions">;
   /** Structural fingerprint used to de-duplicate application states. */
   fingerprint: string;
   capturedAt: number;
@@ -159,6 +163,12 @@ export interface Action {
   targetHref?: string;
   /** Name of the dialog the target sits in: "Continue" means what the dialog proposes. */
   targetDialog?: string;
+  /** For an entry: whether the target stands in a form, so that what is entered waits for it to be sent. Absent when nobody has looked. */
+  targetInForm?: boolean;
+  /** The target holds a value of its own by being ticked or pressed, in a menu or as a button. */
+  targetHolds?: boolean;
+  /** The text on the target, where its name leaves some of it out (`SemanticElement.shows`). */
+  targetShows?: string;
   /** Section / heading the target lived under when planned. */
   targetRegion?: string;
   value?: string;
@@ -862,8 +872,8 @@ export interface ControlIdentity {
   name: string;
   role?: ElementRole;
   dialog?: string;
-  /** A fingerprint of what that dialog said, so that an approval does not count for other words under the same title. */
-  dialogSays?: string;
+  /** What that dialog said, so that an approval does not count for other words under the same title. Held for the run and stored nowhere. */
+  dialogText?: string;
   region?: string;
   url?: string;
   actionClass: ActionClass;
