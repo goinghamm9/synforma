@@ -5,7 +5,9 @@
 import type { Decider } from "../../lib/synforma/decisions/types";
 import { runWorkflow, type RunPolicy } from "../../lib/synforma/engine/runner";
 import type { PersonValues } from "../../lib/synforma/engine/judgment";
-import { parseRequirements } from "../../lib/synforma/planner/heuristic";
+import { createGraph } from "../../lib/synforma/graph/work-graph";
+import type { DiscoveredState } from "../../lib/synforma/engine/explorer";
+import { HeuristicPlanner, parseRequirements } from "../../lib/synforma/planner/heuristic";
 import type { Action, ApprovalRequest, ElementRole, JudgmentAnswer, JudgmentRequest, LedgerEntry, PageModel, Requirement, RunActor, SemanticElement, Workflow, WorkflowStep } from "../../lib/synforma/types";
 import { element, fakeApp, pageWith, type FakeApp } from "./fake-app";
 
@@ -80,3 +82,50 @@ export const DM = people("Decision-maker");
 export const FS = stage();
 export const PLAN = flow(step("s1", [fill(DM, "{{req:r1}}"), fill(FS, "{{req:r2}}"), commit]));
 export const BOTH = answers({ "Decision-maker": TOM, "Funding stage": "Allocated" });
+
+/** The plan the real planner makes for an objective over forms discovery has read; `revealed` names the tab or section that shows a field. */
+export async function planned(objective: string, els: SemanticElement[], revealed: Record<string, string[]> = {}): Promise<{ requirements: Requirement[]; workflow: Workflow }> {
+  const planner = new HeuristicPlanner();
+  const parsed = await planner.parseObjective({ objectiveText: `Every record must have:\n${objective}`, appName: "A" });
+  const state = { id: "s", label: "New", route: FORM.url, url: FORM.url, page: pageWith(els, FORM), path: [], depth: 0, revealed, screenNodeId: "n" } as unknown as DiscoveredState;
+  return { requirements: parsed.requirements, workflow: await planner.inferWorkflow({ parsed, states: [state], graph: createGraph("g"), startUrl: FORM.url }) };
+}
+
+export interface Screen { els: SemanticElement[]; extra?: Partial<PageModel> }
+/**
+ * A form of several screens that keeps every value and saves all of them. `go` says which screen a click leads to (none:
+ * stay); `onEntry` the same for a filled field; `rebuilt` names fields that are empty again whenever their screen opens.
+ */
+export function screensApp(screens: Screen[], go: (name: string, at: number) => number | undefined, o: { onEntry?: (name: string) => number | undefined; rebuilt?: string[] } = {}) {
+  const held = new Map(screens.flatMap((s) => s.els).filter((e) => e.value !== undefined || e.checked !== undefined || ["textbox", "combobox"].includes(e.role)).map((e) => [e.key, e]));
+  const first = new Map(held);
+  const saved: Record<string, string | boolean | undefined>[] = [];
+  let at = 0;
+  const pageOf = (i: number): [SemanticElement[], Partial<PageModel>] => [screens[i].els.map((e) => held.get(e.key) ?? e), { ...FORM, ...screens[i].extra }];
+  const keep = (a: FakeApp) => a.page.fields.forEach((x) => held.has(x.key) && held.set(x.key, x));
+  const open = (a: FakeApp, i: number | undefined) => {
+    if (i === undefined || !screens[i]) return;
+    at = i;
+    for (const e of screens[i].els) if (o.rebuilt?.includes(e.name)) held.set(e.key, first.get(e.key)!);
+    a.show(...pageOf(i));
+  };
+  const app = fakeApp(
+    pageWith(...pageOf(0)),
+    (name, a) => {
+      keep(a);
+      if (name !== "Create opportunity") return open(a, go(name, at));
+      saved.push(Object.fromEntries([...held.values()].map((x) => [x.name, x.checked ?? x.value])));
+      a.show([button("Edit")], { url: "/app/opportunities/O-1", heading: "O-1", definitions: [{ label: "Id", value: "O-1" }, { label: "State", value: "Open" }, { label: "Owner", value: "Ana" }] });
+    },
+    undefined,
+    (name, a) => {
+      keep(a);
+      open(a, o.onEntry?.(name));
+    },
+  );
+  return Object.assign(app, { saved });
+}
+/** Next and Back between the screens of a wizard. */
+export const byWizard = (name: string, at: number) => (name === "Next" ? at + 1 : name === "Back" ? at - 1 : undefined);
+/** A tab per screen, by these names. */
+export const byTabs = (...names: string[]) => (name: string) => (names.includes(name) ? names.indexOf(name) : undefined);
