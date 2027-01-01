@@ -441,12 +441,12 @@ function PresenterNotes() {
 }
 
 export function SimpleView() {
-  const { ready, program } = useMissionSession();
+  const { ready, program, target } = useMissionSession();
   if (!ready) return <PanelSkeleton />;
   return (
     <div className="space-y-3 p-4 sm:p-5" data-testid="simple-view">
       <ConnectStage />
-      <ObjectiveStage key={program?.id ?? "new"} program={program} />
+      <ObjectiveStage key={program?.id ?? target.id} program={program} />
       <RunStage program={program} />
       <TrustLine program={program} />
       <PresenterNotes />
