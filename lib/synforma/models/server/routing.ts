@@ -57,7 +57,7 @@ export function participants(): LLMProvider[] {
   const found: LLMProvider[] = [];
   value.split(",").forEach((entry, i) => {
     if (!entry.trim()) return;
-    const ref = parseRoute(entry.trim());
+    const ref = parseRoute(entry);
     const provider = ref && providerFor(ref);
     if (!provider) warnOnce(`PLANNER_ENSEMBLE: entry ${i + 1} ${ref ? NOT_CONFIGURED : "is not a valid model"}; left out`);
     else if (!found.some((p) => p.name === provider.name && p.model === provider.model)) found.push(provider);
