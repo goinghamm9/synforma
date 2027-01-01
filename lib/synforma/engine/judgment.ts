@@ -1,4 +1,4 @@
-import type { ApprovalDecision, ApprovalField, ApprovalRequest, LedgerEntry, Program, Requirement, SemanticElement } from "../types";
+import type { ApprovalDecision, ApprovalField, ApprovalRequest, ControlIdentity, LedgerEntry, Program, Requirement, SemanticElement } from "../types";
 import { generalizeRoute } from "../interaction/snapshot";
 import { slug, SLUG_LENGTH } from "../interaction/text";
 
@@ -448,7 +448,10 @@ export function storedApproval<T extends Omit<ApprovalRequest, "id" | "runId" | 
   const inDialog = control?.dialog;
   const summary = inDialog ? withoutDialog(request.summary, inDialog) : request.summary;
   if (inDialog) Object.assign(rest, { title: withoutDialog(rest.title, inDialog) });
-  if (control) Object.assign(rest, { control: { key: control.key, name: control.name, role: control.role, region: control.region, url: control.url, actionClass: control.actionClass, ...(inDialog ? { dialog: IN_A_DIALOG } : {}) } });
+  const known: Partial<ControlIdentity> = { ...control };
+  delete known.dialogText;
+  // The section of a control in a dialog is the dialog's heading, and its key can end in that.
+  if (control) Object.assign(rest, { control: inDialog ? { key: control.key.split("@")[0], name: control.name, role: control.role, dialog: IN_A_DIALOG, url: control.url, actionClass: control.actionClass } : known });
   const names = new Set(decided.map((f) => f.label));
   const instead = new Map((request.fields ?? []).map((f) => [f.label, inPlaceOf(f)]));
   // Nobody can say who chose what an undecided field holds: its name and the reason are kept.

@@ -422,7 +422,7 @@ async function runCases() {
   for (const title of ["Data quality reminder", "Filters", "Details", "Step 3"]) {
     const whole = await run(closing(reminder(title)), steps, { commit: true });
     check(`a run asks before it agrees in "${title}": the request has its title and its text, and is not about the commit`, whole.asked.length === 2 && whole.asked[0].control?.dialog === title && whole.asked[0].dialogText === SAYS && whole.asked[0].commit === false && whole.asked[1].commit === true && whole.asked[1].dialogText === undefined && whole.clicked.length === 2, whole.shown);
-    const stored = JSON.stringify(storedApproval({ ...whole.asked[0], title: `Acknowledge "${title} of Merger"`, control: { ...whole.asked[0].control!, dialog: `${title} of Merger`, dialogText: SAYS }, summary: whole.asked[0].summary.replaceAll(title, `${title} of Merger`) }));
+    const stored = JSON.stringify(storedApproval({ ...whole.asked[0], title: `Acknowledge "${title} of Merger"`, control: { ...whole.asked[0].control!, key: "button:i-understand@of-Merger", region: `${title} of Merger`, dialog: `${title} of Merger`, dialogText: SAYS }, summary: whole.asked[0].summary.replaceAll(title, `${title} of Merger`) }));
     check("nothing of the dialog's words is in an event or in a stored record: not the text, not a print of it, not the title", /what going ahead does/.test(whole.asked[0].summary) && !whole.events.includes("forecast") && !/forecast|Merger|dialogSays|dialogText/.test(stored) && /a dialog/i.test(stored), stored);
   }
   const unmarked = fakeApp(pageWith([element("I understand", "button"), element("Done", "button"), element("OK to all", "button")]));
