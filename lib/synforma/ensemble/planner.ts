@@ -7,9 +7,9 @@ import { HeuristicPlanner } from "../planner/heuristic";
 import type { PlannerRequest } from "../planner/protocol";
 import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, DiagnoseOutput, InferWorkflowInput, ParseObjectiveInput, Planner, PlannerWait } from "../planner/types";
 import type { ParsedObjective, PlannerCallRecord, PlannerKind, Workflow } from "../types";
-import { capModes, endOf, follow, setModes, withHints, type Hints } from "./apply";
+import { capModes, endOf, follow, setModes } from "./apply";
 import { budgetWith, callRoll, jobDeadline, modelMembers, type ModelMember, type Roll, type Usage } from "./budget";
-import { alsoChanged, isAPersons, look } from "./changes";
+import { alsoChanged, isAPersons, look, withHints, type Hints } from "./changes";
 import { decideMapping, givenUp, sortRulings, type MappingDecision } from "./decide";
 import { gather, type Settled } from "./gather";
 import { leanFor } from "./lean";
@@ -288,13 +288,11 @@ export class EnsemblePlanner implements Planner {
     for (const id of judgment) annotateNode(input.graph, nodeId("requirement", id), { data: { judgment: true } });
 
     // Report.
-    const final = look(wf, withHints(requirements, result.hints, positions), positions);
-    const atStart = look(start, unmoved, positions);
-    const also = (id: string) => alsoChanged(id, rulesOwn, atStart, final, positions);
+    const final = look(wf, requirements, positions, result.hints);
     /** What a move or a flag brings along, and what a person's ruling makes the person's own. */
     const withNotes = (d: MappingDecision): MappingDecision => {
       const id = d.item.subject;
-      const notes = [...also(id), ...(asksFor(id, result.hints) ? ["the field asks for a judgment"] : [])];
+      const notes = [...alsoChanged(id, rulesOwn, final, positions), ...(asksFor(id, result.hints) ? ["the field asks for a judgment"] : [])];
       return notes.length ? { ...d, item: { ...d.item, note: [d.item.note ?? [], ...notes].flat().join("; ") } } : d;
     };
     const decisions = decided.map((d) => withNotes(result.givenUp.has(d.item.subject) ? givenUp(d, result.givenUp.get(d.item.subject)!) : d));

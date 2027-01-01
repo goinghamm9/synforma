@@ -43,6 +43,19 @@ export interface Planned {
   deeds: Deed[];
   /** Requirement id → the entry in the field it is placed in. A judgment requirement can be asked about in others as well. */
   placed: ReadonlyMap<string, Deed>;
+  /** Those that are placed nowhere: the rules only ask about them, and any one of these fields stands for them. */
+  onlyAsked: ReadonlySet<string>;
+}
+
+/** requirement id → the position its field hint names. */
+export type Hints = ReadonlyMap<string, string>;
+
+/** Requirements with the hints written the way RemotePlanner writes a model's mapping: the field's name becomes the field hint. */
+export function withHints(requirements: Requirement[], hints: Hints, positions: Positions): Requirement[] {
+  return requirements.map((r) => {
+    const field = positions.get(hints.get(r.id) ?? "")?.field;
+    return r.kind === "field" && field ? { ...r, expectation: { ...(r.expectation ?? { fieldHint: r.text }), fieldHint: field.name } } : r;
+  });
 }
 
 /** An option as the rules look for it in a requirement's text. */
@@ -56,18 +69,17 @@ const onlyOpens = (shown: SemanticElement[]): boolean => shown.length > 0 && sho
 
 /**
  * Of all the entries of a requirement, the one in the field the rules placed it in: on the step that says it has the
- * requirement, in the field that fits best. One that no step says it has is only asked about, and then any field will do.
+ * requirement, in the field that fits best. But where a hint names a position that has an entry, that entry is meant.
  */
-function placeOf(r: Requirement, entries: Deed[]): Deed | undefined {
-  const there = entries.filter((d) => d.step.requirementIds.includes(r.id));
+function placeOf(r: Requirement, entries: Deed[], wanted: string | undefined): Deed | undefined {
+  const there = [entries.filter((d) => d.position === wanted), entries.filter((d) => d.step.requirementIds.includes(r.id)), entries].find((list) => list.length) ?? [];
   const fit = (d: Deed) => Math.max(...d.fields.map((f) => requirementFieldScore(r, f)));
-  const from = there.length ? there : entries;
-  if (from.length < 2) return from[0];
-  return from.map((d) => ({ d, fit: fit(d) })).reduce((best, x) => (x.fit > best.fit || (x.fit === best.fit && x.d.nth < best.d.nth) ? x : best)).d;
+  if (there.length < 2) return there[0];
+  return there.map((d) => ({ d, fit: fit(d) })).reduce((best, x) => (x.fit > best.fit || (x.fit === best.fit && x.d.nth < best.d.nth) ? x : best)).d;
 }
 
-/** `requirements` are those of every kind, as the plan was made from them. */
-export function look(plan: Workflow, requirements: Requirement[], positions: Positions): Planned {
+/** `requirements` are those of every kind that the plan was made from, and `hints` the hints that were written into them. */
+export function look(plan: Workflow, requirements: Requirement[], positions: Positions, hints: Hints = new Map()): Planned {
   const entered = new Map(requirements.flatMap((r) => (["value", "date"] as const).map((means) => [means === "value" ? `{{req:${r.id}}}` : `{{req:${r.id}:date}}`, { means, holder: r.id }] as const)));
   // The rules take options from the text of a field requirement only.
   const naming = requirements.filter((r) => r.kind === "field");
@@ -104,11 +116,14 @@ export function look(plan: Workflow, requirements: Requirement[], positions: Pos
     return list.map((d, i) => (d.means === "switch" && list[i + 1]?.means !== "switch" ? { ...d, holder: list[i + 1]?.holder } : d));
   });
   const placed = new Map<string, Deed>();
-  for (const r of requirements) {
-    const place = placeOf(r, deeds.filter((d) => isOwn(d, r.id) && d.means === "value"));
-    if (place) placed.set(r.id, place);
+  const onlyAsked = new Set<string>();
+  for (const r of withHints(requirements, hints, positions)) {
+    const place = placeOf(r, deeds.filter((d) => d.means === "value" && d.holder === r.id), hints.get(r.id));
+    if (!place) continue;
+    placed.set(r.id, place);
+    if (place.position !== hints.get(r.id) && !place.step.requirementIds.includes(r.id)) onlyAsked.add(r.id);
   }
-  return { plan, deeds, placed };
+  return { plan, deeds, placed, onlyAsked };
 }
 
 /** What `list` has and `other` has not. Something done twice is there twice. */
@@ -210,21 +225,20 @@ export function refusal(moving: ReadonlySet<string>, judged: ReadonlySet<string>
 /**
  * What else changed for a requirement when this one or another was moved or flagged, in words for a person: no member named
  * any of it.
- * `start` is the plan of reference with the flags that hold, before anything was moved.
  */
-export function alsoChanged(requirementId: string, reference: Planned, start: Planned, final: Planned, positions: Positions): string[] {
+export function alsoChanged(requirementId: string, reference: Planned, final: Planned, positions: Positions): string[] {
   const own = (p: Planned, means: Means) => p.deeds.filter((d) => d.means === means && d.holder === requirementId);
   const places = (deeds: Deed[]) => new Set(deeds.map((d) => d.place));
   const labels = (deeds: Deed[]) => [...new Set(deeds.map((d) => nameOf(d, positions)))].join(", ");
   /** Where the rules placed a requirement, not one of the fields they only ask about it in. */
-  const isItsPlace = (d: Deed, p: Planned) => d.step.requirementIds.includes(d.holder!) && p.placed.get(d.holder!)?.place === d.place;
+  const isItsPlace = (d: Deed, p: Planned) => !p.onlyAsked.has(d.holder!) && p.placed.get(d.holder!) === d;
   const besides = (p: Planned) => own(p, "value").filter((d) => !isItsPlace(d, p));
 
   const [dateWas, dateIs] = [own(reference, "date")[0], own(final, "date")[0]];
   const [asked, has] = [places(besides(reference)), places(own(final, "value"))];
   const alsoAsked = besides(final).filter((d) => !asked.has(d.place));
   const notAsked = besides(reference).filter((d) => !has.has(d.place));
-  const left = places([...own(reference, "value"), ...own(start, "value")].filter((d) => !has.has(d.place)));
+  const left = places(own(reference, "value").filter((d) => !has.has(d.place)));
   const known = new Set(reference.deeds.map((d) => d.id));
   const inItsPlace = final.deeds.filter((d) => isRequired(d) && !known.has(d.id) && left.has(d.place));
   return [

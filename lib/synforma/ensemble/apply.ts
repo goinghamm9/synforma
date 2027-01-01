@@ -1,23 +1,12 @@
 import type { DiscoveredState } from "../engine/explorer";
 import type { ExecutionMode, Requirement, Workflow, WorkflowStep } from "../types";
-import { fillsAPersonsField, isAPersons, look, refusal, type Planned, type Refusal } from "./changes";
+import { fillsAPersonsField, isAPersons, look, refusal, type Hints, type Planned, type Refusal } from "./changes";
 import { NEEDS_A_PERSON, type Wanted } from "./decide";
 import type { Positions } from "./positions";
 import type { FieldMapping } from "./readers";
 import type { EnsembleItem, ItemAnswer } from "./types";
 
 /** Putting decisions into a plan: wanted positions, the rules each must keep to, and step modes. */
-
-/** requirement id → the position its field hint names. */
-export type Hints = ReadonlyMap<string, string>;
-
-/** Requirements with the hints written the way RemotePlanner writes a model's mapping: the field's name becomes the field hint. */
-export function withHints(requirements: Requirement[], hints: Hints, positions: Positions): Requirement[] {
-  return requirements.map((r) => {
-    const field = positions.get(hints.get(r.id) ?? "")?.field;
-    return r.kind === "field" && field ? { ...r, expectation: { ...(r.expectation ?? { fieldHint: r.text }), fieldHint: field.name } } : r;
-  });
-}
 
 /** How much each mode automates. */
 const AUTOMATION: Record<ExecutionMode, number> = { guide: 0, assist: 1, act: 2 };
@@ -67,8 +56,7 @@ type Stop = { note: string } & Partial<Refusal>;
  */
 function broken({ added, kept, requirements, positions, reference, before, after }: Trial): Stop | undefined {
   const all = [...kept, ...added];
-  // A judgment requirement can be asked about in more than one field.
-  if (all.some((w) => !after.deeds.some((d) => d.means === "value" && d.holder === w.requirementId && d.position === w.position))) return { note: "the plan could not place it there" };
+  if (all.some((w) => after.placed.get(w.requirementId)?.position !== w.position)) return { note: "the plan could not place it there" };
   if (ending(after) !== ending(reference)) return { note: ENDS_ELSEWHERE };
   const ruled = new Set(all.filter((w) => w.by === "ruling").map((w) => w.requirementId));
   const screenOf = (p: Planned, id: string) => p.placed.get(id)?.step.screenId;
@@ -129,7 +117,7 @@ export async function follow(
     }
     plans += 1;
     const hints = hintsOf([...kept, ...added]);
-    const after = look(await planWith(hints), withHints(requirements, hints, positions), positions);
+    const after = look(await planWith(hints), requirements, positions, hints);
     const stop = broken({ added, kept, requirements, positions, reference: first, before: current, after });
     if (!stop) {
       kept.push(...added);
