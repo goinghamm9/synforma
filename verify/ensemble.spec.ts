@@ -12,9 +12,10 @@ import type { DiscoveredState } from "../lib/synforma/engine/explorer";
 import { DEFAULT_ENSEMBLE_BUDGET, EnsemblePlanner, positionLabel, positionOf } from "../lib/synforma/ensemble";
 import type { EnsembleItem, EnsembleOptions, MemberCall, MemberReply, Ruling } from "../lib/synforma/ensemble";
 import { align } from "../lib/synforma/ensemble/align";
-import { capModes } from "../lib/synforma/ensemble/apply";
+import { capModes, follow } from "../lib/synforma/ensemble/apply";
 import { gather } from "../lib/synforma/ensemble/gather";
-import { createGraph } from "../lib/synforma/graph/work-graph";
+import { Positions } from "../lib/synforma/ensemble/positions";
+import { createGraph, nodeId, upsertNode } from "../lib/synforma/graph/work-graph";
 import { similarity } from "../lib/synforma/interaction/text";
 import { plannerLabel } from "../lib/synforma/planner";
 import { REMOTE_DEADLINE_MS } from "../lib/synforma/planner/deadlines";
@@ -202,6 +203,11 @@ async function budget() {
   const spent = await both({ models: [A], budget: { maxTokens: 100 } }, usage(60, 40));
   check("budget: at maxTokens the next job starts no model call", spent.asked.length === 1 && same(spent.job(idA, "mapFields"), { status: "dropped", reason: "budget: tokens" }) && spent.used.tokens === 100);
   check("budget: one token below it does", (await both({ models: [A], budget: { maxTokens: 100 } }, usage(60, 39))).asked.length === 2);
+  const reasons = async (limit: Partial<EnsembleOptions["budget"]>) => {
+    const m = await both({ budget: limit }, usage(60, 40));
+    return [idA, idB, idC].map((id) => m.job(id, "mapFields")?.reason);
+  };
+  check("budget: of several limits the reason is the first of members, calls, tokens, time", same(await reasons({ maxMembers: 2, maxCalls: 3, maxTokens: 200 }), ["budget: tokens", "budget: calls", "budget: members"]) && same(await reasons({ maxCalls: 4, maxTokens: 300 }), ["budget: tokens", "budget: calls", "budget: calls"]) && same(await reasons({ maxCalls: 9, maxTokens: 0, maxWallClockMs: 0 }), ["budget: tokens", "budget: tokens", "budget: tokens"]));
   const estimated = async (meta: unknown) => {
     const p = planner({ call: async () => ({ ...mapping([], [mode("nowhere", "act", "w".repeat(1000))]), meta }) as MemberReply });
     let request: PlannerRequest | undefined;
@@ -734,9 +740,24 @@ async function reviewed() {
   const person = await mapped(usual(), split, { rulings: [byHand("mapping:r3", at("f:signature"), at("f:signature"), at("f:notes"))] });
   check("a person's ruling puts a requirement on the commit step", commit(person.wf)?.requirementIds.join() === "r3" && same(person.report.rulingsApplied, ["mapping:r3"]) && commit(person.wf)?.actions.at(-1)?.target === "b:create");
 
+  const beside = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "kkk jjj"), reqOf("r3", "zzz qqq")), { [idA]: mapping([map("r2", "o2", "f:carrier"), map("r3", "o3", "f:signature")]), [idB]: mapping([map("r3", "o2", "f:notes")]) }, { rulings: [byHand("mapping:r3", at("f:signature"), at("f:signature"), at("f:notes"))] });
+  check("and a hint for another step is still followed after it", fieldOf(beside.wf, "r2") === "f:carrier" && fieldOf(beside.wf, "r3") === "f:signature", JSON.stringify(beside.report.items));
+
   // Care.
   const care = await mapped(parsedOf(reqOf("r1", "Item code", { judgment: true }), weak("r2", "quantity")), { [idA]: mapping([map("r2", "o2", "f:carrier")]) }, {}, renamed());
   check("a hint does not move a requirement to a step that automates more", stepOn(care.rules, "o1")?.mode === "guide" && fieldOf(care.rules, "r2") === "f:quantity" && quiet(care, "r2", "given up: it would be filled with less care"), JSON.stringify(care.report.items));
+
+  const careless = await mapped(parsedOf(reqOf("r1", "Item code", { judgment: true }), weak("r2", "quantity")), { [idA]: mapping([map("r2", "o2", "f:carrier")]), [idB]: mapping([map("r2", "o2", "f:notes")]) }, { rulings: [byHand("mapping:r2", at("f:carrier"), at("f:carrier"), at("f:notes"))] }, renamed());
+  check("a person's ruling does", fieldOf(careless.wf, "r2") === "f:carrier" && stepOn(careless.wf, "o2")?.mode === "assist");
+
+  // `follow` with plans made up here, for what the rules' own planner never does: it has no way to move what no hint names.
+  const invented = (at1: string, at2: string): Workflow => ({ steps: ["f:item", "f:carrier"].map((_, i) => ({ id: `s${i}`, index: i, screenId: `screen:o${i + 1}`, route: ORDER, mode: "assist", commit: false, judgment: false, requirementIds: [], actions: [["r1", at1], ["r2", at2]].filter(([, key]) => appStates()[i + 1].page.fields.some((f) => f.key === key)).map(([id, key]) => ({ kind: "type", target: key, value: `{{req:${id}}}` })) })) }) as unknown as Workflow;
+  const two = (judgment: boolean) => [reqOf("r1", "one", { judgment }), reqOf("r2", "two")];
+  const wants = (requirementId: string, key: string) => ({ requirementId, position: at(key), by: "members" as const });
+  const shoved = await follow([wants("r2", "f:notes")], two(true), invented("f:item", "f:carrier"), new Positions(appStates()), async () => invented("f:warehouse", "f:notes"));
+  check("judgment stays: a hint that moves a judgment requirement off its screen is given up", shoved.givenUp.get("r2") === "given up: it would move a judgment requirement" && shoved.hints.size === 0);
+  const pushed = await follow([wants("r1", "f:quantity"), wants("r2", "f:notes")], two(false), invented("f:item", "f:carrier"), new Positions(appStates()), async (hints) => (hints.size === 1 ? invented("f:quantity", "f:carrier") : invented("f:item", "f:notes")));
+  check("placed: a hint that pushes out what was kept before it is given up", pushed.givenUp.get("r2") === "the plan could not place it there" && same([...pushed.hints], [["r1", at("f:quantity")]]));
 
   // One requirement a field.
   const held = await mapped(usual(), { [idA]: mapping([map("r3", "o2", "f:warehouse", 0.5)]) });
@@ -781,6 +802,13 @@ async function reviewed() {
   const elsewhere = await mapped(usual(), {}, { models: [], decider: flagging(0.99) });
   check("a flag on another step is in the plan and in the report, without such a note", same(elsewhere.report.judgment, ["r1"]) && stepOn(elsewhere.wf, "o1")?.mode === "guide" && note(elsewhere, "r1") === undefined);
 
+  const noted = inputOf(usual());
+  upsertNode(noted.graph, { id: nodeId("requirement", "r3"), type: "requirement", label: "zzz", data: { judgment: false } });
+  await planner({ models: [A, B], call: answering(split), rulings: [byHand("mapping:r3", null, at("f:signature"), at("f:notes"))] }).inferWorkflow(noted);
+  check("graph: a requirement the plan fills nowhere shows the flag too", noted.graph.nodes.find((n) => n.id === nodeId("requirement", "r3"))?.data?.judgment === true);
+  const planless = await mapped(parsedOf(reqOf("r1", "zzz")), { [idA]: mapping([map("r1", "r1", "f:shelf")]), [idB]: mapping([map("r1", "r1", "f:damage")]) });
+  check("dispute: where the rules have no plan, every option is elsewhere", planless.rules.steps.length === 0 && same(planless.report.disputes[0]?.options.map((o) => o.elsewhere), [true, true]));
+
   // The same field names under two headings: both options have words of their own, and a ruling the plan cannot follow stays open.
   const cities = appStates();
   cities[2].page.fields.push(el("cb", "City", "textbox", { region: "Billing" }), el("cs", "City", "textbox", { region: "Shipping" }));
@@ -805,6 +833,11 @@ async function reviewed() {
   const lowered = await mapped(usual(), { [idA]: mapping([], [mode("o1", "act")]) }, { decider: flagging(0.95) });
   const item = lowered.report.items.find((x) => x.kind === "mode");
   check("honesty-5: a mode item shows the rules' own mode, and says when a flag lowered it", item?.answers[0].answer === "assist" && item.applied === "guide" && item.outcome === "cautious" && item.note === "lowered by a judgment flag", JSON.stringify(item));
+  const plainly = (await mapped(usual(), { [idA]: mapping([], [mode("o1", "assist")]) }, { decider: flagging(0.95) })).report.items.find((x) => x.kind === "mode");
+  check("honesty-5: also when every member says what the rules say", plainly?.outcome === "cautious" && plainly.applied === "guide" && plainly.note === "lowered by a judgment flag");
+  const filled = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r3", "zzz")), { [idA]: mapping([map("r3", "o2", "f:carrier")], [mode("o2", "act")]) });
+  const filledMode = filled.report.items.find((x) => x.kind === "mode");
+  check("honesty-5: a step that a hint made more careful was not lowered by a flag", stepOn(filled.rules, "o2")?.mode === "act" && filledMode?.applied === "assist" && filledMode.outcome === "cautious" && filledMode.note === undefined, JSON.stringify(filledMode));
   const repeated = await mapped(usual(), { [idA]: mapping([], [mode("o1", "guide"), mode("o1", "guide", "again")]) });
   check("modes: the same mode twice from one member is one answer, and a member's lowering has no such note", same(repeated.report.items.filter((x) => x.kind === "mode").map((x) => [x.answers.length, x.note]), [[2, undefined]]));
   const step = (screenId: string, index: number, m: "guide" | "assist" | "act", judgment = false) => ({ id: "s", title: "", screenId, index, mode: m, modeRationale: m, judgment, commit: false, actions: [], requirementIds: [], anchor: {} }) as unknown as Workflow["steps"][number];
@@ -916,6 +949,8 @@ async function reviewedReadings() {
   check("safety-5: 2000 entries are read, 2001 are not, in either list", (await sized({ mappings: Array.from({ length: 2_000 }, () => map("r1", "o1", "x")), stepModes: [] })).reason === undefined && (await sized({ mappings: Array.from({ length: 2_001 }, () => map("r1", "o1", "x")), stepModes: [] })).reason === "answer too large" && (await sized({ mappings: [], stepModes: Array.from({ length: 2_001 }, () => mode("o1", "act")) })).reason === "answer too large");
   const inner = await read(bare, { [idA]: { requirements: [{ ...reqOf("z", "Shelf"), keywords: Array.from({ length: 1_000_000 }, () => 7) as unknown as string[] }] } });
   check("safety-5: nor is a million inside one requirement", inner.reason(idA) === "answer too large");
+  const wordy = (length: number) => read(bare, { [idA]: { policyConstraints: Array.from({ length }, (_, i) => `word${i} `.padEnd(64, "x")) } });
+  check("size: the texts of one list have a limit together", (await wordy(1_000)).reason(idA) === undefined && (await wordy(1_001)).reason(idA) === "answer too large");
   const lines = Array.from({ length: 1_900 }, (_, i) => `- x${i % 10}`).join("\n");
   const many = Array.from({ length: 5 }, (_, i): ModelStatus => ({ configured: true, provider: "local", model: `m${i}` }));
   const heavy = (i: number): Partial<ParsedObjective> => ({
@@ -960,6 +995,14 @@ async function reviewedReadings() {
   await claims.inferWorkflow(inputOf(usual()));
   const [record] = claims.takeCalls();
   check("honesty-10: a record names the member that was asked, and repeats no address, key or time", record.provider === "claude" && record.model === "a" && record.modelReported === undefined && record.latencyMs === 0 && claims.takeEnsemble().members[3].jobs.mapFields?.latencyMs === 0);
+
+  const local = planner({ models: [{ configured: true, provider: "local", model: "/srv/x.gguf" }], call: async () => ({ ...mapping(), meta: { modelReported: "/srv/x.gguf" } }) });
+  await local.inferWorkflow(inputOf(usual()));
+  check("calls: the id that was asked for may be reported, whatever it looks like", local.takeCalls()[0].modelReported === "/srv/x.gguf");
+  const told: string[] = [];
+  const overheard = planner({ call: async (_m, q) => (q.task === "mapFields" ? mapping() : { ok: true, result: reading({ requirements: [true, true, true].map((judgment, i) => reqOf(`z${i}`, "x", { judgment })) }) }), decider: deciderOf({ assessJudgment: async (q) => (told.push(...q.requirements.map((x) => `${x.id} ${x.judgment}`)), []) }) });
+  await overheard.inferWorkflow(inputOf(await overheard.parseObjective({ objectiveText: TEXT, appName: "App" })));
+  check("request: the decision model does not see the models' flags either", same(told, ["r1 false", "r2 false", "r3 true"]) && same(overheard.takeEnsemble().judgment, ["r1", "r2", "r3"]), told.join());
 
   // The decision model that answers in part; both kinds of members waiting.
   const decided = async (over: Partial<Decider>) => (await mapped(usual(), {}, { models: [], decider: deciderOf(over) })).report.members.at(-1)?.jobs.mapFields;

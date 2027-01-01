@@ -167,3 +167,18 @@ Each was broken on purpose in a private copy and both specs still passed.
 - Large well-formed input: 200 fields and 60 requirements with five models take 2.1 s on this shared machine.
 - Of 48 rules broken on purpose by two reviewers, 38 were caught by the two specs.
 - The five recorded applications, without models: one dispute (crm r2), no difference to the rules' plans.
+
+## What became of them
+
+The brief was amended after this round, and the code follows the amended text. Every finding above was fixed at its
+cause; the checks in `verify/ensemble.spec.ts` carry the reviewers' ids and fail on the code of `0f0c4d3`.
+
+- A model's object hints, entry hints, target behaviour and confidence no longer enter the parse (rules-2, safety-1,
+  safety-2, honesty-2). What a model said about them is in `reading` items.
+- Rulings, then hints, are tried one at a time against one ordered list of rules in `lib/synforma/ensemble/apply.ts`
+  (rules-1, rules-4, rules-8, safety-4, safety-6).
+- `report.judgment` lists every judgment requirement, and an item says when the commit step fills it (rules-3, safety-3,
+  honesty-1). `rulingsUnmet` lists a ruling the plan could not follow, and its dispute stays open (honesty-3).
+- The rules without a check, listed above, now have one. Two are left as they were: the early return in `gather`, which
+  changes nothing that can be seen, and which objective the decision model gets as context. The comparison of the commit
+  control became part of the rule on where the plan ends.

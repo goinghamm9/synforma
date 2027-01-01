@@ -144,7 +144,7 @@ export function setModes(steps: WorkflowStep[], reference: WorkflowStep[], propo
       step.modeRationale = `${lowest.rationale.slice(0, MAX_RATIONALE).trim() || "A more careful mode was proposed"} (language model)`;
     }
     const flagged = !lowered && step.judgment && AUTOMATION[planned] < AUTOMATION[byRules];
-    const outcome = planned === byRules && answers.every((a) => a.answer === planned) ? "agreed" : "cautious";
+    const outcome = answers.every((a) => a.answer === planned) ? "agreed" : "cautious";
     return [{ id: `mode:${step.id}`, kind: "mode", job: "mapFields", subject: step.id, answers, outcome, applied: step.mode, ...(flagged && { note: "lowered by a judgment flag" }) }];
   });
 }
