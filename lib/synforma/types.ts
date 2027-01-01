@@ -86,6 +86,12 @@ export interface SemanticElement {
   outerGroups?: string[];
   /** Container path: landmark and heading names from the root down. */
   path: string[];
+  /**
+   * The same without what stands over the whole screen: a heading every field of the screen stands under is the screen's
+   * own and no group (`standing` in interaction/snapshot.ts). Left out by a page that was not read from a document; then
+   * all of `path` counts.
+   */
+  under?: string[];
   rect?: ElementRect;
   /** Heuristic classification: this action commits or destroys data. Discovery never executes these. */
   commit?: boolean;

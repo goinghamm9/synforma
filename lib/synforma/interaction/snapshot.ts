@@ -177,37 +177,91 @@ function headingText(h: Element): string {
   return (h.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
-/** Container path from outermost to innermost: landmarks, preceding headings, disclosure/tab labels. */
-function containerPath(el: Element, doc: Document): string[] {
-  const path: string[] = [];
+const HEADINGS = "h1,h2,h3,h4,h5,h6,[role='heading']";
+const precedes = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+/** One name on the way from an element up to the document, and the element it is taken from. */
+interface Above {
+  text: string;
+  /** `heading`: a heading · `referred`: a landmark named by other text of the screen · `name`: a name of its own, or a tab's. */
+  by: "heading" | "referred" | "name";
+  from: Element;
+  /** Not in `SemanticElement.path`, by which controls are told apart. */
+  aside?: boolean;
+}
+
+/** What stands above an element, from outermost to innermost: landmarks, preceding headings, disclosure/tab labels. */
+function namesAbove(el: Element, doc: Document): Above[] {
+  const path: Above[] = [];
   const seen = new Set<Element>();
   let node: Element | null = el.parentElement;
   while (node && node !== doc.documentElement) {
-    const local: string[] = [];
+    const local: Above[] = [];
     // Disclosure content: an element elsewhere controls this container.
     if (node.id) {
       const controller = doc.querySelector(`[aria-controls="${CSS.escape(node.id)}"]`);
       if (controller && controller !== el && !controller.contains(el)) {
         const n = accessibleName(controller, doc);
-        if (n) local.push(n);
+        if (n) local.push({ text: n, by: "name", from: node });
       }
     }
     const lm = landmarkLabel(node, doc);
-    if (lm && lm !== "main") local.push(lm);
+    const label = node.getAttribute("aria-label");
+    if (lm && lm !== "main") local.push({ text: lm, by: !label && node.hasAttribute("aria-labelledby") ? "referred" : "name", from: node });
+    else if (label && node.tagName.toLowerCase() === "section") local.push({ text: label, by: "name", from: node, aside: true });
     // Nearest preceding heading inside this container (not containing the element).
-    const headings = Array.from(node.querySelectorAll("h1,h2,h3,h4,h5,h6,[role='heading']")).filter(
-      (h) => !seen.has(h) && !h.contains(el) && Boolean(h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) && isVisible(h),
+    const headings = Array.from(node.querySelectorAll(HEADINGS)).filter(
+      (h) => !seen.has(h) && !h.contains(el) && precedes(h, el) && isVisible(h),
     );
     if (headings.length) {
       const h = headings[headings.length - 1];
-      local.push(headingText(h));
+      local.push({ text: headingText(h), by: "heading", from: h });
       headings.forEach((x) => seen.add(x));
     }
     if (local.length) path.unshift(...local);
     node = node.parentElement;
   }
-  // De-duplicate consecutive repeats.
-  return path.filter((p, i) => p && path[i - 1] !== p);
+  return path.filter((p) => p.text);
+}
+
+/** Without consecutive repeats. */
+const textsOf = (names: Above[]) => names.map((n) => n.text).filter((t, i, all) => all[i - 1] !== t);
+
+/**
+ * Tells what stands over the whole screen from what stands over a part of it, by structure and never by its words. A
+ * heading stands over a field that follows it in its part of the document, up to the next heading of its rank or a higher
+ * one; its part is the nearest container with a field in it. The heading, or the text a landmark refers to for its name,
+ * that stands over every field is the screen's own. What a tab or a button shows is a part of the screen, whatever it
+ * holds. A name of its own (`aria-label`) is always read. A screen without fields has only its first h1.
+ */
+function standing(doc: Document, fields: Element[]): (names: Above[]) => string[] {
+  const headings = Array.from(doc.querySelectorAll(HEADINGS)).filter(isVisible);
+  const first = headings.find((h) => h.tagName.toLowerCase() === "h1");
+  const rank = (h: Element) => Number(h.getAttribute("aria-level") ?? /^h([1-6])$/i.exec(h.tagName)?.[1] ?? 2);
+  const partOf = (h: Element) => {
+    let part = h.parentElement;
+    while (part && !fields.some((f) => part!.contains(f))) part = part.parentElement;
+    return part;
+  };
+  const parts = new Map(headings.map((h) => [h, partOf(h)]));
+  const over = (h: Element, f: Element) => Boolean(parts.get(h)?.contains(f)) && precedes(h, f);
+  const standsOver = (h: Element, f: Element) => over(h, f) && !headings.some((k) => k !== h && precedes(h, k) && rank(k) <= rank(h) && over(k, f));
+  const shownByControl = (el: Element) => {
+    for (let node: Element | null = el; node && !node.matches(DIALOG_SELECTOR); node = node.parentElement) {
+      const controller = node.id ? doc.querySelector(`[aria-controls~="${CSS.escape(node.id)}"]`) : null;
+      if (node.getAttribute("role") === "tabpanel" || (controller && !controller.contains(el))) return true;
+    }
+    return false;
+  };
+  const known = new Map<Element, boolean>();
+  const isOwn = ({ by, from }: Above): boolean => {
+    if (by === "name") return false;
+    if (!fields.length) return by === "heading" ? from === first : Boolean(first?.id && (from.getAttribute("aria-labelledby") ?? "").split(/\s+/).includes(first.id));
+    const own = known.get(from) ?? (!shownByControl(from) && fields.every((f) => (by === "heading" ? standsOver(from, f) : from.contains(f))));
+    known.set(from, own);
+    return own;
+  };
+  return (names) => textsOf(names.filter((n) => !isOwn(n)));
 }
 
 /** Accessible name of a dialog: aria-labelledby, aria-label, else its first heading. */
@@ -253,6 +307,7 @@ function noteDisabled(model: SemanticElement, options: { text: string; disabled:
 export function snapshotDocument(doc: Document, url: string): Snapshot {
   const elements = new Map<string, Element>();
   const models: SemanticElement[] = [];
+  const above = new Map<SemanticElement, Above[]>();
   const keyCounts = new Map<string, number>();
 
   const openDialogs = Array.from(doc.querySelectorAll(DIALOG_SELECTOR)).filter(isVisible);
@@ -339,7 +394,8 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     visible: boolean,
     extra: { options?: string[]; value?: string },
   ): SemanticElement {
-    const path = containerPath(el, d);
+    const names = namesAbove(el, d);
+    const path = textsOf(names.filter((n) => !n.aside));
     const rect = el.getBoundingClientRect();
     const dialog = el.closest(DIALOG_SELECTOR);
     const inDialog = Boolean(dialog);
@@ -353,6 +409,7 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
       rect: { x: rect.left, y: rect.top, w: rect.width, h: rect.height },
       inDialog,
     };
+    above.set(model, names);
     const dialogName = dialog ? dialogTitleOf(dialog, d) : "";
     if (dialogName) model.dialogName = dialogName;
     if (el.closest("form,[role='form']") || (el as HTMLInputElement).form) model.inForm = true;
@@ -487,6 +544,8 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
   }
 
   const fields = models.filter((m) => FIELD_ROLES.has(m.role));
+  const under = standing(doc, fields.map((f) => elements.get(f.key)!));
+  for (const m of models) m.under = under(above.get(m)!);
   const actions = models.filter((m) => ["button", "link", "menuitem", "tab"].includes(m.role));
 
   const route = generalizeRoute(url);

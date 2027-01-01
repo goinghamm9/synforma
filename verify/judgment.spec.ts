@@ -357,13 +357,13 @@ async function gateCases() {
   const reviewed = await run(wizard([{ label: "Decision-maker", value: "Tom Reyes (Procurement Analyst)" }]), two, decided);
   check("gate: a review screen that repeats the answer confirms it", reviewed.outcome === "completed" && reviewed.approvals.length === 1, reviewed.shown);
   const silent = await run(wizard([{ label: "Amount", value: "1" }]), two, decided);
-  const listed = (r: typeof silent) => r.approvals[0]?.fields?.[0].unread === true && r.approvals[0].fields[0].on === FORM.heading;
-  check("gate: one that says nothing about it: the approval lists the answer as entered earlier and not visible, never as the current value [V6]", silent.approvals.length === 1 && listed(silent), JSON.stringify(silent.approvals) + silent.shown);
+  const unconfirmed = (r: typeof silent) => !r.approvals.length && !r.app.saved.length && /Decision-maker \(Synforma cannot see whether the form still holds your answer/.test(r.error ?? "");
+  check("gate: one that says nothing about it does not: the run ends, and nobody is asked to approve it [X1]", unconfirmed(silent), silent.shown);
   const unseen = await run(wizard([{ label: "Amount", value: "1" }]), two, { ...decided, policy: { commits: "auto" } });
-  check("gate: where nobody approves, nobody reads that: the run ends", !unseen.approvals.length && !unseen.app.saved?.length && /could not read your answer back/.test(unseen.error ?? ""), unseen.shown);
+  check("gate: nor where nobody would approve", unconfirmed(unseen), unseen.shown);
   const source = [{ label: "Decision-maker", value: TOM }];
   const lead = await run(wizard(source, [DM, NEXT], source), two, decided);
-  check("gate: nor one that shows the source record's value, which stood there before [commit-8, V6]", listed(lead), lead.shown);
+  check("gate: nor one that shows the source record's value, which stood there before [commit-8, X1]", unconfirmed(lead), lead.shown);
   const leftThere = await run(wizard(source), two, { requirements: [R1], ask: nobody });
   check("gate: a value list does not close a field that was left [commit-8]", leftThere.approvals.length === 0 && leftThere.left.join() === "Decision-maker: left for you", leftThere.shown);
   const tab = (name: string, expanded: boolean) => f(name, "tab", { expanded });
@@ -489,9 +489,9 @@ async function endCases() {
   // [J1-2]
   const account = f("Account title", "textbox");
   const title = bound(account);
-  const next = savingApp([DM, button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([account, CREATE], FORM); });
+  const next = savingApp([DM, button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([account, CREATE], { ...FORM, definitions: [{ label: "Decision-maker", value: TOM }] }); });
   const over = await run(next, flow(step("s1", [fill(DM, "{{req:r1}}"), click("Save deal", { targetCommit: true })]), step("s2", [title.fill, commit])), { requirements: [R1, title.need], ask: BOTH });
-  check("the answers of a screen that was saved do not hold up the next one; its approval says where they were entered and that nothing shows them [V6]", over.outcome === "completed" && over.approvals.length === 2 && over.approvals[1].fields!.map((x) => `${x.name}:${x.unread ?? false}`).join() === "Decision-maker:true,Account title:false", over.shown);
+  check("the answers of a screen that was saved do not hold up the next one where it repeats them [V6, X1]", over.outcome === "completed" && over.approvals.length === 2 && over.approvals[1].fields!.map((x) => `${x.name}:${x.unread ?? false}`).join() === "Decision-maker:false,Account title:false", over.shown);
   const twoCommits = savingApp([account, button("Create account")], {}, (n, a) => { if (n === "Create account") a.show([DM, FS, CREATE], FORM); });
   const second = await run(twoCommits, flow(step("s1", [title.fill, click("Create account", { targetCommit: true })]), step("s2", PLAN.steps[0].actions)), { requirements: [...REQS, title.need], ask: nobody });
   check("a run that stops before its second commit names the first and does not say that nothing was submitted [J1-2]", second.outcome === "abandoned" && second.approvals.length === 1 && !/submitted nothing/.test(second.error ?? "") && /"Create account" was already performed in this run/.test(second.error ?? "") && second.consequential.map((c) => c.name).join() === "Create account", second.error);

@@ -179,12 +179,16 @@ async function recordCases() {
   const byEntry = await run(again("Opportunity created", false), twice, { requirements: [R1, TITLE.need], context: { decisionMaker: TOM }, personKeys: ["decisionMaker"], ask: answers({ "Decision-maker": HELEN }) });
   check("an entry of the work context stands for the first record only [INV3-11]", asked(byEntry) === "Decision-maker" && byEntry.app.saved.map((x) => x["Decision-maker"]).join() === `${TOM},${HELEN}`, byEntry.shown);
   // The next form has no field for the requirement.
-  const thenTitle = (extra: Partial<PageModel>) => savingApp([DM, text("Amount"), button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([text("Title"), CREATE], { ...FORM, alerts: ["Deal D-1 is on its way"], ...extra }); });
+  const thenTitle = (extra: Partial<PageModel>) => savingApp([DM, text("Amount"), button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([text("Title"), CREATE], { ...FORM, alerts: ["Deal D-1 is on its way"], definitions: [{ label: "Decision-maker", value: TOM }], ...extra }); });
   const plan = (route: string) => flow(step("s1", [fill(DM, "{{req:r1}}"), AMOUNT.fill, click("Save deal", { targetCommit: true })]), step("s2", [TITLE.fill, commit], { route }));
   const needs = { requirements: [R1, AMOUNT.need, TITLE.need], ask: answers({ "Decision-maker": TOM }) };
   const [unclear, moved] = [await run(thenTitle({}), plan(FORM.url), needs), await run(thenTitle({ url: "/app/titles/new" }), plan("/app/titles/new"), needs)];
-  check("what a saved screen held goes into the next approval, as entered earlier and not visible [R3-C7, V6]", unclear.approvals.length === 2 && !unclear.approvals[1].statements && unclear.approvals[1].fields!.map((x) => `${x.name}:${Boolean(x.unread)}`).join() === "Amount:true,Decision-maker:true,Title:false" && unclear.approvals[1].fields![0].on === FORM.heading, unclear.shown + JSON.stringify(unclear.approvals[1]?.fields));
-  check("also at another address: nobody can tell whether it is the next screen of the form [INV4-2]", moved.approvals.length === 2 && !moved.approvals[1].statements && moved.approvals[1].fields!.map((x) => `${x.name}:${Boolean(x.unread)}`).join() === "Amount:true,Decision-maker:true,Title:false", rows(moved, 1) + moved.shown);
+  check("what a saved screen held goes into the next approval: the answer the screen repeats, and as entered earlier and not visible what an agent entered [R3-C7, V6, X1]", unclear.approvals.length === 2 && !unclear.approvals[1].statements && unclear.approvals[1].fields!.map((x) => `${x.name}:${Boolean(x.unread)}`).join() === "Amount:true,Decision-maker:false,Title:false" && unclear.approvals[1].fields![0].on === FORM.heading, unclear.shown + JSON.stringify(unclear.approvals[1]?.fields));
+  check("also at another address: nobody can tell whether it is the next screen of the form [INV4-2]", moved.approvals.length === 2 && !moved.approvals[1].statements && moved.approvals[1].fields!.map((x) => `${x.name}:${Boolean(x.unread)}`).join() === "Amount:true,Decision-maker:false,Title:false", rows(moved, 1) + moved.shown);
+  for (const [what, extra, route] of [["the same address", {}, FORM.url], ["another address", { url: "/app/titles/new" }, "/app/titles/new"]] as [string, Partial<PageModel>, string][]) {
+    const hidden = await run(thenTitle({ definitions: [], ...extra }), plan(route), needs);
+    check(`where the next screen, at ${what}, shows nothing of a saved answer, the run ends in front of its commit [X1]`, hidden.approvals.length === 1 && !hidden.app.saved.length && /Decision-maker \(Synforma cannot see whether/.test(hidden.error ?? ""), hidden.shown);
+  }
 }
 
 // ─────────────── clauses no spec held [R3-C13] ───────────────
