@@ -66,30 +66,40 @@ export function routeNoun(route: string): string | undefined {
 const NEXT_RE = /^(next|continue|proceed)\b/i;
 const DISMISS_RE = /^(i understand|got it|ok|okay|close|dismiss|acknowledge|continue|done)\b/i;
 /**
- * The words that make something a person's judgment, each in all its endings: "Approver", "approved by" and "pre-approved"
- * ask for what "approve" asks for.
+ * The words that make something a person's judgment: an entry per word, with its endings and what it stands for. An ending
+ * that only describes a thing counts too ("an approved template"): a needless question costs less than an agent's choice.
+ * Left out on purpose: "certificate", a document with a number; "preview", "refund" and "prefund", which are other words.
  */
-const JUDGMENT_WORDS = [
-  "decision[- ]?makers?", // who decides
+export const JUDGMENT_WORDS = [
+  "decision[- ]?mak(?:ers?|ing)", // who decides
+  "(?:who|whoever)(?: \\w+){0,3} decid(?:e|es|ed|ing)", // the same, asked: "who decides", "who will decide"
+  "deciders?|(?:decided|decisions? (?:\\w+ )?(?:made|taken)) by", // the same, told
+  "decision[- ]?own(?:ers?|ership)|own(?:s|ed|ers?|ership|ing)?(?: of)? (?:the|this|that|each|every|a) decisions?", // who answers for a decision
   "buyers?", // who buys
   "stakeholders?", // who has a say
   "champion(?:s|ed|ing)?", // who speaks for it
-  "sponsor\\w*", // who stands behind it
-  "budget\\w*", // what may be spent
-  "fund(?:s|ed|ing|ings)?", // what is paid for
-  "judg\\w*", // judge, judgment, judgement
-  "(?:pre|re)?assess\\w*", // assess, assessed, assessment
-  "(?:re|pre)?review\\w*", // review, reviewed, reviewer
-  "(?:dis|pre|un)?approv\\w*", // approve, approved, approval, approver
-  "(?:re|un)?confirm\\w*", // confirm, confirmed, confirmation
-  "(?:re|un)?verif(?:y|ying|ie[sd]|iers?|ications?)", // verify, verified, verification
-  "(?:in)?accura\\w*", // accurate, accuracy
-  "(?:in)?appropriate\\w*", // appropriate, appropriately
+  "(?:co|un)?sponsor\\w*", // who stands behind it
+  "(?:un)?budget\\w*", // what may be spent
+  "(?:co|un|under|over|de)?fund(?:s|ed|ing|ings|ers?)?", // what is paid for
+  "(?:mis|pre)?judg\\w*", // judge, judgment, judgement: what somebody makes of it
+  "(?:pre|re)?assess\\w*", // assess, assessed, assessment: how it is rated
+  "(?:re|pre)?review\\w*", // review, reviewed, reviewer: who looked at it
+  "(?:dis|pre|un)?approv\\w*", // approve, approved, approval, approver: who allows it
+  "(?:pre|re|un|de)?authori[sz]\\w*", // authorise, authorized, authorisation: who allows it
+  "sign(?:s|ed|ing)?(?: (?:it|this|that|them|(?:the|each|every|a) \\w+))?[- ]?offs?", // sign off, signed off by, sign-off: who lets it go
+  "(?:re|un)?endors\\w*", // endorse, endorsed, endorsement: who backs it
+  "(?:re|un|pre|dis)?confirm\\w*", // confirm, confirmed, confirmation: who says it is so
+  "(?:re|un|pre)?verif\\w*", // verify, verified, verification: who checked it
+  "(?:re|un|in|pre)?validat\\w*", // validate, validated, validation: who checked it
+  "(?:re|un|de)?certif(?:y|ying|ie[sd]|iers?|iable|ications?)", // certify, certified, certification: who vouches for it
+  "(?:un)?attest\\w*", // attest, attested, attestation: who vouches for it
+  "(?:in)?accura\\w*", // accurate, accuracy: whether it is right
+  "(?:in)?appropriate\\w*", // appropriate, appropriately: whether it fits
 ];
 const JUDGMENT_RE = new RegExp(`\\b(?:${JUDGMENT_WORDS.join("|")})\\b`, "i");
-/** True when the wording names something only a person can know or decide. */
+/** True when the wording names something only a person can know or decide. Pasted text has other dashes, spaces and joined letters in it, and hidden characters. */
 export function needsJudgment(text: string): boolean {
-  return JUDGMENT_RE.test(text);
+  return JUDGMENT_RE.test(text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\p{Pd}/gu, "-").replace(/[\s_]+/g, " "));
 }
 const POPULATION_RE = /\b(account executives?|sales reps?|reps?|employees?|recruiters?|managers?|analysts?|agents?|team members?|users?|staff|engineers?|sellers?|support agents?|customer success managers?)\b/i;
 const OBJECT_RE = /\b(?:create|creating|submit|submitting|open|log|file|register|record|complete|book|raise)\s+(?:an?\s+|the\s+)?(?:[\w-]+\s+){0,3}?(opportunity|opportunities|expense report|expense|ticket|case|lead|request|order|invoice|record|entry|account|contact|project|task|report|deal)\b/i;
