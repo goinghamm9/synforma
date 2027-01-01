@@ -98,9 +98,7 @@ function joinItems(objective: EnsembleItem[], mapping: EnsembleItem[]): Ensemble
   const known = new Set(objective.filter(isFlag).map((x) => x.id));
   const joined = objective.map((x) => {
     const more = isFlag(x) ? mapping.find((y) => y.id === x.id) : undefined;
-    if (!more) return x;
-    const joint = judgmentItem(x.subject, x.job, [...x.answers, ...more.answers.filter((a) => a.member === "decision")]);
-    return more.note && more.note !== HANDED_IN ? { ...joint, note: more.note } : joint;
+    return more ? judgmentItem(x.subject, x.job, [...x.answers, ...more.answers.filter((a) => a.member === "decision")]) : x;
   });
   const added = mapping.filter((x) => isFlag(x) && !known.has(x.id));
   return [...joined, ...added, ...mapping.filter((x) => !isFlag(x))];

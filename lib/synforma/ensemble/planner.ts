@@ -18,7 +18,7 @@ import { Positions } from "./positions";
 import { decisionAnswers, isProbability, modelAnswers, namesAnswers, optionsAnswers, rulesAnswers, type Answers } from "./readers";
 import { callRecord, heard, MappingReader, objectiveReader, type HeardModel, type Reader } from "./replies";
 import { composeReport, flagItems, itemsStillTrue, modelEntries, originOf, valuesOf, type JobEntry, type JobResult } from "./report";
-import type { EnsembleBudget, EnsembleItem, EnsembleJob, EnsembleOptions, EnsembleReport } from "./types";
+import type { EnsembleBudget, EnsembleJob, EnsembleOptions, EnsembleReport } from "./types";
 
 /** The request as it goes over the wire. Each member gets its own copy, so none can write into another's. */
 const wireCopy = (request: PlannerRequest): PlannerRequest => JSON.parse(JSON.stringify(request)) as PlannerRequest;
@@ -297,11 +297,6 @@ export class EnsemblePlanner implements Planner {
       const notes = [...also(id), ...(asksFor(id, result.hints) ? ["the field asks for a judgment"] : [])];
       return notes.length ? { ...d, item: { ...d.item, note: [d.item.note ?? [], ...notes].flat().join("; ") } } : d;
     };
-    /** A requirement that is none for a field has no mapping item to say where it is asked about now. */
-    const withFields = (x: EnsembleItem): EnsembleItem => {
-      const notes = fields.some((r) => r.id === x.subject) ? [] : also(x.subject);
-      return notes.length ? { ...x, note: [x.note ?? [], ...notes].flat().join("; ") } : x;
-    };
     const decisions = decided.map((d) => withNotes(result.givenUp.has(d.item.subject) ? givenUp(d, result.givenUp.get(d.item.subject)!) : d));
     const mappingItems = decisions.map((d) => d.item);
     // By the words alone: who set a flag that is already in the parse cannot be told from the parse.
@@ -312,7 +307,7 @@ export class EnsemblePlanner implements Planner {
     if (from) this.did.set("parseObjective", from.kind);
     this.jobs.mapFields = {
       members: new Map([...readers, ...modelEntries(models.roll, answers), ...decision.entries]),
-      items: [...flagItems(flags, input.parsed.requirements, byRules).map(withFields), ...mappingItems, ...modeItems],
+      items: [...flagItems(flags, input.parsed.requirements, byRules), ...mappingItems, ...modeItems],
       disputes: decisions.flatMap((d) => (d.item.outcome === "disputed" && d.dispute ? [d.dispute] : [])),
       rulings: sortRulings(rulings, decisions),
       judgment: [...new Set(judgment)],
