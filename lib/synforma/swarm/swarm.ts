@@ -5,16 +5,17 @@
  * the state it finds, and changes the state. Code that is not ours (abort listeners, the frame provider, onEvent,
  * onRecord) is only called once the change is complete, so whatever it calls back finds a consistent swarm.
  *
- * The clock decides, not the timers. `act` reads it once and first does everything that had fallen due by then, in
- * the order of time: agents past their deadline are stopped, those past their grace period abandoned. Timers only
- * see to it that somebody looks, so every timer and every call of a task goes through `act`, questions included.
+ * The clock decides, not the timers. `act` reads it once and first does everything that had fallen due by then: all
+ * agents past their deadline are stopped, then those past their grace period abandoned. Timers only see to it that
+ * somebody looks, so every timer and every call goes through `act`: those of a task, questions included, and those
+ * of the swarm's owner. A timer that fires too early is set again.
  *
  * What is decided and what follows from it is one change. Between two changes other code may run and the clock move,
  * so nothing that was found out in one of them still holds in the next.
  */
 import { CARVED, carve, carvedOf, isCount, left, settleAccount, type Account, type Carved } from "./ledger";
 import {
-  AGENT_LIFE, FINAL_STATUS, LANE_LIFE, PERMISSIONS, SLOT_LIFE, SPAWN_REFUSALS, USE_LIFE,
+  AGENT_LIFE, FINAL_STATUS, LANE_LIFE, PERMISSIONS, SLOT_LIFE, SPAWN_REFUSALS, USE_LIFE, graceOf,
   type AgentPhase, type LaneState, type Operation, type SlotHappening, type SlotState, type UseState, type Verdict,
 } from "./tables";
 import {
@@ -36,8 +37,11 @@ const LISTED = 200;
 const MOST = { concurrency: 64, maxAgents: 256, maxDepth: 16 };
 /** The longest delay setTimeout keeps; a longer one would fire at once. */
 const LONGEST_TIMER = 2 ** 31 - 1;
-/** How long a parent's extra turn is on the clock: what a host takes for a timer of 0 ms. */
-const TURN_MS = 1;
+/**
+ * How many milliseconds a timer that fired before its time on the clock may be set again for, all in all. A clock that
+ * is further behind was set back, and then the timers are what is left to go by.
+ */
+const EARLY_TIMER = 50;
 
 const NO_END = "no end in time";
 const PARENT_ENDED = "parent ended";
@@ -68,17 +72,7 @@ interface Agent extends Account {
   stopDeadline: () => void;
   /** When its grace period ends; set when it is stopped. */
   graceEndAt: number;
-  /** A timer said that the grace period is over, whatever the clock says. */
-  graceUp: boolean;
   stopGrace: () => void;
-  /**
-   * One more turn of the timers, for a parent whose join was answered only when its own time was up; one that has time
-   * left neither gains nor loses by it. "owed" until the answer has reached the task: several timers may fire before
-   * any promise moves on.
-   */
-  turn: "none" | "owed" | "running";
-  turnSince: number;
-  stopTurn: () => void;
   /** Frames and lanes it waits for or is inside of. */
   uses: Set<Use>;
   /** Joins that still wait for a child. */
@@ -130,9 +124,14 @@ function swallow(fn: () => unknown): void {
   }
 }
 
+/** The first `max` code units, without half a character at the end: such a text cannot be encoded. */
+function cut(value: string, max: number): string {
+  return value.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+}
+
 /** A short text for a person. Only plain values become text: an object could carry anything. */
 function text(value: unknown, max: number): string {
-  if (typeof value === "string") return value.slice(0, max);
+  if (typeof value === "string") return cut(value, max);
   return typeof value === "number" || typeof value === "boolean" ? String(value) : "";
 }
 
@@ -140,22 +139,20 @@ function text(value: unknown, max: number): string {
  * One property of a value a task passed in, which may be anything. One that throws when read gives null: unlike
  * undefined that is never "not given", so it is refused wherever a number or a role is needed.
  */
-function read(from: unknown, name: string): unknown {
+function read(from: unknown, name: PropertyKey): unknown {
   try {
-    return (from as Record<string, unknown> | null | undefined)?.[name];
+    return (from as Record<PropertyKey, unknown> | null | undefined)?.[name];
   } catch {
     return null;
   }
 }
 
+/** The message of what a task threw, or the plain value itself. Of anything else only that it was thrown. */
 function messageOf(error: unknown): string {
-  const message = typeof error === "object" ? read(error, "message") : undefined;
-  if (typeof message === "string") return message;
-  try {
-    return String(error);
-  } catch {
-    return "unknown error";
-  }
+  if (typeof error === "function" || typeof error === "symbol") return "unknown error";
+  if (typeof error !== "object" || error === null) return String(error);
+  const message = read(error, "message");
+  return typeof message === "string" ? message : "[object Object]";
 }
 
 function profileOf(role: unknown) {
@@ -224,11 +221,18 @@ export class Swarm<F = unknown> {
   private readonly refusals: SwarmRecord["refusals"] = [];
   private refusalsNotListed = 0;
 
+  /** Whether a timer of 0 ms was seen to come at once. A browser's may take some milliseconds. */
+  private promptTimers = false;
+
   private seq = 0;
   private depth = 0;
   private reporting = false;
+  /** How many calls into code that is not ours were made so far. */
+  private called = 0;
   /** Calls into code that is not ours, made as soon as the change under way is complete. */
   private readonly calls: (() => void)[] = [];
+  /** Copies of the record that the change under way owes to onRecord. */
+  private readonly recordsDue: (() => void)[] = [];
   /** Events and records, given out in order. */
   private readonly reports: (() => void)[] = [];
 
@@ -275,7 +279,7 @@ export class Swarm<F = unknown> {
     };
     const budget = { ...carvedOf(lowered), wallClockMs: lowered("wallClockMs") };
     return new Promise((resolve) => {
-      this.finish = (agent) => resolve({ outcome: this.outcomeOf<R>(agent), record: this.record() });
+      this.finish = (agent) => resolve({ outcome: this.outcomeOf<R>(agent), record: this.recordNow() });
       this.act(() => {
         this.startedAt = this.at;
         const agent = this.addAgent(null, { role, goal, area, task }, budget);
@@ -298,7 +302,10 @@ export class Swarm<F = unknown> {
   }
 
   record(): SwarmRecord {
-    if (this.depth === 0) this.at = this.now();
+    return this.ask(() => this.recordNow());
+  }
+
+  private recordNow(): SwarmRecord {
     const agents: AgentRecord[] = [];
     const visit = (agent: Agent) => {
       agents.push(this.recordOf(agent));
@@ -320,7 +327,7 @@ export class Swarm<F = unknown> {
   }
 
   observations(): { key: string; value: string; agents: string[] }[] {
-    return [...this.board].map(([key, entry]) => ({ key, value: entry.value, agents: [...entry.agents] }));
+    return this.ask(() => [...this.board].map(([key, entry]) => ({ key, value: entry.value, agents: [...entry.agents] })));
   }
 
   // ── How a change is made ──
@@ -335,57 +342,49 @@ export class Swarm<F = unknown> {
       }
       return change();
     } finally {
-      // Once more: what this change ended may have been all that an agent whose time was up still waited for.
-      if (outermost) this.catchUp();
+      if (outermost) for (let take = this.recordsDue.shift(); take; take = this.recordsDue.shift()) take();
       this.depth -= 1;
       if (outermost) this.callOut();
     }
   }
 
-  /**
-   * Does what has fallen due at the clock's reading. Every deadline first: an abandoned child may be the last thing
-   * its parent waited for, and a parent that ends now ends after its own deadline too.
-   */
+  /** Does what has fallen due at the clock's reading. Every deadline first: the grace period counts from there. */
   private catchUp(): void {
-    // Agents are kept in the order they were spawned, so from the end every child comes before its parent.
-    const agents = [...this.agents.values()].reverse();
-    for (const a of agents) if (this.overdue(a)) this.stop(a, "deadline", TIME_UP);
-    for (const a of agents) if (this.graceOver(a)) this.abandon(a);
-  }
-
-  private graceOver(agent: Agent): boolean {
-    if (agent.phase !== "stopping") return false;
-    // By the clock a turn is as short as by the timers: a loop that lets none of them run must not hold the run, and
-    // in a deep tree every level has a turn.
-    if (agent.turn === "owed" || (agent.turn === "running" && this.at <= agent.turnSince + TURN_MS)) return false;
-    if (!agent.graceUp && this.at <= agent.graceEndAt) return false;
-    // Children are abandoned before their parents, and a parent may be waiting for just that.
-    return !this.stoppingBelow(agent);
+    for (const a of this.agents.values()) if (this.overdue(a)) this.stop(a, "deadline", TIME_UP);
+    // What settles at the very end of its grace period is in time, so only later is over.
+    for (const a of this.agents.values()) if (a.phase === "stopping" && this.at > a.graceEndAt) this.abandon(a);
   }
 
   private overdue(agent: Agent): boolean {
     return AGENT_LIFE[agent.phase].deadline !== null && this.at >= agent.deadlineAt;
   }
 
-  private stoppingBelow(agent: Agent): boolean {
-    return agent.children.some((child) => child.phase === "stopping" || this.stoppingBelow(child));
-  }
-
   /**
    * A question changes nothing and leaves no trace of its own. What had fallen due happens first, as with any call:
-   * the answer is the one the next call will find, and a loop of questions cannot hold the run.
+   * the answer is the one the next call will find, and a loop of questions cannot hold the run. Code that a look calls
+   * may take time, so it looks again until a look called nobody; each that did has stopped or ended an agent.
    */
   private ask<T>(answer: () => T): T {
-    this.act(noop);
+    let before: number;
+    do {
+      before = this.called;
+      this.act(noop);
+    } while (this.called !== before);
     return answer();
   }
 
   private callOut(): void {
-    for (let call = this.calls.shift(); call; call = this.calls.shift()) swallow(call);
+    for (let call = this.calls.shift(); call; call = this.calls.shift()) {
+      this.called += 1;
+      swallow(call);
+    }
     // A callback that changes the swarm gets here again; its events wait until the ones before them were given out.
     if (this.reporting) return;
     this.reporting = true;
-    for (let report = this.reports.shift(); report; report = this.reports.shift()) swallow(report);
+    for (let report = this.reports.shift(); report; report = this.reports.shift()) {
+      this.called += 1;
+      swallow(report);
+    }
     this.reporting = false;
   }
 
@@ -399,30 +398,46 @@ export class Swarm<F = unknown> {
   private reportRecord(): void {
     const { onRecord } = this;
     if (!onRecord) return;
-    const record = this.record();
+    // Taken when the change is complete: in the middle of one look it would show agents running that are over by then.
+    let record: SwarmRecord;
+    this.recordsDue.push(() => void (record = this.recordNow()));
     this.reports.push(() => onRecord(record));
   }
 
   /**
    * A timer in parts: the host's timers can be too short for it. Each part looks at the clock when it fires, and the
-   * next one covers what is left by then, so that lateness does not add up. Returns what stops it.
+   * next one covers what is left by then, so that lateness does not add up. When the last one fires before its time on
+   * the clock, as Node's do by a millisecond, what is missing is waited for. `first` is the longest the first part may
+   * be. Returns what stops it.
    */
-  private after(ms: number, fn: () => void, longest = LONGEST_TIMER): () => void {
+  private after(ms: number, fn: () => void, first = LONGEST_TIMER): () => void {
     const end = this.at + ms;
     let rest = ms;
+    let patience = EARLY_TIMER;
+    /** By how much a timer set again was early itself. The first may also seem early because the clock was set back. */
+    let early = 0;
     let handle: unknown;
     let stopped = false;
-    const arm = () => {
-      const part = Math.min(rest, longest, LONGEST_TIMER);
+    const arm = (longest = LONGEST_TIMER) => {
+      const from = this.at;
+      const part = Math.min(rest, longest);
       rest -= part;
       handle = this.timers.set(() => this.act(() => {
+        if (part === 0 && this.at === from) this.promptTimers = true;
         if (stopped) return;
-        if (rest <= 0) return fn();
-        rest = Math.max(0, Math.min(rest, end - this.at));
+        const missing = end - this.at;
+        if (rest > 0) rest = Math.max(0, Math.min(rest, missing));
+        else {
+          if (patience < EARLY_TIMER) early = Math.max(early, part - (this.at - from));
+          if (missing <= 0 || missing + early > patience) return fn();
+          rest = missing + early;
+          // At least 1 each time, so that a clock that stands still does not go on for ever.
+          patience -= Math.max(1, rest);
+        }
         arm();
       }), part);
     };
-    arm();
+    arm(first);
     return () => {
       stopped = true;
       this.timers.clear(handle);
@@ -453,11 +468,7 @@ export class Swarm<F = unknown> {
       controller: new AbortController(),
       stopDeadline: noop,
       graceEndAt: Infinity,
-      graceUp: false,
       stopGrace: noop,
-      turn: "none",
-      turnSince: 0,
-      stopTurn: noop,
       uses: new Set(),
       joins: new Set(),
       refusedDimensions: new Set(),
@@ -491,7 +502,7 @@ export class Swarm<F = unknown> {
     return agent;
   }
 
-  /** Cancels an agent and all its descendants. Whoever was stopped before keeps the first cause. */
+  /** Cancels an agent and all its descendants. Whoever was stopped or failed before keeps the first cause. */
   private stop(agent: Agent, happening: "cancel" | "deadline", reason: string): void {
     const stopped: Agent[] = [];
     // Children first, so that their timers fire before their parent's.
@@ -500,7 +511,7 @@ export class Swarm<F = unknown> {
       const next = AGENT_LIFE[a.phase][happening];
       if (!next) return;
       a.phase = next;
-      a.reason = reason;
+      if (a.verdict !== "failure") a.reason = reason;
       a.stopDeadline();
       stopped.push(a);
     };
@@ -509,47 +520,34 @@ export class Swarm<F = unknown> {
       this.dropWaits(a);
       if (a.phase === "stopping") {
         // From the deadline when that was noticed late, so that lateness does not add up.
-        a.graceEndAt = Math.min(this.at, a.deadlineAt) + this.limits.graceMs;
-        // In two parts: what settles at the very end is in time, and a timer that the task sets for that moment when
-        // it is told now must fire before this one.
-        const wait = Math.max(0, a.graceEndAt - this.at);
-        a.stopGrace = this.after(wait, () => this.graceTimer(a), Math.ceil(wait / 2));
+        a.graceEndAt = Math.min(this.at, a.deadlineAt) + graceOf(a.depth, this.limits);
+        // What settles at the very end is in time. A last timer, set only then, comes after all that the task has set
+        // for that moment. Where even a timer of 0 ms takes time it would come too late; there the one for the end is at
+        // least set after the task was told.
+        a.stopGrace = this.after(Math.max(0, a.graceEndAt - this.at), () => {
+          if (this.promptTimers) a.stopGrace = this.after(0, () => this.abandon(a));
+          else this.abandon(a);
+        }, 0);
       }
       this.calls.push(() => a.controller.abort(reason));
     }
   }
 
   /** `result` is what the task returned, or the message of what it threw. */
-  private taskSettled(agent: Agent, verdict: "value" | "error", result: unknown): void {
+  private taskSettled(agent: Agent, how: "value" | "error", result: unknown): void {
     const next = AGENT_LIFE[agent.phase].task_settled;
     if (!next) return;
+    // What came first decides: a throw before any cancel is a failure, and stays one.
+    agent.verdict = how === "error" && agent.phase === "open" ? "failure" : how;
     agent.phase = next;
-    agent.verdict = verdict;
-    if (verdict === "value") agent.value = result;
-    else agent.reason ??= `failed: ${result}`.slice(0, PERSON_TEXT);
+    if (how === "value") agent.value = result;
+    else agent.reason ??= cut(`failed: ${result}`, PERSON_TEXT);
     this.taskOver(agent);
   }
 
-  /** The grace period is over by the timer. What follows from that, `act` does next. */
-  private graceTimer(agent: Agent): void {
-    agent.graceUp = true;
-    this.turnOver(agent);
-  }
-
-  /** The answer of a join has reached the task, which may have been owed a turn to use it. */
-  private answered(agent: Agent): void {
-    if (agent.turn !== "owed") return;
-    agent.turn = agent.phase === "stopping" ? "running" : "none";
-    agent.turnSince = this.at;
-    // A grace period with time left goes on counting: after the turn it decides again.
-    if (agent.turn === "running") agent.stopTurn = this.after(0, () => this.turnOver(agent));
-  }
-
-  private turnOver(agent: Agent): void {
-    if (agent.turn === "running") agent.turn = "none";
-  }
-
+  /** Children first, whatever their own time says: a parent ends only after them, and its own time is over. */
   private abandon(agent: Agent): void {
+    for (const child of agent.children) this.abandon(child);
     const next = AGENT_LIFE[agent.phase].grace_passed;
     if (!next) return;
     agent.phase = next;
@@ -560,7 +558,6 @@ export class Swarm<F = unknown> {
   /** The agent's own work is over, one way or the other. What it still holds is taken back, its children stop. */
   private taskOver(agent: Agent): void {
     agent.stopGrace();
-    agent.stopTurn();
     // The children first: a place given up here must not go to one of them.
     for (const child of agent.children) this.stop(child, "cancel", PARENT_ENDED);
     this.dropWaits(agent);
@@ -590,12 +587,6 @@ export class Swarm<F = unknown> {
     for (const join of [...parent.joins]) {
       join.waitingFor.delete(agent);
       if (join.waitingFor.size) continue;
-      // What the others found is not lost because one of them hung: the parent gets to use the answer. A child that
-      // was abandoned counts also when the parent's time seems not to be up: a timer can be a moment ahead of the clock.
-      if (agent.reason === NO_END || (parent.phase === "stopping" && (parent.graceUp || this.at >= parent.graceEndAt))) {
-        parent.stopTurn();
-        parent.turn = "owed";
-      }
       join.finish();
     }
     this.endIfChildrenEnded(parent);
@@ -653,20 +644,25 @@ export class Swarm<F = unknown> {
   }
 
   private charge(agent: Agent, cost: { modelCalls?: number; tokens?: number }): boolean {
-    const readable = typeof cost === "object" && cost !== null && !this.asksForMore(cost);
+    const readable = typeof cost === "object" && cost !== null && this.isCost(cost);
     const asked = { modelCalls: read(cost, "modelCalls"), tokens: read(cost, "tokens") } as Partial<Carved>;
     // Nothing is free for everybody, also for a role without models.
     const permitted = ROLE_PROFILES[agent.role].models || CARVED.every((d) => asked[d] === undefined || asked[d] === 0);
     return this.act(() => this.allowed(agent, "charge") && readable && this.spend(agent, asked, permitted));
   }
 
-  /** Whether a cost names an amount that charge does not know. True for it would say that it was charged. */
-  private asksForMore(cost: object): boolean {
+  /**
+   * Whether a cost is a plain object that names no amount but the two charge knows. True for any other would say that
+   * it was charged. An amount can also hide in a name that is not listed, or in a prototype.
+   */
+  private isCost(cost: object): boolean {
     try {
-      const others = Object.keys(cost).filter((name) => name !== "modelCalls" && name !== "tokens");
-      return others.map((name) => read(cost, name)).some((amount) => amount !== undefined && amount !== 0);
+      const prototype: unknown = Object.getPrototypeOf(cost);
+      if (prototype !== Object.prototype && prototype !== null) return false;
+      const others = Reflect.ownKeys(cost).filter((name) => name !== "modelCalls" && name !== "tokens");
+      return others.map((name) => read(cost, name)).every((amount) => amount === undefined || amount === 0);
     } catch {
-      return true;
+      return false;
     }
   }
 
@@ -774,11 +770,7 @@ export class Swarm<F = unknown> {
       });
       return { children, answer };
     });
-    if (answer) {
-      await answer;
-      // The answer is here; from now on the turn that came with it counts.
-      this.act(() => this.answered(agent));
-    }
+    if (answer) await answer;
     return children.map((child) => this.outcomeOf<R>(child));
   }
 
@@ -835,7 +827,7 @@ export class Swarm<F = unknown> {
   }
 
   private cancelledError(agent: Agent): SwarmCancelled {
-    return new SwarmCancelled(agent.status === "running" && agent.phase !== "returned" ? (agent.reason ?? "") : "this agent has ended");
+    return new SwarmCancelled(PERMISSIONS[agent.phase].withFrame === "ended" ? "this agent has ended" : (agent.reason ?? ""));
   }
 
   private newUse(agent: Agent, lane: string | null): Use {
