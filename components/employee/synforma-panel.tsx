@@ -67,7 +67,7 @@ export function SynformaPanel({ program, run }: { program: Program; run: GuideRu
   const objectHint = program.parsed?.objectHints[0] ?? "record";
   const entryLabel = entryLabelFrom(run.context.entryUrl);
   const busy = run.assistingStepId !== null || run.getItDone.status !== "idle";
-  const recap = useMemo(() => (run.phase === "completed" && storedRun?.getItDone && run.runId ? composeRecap(events, run.workflow, run.runId) : null), [events, run.phase, run.runId, run.workflow, storedRun?.getItDone]);
+  const recap = useMemo(() => (run.phase === "completed" && storedRun?.getItDone && run.runId ? composeRecap(events, run.runId) : null), [events, run.phase, run.runId, storedRun?.getItDone]);
   const handledSteps = useMemo(() => steps.filter((s) => run.getItDone.handledStepIds.includes(s.id)), [run.getItDone.handledStepIds, steps]);
   // A quiet note ("clarify consequence") never gets a ring; the hook already withholds it, this only keeps the two in step.
   const quietIntervention = Boolean(run.intervention && QUIET_TECHNIQUES.has(run.intervention.techniqueId));
@@ -137,7 +137,7 @@ export function SynformaPanel({ program, run }: { program: Program; run: GuideRu
           />
         ) : null}
         {run.phase === "completed" && recap ? <RecapCard recap={recap} handledSteps={handledSteps} onChoose={run.chooseNextTime} /> : null}
-        {run.phase === "abandoned" && storedRun ? <AbandonedCard run={storedRun} starting={run.startingAnother} fadedSteps={run.fadedSteps} onStartAnother={() => void run.startAnotherRun()} /> : null}
+        {run.phase === "abandoned" && storedRun ? <AbandonedCard run={storedRun} submitted={run.submitted} starting={run.startingAnother} fadedSteps={run.fadedSteps} onStartAnother={() => void run.startAnotherRun()} /> : null}
 
         {run.phase === "running" ? (
           <>

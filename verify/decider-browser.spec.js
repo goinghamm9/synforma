@@ -6,6 +6,7 @@
 // demo on both UI versions with the decision counters in the result card and the audit.
 const { chromium } = require("playwright");
 const { mockJev } = require("./fixtures/jev-mock");
+const { ASSISTANT_PERSON, CRM_PERSON, untilApproval } = require("./fixtures/judgment");
 const BASE = process.env.BASE_URL || "http://localhost:3000";
 let failed = 0;
 const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`); if (!ok) failed += 1; };
@@ -52,7 +53,9 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
   {
     const log = [];
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    await mockJev(context, { "Deal deadline": "Expected close date" }, log);
+    // The stand-in flags a requirement of the workspace objective that the rules do not: Mission Control then asks the person.
+    // It is the one whose answer the review screen repeats; an answer that cannot be read back ends the run instead.
+    await mockJev(context, { "Deal deadline": "Expected close date", __judgment: ["A reviewer assigned"] }, log);
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(`pageerror: ${String(e).slice(0, 160)}`));
@@ -70,7 +73,8 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
     check("B settings: Off → effective 'lexical rules only (by preference)'", /lexical rules only \(by preference\)/.test(await page.locator("#decisions").innerText()));
     await page.getByLabel("Automatic", { exact: false }).last().check();
 
-    // Harness: a control renamed beyond the rules' reach is placed by the stand-in and filled.
+    // Harness: a control renamed beyond the rules' reach is placed by the stand-in and filled. The plan fills it for a
+    // requirement nobody flagged: on a form that needs a judgment an agent enters nothing else.
     await page.goto(`${BASE}/dev/engine?target=crm`, { waitUntil: "networkidle" });
     await page.waitForFunction(() => Boolean(window.__synforma), null, { timeout: 60000 });
     await page.evaluate(async () => { await window.__synforma.driver.goto("/sandbox/crm/settings?ui=v1"); localStorage.removeItem("meridian-crm-db"); });
@@ -78,27 +82,27 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
     const plan = await page.evaluate(() => window.__synforma.plan());
     const renamedAction = plan.workflow.steps.flatMap((s) => s.actions).find((a) => a.targetName === "Expected close date");
     check("B harness: the CRM plan fills 'Expected close date'", Boolean(renamedAction));
-    const harness = await page.evaluate(async () => {
+    const harness = await page.evaluate(async (answers) => {
       const wf = JSON.parse(JSON.stringify(window.__synforma.workflow));
-      for (const s of wf.steps) for (const a of s.actions) if (a.targetName === "Expected close date") { a.targetName = "Deal deadline"; a.target = "textbox:deal-deadline-gone"; }
-      const r = await window.__synforma.act(window.__synforma.defaultContext(), true, { workflowOverride: wf });
+      for (const s of wf.steps) for (const a of s.actions) if (a.targetName === "Expected close date") { a.targetName = "Deal deadline"; a.target = "textbox:deal-deadline-gone"; a.value = "{{req:r5:date}}"; }
+      const r = await window.__synforma.act(window.__synforma.defaultContext(), true, { workflowOverride: wf, answers });
       return {
         outcome: r.result.outcome, met: r.result.requirementsMet.length, decisions: r.result.decisions, regroundings: r.result.regroundings,
         decision: r.events.filter((e) => e.type === "decision").map((e) => e.message),
         regrounded: r.events.filter((e) => e.type === "action_regrounded" && e.data && e.data.decidedBy).map((e) => e.message),
         ledger: r.ledger.filter((e) => e.action && e.action.targetName === "Deal deadline").map((e) => ({ regrounded: e.regrounded, key: e.after && e.after.key, value: e.after && e.after.value })),
       };
-    });
+    }, CRM_PERSON);
     check("B harness: the run completes with every requirement", harness.outcome === "completed" && harness.met === 5, JSON.stringify({ outcome: harness.outcome, met: harness.met }));
     check("B harness: the stand-in placed 'Deal deadline' on 'Expected close date' and the runner used it", harness.decisions.asked >= 1 && harness.decisions.accepted >= 1 && harness.regrounded.some((m) => /"Deal deadline" → "Expected close date" \(decided by Jev, p 0\.92\)/.test(m)), harness.regrounded.join(" | "));
     check("B harness: the ledger entry is flagged re-grounded and the date landed in the placed field", harness.ledger.length === 1 && harness.ledger[0].regrounded === true && /close/i.test(harness.ledger[0].key || "") && /^\d{4}-\d{2}-\d{2}$/.test(harness.ledger[0].value || ""), JSON.stringify(harness.ledger));
     console.log("  harness decisions: " + harness.decision.join(" | "));
-    const rulesOnly = await page.evaluate(async () => {
+    const rulesOnly = await page.evaluate(async (answers) => {
       const wf = JSON.parse(JSON.stringify(window.__synforma.workflow));
-      for (const s of wf.steps) for (const a of s.actions) if (a.targetName === "Expected close date") { a.targetName = "Deal deadline"; a.target = "textbox:deal-deadline-gone"; }
-      const r = await window.__synforma.act(window.__synforma.defaultContext(), true, { workflowOverride: wf, noDecider: true });
+      for (const s of wf.steps) for (const a of s.actions) if (a.targetName === "Expected close date") { a.targetName = "Deal deadline"; a.target = "textbox:deal-deadline-gone"; a.value = "{{req:r5:date}}"; }
+      const r = await window.__synforma.act(window.__synforma.defaultContext(), true, { workflowOverride: wf, noDecider: true, answers });
       return { decisions: r.result.decisions, failed: r.events.filter((e) => e.type === "action_failed").map((e) => e.message) };
-    });
+    }, CRM_PERSON);
     check("B harness: without the model the same rename is a failed fill (rules alone cannot place it)", rulesOnly.decisions.asked === 0 && rulesOnly.failed.some((m) => /Deal deadline/.test(m)), rulesOnly.failed.join(" | "));
 
     // Simple view on the Lumen Workspace: both UI versions with the stand-in answering "none" wherever the rules were unsure.
@@ -112,15 +116,18 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
     check("B demo: the plan line names the decision model", /decisions by Jev/.test(await planned.innerText()), (await planned.innerText()).slice(0, 120));
     const runAndRead = async (label) => {
       await page.getByRole("button", { name: label }).click();
-      const approve = page.getByRole("button", { name: "Approve", exact: true });
-      await approve.waitFor({ timeout: 180000 });
-      await approve.click();
+      const questions = [];
+      const approval = await untilApproval(page, { answers: ASSISTANT_PERSON, questions });
+      const statement = (await approval.locator('[data-testid="approval-field"][data-source="statement"]').allInnerTexts()).join(" | ").replace(/\s+/g, " ");
+      await approval.getByRole("button", { name: "Approve", exact: true }).click();
       await page.locator('[data-testid="simple-result"][data-outcome]').waitFor({ timeout: 180000 });
       const card = page.locator('[data-testid="simple-result"]');
       const dec = card.locator('[data-testid="simple-decisions"]');
-      return { outcome: await card.getAttribute("data-outcome"), text: (await card.innerText()).replace(/\s+/g, " "), asked: (await dec.count()) ? Number(await dec.getAttribute("data-asked")) : 0, accepted: (await dec.count()) ? Number(await dec.getAttribute("data-accepted")) : 0 };
+      return { questions, statement, outcome: await card.getAttribute("data-outcome"), text: (await card.innerText()).replace(/\s+/g, " "), asked: (await dec.count()) ? Number(await dec.getAttribute("data-asked")) : 0, accepted: (await dec.count()) ? Number(await dec.getAttribute("data-accepted")) : 0 };
     };
     const v1 = await runAndRead(/^Run it/i);
+    check("B demo v1: the two flagged requirements are put to the person, each on its screen, nothing selected", v1.questions.map((q) => q.fields.map((f) => f.requirement).join()).join("|") === "r2,r2|r5" && v1.questions.every((q) => q.fields.every((f) => f.checked === 0)), JSON.stringify(v1.questions.map((q) => q.text)));
+    check("B demo v1: the approval says that the ticked confirmation is a statement the person makes", /You make this statement by approving/.test(v1.statement), v1.statement);
     check("B demo v1: completed 5/5", v1.outcome === "completed" && /5\/5/.test(v1.text), v1.text.slice(0, 100));
     await page.getByRole("button", { name: /Vendor update/i }).click();
     await page.getByTestId("simple-ui-variant").waitFor({ timeout: 15000 });
@@ -187,15 +194,16 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
     check("C planning: every field requirement got a judgment probability; the flag was only ever added", judgmentRows.length === 5 && plan.requirements.filter((q) => q.decided && typeof q.decided.judgmentProbability === "number").length === 5 && plan.decisions.judgment.every((j) => !j.applied || plan.requirements.find((q) => q.id === j.requirementId).judgment === true), JSON.stringify(plan.decisions.judgment));
     console.log(`  plan: ${plan.decisions.judgment.map((j) => `${j.requirementId} judgment p ${j.probability}${j.applied ? " (flagged)" : ""}`).join(", ")}`);
 
-    const nav = await page.evaluate(async () => {
+    const nav = await page.evaluate(async (answers) => {
       const wf = JSON.parse(JSON.stringify(window.__synforma.workflow));
       for (const s of wf.steps) for (const a of s.actions) {
         if (a.targetName === "Actions" && a.kind === "click") { a.targetName = "Lead tools"; a.target = "button:lead-tools-gone"; }
         if (a.targetName === "Convert to opportunity" && a.kind === "click") { a.targetName = "Promote"; a.target = "menuitem:promote-gone"; }
       }
-      const r = await window.__synforma.act(window.__synforma.defaultContext(), true, { workflowOverride: wf });
+      const r = await window.__synforma.act(window.__synforma.defaultContext(), true, { workflowOverride: wf, answers });
       return { outcome: r.result.outcome, met: r.result.requirementsMet.length, decisions: r.result.decisions, regrounded: r.events.filter((e) => e.type === "action_regrounded" && e.data && e.data.decidedBy).map((e) => e.message), decision: r.events.filter((e) => e.type === "decision").map((e) => e.message), planActions: wf.steps.flatMap((s) => s.actions.map((a) => `${a.kind}:${a.targetName ?? a.url ?? ""}`)), tail: r.events.slice(-10).map((e) => `${e.type}${e.stepId ? `@${e.stepId}` : ""}: ${e.message ?? ""}`) };
-    });
+      // The timeline carries no word of its requirement as it is written here; the model's placement is no reason to choose a value.
+    }, { ...CRM_PERSON, "Decision timeline": "This quarter" });
     console.log("  navigation plan actions: " + nav.planActions.join(" | "));
     if (nav.outcome !== "completed") console.log("  navigation trail:\n   " + nav.tail.join("\n   "));
     const controlRows = log.filter((l) => l.question === "control");

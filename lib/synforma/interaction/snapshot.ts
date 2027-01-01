@@ -38,6 +38,8 @@ const INTERACTIVE_SELECTOR = [
   "[role='textbox']",
 ].join(",");
 
+const FIELD_ROLES = new Set<ElementRole>(["textbox", "textarea", "combobox", "checkbox", "radio", "switch"]);
+
 const DIALOG_SELECTOR = "[role='dialog'],[role='alertdialog'],dialog[open]";
 
 const ID_SEGMENT_RE = /^([A-Z]{1,4}-\d+|\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{12,})$/i;
@@ -128,6 +130,26 @@ export function isVisible(el: Element): boolean {
   return r.width > 0 && r.height > 0;
 }
 
+/**
+ * The box or the radio button behind a styled label: the application hides the input itself and shows its label, which
+ * ticks it. What is hidden from everybody (aria-hidden, inert) stays hidden.
+ */
+function hasVisibleLabel(el: Element, doc: Document): boolean {
+  if (el.tagName.toLowerCase() !== "input" || !/^(checkbox|radio)$/.test((el as HTMLInputElement).type) || el.closest("[aria-hidden='true'], [hidden], [inert]")) return false;
+  const label = el.closest("label") ?? (el.id ? doc.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
+  return Boolean(label && isVisible(label));
+}
+
+/** The buttons of a radio group an application has built itself: the ones in the same group. */
+export function customRadios(el: Element): Element[] {
+  const group = el.closest("[role='radiogroup']") ?? el.closest("fieldset, [role='group']") ?? el.parentElement;
+  return group ? Array.from(group.querySelectorAll("[role='radio']")).filter((r) => r.tagName.toLowerCase() !== "input") : [el];
+}
+
+const isOff = (el: Element) => el.matches(":disabled") || Boolean(el.closest("[aria-disabled='true']"));
+/** Whether the form lets nobody change a control: disabled itself or with its fieldset, or for reading only. */
+export const notChangeable = (el: Element) => isOff(el) || (el as HTMLInputElement).readOnly === true || el.getAttribute("aria-readonly") === "true";
+
 function landmarkLabel(el: Element, doc: Document): string | null {
   const tag = el.tagName.toLowerCase();
   const role = (el.getAttribute("role") ?? "").toLowerCase();
@@ -217,6 +239,17 @@ function classifyCommit(role: ElementRole, name: string, el: Element, dialogName
   return { class: verdict.class, why: explainVerdict(verdict) };
 }
 
+/** An option nobody can choose: disabled itself or with its group. */
+export function optionDisabled(o: HTMLOptionElement): boolean {
+  return o.disabled || (o.parentElement?.tagName.toLowerCase() === "optgroup" && (o.parentElement as HTMLOptGroupElement).disabled);
+}
+
+/** Lists the choices the application has disabled. Grounding still reads all of them. */
+function noteDisabled(model: SemanticElement, options: { text: string; disabled: boolean }[]): void {
+  const off = options.filter((o) => o.disabled && !options.some((x) => x.text === o.text && !x.disabled)).map((o) => o.text);
+  if (off.length) model.disabledOptions = off;
+}
+
 export function snapshotDocument(doc: Document, url: string): Snapshot {
   const elements = new Map<string, Element>();
   const models: SemanticElement[] = [];
@@ -227,16 +260,33 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
 
   const nodes = Array.from(doc.querySelectorAll(INTERACTIVE_SELECTOR));
   const radioGroupsSeen = new Set<string>();
+  const customSeen = new Set<Element>();
 
   for (const el of nodes) {
     const role = roleOf(el);
     if (role === "unknown" || role === "heading") continue;
-    const visible = isVisible(el);
+    const visible = isVisible(el) || hasVisibleLabel(el, doc);
     if (!visible) continue;
     // Skip elements that are only containers of other interactive elements (e.g. a link wrapping a button).
     let name = accessibleName(el, doc);
     if (role === "radio") {
       const input = el as HTMLInputElement;
+      if (!isFormControl(el)) {
+        // Buttons with the role of a radio button are one field, like native ones.
+        if (customSeen.has(el)) continue;
+        const members = customRadios(el);
+        members.forEach((m) => customSeen.add(m));
+        const named = members.map((m) => ({ text: accessibleName(m, doc), disabled: isOff(m), on: m.getAttribute("aria-checked") === "true" || m.getAttribute("data-state") === "checked" })).filter((m) => m.text);
+        const model = buildModel(el, role, groupName(el, doc) || name, doc, visible, {});
+        Object.assign(model, { options: named.map((m) => m.text), value: named.find((m) => m.on)?.text ?? "" });
+        noteDisabled(model, named);
+        if (!named.every((m) => m.disabled)) delete model.disabled;
+        const shown = el.closest("[role='radiogroup']");
+        if (shown?.getAttribute("aria-required") === "true") model.required = true;
+        if (shown?.getAttribute("aria-invalid") === "true") model.invalid = true;
+        register(model, el);
+        continue;
+      }
       const gname = groupName(el, doc) || input.name || name;
       if (input.name && radioGroupsSeen.has(input.name)) continue;
       if (input.name) radioGroupsSeen.add(input.name);
@@ -248,6 +298,9 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
         options,
         value: checked ? accessibleName(checked, doc) : "",
       });
+      noteDisabled(model, group.map((r) => ({ text: accessibleName(r, doc), disabled: isOff(r) })));
+      // The model is built on the first choice; the group is disabled only when every choice is.
+      if (!group.every(isOff)) delete model.disabled;
       register(model, el);
       continue;
     }
@@ -304,12 +357,18 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     if (el.closest("form,[role='form']") || (el as HTMLInputElement).form) model.inForm = true;
     const desc = accessibleDescription(el, d);
     if (desc) model.description = desc;
-    const disabled = (el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true";
-    if (disabled) model.disabled = true;
+    if (isOff(el)) model.disabled = true;
+    else if (notChangeable(el)) model.readOnly = true;
+    if (FIELD_ROLES.has(role)) {
+      const group = groupName(el, d);
+      if (group) model.group = group;
+    }
     const invalid = el.getAttribute("aria-invalid") === "true";
     if (invalid) model.invalid = true;
     const expanded = el.getAttribute("aria-expanded");
     if (expanded !== null) model.expanded = expanded === "true";
+    const pressed = el.getAttribute("aria-pressed");
+    if (pressed !== null) model.pressed = pressed === "true";
     if (role === "tab") model.expanded = el.getAttribute("aria-selected") === "true";
     if (el.hasAttribute("required") || el.getAttribute("aria-required") === "true") model.required = true;
     if (role === "link") {
@@ -328,7 +387,13 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
       if (tag === "select") {
         const select = el as HTMLSelectElement;
         model.options = Array.from(select.options).map((o) => o.text.trim());
-        model.value = select.selectedOptions[0]?.text.trim() ?? "";
+        model.value = Array.from(select.selectedOptions).map((o) => o.text.trim()).join("; ");
+        if (select.multiple) model.multiple = true;
+        const blank = Array.from(select.options).filter((o) => o.value === "" || o.hidden).map((o) => o.text.trim());
+        if (blank.length) model.blankOptions = blank;
+        noteDisabled(model, Array.from(select.options).map((o) => ({ text: o.text.trim(), disabled: optionDisabled(o) })));
+      } else if (role === "switch" && tag === "input") {
+        model.checked = input.checked;
       } else if (role === "checkbox") {
         model.checked = input.checked;
         const g = groupName(el, d);
@@ -413,7 +478,7 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     }
   }
 
-  const fields = models.filter((m) => ["textbox", "textarea", "combobox", "checkbox", "radio", "switch"].includes(m.role));
+  const fields = models.filter((m) => FIELD_ROLES.has(m.role));
   const actions = models.filter((m) => ["button", "link", "menuitem", "tab"].includes(m.role));
 
   const route = generalizeRoute(url);

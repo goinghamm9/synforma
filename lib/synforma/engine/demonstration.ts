@@ -1,8 +1,8 @@
 import type { IframeDriver } from "../interaction/driver";
 import { generalizeRoute, pageStateLabel } from "../interaction/snapshot";
-import type { ElementRole, PageModel, ParsedObjective, PlannerKind, SemanticAnchor, Workflow, WorkflowStep } from "../types";
+import type { ElementRole, PageModel, ParsedObjective, PlannerKind, SemanticAnchor, SemanticElement, Workflow, WorkflowStep } from "../types";
 import type { DiscoveredState } from "./explorer";
-import { requirementFieldScore } from "../planner/heuristic";
+import { judgmentAnsweredBy, requirementFieldScore } from "../planner/heuristic";
 import { sameControlName } from "./trust";
 
 /**
@@ -188,8 +188,10 @@ export function reconstructWorkflow(trace: TraceEvent[], opts: { objective?: Par
   const steps: WorkflowStep[] = [];
   const questions: ClarificationQuestion[] = [];
   const deviations: string[] = [];
-  const requirements = opts.objective?.requirements.filter((r) => r.kind === "field") ?? [];
+  const requirements = opts.objective?.requirements.filter((r) => r.kind === "field" || r.judgment) ?? [];
   const plannedNames = new Set((opts.planned?.steps ?? []).flatMap((s) => s.actions.map((a) => a.targetName ?? "")));
+
+  const fieldOf = (e: TraceEvent): SemanticElement => opts.states?.flatMap((s) => s.page.fields).find((f) => f.key === e.key) ?? { key: e.key!, name: e.name ?? "", role: e.role ?? "textbox", region: e.region, visible: true, path: [] };
 
   const entry = acted[0];
   if (entry?.url) {
@@ -219,12 +221,16 @@ export function reconstructWorkflow(trace: TraceEvent[], opts: { objective?: Par
     const reveals: string[] = [];
     for (const e of g.events) {
       if (e.kind === "change" && e.key) {
-        const field = opts.states?.flatMap((s) => s.page.fields).find((f) => f.key === e.key);
+        // Demonstrated on an interface discovery never saw, the field is still known by what the person saw: its name and role.
+        const field = fieldOf(e);
         let value = `{{field:${e.key}}}`;
         let req: string | undefined;
-        if (field && requirements.length) {
-          const best = requirements.map((r) => ({ r, s: requirementFieldScore(r, field) })).sort((a, b) => b.s - a.s)[0];
-          if (best && best.s >= 0.3) {
+        if (requirements.length) {
+          // A field that answers a judgment requirement is bound to it, whichever other requirement fits as well.
+          // One that does not is never bound to a judgment: "Opportunity name" would ask the person for the decision-maker.
+          const judged = judgmentAnsweredBy(requirements, field);
+          const best = (judged.length ? judged : requirements.filter((r) => !r.judgment)).map((r) => ({ r, s: requirementFieldScore(r, field) })).sort((a, b) => b.s - a.s)[0];
+          if (judged.length || (best && best.s >= 0.3)) {
             req = best.r.id;
             value = `{{req:${best.r.id}}}`;
             if (!requirementIds.includes(req)) requirementIds.push(req);

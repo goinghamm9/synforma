@@ -3,6 +3,7 @@
 /* Playwright verification of Mission Control (/demo) after the decide/provenance/change integration. */
 const path = require("path");
 const { chromium } = require("playwright");
+const { approveAll, untilApproval } = require("./fixtures/judgment");
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
 const OUT = path.join(__dirname, "..", ".verify");
@@ -17,19 +18,6 @@ async function shot(page, name) {
 }
 const store = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("synforma-store-v1") || "{}").state || {});
 
-/** Approves every request of a run and returns their texts: a control whose name now says it commits asks too, not only the step's commit. */
-async function approveAll(page, done) {
-  const dialog = page.getByRole("dialog", { name: /Approval required/ });
-  const asked = [];
-  await dialog.waitFor({ timeout: 120000 });
-  for (;;) {
-    asked.push((await dialog.innerText()).replace(/\s+/g, " "));
-    await dialog.getByRole("button", { name: "Approve", exact: true }).click();
-    await dialog.waitFor({ state: "hidden", timeout: 10000 });
-    await dialog.or(done).first().waitFor({ timeout: 120000 });
-    if (await done.count()) return asked;
-  }
-}
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
@@ -112,7 +100,9 @@ async function approveAll(page, done) {
     const marked = await page.locator('[data-testid="act-steps"] > li').filter({ has: page.getByTestId("step-no-undo") }).allInnerTexts();
     record("Act step list marks the commit step, and only it, as not undoable", marked.length === 1 && /Review and create/.test(marked[0]), marked.join(" | ").replace(/\n/g, " "));
     await page.getByTestId("run-workflow").click();
-    await page.getByRole("dialog", { name: /Approval required/ }).waitFor({ timeout: 120000 });
+    const questions = [];
+    await untilApproval(page, { questions });
+    record("the run asked the person once per screen: what no requirement asks for, then the two judgment fields", questions.map((q) => q.fields.map((f) => f.name).join()).join(" | ") === "Opportunity name,Amount,Expected close date | Decision-maker,Funding stage", questions.map((q) => q.text).join(" || ").slice(0, 200));
     const payloadRows = await page.getByRole("dialog").locator("tbody tr").count();
     record("approval dialog lists payload", payloadRows > 0, `${payloadRows} rows`);
     const noUndo = await page.getByRole("dialog").getByTestId("approval-no-undo").innerText().catch(() => "");

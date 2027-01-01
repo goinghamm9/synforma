@@ -19,9 +19,20 @@ import { defaultContract, stepTrust } from "@/lib/synforma/engine/trust";
 import { rollbackEntries } from "@/lib/synforma/engine/ledger";
 import { DemonstrationRecorder, reconstructWorkflow } from "@/lib/synforma/engine/demonstration";
 import { composeRecap, skillStatus } from "@/lib/synforma/engine/proficiency";
-import type { Claim, Hypothesis, Intervention, LedgerEntry, ParsedObjective, StruggleSignal } from "@/lib/synforma/types";
+import type { ApprovalRequest, Claim, Hypothesis, Intervention, JudgmentField, JudgmentRequest, LedgerEntry, ParsedObjective, StruggleSignal } from "@/lib/synforma/types";
 import { contextFor, targetById } from "@/lib/synforma/targets";
 import type { RunEvent, Workflow } from "@/lib/synforma/types";
+
+/**
+ * A test that plays the person for judgment fields: a value per field name or requirement id, or a function. What it does
+ * not answer is left. Without it nobody is asked, as in an application that wires no question.
+ */
+type Answers = Record<string, string> | ((field: JudgmentField, request: JudgmentRequest) => string | null | undefined);
+
+function answerOf(answers: Answers, field: JudgmentField, request: JudgmentRequest): string | null | undefined {
+  if (typeof answers === "function") return answers(field, request);
+  return answers[field.name] ?? answers[field.plannedName ?? ""] ?? field.requirements.map((r) => answers[r.id]).find((v) => v !== undefined);
+}
 
 declare global {
   interface Window {
@@ -76,7 +87,7 @@ export default function EngineHarness() {
         return { parsed, workflow, decisions };
       },
       ledger: [] as LedgerEntry[],
-      async act(context: Record<string, string> = contextFor(T), approve = true, extra: { routineOnly?: boolean; useTrust?: boolean; onlySteps?: string[]; workflowOverride?: Workflow; noDecider?: boolean } = {}) {
+      async act(context: Record<string, string> = contextFor(T), approve = true, extra: { routineOnly?: boolean; useTrust?: boolean; onlySteps?: string[]; workflowOverride?: Workflow; noDecider?: boolean; answers?: Answers; personKeys?: string[] } = {}) {
         const workflow = extra.workflowOverride ?? ((api as Record<string, unknown>).workflow as Workflow);
         const parsed = (api as Record<string, unknown>).parsed as ParsedObjective;
         api.events = [];
@@ -84,11 +95,15 @@ export default function EngineHarness() {
         const claims = extra.useTrust ? ((api as Record<string, unknown>).claimsData as Claim[] | undefined) : undefined;
         // As in Mission Control: the decision model when the server reports one (a test may mock the status route), else rules only.
         const decider = extra.noDecider ? undefined : (createDecider(await fetchDecisionStatus(), "auto") ?? undefined);
+        const questions: JudgmentRequest[] = [];
+        const approvals: Omit<ApprovalRequest, "id" | "runId" | "requestedAt">[] = [];
+        const { answers } = extra;
         const result = await runWorkflow({
           driver,
           workflow,
           requirements: parsed.requirements,
           context,
+          personKeys: extra.personKeys,
           actor: "agent",
           policy: {
             commits: "ask",
@@ -100,11 +115,20 @@ export default function EngineHarness() {
           decider,
           hooks: {
             onEvent: (type, data, stepId, message) => api.events.push({ type, data, stepId, message }),
-            requestApproval: async () => (approve ? "granted" : "denied"),
+            requestApproval: async (request) => {
+              approvals.push(request);
+              return approve ? "granted" : "denied";
+            },
+            requestJudgment: answers
+              ? async (request) => {
+                  questions.push(request);
+                  return Object.fromEntries(request.fields.flatMap((f) => { const value = answerOf(answers, f, request); return value ? [[f.key, value]] : []; }));
+                }
+              : undefined,
             onLedger: (e) => api.ledger.push(e),
           },
         });
-        return { result, events: api.events, ledger: api.ledger };
+        return { result, events: api.events, ledger: api.ledger, questions, approvals };
       },
       async rollback() {
         const r = await rollbackEntries(driver, api.ledger);
@@ -150,8 +174,7 @@ export default function EngineHarness() {
         return { traceCount: trace.length, summary: rec.summary, steps: rec.workflow.steps.map((s) => `${s.title} [${s.mode}${s.commit ? ", commit" : ""}] ${s.actions.map((a) => `${a.kind}:${a.targetName}`).join(" ; ")}`), questions: rec.questions.map((q) => q.question), deviations: rec.deviations, version: rec.workflow.version };
       },
       recap() {
-        const workflow = (api as Record<string, unknown>).workflow as Workflow;
-        return composeRecap(api.events.map((e, i) => ({ id: String(i), runId: "run_test", t: Date.now(), type: e.type!, stepId: e.stepId, message: e.message, data: e.data })), workflow, "run_test");
+        return composeRecap(api.events.map((e, i) => ({ id: String(i), runId: "run_test", t: Date.now(), type: e.type!, stepId: e.stepId, message: e.message, data: e.data })), "run_test");
       },
       skill() {
         const now = Date.now();

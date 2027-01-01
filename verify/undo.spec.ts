@@ -5,7 +5,7 @@
  * or D is reported and never restorable, and a planned step that holds one is marked as not undoable. Then the real
  * runner over a fake application: the ledger says what was performed, and Undo writes only into the form it came from.
  */
-import { afterLeavingTheForm, formStillOpen, makeLedgerEntry, rollbackEntries, stepCannotBeUndone, undoScope } from "../lib/synforma/engine/ledger";
+import { afterLeavingTheForm, formStillOpen, makeLedgerEntry, performedControls, rollbackEntries, stepCannotBeUndone, undoScope } from "../lib/synforma/engine/ledger";
 import { runWorkflow } from "../lib/synforma/engine/runner";
 import type { Decider } from "../lib/synforma/decisions/types";
 import { element, fakeApp, pageWith, type FakeApp } from "./fixtures/fake-app";
@@ -26,6 +26,7 @@ const names = (list: LedgerEntry[]) => list.map((e) => e.action.targetName).join
 
 const open = undoScope([fill("Name"), next(), fill("Amount")]);
 check("a run that submitted nothing: its fills are restorable, navigation is not", names(open.restorable) === "Name,Amount" && open.consequential.length === 0, names(open.restorable));
+check("what a run performed: a click that failed is not in it", performedControls([fill("Name"), submit("failed"), next()]).length === 0 && performedControls([submit()]).map((c) => c.name).join() === "Create opportunity");
 const done = undoScope([fill("Name"), fill("Amount"), submit()]);
 check("a run that submitted a record: nothing is restorable and the submission is reported", done.restorable.length === 0 && names(done.consequential) === "Create opportunity");
 const after = undoScope([fill("Name"), submit(), fill("Note")]);
