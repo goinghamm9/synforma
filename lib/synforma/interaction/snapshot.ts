@@ -373,7 +373,11 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     if (pressed !== null) model.pressed = pressed === "true";
     // An item of a menu that is ticked or not is a value, whatever it is called.
     if (role === "menuitem" && /^menuitem(radio|checkbox)$/i.test(el.getAttribute("role") ?? "")) model.checked = el.getAttribute("aria-checked") === "true";
-    if (role === "tab") model.expanded = el.getAttribute("aria-selected") === "true";
+    if (role === "tab") {
+      model.expanded = el.getAttribute("aria-selected") === "true";
+      const panel = d.getElementById(el.getAttribute("aria-controls") ?? "");
+      if (panel && (panel.querySelector("input, select, textarea, button, a[href]") || headingText(panel))) model.panel = true;
+    }
     if (el.hasAttribute("required") || el.getAttribute("aria-required") === "true") model.required = true;
     if (role === "link") {
       const href = (el as HTMLAnchorElement).getAttribute("href") ?? "";

@@ -27,15 +27,17 @@ export const choiceKey = (members: SemanticElement[]) => `choice:${members[0].ro
 /**
  * Judgment fields built from tabs or toggle buttons: a group of them in one place whose section asks for what a flagged
  * requirement asks for or has a judgment word of its own, or of which one is a value that requirement accepts. Each is
- * read as one field with choices. A heading of the screen is no name of a group. `doubtful`: keys that count as well.
+ * read as one field with choices. The heading of the page is no name of a group, and tabs with panels of their own are parts
+ * of the screen, whatever stands above them. `doubtful`: keys that count as well.
  */
 export function choicesOf(on: PageModel, requirements: Requirement[], doubtful: ReadonlySet<string> = new Set()): Choice[] {
   const groups = on.actions.filter((a) => (a.role === "tab" || a.pressed !== undefined) && besides(a, on)[0] === a).map((a) => besides(a, on));
   return groups.flatMap((members) => {
     const [{ region, role, dialogName }] = members;
     const field: SemanticElement = { ...asField(choiceName(members), "radio", choiceKey(members)), region, dialogName, inForm: members.some((m) => m.inForm), options: members.map((m) => m.name), disabledOptions: members.filter((m) => m.disabled).map((m) => m.name), value: members.find((m) => (role === "tab" ? m.expanded : m.pressed))?.name ?? "" };
-    const asked = requirements.filter((r) => members.some((m) => isAcceptedValue(r, m.name)) || (region !== undefined && judgmentAnsweredBy([r], field, on.heading).length > 0));
-    const byItself = region !== undefined && asksForJudgment({ ...field, name: "" }, on.heading);
+    const named = region !== undefined && !members.some((m) => m.panel);
+    const asked = requirements.filter((r) => members.some((m) => isAcceptedValue(r, m.name)) || (named && judgmentAnsweredBy([r], field, on.heading).length > 0));
+    const byItself = named && asksForJudgment({ ...field, name: "" }, on.heading);
     return members.length > 1 && (asked.length || byItself || doubtful.has(field.key)) ? [{ field, members, requirements: asked }] : [];
   });
 }

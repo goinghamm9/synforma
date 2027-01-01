@@ -74,6 +74,8 @@ export interface SemanticElement {
   pressed?: boolean;
   /** For tabs, collapsibles and menus. */
   expanded?: boolean;
+  /** For a tab: it has a panel of its own with something in it (`aria-controls`), so it leads to a part of the screen. */
+  panel?: boolean;
   /** True when the element is rendered and not visually hidden. */
   visible: boolean;
   /** Nearest landmark / section heading. */
