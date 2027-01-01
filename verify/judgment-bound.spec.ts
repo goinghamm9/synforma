@@ -1,6 +1,5 @@
 /**
- * What an agent may enter on a form that needs a judgment: what the plan binds to a requirement nobody flagged, and
- * nothing else. The forms with two names each are those with which a third review showed that no reading of field names
+ * What an agent may enter on a form: what the plan binds to a requirement nobody flagged, and nothing else. The forms with two names each are those with which a third review showed that no reading of field names
  * can decide this; the second form has names that no list of words knows, and has to end the same way. The ids in
  * brackets are that review's findings. Run from the repository root: npx tsx verify/judgment-bound.spec.ts
  */
@@ -90,7 +89,7 @@ async function boundCases() {
   ] as [string, SemanticElement, string, string, boolean][]) {
     const need = { ...routine("n1", words) };
     const r = await one(el, value, need);
-    check(`${goes ? "bound" : "not bound"}: ${what} [U2]`, entered(r, el.name) === goes && (goes ? r.outcome === "completed" && asked(r) === "Decision-maker" : asked(r).includes(el.name) && r.questions.flatMap((q) => q.fields).find((x) => x.name === el.name)!.current !== "x" && !r.app.saved.length), r.shown);
+    check(`${goes ? "bound" : "not bound"}: ${what} [U2]`, entered(r, el.name) === goes && (goes ? r.outcome === "completed" && asked(r) === "Decision-maker" : el.role === "checkbox" ? r.approvals[0]?.boxes?.[0].name === el.name && r.app.saved[0]?.[el.name] === false : asked(r).includes(el.name) && r.questions.flatMap((q) => q.fields).find((x) => x.name === el.name)!.current !== "x" && !r.app.saved.length), r.shown);
   }
   let refusals = 0;
   const desk = list("Desk", ["A", "B"]);
@@ -139,23 +138,23 @@ async function boundCases() {
   const placed = await run(savingApp([code, text("Box 8", { required: true }), CREATE]), flow(step("s1", [fill(text("Cost code", { key: "textbox:gone" }), "{{req:n1}}"), commit])), { requirements: [R1, routine("n1", "A cost code")], ask: answers({ "Box 8": "x" }), decider });
   check("one it found for a fill that is bound takes the plan's value, and is not asked about before the model has answered [U2]", asked(placed) === "Box 8" && placed.app.saved[0]?.["Box 7"] === "Confirmed", placed.shown);
 
-  // The form needs a judgment by a field of its own
+  // Whether another field of the form asks for a judgment changes nothing [V1]
   const approver = text("Approver", { required: true });
   const fields = [text("Cost code", { required: true }), approver];
   const own = (o: Options) => run(savingApp([...fields, CREATE]), flow(step("s1", [...fields.map(byKey), commit])), { requirements: [], ...o });
-  const [mine, free] = [await own({ ask: nobody }), await run(savingApp([fields[0], CREATE]), flow(step("s1", [byKey(fields[0]), commit])), { requirements: [] })];
-  check("a form with a field that asks for a judgment by its own words needs one, for every field; another form does not [U2]", asked(mine) === "Cost code,Approver" && !mine.value("Cost code") && rows(free) === "Cost code=Synforma (rule)", mine.shown + free.shown);
+  const [mine, free] = [await own({ ask: nobody }), await run(savingApp([fields[0], CREATE]), flow(step("s1", [byKey(fields[0]), commit])), { requirements: [], ask: nobody })];
+  check("no form is special: a field no requirement is bound to is the person's, with and without a judgment field beside it [V1]", asked(mine) === "Cost code,Approver" && !mine.value("Cost code") && asked(free) === "Cost code" && free.questions[0].fields[0].plain === true && !free.app.saved.length && !free.ledger.length, mine.shown + free.shown);
   const unplanned = await run(savingApp([...fields, CREATE]), flow(step("s1", [byKey(fields[0]), commit])), { requirements: [], ask: nobody });
   check("also when the plan does not know that field", asked(unplanned) === "Cost code,Approver" && !unplanned.value("Cost code"), unplanned.shown);
 
-  // It turns out on a later screen that the form needs a judgment.
+  // A judgment field on a later screen
   const late = () => screensApp([{ els: [text("Cost code", { required: true }), NEXT] }, { els: [approver, button("Back"), CREATE], extra: {} }], byWizard);
   const plan = flow(step("s1", [byKey(text("Cost code")), click("Next", { targetCommit: false })]), step("s2", [commit]));
   const [back, left] = [await run(late(), plan, { requirements: [], ask: answers({ Approver: "Kim", "Cost code": "CC-7" }) }), await run(late(), plan, { requirements: [], ask: answers({ Approver: "Kim" }) })];
-  check("what the rules entered before the form turned out to need a judgment is put to the person, and changed one step back [U2]", asked(back) === "Cost code,Approver" && back.app.saved[0]?.["Cost code"] === "CC-7" && back.app.saved[0]?.Approver === "Kim" && rows(back).split("; ").sort().join("; ") === "Approver=Kim (person); Cost code=CC-7 (person)", back.shown + rows(back));
+  check("nothing has to be taken back: each screen asks about its own fields before the run leaves it [V1, INV4-1]", asked(back) === "Cost code | Approver" && back.app.saved[0]?.["Cost code"] === "CC-7" && back.app.saved[0]?.Approver === "Kim" && rows(back).split("; ").sort().join("; ") === "Approver=Kim (person); Cost code=CC-7 (person)", back.shown + rows(back));
   check("left, nothing is submitted", !left.app.saved.length && /Cost code/.test(left.error ?? ""), left.shown);
   const oneWay = await run(screensApp([{ els: [text("Cost code", { required: true }), NEXT] }, { els: [approver, CREATE] }], byWizard), plan, { requirements: [], ask: answers({ Approver: "Kim", "Cost code": "CC-7" }) });
-  check("without a way back the run ends and says so", !oneWay.app.saved.length && /Cost code \(the form moved on before Synforma could ask about it\)/.test(oneWay.error ?? ""), oneWay.shown);
+  check("so a form without a way back needs none, and the approval says that the first screen's value is not visible [V1, V6]", oneWay.app.saved[0]?.["Cost code"] === "CC-7" && oneWay.approvals[0].fields!.map((x) => `${x.name}:${Boolean(x.unread)}`).join() === "Cost code:true,Approver:false", oneWay.shown);
 
   const first = await run(screensApp([{ els: [approver, NEXT] }, { els: [text("Cost code", { required: true }), CREATE], extra: { definitions: [{ label: "Approver", value: "Kim" }] } }], byWizard), flow(step("s1", [click("Next", { targetCommit: false })]), step("s2", [byKey(text("Cost code")), commit])), { requirements: [], ask: answers({ Approver: "Kim" }) });
   check("the form still needs a judgment on the screens after the one whose field showed it [U2]", asked(first) === "Approver | Cost code" && !first.app.saved.length, first.shown);
@@ -183,9 +182,9 @@ async function boundCases() {
   // [INV3-8, records-R3-5]
   const boxes = [text("Amount", { required: true }), box("I confirm the terms", { required: true }), box("Priority handling", { required: true }), f("Express", "switch", { checked: false, required: true }), CREATE];
   const b = await planned("1. An amount entered", boxes);
-  const ticked = await run(savingApp(boxes), b.workflow, { requirements: b.requirements });
+  const ticked = await run(savingApp(boxes), b.workflow, { requirements: b.requirements, ask: answers({ Express: "true" }), approve: (q) => ({ decision: "granted", ticked: q.boxes!.map((x) => x.key) }) });
   check("the plan confirms a statement and gives the other boxes no requirement they do not have", b.workflow.steps.flatMap((s) => s.actions).filter((a) => a.kind === "check").map((a) => a.value).join() === "true,{{field:checkbox:priority-handling}},{{field:switch:express}}", JSON.stringify(b.workflow.steps.flatMap((s) => s.actions).map((a) => a.value)));
-  check("a required box Synforma ticks is shown as its rules' choice, and a statement as one; the application is not named as its author [INV3-8, records-R3-5]", rows(ticked).split("; ").sort().join("; ") === "Amount=Confirmed (rule); Express=true (rule); I confirm the terms=true (statement); Priority handling=true (rule)", rows(ticked));
+  check("the boxes of the commit screen come unticked with the approval, a switch with the question; only the person's ticks are made [V3, INV3-8]", rows(ticked) === "Amount=Confirmed (rule); Express=true (person)" && ticked.approvals[0].boxes?.map((x) => `${x.name}:${x.required}:${Boolean(x.statement)}`).join() === "I confirm the terms:true:true,Priority handling:true:false" && ticked.app.saved[0]?.["Priority handling"] === true && ticked.ledger.filter((e) => e.action.kind === "check").every((e) => e.decidedBy === "person"), rows(ticked) + ticked.shown);
 }
 
 // ─────────────── the plan and the updated interface ───────────────
@@ -209,11 +208,11 @@ async function updateCases() {
   const ahead = screensApp([{ els: [DM, renamed, NEXT] }, { els: [button("Back"), CREATE] }], byWizard);
   const later = await run(ahead, flow(step("s1", [fill(DM, "{{req:r1}}"), fill(list("Decision timeline", []), "{{req:n1}}"), click("Next", { targetCommit: false })]), step("s2", [commit])), { requirements: [R1, timeline], ask: answers({ "Decision-maker": TOM }) });
   check("a renamed field the plan is still going to fill is not asked about before that", asked(later) === "Decision-maker" && later.value("Purchase timeframe") === undefined && later.app.saved[0]?.["Purchase timeframe"] === "This quarter", later.shown);
-  check("a field known by its name only is enough to see that the plan's form needs a judgment", (await run(savingApp([text("Cost code"), NEXT]), flow(step("s1", [byKey(text("Cost code")), click("Next", { targetCommit: false })]), step("s2", [fill(asField("Approver"), "{{field:textbox:approver}}"), commit])), { requirements: [], ask: nobody })).questions[0]?.fields[0].name === "Cost code");
+  check("what a later step fills does not change what this one asks", (await run(savingApp([text("Cost code"), NEXT]), flow(step("s1", [byKey(text("Cost code")), click("Next", { targetCommit: false })]), step("s2", [fill(asField("Approver"), "{{field:textbox:approver}}"), commit])), { requirements: [], ask: nobody })).questions[0]?.fields[0].name === "Cost code");
   // The approval of a click on the way to the form
   const opening = savingApp([button("Create refund")], { url: "/app/payments", heading: "Payment" }, (n, a) => { if (n === "Create refund") a.show([text("Box 7", { required: true }), CREATE], { url: "/app/new", heading: "New" }); });
   const onTheWay = await run(opening, flow(step("s1", [click("Create refund", { targetCommit: false })], { route: "/app/payments" }), step("s2", [byKey(text("Box 7")), commit])), { requirements: [R1], ask: answers({ "Box 7": "x" }) });
-  check("an approval on the way to the form states nothing about a requirement; the one for its commit does [U3]", onTheWay.approvals.length === 2 && !onTheWay.approvals[0].statements && onTheWay.approvals[1].statements?.[0].decided?.join() === "Box 7", JSON.stringify(onTheWay.approvals.map((a) => a.statements)) + onTheWay.shown);
+  check("the gate holds from the first action: an approval on the way to the form says as well that a requirement has no answer [V7, R4-C11]", onTheWay.approvals.length === 2 && onTheWay.approvals[0].statements?.[0].requirementId === "r1" && onTheWay.approvals[1].statements?.[0].decided?.join() === "Box 7", JSON.stringify(onTheWay.approvals.map((a) => a.statements)) + onTheWay.shown);
   const tabs = screensApp([{ els: [f("Main", "tab", { expanded: true }), f("More", "tab", { expanded: false }), DM, CREATE] }, { els: [f("Main", "tab", { expanded: false }), f("More", "tab", { expanded: true }), text("Box 7", { required: true }), CREATE] }], byTabs("Main", "More"));
   const revealed = await run(tabs, flow(step("s1", [fill(DM, "{{req:r1}}"), { kind: "expand", target: "tab:more", targetName: "More", targetRole: "tab", label: "Expand More" }, byKey(text("Box 7")), commit])), { requirements: [R1], ask: answers({ "Decision-maker": HELEN, "Box 7": "x" }) });
   check("a field behind a tab is asked about when it appears", asked(revealed).split(/,| \| /).sort().join() === "Box 7,Decision-maker" && revealed.app.saved[0]?.["Box 7"] === "x", revealed.shown);

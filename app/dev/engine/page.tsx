@@ -117,7 +117,10 @@ export default function EngineHarness() {
             onEvent: (type, data, stepId, message) => api.events.push({ type, data, stepId, message }),
             requestApproval: async (request) => {
               approvals.push(request);
-              return approve ? "granted" : "denied";
+              if (!approve) return "denied";
+              // The same person ticks the boxes of the commit screen.
+              const ticks = (request.boxes ?? []).filter((b) => answers && answerOf(answers, { ...b, role: "checkbox", requirements: [] }, { stepId: request.stepId, fields: [] }) === "true");
+              return { decision: "granted", ticked: ticks.map((b) => b.key) };
             },
             requestJudgment: answers
               ? async (request) => {

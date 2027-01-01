@@ -8,12 +8,13 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 import { JudgmentStop } from "../components/demo/judgment-stop";
 import { sourceText } from "../components/trust/value-source";
-import { CHANGED_SINCE, CHOOSE, endText, finished, PersonValues, storedApproval, storedPayload } from "../lib/synforma/engine/judgment";
+import { CHANGED_SINCE, CHOOSE, endText, finished, personKeysOf, PersonValues, storedApproval, storedPayload } from "../lib/synforma/engine/judgment";
+import { choiceFieldsOf } from "../lib/synforma/engine/choices";
 import { HumanObserver } from "../lib/synforma/engine/observer";
 import { asHeldNow, liveCommit, shownValues } from "../lib/synforma/engine/runner";
 import type { ApprovalField, ApprovalRequest, PageModel, Program, Requirement, RunEvent, SemanticElement, StruggleSignal, Workflow } from "../lib/synforma/types";
 import { pageWith } from "./fixtures/fake-app";
-import { answers, BOTH, bound, box, button, click, commit, CREATE, DM, f, fill, flow, FORM, FS, HELEN, NEXT, nobody, people, PLAN, R1, R2, REQS, run, savingApp, step, TOM } from "./fixtures/judgment-form";
+import { answers, BOTH, bound, box, button, click, commit, CREATE, DM, f, fill, flow, FORM, FS, HELEN, NEXT, nobody, people, PLAN, R1, R2, reqs, REQS, run, savingApp, stage, step, TOM } from "./fixtures/judgment-form";
 
 let failed = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -32,17 +33,19 @@ const PRIVATE = "Ask Maria Lopez about her leave";
 
 async function approvalCases() {
   const name = text("Opportunity name");
-  const entered: ApprovalField[] = [{ key: name.key, name: name.name, label: name.name, value: "Acme — Expansion", source: "application" }, { key: "k", name: "Segment", label: "Segment", value: "SMB", source: "rule" }, { key: "c", name: "I confirm the terms", label: "I confirm the terms", value: "true", source: "statement" }];
+  const entered: ApprovalField[] = [{ key: name.key, name: name.name, label: name.name, value: "Acme — Expansion", source: "suggested" }, { key: "k", name: "Segment", label: "Segment", value: "SMB", source: "rule" }];
   const at = (page: Partial<PageModel>, els: SemanticElement[] = []) => pageWith(els, { ...FORM, ...page });
-  const shows = (page: PageModel, later: boolean) => asHeldNow(page, entered, later).map((x) => `${x.value} ${x.source}`);
+  const shows = (page: PageModel) => asHeldNow(page, entered).map((x) => `${x.value} ${x.source}${x.unread ? " unread" : ""}`).join();
   const review = at({ definitions: [{ label: "Opportunity name", value: PRIVATE }, { label: "Segment", value: "SMB" }] });
-  check("a review screen that shows another value under the field's name is believed [records-R3-1]", shows(review, true).join() === `${PRIVATE} changed,SMB rule,true statement`, shows(review, true).join());
-  check("what no screen shows is said to be unread once time has passed, and kept right after the run [records-R3-1]", shows(at({}), true).join() === "Acme — Expansion unread,SMB unread,true statement" && shows(at({}), false).join() === "Acme — Expansion application,SMB rule,true statement", shows(at({}), true).join());
-  const typed = asHeldNow(at({}, [{ ...name, value: PRIVATE }]), entered, true);
+  check("a review screen that shows another value under the field's name is believed [records-R3-1]", shows(review) === `${PRIVATE} changed,SMB rule`, shows(review));
+  check("what no screen shows is said to be unread, with its source and the screen it was entered on [records-R3-1, V6]", shows(at({})) === "Acme — Expansion suggested unread,SMB rule unread" && sourceText({ source: "rule", on: "Step 1", unread: true }) === "Chosen by Synforma's rules. Entered earlier on “Step 1”, not visible here", shows(at({})));
+  const drifted = [{ ...name, name: "Opportunity name (required)", key: "textbox:opportunity-name-required", region: "Basics (1 of 2 complete)", value: "7" }];
+  check("a field whose label or section has changed while the form was filled is still that field [records-R4-1]", asHeldNow(at({}, drifted), [{ ...entered[0], section: "Basics (0 of 2 complete)", role: "textbox" }]).map((x) => `${x.value} ${x.source}`).join() === "7 changed" && shownValues(at({}, drifted), [{ ...entered[0], section: "Basics (0 of 2 complete)", role: "textbox" }]).read["Opportunity name"] === "7");
+  const typed = asHeldNow(at({}, [{ ...name, value: PRIVATE }]), entered);
   check("a value the person typed over is shown to them, without saying who changed it [records-R3-2]", typed[0].value === PRIVATE && typed[0].source === "changed" && /^Changed since/.test(sourceText(typed[0])) && !/application/i.test(sourceText(typed[0])), sourceText(typed[0]));
   const stored = storedApproval({ stepId: "s", title: "Create", summary: "", payload: Object.fromEntries(typed.map((x) => [x.label, x.value])), fields: typed });
   check("and never stored: neither in the event nor in the record [records-R3-2]", storedPayload(typed)["Opportunity name"] === CHANGED_SINCE && !JSON.stringify(stored).includes("Maria") && stored.payload.Segment === "SMB", JSON.stringify(stored));
-  const changedLater = await run(savingApp([{ ...name, value: "" }, CREATE]), flow(step("s1", [fill(name, "Acme"), commit])), { requirements: [], approve: (_q, a, n) => { if (n === 1) a.show([{ ...name, value: PRIVATE }, CREATE], FORM); return "granted"; } });
+  const changedLater = await run(savingApp([{ ...name, value: "" }, CREATE]), flow(step("s1", [bound(name).fill, commit])), { requirements: [bound(name).need], approve: (_q, a, n) => { if (n === 1) a.show([{ ...name, value: PRIVATE }, CREATE], FORM); return "granted"; } });
   check("the runner's own second request shows it the same way, and its event does not hold it [records-R3-2]", changedLater.approvals.length === 2 && rows(changedLater, 1) === `Opportunity name=${PRIVATE} (changed)` && !/Maria/.test(changedLater.text), changedLater.text);
 
   // [records-R3-13]
@@ -60,7 +63,7 @@ async function approvalCases() {
   // [records-R3-8]
   const code = text("Cost code", { required: true });
   const app = savingApp([code, CREATE]);
-  const assist = await run(app, flow(step("s1", [byKey(code)])), { requirements: [], ...ONE_STEP });
+  const assist = await run(app, flow(step("s1", [bound(code).fill])), { requirements: [bound(code).need], ...ONE_STEP });
   const later = (earlier: Ran["ledger"]) => run(app, flow(step("s1", [byKey(code), commit])), { requirements: [], ...GID, earlier });
   check("a value an earlier call of the guided run made up is not shown as the form's own [records-R3-8]", (await later(assist.ledger)).entered?.[0].source === "rule" && (await later([])).entered?.[0].source === "application", JSON.stringify(assist.ledger));
 }
@@ -83,9 +86,9 @@ async function endingCases() {
   // [records-R3-10]
   const zip = text("Zip", { required: true });
   const blocked = (alerts: string[]) => savingApp([zip, NEXT], {}, (_n, a) => a.show([{ ...zip, value: a.page.fields[0].value }, NEXT], { ...FORM, alerts }));
-  const step1 = flow(step("s1", [byKey(zip), click("Next", { targetCommit: false })]));
-  const refused = await run(blocked(["This customer is blocked"]), step1, { requirements: [], ...ONE_STEP });
-  const taken = await run(blocked(["Draft saved"]), step1, { requirements: [], ...ONE_STEP });
+  const step1 = flow(step("s1", [bound(zip).fill, click("Next", { targetCommit: false })]));
+  const refused = await run(blocked(["This customer is blocked"]), step1, { requirements: [bound(zip).need], ...ONE_STEP });
+  const taken = await run(blocked(["Draft saved"]), step1, { requirements: [bound(zip).need], ...ONE_STEP });
   check("a step whose last click the application refused is not done, and the end says why [records-R3-10]", !finished(refused) && /did not accept "Next": This customer is blocked/.test(endText(refused)) && finished(taken), refused.shown + taken.shown);
   // [records-R3-11]
   const renames = savingApp([DM, button("Save")], {}, (n, a) => { if (/^Save/.test(n)) a.show([FS, CREATE], { ...FORM, url: "/app/new2" }); }, (n, a) => { if (n === "Decision-maker") a.show(a.page.elements.map((e) => (e.role === "button" ? button("Save deal for Tom Reyes", { key: e.key }) : e)), FORM); });
@@ -126,7 +129,7 @@ async function storeCases() {
   const kept = new Map<string, string>();
   Object.assign(globalThis, { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) } });
   const { useSynforma } = await import("../lib/synforma/store");
-  const { decidedKeys, forgetValues, noteJudgmentValues } = await import("../lib/synforma/store/person-values");
+  const { writtenEntries, forgetValues, noteTypedValues } = await import("../lib/synforma/store/person-values");
   const s = useSynforma.getState;
   const program = (extra: Partial<Program> = {}): Program => ({ id: "p", title: "P", objectiveText: "x", application: { name: "A", baseUrl: "/app" }, parsed: { requirements: REQS } as Program["parsed"], workflow: PLAN, graphId: "g", status: "active", planner: "heuristic", createdAt: 0, updatedAt: 0, ...extra });
   const begin = (extra: Partial<Program> = {}) => { s().resetAll(); s().upsertProgram(program(extra)); s().addRun({ id: "r", programId: "p", workflowId: "w", actor: "agent", mode: "act", startedAt: 0, interventionIds: [], requirementsMet: [], regroundings: 0 }); };
@@ -150,7 +153,7 @@ async function storeCases() {
   const observe = (requirements: Requirement[], first: SemanticElement[], then: PageModel, workflow: Partial<Workflow> = {}) => {
     begin({ parsed: { requirements } as Program["parsed"], workflow: flow() });
     let page = pageWith(first, FORM);
-    const observer = new HumanObserver({ driver: { snapshot: () => ({ page, elements: new Map() }), doc: { addEventListener() {}, removeEventListener() {} }, win: {}, rectFor: () => null }, workflow: { ...flow(step("s1", [click("Next")], { anchor: { heading: FORM.heading } })), ...workflow }, requirements, sensing: false, hooks: { onPage: (p: PageModel) => noteJudgmentValues(s().valuesOf({ runId: "r" }), p, requirements, flow()), onEvent: (type: RunEvent["type"], data: Record<string, unknown>, stepId: string, message: string) => void s().addEvent({ runId: "r", type, data, stepId, message }), onSignal: (x: StruggleSignal) => void s().addSignal({ ...x, runId: "r" }), onStepChange() {}, onComplete() {} } } as unknown as ConstructorParameters<typeof HumanObserver>[0]);
+    const observer = new HumanObserver({ driver: { snapshot: () => ({ page, elements: new Map() }), doc: { addEventListener() {}, removeEventListener() {} }, win: {}, rectFor: () => null }, workflow: { ...flow(step("s1", [click("Next")], { anchor: { heading: FORM.heading } })), ...workflow }, requirements, sensing: false, hooks: { onPage: (p: PageModel) => noteTypedValues(s().valuesOf({ runId: "r" }), p, requirements, flow()), onEvent: (type: RunEvent["type"], data: Record<string, unknown>, stepId: string, message: string) => void s().addEvent({ runId: "r", type, data, stepId, message }), onSignal: (x: StruggleSignal) => void s().addSignal({ ...x, runId: "r" }), onStepChange() {}, onComplete() {} } } as unknown as ConstructorParameters<typeof HumanObserver>[0]);
     const tick = () => (observer as unknown as { tick: () => void }).tick();
     tick();
     page = then;
@@ -188,11 +191,11 @@ async function storeCases() {
   values().add("Decision-maker", TOM);
   begin();
   check("14.8: so does a reset", event("Tom Reyes").message === "Tom Reyes", s().events.at(-1)?.message);
-  const entry = (await run(savingApp([DM, CREATE]), flow(step("s1", [fill(DM, "{{req:r1}}")])), { requirements: [R1], ask: answers({ "Decision-maker": TOM }) })).ledger[0];
-  const renamed = { ...entry, action: { ...entry.action, targetName: "Contact", liveName: "Counterpart" } };
-  check("14.9: an entry under the live name of a decided field is the person's answer", decidedKeys(program({ parsed: { requirements: [] } as unknown as Program["parsed"], workflow: flow(), context: { counterpart: TOM, amount: "5" }, personKeys: ["counterpart", "amount"] }), [renamed]).join() === "counterpart");
+  const entry0 = (await run(savingApp([DM, CREATE]), flow(step("s1", [fill(DM, "{{req:r1}}")])), { requirements: [R1], ask: answers({ "Decision-maker": TOM }) })).ledger[0];
+  check("14.9: every entry of the work context a person wrote is theirs, whatever field it is for; the entry address is no value", Object.keys(writtenEntries(program({ context: { counterpart: TOM, amount: "5", note: "x", entryUrl: "/app" }, personKeys: ["counterpart", "amount", "entryUrl"] }))).join() === "counterpart,amount");
+  const r0 = entry0;
   const notes = new PersonValues();
-  noteJudgmentValues(notes, pageWith([people("Approver", { value: "Select a contact" }), box("Budget approved", { checked: true })]), []);
+  noteTypedValues(notes, pageWith([people("Approver", { value: "Select a contact" }), box("Budget approved", { checked: true })]), []);
   check("14.10: a placeholder and a tick are no values", notes.size === 0);
   let filledIn = false;
   const amount = bound(text("Amount"));
@@ -207,6 +210,67 @@ async function storeCases() {
   };
   check("14.12, 14.13: an approval counts at its address and for its class", (await approve(() => ({}))) === 0 && (await approve(() => ({ url: "/app/other" }))) === 1 && (await approve(() => ({ actionClass: "B_reversible_write" }))) === 1);
   const request = { id: "a", runId: "r", requestedAt: 1, stepId: "s", title: "t", summary: "", payload: { Name: PRIVATE }, fields: [{ key: "n", name: "Name", label: "Name", value: PRIVATE, source: "changed" }] } as ApprovalRequest;
+  begin();
+  s().addApproval(request);
+  begin();
+  s().addApproval({ id: "b", runId: "r", requestedAt: 1, stepId: "s", title: "t", summary: 'Nobody decided in this run: "Approver" ("Maria Lopez", x). Approving sends it as it is.', payload: { Name: PRIVATE }, fields: [{ key: "n", name: "Name", label: "Name", value: PRIVATE, source: "application" }], undecided: [{ name: "Approver", value: "Maria Lopez", why: "x" }], control: { key: "k", name: "Create", url: "/app/new?contact=C-204&q=m.lopez", actionClass: "C_consequential_write" } });
+  const kept2 = JSON.stringify([s().approvals, JSON.parse(s().exportJSON()).approvals]);
+  check("nor one the form held already, one nobody decided, or the parameters of the control's address [records-R4-7, records-R4-13]", !/Maria|C-204|lopez/.test(kept2) && /"name":"Approver","why":"x"/.test(kept2) && /contact=:v/.test(kept2), kept2);
+  begin();
+  s().addLedger({ ...r0, screens: { before: "/app/new?contact=C-204", after: "/app/new?contact=C-204" } });
+  check("an exported ledger entry has no parameters in its addresses, the one in the browser has [records-R4-7]", !/C-204/.test(JSON.stringify(JSON.parse(s().exportJSON()).ledger)) && /C-204/.test(JSON.stringify(s().ledger)), JSON.stringify(JSON.parse(s().exportJSON()).ledger));
+
+  // [records-R4-3] An export carries no answer of a person's, in whatever field, and an import has none
+  begin({ context: { entryUrl: "/app", fundingStage: "Allocated", opportunityName: "Project Falcon", note: "x" }, personKeys: ["fundingStage", "opportunityName"] });
+  const sentFile = s().exportJSON();
+  s().importJSON(JSON.stringify({ ...JSON.parse(sentFile), programs: { p: program({ context: { fundingStage: "Allocated" }, personKeys: ["fundingStage"] }) } }));
+  const taken = s().programs.p;
+  const asksAgain = await run(savingApp([stage(), CREATE]), flow(step("s1", [fill(stage(), "{{req:r2}}"), commit])), { requirements: [R2], context: taken.context, personKeys: personKeysOf(taken), ask: nobody });
+  check("whoever runs an imported program is asked, whatever its file says [V10, records-R4-3]", !/Allocated"|Falcon/.test(JSON.stringify(JSON.parse(sentFile).programs.p.context)) && asksAgain.questions.length === 1 && !asksAgain.app.saved.length, sentFile.slice(0, 200) + asksAgain.shown);
+
+  // [records-R4-6, records-R4-14] The guide, in any field
+  const stands = (els: SemanticElement[], extra: Partial<PageModel> = {}) => noteTypedValues(s().valuesOf({ runId: "r" }), pageWith(els, { ...FORM, ...extra }), REQS, PLAN);
+  const title = text("Opportunity name");
+  const typeInto = (...seen: string[]) => { begin({ parsed: { requirements: REQS } as Program["parsed"] }); stands([title]); for (const v of seen) stands([{ ...title, value: v }]); };
+  typeInto("Project Falcon");
+  check("the guide keeps out what a person types in any field [V11, records-R4-6]", event('"Project Falcon" is already used').message === '"[Opportunity name]" is already used', s().events.at(-1)?.message);
+  typeInto("New", "New ", "", "Supplier is known");
+  check("text that was typed over is no longer looked for [records-R4-14]", event("x", "outcome_verified", { labels: ["New contract"] }).data?.labels?.toString() === "New contract" && event("Supplier is known to us").message === "[Opportunity name] to us", JSON.stringify(s().events.at(-2)?.data));
+  typeInto("Falcon");
+  stands([text("Amount")], { heading: "Next" });
+  stands([{ ...title, value: "Eagle" }]);
+  check("unless the screen was left with it [records-R4-14]", event("Falcon and Eagle").message === "[Opportunity name] and [Opportunity name]", s().events.at(-1)?.message);
+  typeInto("Falcon");
+  stands([{ ...title, value: "Falcon" }], { alerts: ["Falcon is taken"] });
+  stands([{ ...title, value: "Eagle" }]);
+  check("or the application has repeated it [records-R4-14]", event("Falcon is taken").message === "[Opportunity name] is taken", s().events.at(-1)?.message);
+  begin();
+  noteTypedValues(s().valuesOf({ runId: "r" }), pageWith([text("Region", { value: "EMEA" }), text("Zone")], FORM), REQS, PLAN);
+  noteTypedValues(s().valuesOf({ runId: "r" }), pageWith([text("Region", { value: "EMEA" }), text("Zone", { value: "Confirmed" })], FORM), REQS, PLAN, [{ ...r0, decidedBy: "rule", after: { key: "textbox:zone", value: "Confirmed" } }]);
+  check("what the field held before, and what Synforma entered, is not the person's", event("EMEA Confirmed").message === "EMEA Confirmed", s().events.at(-1)?.message);
+
+  // [records-R4-9]
+  const choices = pageWith([...["Requested", "Allocated"].map((n) => button(n, { region: "Budget status", pressed: n === "Requested" })), f("High", "menuitem", { region: "Priority", checked: false }), ...["Yes", "No"].map((n) => f(n, "tab", { region: "Budget approval", expanded: n === "No" })), NEXT], FORM);
+  const named = choiceFieldsOf(choices, []);
+  check("where the pointer rests on one of several choices, the field is recorded and not the choice [records-R4-9]", ["button:requested", "button:allocated"].every((k) => named.get(k)?.name === "Budget status") && named.get("menuitem:high")?.name === "Priority" && named.get("tab:yes")?.name === "Budget approval" && !named.has("button:next"), JSON.stringify([...named]));
+  const on: Record<string, (e: { clientX: number; clientY: number }) => void> = {};
+  const pointed: Element = { closest: () => pointed } as unknown as Element;
+  const windows: { key: string; name: string }[] = [];
+  const pointing = new HumanObserver({ driver: { snapshot: () => ({ page: choices, elements: new Map([["button:allocated", pointed]]) }), doc: { addEventListener: (t: string, h: (e: { clientX: number; clientY: number }) => void) => void (on[t] = h), removeEventListener() {}, elementFromPoint: () => pointed }, win: {}, rectFor: () => null }, workflow: flow(step("s1", [click("Next")], { anchor: { heading: FORM.heading } })), requirements: [], hooks: { onEvent: (t: string, d?: Record<string, unknown>) => void (t === "pointer_window" && windows.push(...(d!.hoverTargets as typeof windows))), onStepChange() {}, onSignal() {}, onComplete() {} } } as unknown as ConstructorParameters<typeof HumanObserver>[0]);
+  pointing.start();
+  for (let i = 0; i < 30; i++) {
+    on.pointermove({ clientX: 10 + i, clientY: 10 });
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  await new Promise((r) => setTimeout(r, 900));
+  pointing.stop();
+  check("so no stored window of the pointer names a choice [records-R4-9]", windows.length > 0 && windows.every((w) => w.name === "Budget status" && !/allocated/.test(w.key)), JSON.stringify(windows));
+  begin();
+  const went = s().addAudit({ actor: "human", action: "opened", target: "/app/contacts?name=Bo+Chen", detail: "from /app/contacts?name=Bo+Chen", runId: "r", programId: "p" });
+  check("the audit keeps no parameter of an address [records-R4-15]", !/Chen/.test(JSON.stringify(went)), JSON.stringify(went));
+  begin({ parsed: { requirements: reqs("1. Budget Approved by finance") } as Program["parsed"] });
+  s().valuesOf({ programId: "p" }).add("Status", "Approved");
+  check("the program's own sentences stay as they are [records-R4-15]", event("", "note", { title: "Budget Approved by finance" }).data?.title === "Budget Approved by finance", JSON.stringify(s().events.at(-1)?.data));
   begin();
   s().addApproval(request);
   check("the store keeps no value a person typed over, whoever files the approval [records-R3-2]", !/Maria/.test(JSON.stringify(s().approvals)) && !/Maria/.test(s().exportJSON()), JSON.stringify(s().approvals));

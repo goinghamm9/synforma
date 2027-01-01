@@ -86,7 +86,7 @@ export interface SynformaState {
   resetAll: () => void;
   /** The filter that keeps a person's values out of what is stored about a program. A run adds to it; the store applies it itself. */
   valuesOf: (of: { programId?: string; runId?: string }) => PersonValues;
-  /** Everything stored, except the values a person decided in judgment fields. */
+  /** Everything stored, except what a person decided in a run or wrote in the work context. */
   exportJSON: () => string;
   importJSON: (json: string) => boolean;
 }
@@ -205,7 +205,9 @@ export const useSynforma = create<SynformaState>()(
           const data = JSON.parse(json);
           if (!data || typeof data !== "object" || !data.programs) return false;
           forgetValues();
-          set({ ...empty(), ...data, activeProgramId: Object.keys(data.programs)[0] ?? null });
+          // Who wrote an entry of the work context was known in the browser it was written in. Here it is a suggestion like any other.
+          const programs = Object.fromEntries(Object.entries(data.programs as Record<string, Program>).map(([id, p]) => [id, { ...p, personKeys: [] }]));
+          set({ ...empty(), ...data, programs, activeProgramId: Object.keys(data.programs)[0] ?? null });
           return true;
         } catch {
           return false;
