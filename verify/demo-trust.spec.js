@@ -129,7 +129,7 @@ async function replan(page, from, to) {
     const rows1 = await page.getByTestId("ledger-row").count();
     await page.getByTestId("ledger-undo").waitFor({ timeout: 5000 });
     const restorable1 = await page.getByTestId("ledger-row").filter({ hasText: "restore value" }).count();
-    record("ledger lists the denied run's actions (≥ 12 rows, ≥ 9 restore value)", rows1 >= 12 && restorable1 >= 9, `${rows1} rows · ${restorable1} restore value`);
+    record("ledger lists the denied run's actions (≥ 12 rows, ≥ 8 restore value: the opportunity's name is kept and not entered)", rows1 >= 12 && restorable1 >= 8, `${rows1} rows · ${restorable1} restore value`);
     const personRows = await page.locator('[data-testid="ledger-row"][data-decided-by="person"]').allInnerTexts();
     record("ledger marks the four values the person decided, and no other", personRows.length === 4 && ["Amount", "Expected close date", "Decision-maker", "Funding stage"].every((n, i) => personRows[i].includes(n)) && personRows.every((t) => /decided by a person/.test(t)) && /4 decided by a person/.test(await page.getByTestId("ledger").innerText()) && (await page.getByTestId("ledger").getByText("decided by a person", { exact: true }).count()) === 4, personRows.map((t) => t.replace(/\s+/g, " ")).join(" || "));
     await shot(page, "03-ledger");
