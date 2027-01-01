@@ -386,7 +386,7 @@ export class EnsemblePlanner implements Planner {
     const unmoved = careful(new Map());
     const flagged = new Set(unmoved.filter((r, i) => r.judgment && !input.parsed.requirements[i].judgment).map((r) => r.id));
     const start = flagged.size ? await tryOut(new Map()) : reference;
-    const result = await follow(decided.flatMap((d) => d.wanted ?? []), unmoved, reference, positions, tryOut, [...confirmed.values()], start, basis.hints);
+    const result = await follow(decided.flatMap((d) => d.wanted ?? []), unmoved, reference, positions, tryOut, [...confirmed.values()], start);
     const wf = await this.rules.inferWorkflow({ ...input, parsed: planned(result.hints) });
     capModes(wf.steps, reference.steps);
     const modeItems = setModes(wf.steps, reference.steps, answers.map((a) => ({ member: a.member.id, stepModes: a.answer?.stepModes ?? [] })), states);

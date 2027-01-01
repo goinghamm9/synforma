@@ -2360,6 +2360,9 @@ async function again() {
   check("0.2: with what it was it is not, also when the objective's title is another", same(await other((i) => (i.parsed.title = "Another title")), [2, 2]));
   const never1 = setUp();
   const fromNothing = await never1.p.replan(inputOf(usual()), [rule(notes)]);
+  const titled = await bothJobs({ [idA]: { reads: { title: "Take goods back" } } });
+  await titled.p.replan({ ...titled.input, parsed: { ...titled.input.parsed, title: "Another title" } }, []);
+  check("0.2: and the report says nothing of a title that the caller has replaced", titled.item("wording:title") !== undefined && !titled.p.takeEnsemble().items.some((x) => x.id === "wording:title") && titled.asked.length === 2);
   check("0.2: and so it is when there was no job before", never1.seen.calls === 2 && fieldOf(fromNothing, "r3") === "f:notes");
   const later = await never1.p.inferWorkflow(inputOf(usual()));
   check("0.2: the rulings stay for the job after", never1.seen.calls === 4 && fieldOf(later, "r3") === "f:notes");
@@ -2433,6 +2436,9 @@ async function destinations() {
   const byFirst = await bothJobs(crowd, { rulings: [onForm(RETURN_ENDS, ALL)] });
   check("0.3: the plan is made with the hints of the first member behind the choice", endsAt(byFirst.wf) === RETURN_ENDS && byFirst.wf.steps[0].title === "Open the customer record" && byFirst.item("reading:entryHints")?.applied === "Customer", byFirst.wf.steps[0]?.title);
 
+  const endless = await bothJobs({ [idA]: entry("c".repeat(900)) }, { rulings: [onForm(RETURN_ENDS, BOTH)] });
+  check("0.3: a hint of any length gets no further than the table shows", endsAt(endless.wf) === RETURN_ENDS && endless.wf.steps[0].title.length < 330, String(endless.wf.steps[0].title.length));
+
   // A sentence without a list: the models' list, and their word on what it is about.
   const SENTENCE = "Get the goods in that came back.";
   const list = { requirements: [reqOf("x", "Goods note"), reqOf("y", "Number of pieces")] };
@@ -2470,6 +2476,8 @@ async function fromNothing() {
   const apart = { [idA]: mapping([map("r1", "r1", "reason")]), [idB]: mapping([map("r2", "o1", "lane"), map("r3", "r1", "bay")]) };
   const choice = await mapped(two, apart, {}, forms());
   check("0.3: each form that members name is offered, with those behind it", same(choice.report.disputes[0]?.options.map((o) => [o.answer, o.members]).sort(), [["", ["rules"]], [ORDER_ENDS, [idB]], [RETURN_ENDS, [idA, idB]]]), JSON.stringify(choice.report.disputes));
+  const inOrder = await mapped(two, { [idA]: mapping([map("r2", "r1", "bay")]), [idB]: mapping([map("r1", "r1", "reason")]) }, {}, forms());
+  check("0.3: in member order, whichever requirement each speaks of", same(inOrder.report.disputes[0]?.options[1]?.members, [idA, idB]), JSON.stringify(inOrder.report.disputes));
   const among = ["", ORDER_ENDS, RETURN_ENDS];
   const toOrder = await mapped(two, apart, { rulings: [on(ORDER_ENDS, ...among)] }, forms());
   check("0.3: and a ruling makes the plan of the one that was chosen", endsAt(toOrder.wf) === ORDER_ENDS && fieldOf(toOrder.wf, "r2") === "lane" && fieldOf(toOrder.wf, "r1") === undefined && toOrder.item("mapping:r1")?.applied === undefined, JSON.stringify(toOrder.report.items));
@@ -2492,6 +2500,12 @@ async function fromNothing() {
   personal[3].page.fields.push(el("ok", "Manager approval", "textbox"));
   const approve = await mapped(nothing(), { [idA]: mapping([map("r1", "r1", "ok")]) }, { rulings: [on(RETURN_ENDS, "")] }, personal);
   check("0.3: a requirement that this puts into a person's field is a judgment from then on", fieldOf(approve.wf, "r1") === "ok" && same(approve.report.judgment, ["r1"]) && approve.wf.steps.find((s) => s.requirementIds.includes("r1"))?.mode === "guide" && approve.item("mapping:r1")?.note === "the field asks for a judgment", JSON.stringify(approve.report.items));
+
+  const bays = forms();
+  bays[3].page.fields.push(el("bay2", "Bay", "textbox"));
+  bays[3].page.fields[3].required = true;
+  const second = await mapped(parsedOf(reqOf("r1", "zzz qqq", { judgment: true })), { [idA]: mapping([map("r1", "r1", "bay2")]) }, { rulings: [on(RETURN_ENDS, "")] }, bays);
+  check("0.3: of two fields that ask about it the one a member named is its place, and no note says otherwise", second.item("mapping:r1")?.applied === at("bay2", RETURN) && second.item("mapping:r1")?.note === undefined && second.wf.steps.flatMap((s) => s.actions).filter((a) => a.value === "{{req:r1}}").length === 2, JSON.stringify(second.report.items));
 
   // Readers that disagree about the only requirement: a person says where it goes, and then that it is this form.
   const split = { [idA]: mapping([map("r1", "r1", "reason")]), [idB]: mapping([map("r1", "r1", "bay")]) };

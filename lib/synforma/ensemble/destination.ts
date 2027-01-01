@@ -69,7 +69,7 @@ export async function plansOf(wanted: Wanted[], requirements: Requirement[], pos
   const hintsOf = (list: Wanted[]): Hints => new Map(list.map((w) => [w.requirementId, w.position]));
   const routeOf = (w: Wanted) => positions.get(w.position)?.state.route;
   const found: { hints: Hints; plan: Workflow }[] = [];
-  let open = wanted.filter((w, i) => wanted.findIndex((x) => x.position === w.position) === i);
+  let open = wanted;
   for (let plans = 0; open.length && plans < MAX_FORM_PLANS; ) {
     let tried = open;
     let route: string | undefined;
