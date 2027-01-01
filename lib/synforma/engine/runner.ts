@@ -864,8 +864,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
 
   const isText = (f: SemanticElement) => !isChoice(f);
   const firstLook = () => page.fields.forEach((f) => isText(f) && !firstHeld.has(fieldId(f, page.url)) && firstHeld.set(fieldId(f, page.url), f.value ?? ""));
-  /** A text field that held something when the run first saw it keeps it, unless it asks for a judgment itself. One that may answer a flagged requirement is asked about all the same (`lookAround`). */
-  const heldBefore = (f: SemanticElement, on: PageModel) => isText(f) && Boolean(f.value) && Boolean(firstHeld.get(fieldId(f, on.url))) && !f.invalid && !judgmentOf(f, on);
+  /** A text field that held something when the run first saw it keeps it. One that asks for a judgment, or may answer a flagged requirement, is asked about before this is looked at. */
+  const heldBefore = (f: SemanticElement, on: PageModel) => isText(f) && Boolean(f.value) && Boolean(firstHeld.get(fieldId(f, on.url))) && !f.invalid;
   /** Entries the repair has made once more after the application refused them. What is refused again is the person's. */
   const repaired = new Set<string>();
   /** Whether somebody has given this field a value the application has not refused. */
@@ -1531,7 +1531,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const answered = (r: Requirement) => met.some((m) => m.state === "answered" && m.requirements.includes(r));
     for (const m of met) {
       const unread = m.state === "answered" && broken.get(m) === UNCONFIRMED && requireApproval;
-      const why = m.state === "answered" ? (unread ? undefined : broken.get(m)) : m.state === "boxed" || m.state === "declined" || (m.state === "fixed" && m.requirements.every(answered)) ? undefined : m.why;
+      const why = m.state === "answered" ? (unread ? undefined : broken.get(m)) : (m.state === "boxed" && ticksAtApproval(m)) || m.state === "declined" || (m.state === "fixed" && m.requirements.every(answered)) ? undefined : m.why;
       // A person who does a step themselves reads in the approval what was left to them.
       if (why && (wholeAgentRun || m.state === "answered")) open.push({ ...leftJudgment(m), why });
     }
