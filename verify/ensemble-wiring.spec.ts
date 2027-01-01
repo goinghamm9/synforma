@@ -193,6 +193,13 @@ async function route(mock: Mock) {
   };
   // "gateway" is the configured gateway/org/large, and only gateway/org/extra takes part.
   for (const member of ["gateway", "gateway/org/large", "local/other", "local/Small", "claude", "rules", "heuristic", "off", "", " ", "/", "local/", "local,gateway/org/extra", "constructor", "__proto__/x", null, 7, true, {}, ["local/small"], { provider: "local", model: "small" }]) await refusedWith(`member ${JSON.stringify(member)}`, { ...MAP, member }, 400, STRANGER);
+  // Two providers can serve a model of one name.
+  configure({ ...on, PLANNER_ENSEMBLE: "local/org/large" });
+  await refusedWith("another provider with a participant's model", { ...MAP, member: "gateway/org/large" }, 400, STRANGER);
+  configure({ ...on, PLANNER_ENSEMBLE: "local/org/large,gateway" });
+  mock.prepare(completion(MAPPING));
+  check("2 of two participants with one model id the named one answers", (await post({ ...MAP, member: "gateway/org/large" })).body.provider === "gateway");
+  configure(on);
   for (const request of [DIAGNOSE, COMPOSE]) await refusedWith(`a participant for ${request.task}, which the ensemble does not do`, { ...request, member: "local/small" }, 400, STRANGER);
   for (const value of ["off", ""]) {
     configure({ ...on, PLANNER_ENSEMBLE: value });
@@ -322,6 +329,10 @@ async function memberCall() {
           Date.now = realNow;
         }
       }
+      const undated = createMemberCall();
+      await ask(() => json({ error: "rate limit exceeded" }, 429), undated);
+      const count = sent.length;
+      check("3 a refusal that gives no time holds as well", !(await undated(other, MAP, never)).ok && sent.length === count);
       for (const error of ROUTE_ERRORS.filter((e) => e !== "rate limit exceeded" && e !== "daily planner budget reached")) {
         const call = createMemberCall();
         await ask(() => json({ error }, 502), call);
@@ -387,7 +398,7 @@ async function kinds() {
   check("4 Heuristic only holds for it too, with or without a status", again(byEnsemble, "heuristic", SEVERAL) === "heuristic" && again(byEnsemble, "heuristic", null) === "heuristic");
   check("4 a program of one model stays with it", again(planned("open", call()), "auto", SEVERAL) === "open" && again(planned("open", call()), "ensemble", SEVERAL) === "open");
   const failedCall = call({ fallbackReason: "no answer in time" });
-  check("4 an ensemble that agreed with the rules left \"heuristic\" behind: several readers again, also when the last one to be recorded had failed", again(planned("heuristic"), "ensemble", NONE) === "ensemble" && again(planned("heuristic", call(), failedCall), "auto", SEVERAL) === "ensemble" && again(planned("heuristic", call()), "auto", SEVERAL) === "ensemble");
+  check("4 an ensemble that agreed with the rules left \"heuristic\" behind: several readers again, also when the last one to be recorded had failed", [NONE, ONE, null].every((s) => again(planned("heuristic"), "ensemble", s) === "ensemble") && again(planned("heuristic", call(), failedCall), "auto", SEVERAL) === "ensemble" && again(planned("heuristic", call()), "auto", SEVERAL) === "ensemble");
   check("4 a program of the rules, never put to a model, stays with them under Automatic", again(planned("heuristic"), "auto", SEVERAL) === "heuristic");
   check("4 without participants a failed call still leaves a program to the rules", again(planned("heuristic", failedCall), "auto", ONE) === "heuristic" && again(planned("heuristic", call()), "auto", ONE) === "claude");
   check("4 without a status the program's own kind stands", again(byEnsemble, "auto", null) === "ensemble" && again(planned("heuristic"), "auto", null) === "heuristic");

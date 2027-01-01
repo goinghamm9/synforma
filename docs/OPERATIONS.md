@@ -122,6 +122,7 @@ lists them; copy it to `.env.local` for local development and restart the dev se
 | `MODEL_ENDPOINTS`, `MODEL_ENDPOINT_<NAME>_BASE_URL`, `_MODEL`, `_API_KEY`, `_STRUCTURED_OUTPUT` | Servers with an OpenAI-compatible API, for open-weight models: "Models per job and named endpoints" below. |
 | `PLANNER_PROVIDER` | `claude`, `openai`, `gemini`, `grok` or an endpoint's name: pin the default provider when several are configured; otherwise the first configured in that order, endpoints last. A pin that names nothing configured means no default provider. |
 | `PLANNER_ROUTE_PARSE_OBJECTIVE`, `PLANNER_ROUTE_MAP_FIELDS`, `PLANNER_ROUTE_DIAGNOSE`, `PLANNER_ROUTE_COMPOSE_ASSISTANCE` | The model for one planner job, before `PLANNER_PROVIDER`: same section. |
+| `PLANNER_ENSEMBLE` | Models that plan side by side: a comma-separated list, or `off`, which is the default. Each one listed gets the objective and the field names of the application: "Several models for one plan" below. |
 | `PLANNER_TIMEOUT_MS` | Deadline of one planner request in milliseconds, all attempts together; default `20000`. A whole number is clamped to 5000 to 25000, anything else means the default: "Time limits of a planner call" below. |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Enable Jev (TypeSafe's System One decision model) through Cloudflare Workers AI, model `typesafe/jev`. The token needs Workers AI read + edit and nothing else. |
 | `TYPESAFE_API_KEY` | Enable Jev through TypeSafe's API, model `jev-latest`; preferred when both routes are set. `TYPESAFE_BASE_URL` overrides the API root. |
@@ -132,9 +133,10 @@ lists them; copy it to `.env.local` for local development and restart the dev se
 | `SYNFORMA_STATIC` | `1` builds a static export without API routes (set by `npm run build:static`). |
 | `NEXT_PUBLIC_BASE_PATH` | Sub-path for a static deployment (e.g. `/synforma`); public by design, contains no secret. |
 
-`GET /api/planner/status` returns `{ configured, provider, model, jobs, models }`: the default provider (or, without
-one, that of the first job that has a model), which model does each job, and the models there are. Each entry of `jobs`
-and `models` is again `{ configured, provider, model }`, and nothing else is in the answer. `POST
+`GET /api/planner/status` returns `{ configured, provider, model, jobs, models, ensemble }`: the default provider (or, without
+one, that of the first job that has a model), which model does each job, the models there are, and those that
+`PLANNER_ENSEMBLE` names (`ensemble` is absent without one that can be used). Each entry of `jobs`, `models`
+and `ensemble` is again `{ configured, provider, model }`, and nothing else is in the answer. `POST
 /api/planner` validates the request and the model's reply against fixed Zod schemas, then checks the
 reply's content (`planner/server/content-checks.ts`): bounded sizes, the known marks of garbled text, only identifiers
 the request contains, no empty answer, and at least half of the requirements the rule-based planner finds in the same
@@ -256,8 +258,51 @@ what they hold is shown in the browser as set.
 labels, roles, options and routes read from the application (`mapFields`); the step, its requirements and the observed
 signals (`diagnose`); the step, its requirements, the named barrier and the technique chosen for it (`composeAssistance`).
 With http this travels unencrypted, so use it only on a network you trust.
-If data may not leave your own server, route every job to it or to `rules`: a job without a route goes to the
-default provider.
+If data may not leave your own server, route every job to it or to `rules`, and name no other model in
+`PLANNER_ENSEMBLE`: a job without a route goes to the default provider.
+
+## Several models for one plan
+
+`PLANNER_ENSEMBLE` names models that plan side by side. Each reads the objective and maps the requirements to fields on
+its own, next to the rules; none sees another's answer. Unset, empty or `off` means there are none, and that is the default.
+
+```bash
+PLANNER_ENSEMBLE=claude,openai/gpt-5-mini,local
+```
+
+An entry is `provider` or `provider/model`, as in a route above, and the order of the list is the order of the
+participants. The same model twice counts once. An entry that cannot be read or is not configured is left out with one
+line in the server log that gives its place in the list and not its value, and no other model takes its place. At most the first five
+are asked.
+
+**What is sent to whom.** Every participant gets what a model that does these two jobs gets: the objective text and the
+application's name (`parseObjective`), then the requirements read from it with the names, labels, roles, options and
+routes of the discovered screens (`mapFields`). So with three participants this goes to three places. List only providers that may have it.
+Nothing else goes to a participant: the signals and steps of the two other jobs stay with the model their route names,
+and the server refuses a participant for them. While the ensemble plans, the routes of its two jobs say only whether
+models may do them: the model a route names is asked only when it is in the list too. A job that has no model in the status, because its route
+says `rules` or is wrong, goes to no participant either.
+
+**When it plans.** In a browser whose planner preference is Automatic, as soon as the status names a participant that one of the two
+jobs may ask. Under "Several readers" always; without participants three readings by the rules plan, and
+nothing is sent, even when the server has a model. Under "Heuristic only" and "Language model" never for a new
+program; one the ensemble has planned stays with it under "Language model" while the server names participants.
+
+**What it costs.** One call a participant and job: two participants make four calls a plan, five make ten. A call whose
+answer fails the checks is repeated once, as always, and counts twice in the day's budget. A plan
+starts no further job once its calls have used 60,000 tokens. The default `PLANNER_DAILY_CALL_LIMIT` of 600 is
+used up after 60 plans with five participants. The participants of a job are asked at the same time, so a plan waits for the slowest
+and not for the sum: 28 s a job at most.
+
+**How a request names a participant.** `POST /api/planner` takes `member` beside the fields of the request, with the text
+`provider/model` or `provider`. The server accepts it only for a model the list names, and answers 400 `member not in
+the ensemble` otherwise; a caller cannot choose a model the operator did not list. The same origin check, rate limits, body limit, deadline and
+daily budget stand in front of it. A vendor that answers 429 is out for that call only. When the route's own rate limit or the daily budget refuses a call, it would refuse
+every participant, so the browser sends none for that job after it has seen such an answer; calls that are already on
+their way are not taken back.
+
+**To turn it off**, empty the variable or set it to `off` and restart the server. Requests that still name a participant
+then get the 400, and the browser plans with the rules until it has read the status again.
 
 ## Protecting the model routes
 
@@ -466,7 +511,10 @@ latency, the corrective retry, the unchanged retry, what is not retried, the fie
 deadlines. `model-mesh.spec.ts` covers the named endpoints, the
 route of each job, the planner route with an endpoint behind it (rate limits, budget, deadline, content checks, counts nobody can
 believe), the status and the model ids it may show, which jobs the browser sends, the label of a plan, the Settings matrix and the counts of which model did what, against a
-stand-in on 127.0.0.1 (`verify/fixtures/openai-compatible-mock.ts`). `prompts.spec.ts` covers the planner prompts: poisoned names, options, labels and objectives stay inside their
+stand-in on 127.0.0.1 (`verify/fixtures/openai-compatible-mock.ts`). `ensemble-wiring.spec.ts` covers the planning ensemble between server and
+browser with the same stand-in: the entries of `PLANNER_ENSEMBLE`, the status, `member` on the route with every guard in its place,
+the browser's call over every kind of answer, which planner a preference and a stored program get, and that without the variable no request names a
+member and a plan is what it was. `prompts.spec.ts` covers the planner prompts: poisoned names, options, labels and objectives stay inside their
 data block, no instruction line is lost, and the model is not asked for the fields the route fills in. `judgment.spec.ts` covers the rule for judgment fields: who may enter a value, the question, the commit gate, who wrote the work context, what events, approval records and exports leave out, and what a run says at its end. `judgment-rules.spec.ts` covers which field is one (the fields of the five demo applications, each requirement flagged), the values nobody may make up on a form that needs a judgment, choices built from tabs and buttons, what the gate reads and when, when a changed field is the same one, a source per branch of `resolveValue`, and the filter in the store with the guide's own writers. `judgment-bound.spec.ts` covers what an agent may enter on such a form: nine forms with the names their fields had and with names no list knows, and entry by entry what is bound to a requirement and what is not. `judgment-screens.spec.ts` covers the screens of a form a run leaves, by whatever way, what a review screen says, two fields of similar names, and the next record. `judgment-stored.spec.ts` covers an approval given outside a run, what a run says it left and how it ended, and what the store and the guide keep. `undo.spec.ts` covers what a run can still undo, what the ledger says after retries, repairs and refusals, and that Undo writes only into its own form. `text.spec.ts` covers acronym-aware matching and
 requirement kinds. `trust.spec.ts` covers the control-name vocabulary in English and Spanish with its inflected forms, links with and
 without a destination, dialog context, what discovery flips and how it leaves a dialog, the action classes with and without evidence, whose evidence and whose approval counts, and the runner's gate before every click. `decider.spec.ts` covers the decision model without credentials: reply normalisation

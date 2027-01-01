@@ -540,7 +540,7 @@ test("call-foreign-error", "error is copied only when it is one of the route's o
 });
 test("call-route-errors-exported", "ROUTE_ERRORS is exported from planner/remote.ts, with the texts it has.", () => {
   const list = (remote as Record<string, unknown>).ROUTE_ERRORS;
-  same("the list", list, ["planner timed out", "planner provider error", "planner provider rate limited", "planner output failed validation", "planner not configured", "rate limit exceeded", "daily planner budget reached", "usage store unavailable", "request origin not allowed", "request body too large", "invalid planner request"]);
+  same("the list", list, ["planner timed out", "planner provider error", "planner provider rate limited", "planner output failed validation", "planner not configured", "rate limit exceeded", "daily planner budget reached", "usage store unavailable", "request origin not allowed", "request body too large", "invalid planner request", "member not in the ensemble"]);
 });
 test("call-meta", "meta is read for the token count, the reported model name and the attempts only; provider and model are the member's own and the time is the one measured.", async () => {
   const meta = { provider: "grok", model: "other", modelReported: "alpha-2027", latencyMs: 1234, attempts: 2, ...usage(70, 30) };
