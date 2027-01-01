@@ -5,7 +5,7 @@
  * or D is reported and never restorable, and a planned step that holds one is marked as not undoable. Then the real
  * runner over a fake application: the ledger says what was performed, and Undo writes only into the form it came from.
  */
-import { afterLeavingTheForm, formStillOpen, makeLedgerEntry, performedControls, rollbackEntries, stepCannotBeUndone, undoScope } from "../lib/synforma/engine/ledger";
+import { afterLeavingTheForm, formStillOpen, keptFormOpen, makeLedgerEntry, performedControls, rollbackEntries, stepCannotBeUndone, undoScope } from "../lib/synforma/engine/ledger";
 import { runWorkflow } from "../lib/synforma/engine/runner";
 import type { Decider } from "../lib/synforma/decisions/types";
 import { parseRequirements } from "../lib/synforma/planner/heuristic";
@@ -67,6 +67,10 @@ void (async () => {
   const plan = [type("Name", "{{req:n1}}"), press(CREATE, true)];
   const normal = await run(fakeApp(pageWith(form(), FORM), (_n, app) => created(app)), plan);
   check("runner: a plain commit → nothing restorable, the commit reported", normal.r.outcome === "completed" && normal.scope.restorable.length === 0 && names(normal.scope.consequential) === CREATE, normal.rows);
+
+  const standing = pageWith(form(), { ...FORM, alerts: ["Check the name"] });
+  const button = { key: "button:create-opportunity", name: CREATE };
+  check("a form is kept open only at its own address", keptFormOpen(pageWith(form(), FORM), standing, button, []) && !keptFormOpen(pageWith(form(), FORM), { ...standing, url: "/app/new?lead=L-2" }, button, []));
 
   let busy = true;
   const retried = await run(fakeApp(pageWith(form(), FORM), (_n, app) => { if (busy) { busy = false; return "the page was busy"; } created(app); }), plan);

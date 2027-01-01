@@ -217,7 +217,7 @@ async function storeCases() {
   const kept2 = JSON.stringify([s().approvals, JSON.parse(s().exportJSON()).approvals]);
   check("nor one the form held already, one nobody decided, or the parameters of the control's address [records-R4-7, records-R4-13]", !/Maria|C-204|lopez/.test(kept2) && /"name":"Approver","why":"x"/.test(kept2) && /contact=:v/.test(kept2), kept2);
   begin();
-  s().addLedger({ ...r0, screens: { before: "/app/new", after: "/app/new?contact=C-204" } });
+  s().addLedger({ ...r0, screens: { before: "/app/new?contact=C-204", after: "/app/new?contact=C-204" } });
   check("an exported ledger entry has no parameters in its addresses, the one in the browser has [records-R4-7]", !/C-204/.test(JSON.stringify(JSON.parse(s().exportJSON()).ledger)) && /C-204/.test(JSON.stringify(s().ledger)), JSON.stringify(JSON.parse(s().exportJSON()).ledger));
 
   // [records-R4-3] An export carries no answer of a person's, in whatever field, and an import has none
@@ -253,12 +253,18 @@ async function storeCases() {
   const choices = pageWith([...["Requested", "Allocated"].map((n) => button(n, { region: "Budget status", pressed: n === "Requested" })), f("High", "menuitem", { region: "Priority", checked: false }), ...["Yes", "No"].map((n) => f(n, "tab", { region: "Budget approval", expanded: n === "No" })), NEXT], FORM);
   const named = choiceFieldsOf(choices, []);
   check("where the pointer rests on one of several choices, the field is recorded and not the choice [records-R4-9]", ["button:requested", "button:allocated"].every((k) => named.get(k)?.name === "Budget status") && named.get("menuitem:high")?.name === "Priority" && named.get("tab:yes")?.name === "Budget approval" && !named.has("button:next"), JSON.stringify([...named]));
-  const windows: { key: string; name: string; dwellMs: number }[] = (() => {
-    const observer = new HumanObserver({ driver: { snapshot: () => ({ page: choices, elements: new Map() }), doc: { addEventListener() {}, removeEventListener() {} }, win: {}, rectFor: () => null }, workflow: flow(), requirements: [], sensing: false, hooks: { onEvent() {}, onStepChange() {}, onSignal() {}, onComplete() {} } } as unknown as ConstructorParameters<typeof HumanObserver>[0]) as unknown as { tick(): void; withoutChoices(t: { key: string; name: string; dwellMs: number }[]): { key: string; name: string; dwellMs: number }[] };
-    observer.tick();
-    return observer.withoutChoices([{ key: "button:allocated", name: "Allocated", dwellMs: 300 }, { key: "button:requested", name: "Requested", dwellMs: 200 }, { key: "button:next", name: "Next", dwellMs: 400 }]);
-  })();
-  check("the observer merges the choices of one field [records-R4-9]", windows.map((w) => `${w.name}:${w.dwellMs}`).join() === "Budget status:500,Next:400", JSON.stringify(windows));
+  const on: Record<string, (e: { clientX: number; clientY: number }) => void> = {};
+  const pointed: Element = { closest: () => pointed } as unknown as Element;
+  const windows: { key: string; name: string }[] = [];
+  const pointing = new HumanObserver({ driver: { snapshot: () => ({ page: choices, elements: new Map([["button:allocated", pointed]]) }), doc: { addEventListener: (t: string, h: (e: { clientX: number; clientY: number }) => void) => void (on[t] = h), removeEventListener() {}, elementFromPoint: () => pointed }, win: {}, rectFor: () => null }, workflow: flow(step("s1", [click("Next")], { anchor: { heading: FORM.heading } })), requirements: [], hooks: { onEvent: (t: string, d?: Record<string, unknown>) => void (t === "pointer_window" && windows.push(...(d!.hoverTargets as typeof windows))), onStepChange() {}, onSignal() {}, onComplete() {} } } as unknown as ConstructorParameters<typeof HumanObserver>[0]);
+  pointing.start();
+  for (let i = 0; i < 30; i++) {
+    on.pointermove({ clientX: 10 + i, clientY: 10 });
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  await new Promise((r) => setTimeout(r, 900));
+  pointing.stop();
+  check("so no stored window of the pointer names a choice [records-R4-9]", windows.length > 0 && windows.every((w) => w.name === "Budget status" && !/allocated/.test(w.key)), JSON.stringify(windows));
   begin();
   const went = s().addAudit({ actor: "human", action: "opened", target: "/app/contacts?name=Bo+Chen", detail: "from /app/contacts?name=Bo+Chen", runId: "r", programId: "p" });
   check("the audit keeps no parameter of an address [records-R4-15]", !/Chen/.test(JSON.stringify(went)), JSON.stringify(went));

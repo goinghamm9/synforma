@@ -182,7 +182,7 @@ async function choiceCases() {
   const rush = (on: boolean) => button("Rush order", { pressed: on, expanded: on });
   const toggled = savingApp([rush(false), DM, CREATE], {}, (n, a) => { if (n === "Rush order") a.show([rush(!a.page.actions[0].pressed), DM, people("Approver", { required: true }), CREATE], FORM); });
   const looked = await run(toggled, flow(step("s1", [byKey(text("Cost code")), fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: TOM_SAYS });
-  check("a toggle button is no way to look around, although it discloses fields [V3, INV4-11]", !toggled.clicked.includes("Rush order") && toggled.saved.length === 1, looked.shown);
+  check("a toggle button is no way to look around, although it discloses fields [V3, INV4-11]", !toggled.clicked.includes("Rush order") && !looked.events.some((e) => e.data?.notActivated) && toggled.saved.length === 1, looked.shown);
 
   // The target becomes a field while the cursor travels [INV4-13]
   let once = false;
