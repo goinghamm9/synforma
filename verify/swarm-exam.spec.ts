@@ -459,11 +459,11 @@ add("join-twice", "An outcome can be changed by the caller without changing the 
 add("join-waits-for-grandchildren", "An agent ends when its task has settled and all its children have ended.", async () => {
   const r = new Rig();
   const p = await through(r, "coordinator", async (ctx) => {
-    await ctx.join([child(ctx, "explorer", async (c) => { child(c, "reader", async (d) => { await aborted(d); await r.clock.sleep(30); }, { steps: 1 }); await r.clock.sleep(5); return "ok"; })]);
+    await ctx.join([child(ctx, "explorer", async (c) => { child(c, "reader", async (d) => { await aborted(d); await r.clock.sleep(20); }, { steps: 1 }); await r.clock.sleep(5); return "ok"; })]);
     return r.clock.t;
   });
-  eq(p.value, T0 + 35, "when the join resolved (the grandchild needs 30 ms after it is cancelled)");
-  eq([byId(p.record, "a0.1").endedAt, byId(p.record, "a0.1").status], [T0 + 35, "done"], "the child's end and status");
+  eq(p.value, T0 + 25, "when the join resolved (the grandchild needs 20 ms after it is cancelled, and has 25)");
+  eq([byId(p.record, "a0.1").endedAt, byId(p.record, "a0.1").status], [T0 + 25, "done"], "the child's end and status");
 });
 
 // ── Refusals ──
@@ -893,10 +893,10 @@ add("parent-ended-spares-joined", "Children that were not joined are cancelled: 
   const p = await through(new Rig(), "coordinator", async (ctx) => { const a = child(ctx, "reader", idle); child(ctx, "reader", aborted); await ctx.join([a]); });
   eq([byId(p.record, "a0.1").status, byId(p.record, "a0.2").status], ["done", "stopped"], "the joined and the other child");
 });
-add("parent-waits-for-stubborn-child", "An agent ends when its task has settled and all its children have ended; a child that does not end is abandoned after graceMs.", async () => {
+add("parent-waits-for-stubborn-child", "An agent ends when its task has settled and all its children have ended; a child that does not end is abandoned after its share of graceMs.", async () => {
   const r = new Rig();
   const p = await through(r, "coordinator", async (ctx) => { child(ctx, "reader", never); await r.clock.sleep(5); return 1; });
-  eq([p.at, byId(p.record, "a0.1").reason, byId(p.record, "a0").endedAt], [T0 + 55, "no end in time", T0 + 55], "when run resolved, the child's reason, the root's end");
+  eq([p.at, byId(p.record, "a0.1").reason, byId(p.record, "a0").endedAt], [T0 + 42, "no end in time", T0 + 42], "when run resolved, the child's reason, the root's end");
 });
 
 // ── Cancelling ──
@@ -1068,12 +1068,12 @@ add("grace-frame-revoked", "A frame it holds is revoked (disposed of, never hand
   const p = await through(r, "coordinator", async (ctx) => {
     const a = child<unknown>(ctx, "explorer", (c) => r.frames.use(c, never));
     const b = child(ctx, "explorer", (c) => r.frames.use(c, async (f) => [f.n, r.clock.t - T0]));
-    await r.clock.sleep(10); r.swarm.cancel("stop", a.id); await r.clock.sleep(49);
+    await r.clock.sleep(10); r.swarm.cancel("stop", a.id); await r.clock.sleep(36);
     const before = r.frames.made.map((f) => f.disposed);
     const out = await ctx.join([a, b]);
     return [before, out[1], r.frames.made.map((f) => f.disposed)];
   });
-  eq(p.value, [[0], { id: "a0.2", status: "done", result: [1, 60] }, [1, 0]], "frames disposed of before, the next agent's frame and time, frames disposed of after");
+  eq(p.value, [[0], { id: "a0.2", status: "done", result: [1, 47] }, [1, 0]], "frames disposed of before, the next agent's frame and time, frames disposed of after");
   eq([r.frames.faults, r.frames.calls.length], [[], 2], "frames given wrongly, and calls of create");
 });
 add("grace-frame-late-settle", "… never handed to another agent, also when the abandoned task lets go of it later.", async () => {
@@ -1095,7 +1095,7 @@ add("grace-lane-released", "… its lanes are released.", async () => {
     await r.clock.sleep(10); r.swarm.cancel("stop", a.id);
     await ctx.join(hs);
   });
-  eq(log, ["2 in 60", "2 out 120", "3 in 120", "3 out 180"], "the lane after its agent was abandoned (the abandoned use ends at 100)");
+  eq(log, ["2 in 47", "2 out 107", "3 in 107", "3 out 167"], "the lane after its agent was abandoned (the abandoned use ends at 100)");
 });
 add("grace-zero", "graceMs 0: a task that has not settled by then is abandoned, and run still resolves at the deadline.", async () => {
   const r = new Rig({ limits: { graceMs: 0 } });
@@ -1638,7 +1638,7 @@ add("hostile-thenable", `${S_GUEST} It returns an object whose then throws, or n
 });
 add("hostile-never", `${S_GUEST} It never settles.`, async () => {
   const { bad, p } = await beside(never);
-  eq([bad.status, "reason" in bad && bad.reason, byId(p.record, "a0.1").endedAt], ["stopped", "no end in time", T0 + 250], "the outcome, and when");
+  eq([bad.status, "reason" in bad && bad.reason, byId(p.record, "a0.1").endedAt], ["stopped", "no end in time", T0 + 237], "the outcome, and when");
 });
 add("hostile-holds-frame", `${S_GUEST} It ignores its signal while holding a frame.`, async () => {
   const { bad, r } = await beside((c, rig) => rig.frames.use(c, async () => { for (;;) await rig.clock.sleep(400); }));
@@ -1647,7 +1647,7 @@ add("hostile-holds-frame", `${S_GUEST} It ignores its signal while holding a fra
 add("hostile-holds-lane", `${S_GUEST} It ignores its signal inside a lane another agent needs.`, async () => {
   const r = new Rig();
   const p = await through(r, "coordinator", async (ctx) => { const bad = child(ctx, "reader", (c) => c.exclusive("l", never), { steps: 1, wallClockMs: 100 }); const next = child(ctx, "reader", (c) => c.exclusive("l", async () => r.clock.t - T0)); return (await ctx.join([bad, next]))[1]; });
-  eq(p.value, { id: "a0.2", status: "done", result: 150 }, "the next agent in the lane");
+  eq(p.value, { id: "a0.2", status: "done", result: 137 }, "the next agent in the lane");
 });
 add("hostile-spawn-loop", `${S_GUEST} It spawns in a loop until refused.`, async () => {
   const { bad, p } = await beside(async (c) => { let n = 0; while (n < 500 && c.spawn({ role: "reader", goal: `n${n}`, budget: { steps: 0 }, task: never })) n += 1; return n; }, { maxAgents: 6 });
@@ -1785,8 +1785,8 @@ add("differ-clamped-timers", "… measured on the injected clock and timers: als
 add("differ-parent-of-a-hanging-child", "A stopped agent whose task still returned a value within the grace period has that value as result: a partial result is a result.", async () => {
   const r = new Rig();
   const p = await play(r, "coordinator", async (ctx) => (await ctx.join([child(ctx, "reader", async () => "found"), child(ctx, "explorer", async (c) => String((await c.join([child(c, "reader", never, { steps: 1 })])).length))])).map((o) => o.status));
-  eq([p.outcome, p.at], [{ id: "a0", status: "stopped", reason: "budget: time", result: ["done", "stopped"] }, r.latest], "the outcome of a parent that only waited, and when");
-}, "The brief does not order two grace periods that end together. Decided: the child's first, so that one hanging child does not cost the parent what the others found.");
+  eq([p.outcome, p.at], [{ id: "a0", status: "stopped", reason: "budget: time", result: ["done", "stopped"] }, T0 + 1_025], "the outcome of a parent that only waited, and when");
+}, "A deeper agent has less grace: the one that hangs, at depth 2, is given up after 25 of the 50 ms, and its parents answer in time of their own.");
 add("differ-create-fails-for-one-who-left", "create rejecting: that agent's withFrame rejects with the same error, the slot is free again, and the next agent in the queue is tried.", async () => {
   const r = new Rig({ limits: { concurrency: 1 } });
   r.frames.instead = (n) => (n === 0 ? r.clock.sleep(100).then(() => { throw new Error("no frame"); }) : undefined);
