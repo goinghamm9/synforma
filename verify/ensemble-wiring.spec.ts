@@ -138,7 +138,7 @@ async function variable() {
     check(`safety-8: and a request for it is a stranger's (${i + 1})`, asked.status === 400 && same(asked.body, STRANGER), asked.text);
   }
   // What is no key and has not the form of a name, or is part of another setting, is used, and its name stays here (point 32).
-  for (const [i, [entry, provider]] of ([["xai/grok.internal.example", "grok"], ["openai/@cf/meta/llama", "openai"], ["claude/grok.internal", "claude"], [`openai/${"m".repeat(101)}`, "openai"]] as const).entries()) {
+  for (const [i, [entry, provider]] of ([["xai/grok.internal.example", "grok"], ["openai/meta(llama)", "openai"], ["openai/name@main", "openai"], ["claude/grok.internal", "claude"], [`openai/${"m".repeat(101)}`, "openai"]] as const).entries()) {
     warnings.length = 0;
     configure({ ...every, PLANNER_ENSEMBLE: `${entry},local` });
     const { text, parsed } = await status();
@@ -147,7 +147,13 @@ async function variable() {
     check("32: a request names it by its provider, and nobody can find the name by asking for it", byName === null && byProvider?.model === entry.slice(entry.indexOf("/") + 1));
   }
   warnings.length = 0;
-  configure({ ...every, PLANNER_ENSEMBLE: "openai/@cf/one,openai/@cf/two" });
+  // An "@" is part of a name where a model id has one, and the name is then shown like any other.
+  for (const name of ["@cf/meta/llama-3.1-8b-instruct", "claude-3-5-sonnet@20240620", "org/name@sha256:0123456789abcdef"]) {
+    configure({ ...every, PLANNER_ENSEMBLE: `openai/${name},local` });
+    check(`32: ${name.slice(0, 30)} is shown with its "@"`, same((await status()).parsed.ensemble, [{ configured: true, provider: "openai", model: name }, { configured: true, provider: "local", model: "small" }]), (await status()).text);
+  }
+  warnings.length = 0;
+  configure({ ...every, PLANNER_ENSEMBLE: "openai/(one),openai/(two)" });
   check("32: two that a browser could not tell apart are one, and a warning says so", participants().length === 1 && /entry 2 cannot be told from an earlier one/.test(warnings.join()), warnings.join());
   configure({ ...every, PLANNER_ENSEMBLE: "local/other-model,local", HOSTNAME: "runs-other-model-here", ANTHROPIC_MODEL: "other-model" });
   check("32: a name that is part of another setting is withheld, and one that two model variables share is not", same((await status()).parsed.ensemble, [{ configured: true, provider: "local" }, { configured: true, provider: "local", model: "small" }]));
@@ -309,8 +315,8 @@ async function route(mock: Mock) {
     check(`safety-r2-8: what a server behind ${vendor}'s base URL writes in an error stays on the server`, gateway.status === 502 && !/internal|10\.2\.3|AKIA/.test(gateway.text) && /answered HTTP 400/.test(gateway.text), gateway.text);
   }
   // A withheld name is withheld in every answer as well, also when the server itself says it back (point 32).
-  configure({ ...on, PLANNER_ENSEMBLE: "local/@hidden/one" });
-  mock.prepare({ ...(completion(MAPPING) as object), model: "@hidden/one" } as never, { status: 400, body: wrote });
+  configure({ ...on, PLANNER_ENSEMBLE: "local/(hidden)one" });
+  mock.prepare({ ...(completion(MAPPING) as object), model: "(hidden)one" } as never, { status: 400, body: wrote });
   const [named200, named502] = [await post({ ...MAP, member: "local" }), await post({ ...MAP, member: "local" })];
   check("32: nor is a withheld name in an answer, whichever it is", named200.status === 200 && named502.status === 502 && !/hidden/.test(named200.text + named502.text) && !("model" in named200.body), `${named200.text} ${named502.text}`);
   configure(on);
