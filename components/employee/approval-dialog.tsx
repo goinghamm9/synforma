@@ -20,6 +20,11 @@ export function ApprovalDialog({ approval, onDecide }: { approval: PendingApprov
           <DialogDescription>{approval?.summary}</DialogDescription>
         </DialogHeader>
         {approval ? <ApprovalControl request={approval} /> : null}
+        {approval?.boxes?.length ? (
+          <div className="mt-3">
+            <ApprovalBoxes {...choice} />
+          </div>
+        ) : null}
         {entries.length ? (
           <dl className="mt-4 max-h-64 divide-y divide-line overflow-y-auto rounded-md border border-line text-[13px]">
             {entries.map(({ label: k, value: v, source, requirementIds, on, unread }) => (
@@ -45,7 +50,6 @@ export function ApprovalDialog({ approval, onDecide }: { approval: PendingApprov
             ))}
           </div>
         ) : null}
-        <ApprovalBoxes {...choice} />
         <p className="mt-3 text-[12px] text-graphite" data-testid="approval-no-undo">
           {CANNOT_BE_UNDONE}
         </p>

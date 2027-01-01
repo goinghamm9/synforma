@@ -70,6 +70,7 @@ export function ApprovalDialog({ request, step, onDecide }: Props) {
               <span className="text-slate"> · Action</span> <span className="text-ink">{request.title}</span>
             </div>
             <ApprovalControl request={request} />
+            <ApprovalBoxes {...choice} />
             <div className="rounded-lg border border-line">
               <table className="w-full table-fixed text-sm">
                 <thead>
@@ -102,7 +103,6 @@ export function ApprovalDialog({ request, step, onDecide }: Props) {
                 </tbody>
               </table>
             </div>
-            <ApprovalBoxes {...choice} />
             {request.undecided?.length ? (
               <p className="rounded-md border border-amber/20 bg-amber-soft px-3 py-2 text-sm text-ink" data-testid="approval-undecided">
                 {undecidedText(request.undecided)}

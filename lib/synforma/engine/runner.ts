@@ -1531,7 +1531,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const answered = (r: Requirement) => met.some((m) => m.state === "answered" && m.requirements.includes(r));
     for (const m of met) {
       const unread = m.state === "answered" && broken.get(m) === UNCONFIRMED && requireApproval;
-      const why = m.state === "answered" ? (unread ? undefined : broken.get(m)) : m.state === "boxed" || m.state === "declined" || (m.state === "fixed" && m.requirements.every(answered)) ? undefined : m.why;
+      const why = m.state === "answered" ? (unread ? undefined : broken.get(m)) : (m.state === "boxed" && ticksAtApproval(m)) || m.state === "declined" || (m.state === "fixed" && m.requirements.every(answered)) ? undefined : m.why;
       // A person who does a step themselves reads in the approval what was left to them.
       if (why && (wholeAgentRun || m.state === "answered")) open.push({ ...leftJudgment(m), why });
     }
