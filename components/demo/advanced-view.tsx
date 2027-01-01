@@ -17,11 +17,11 @@ import { GuidePanel } from "./phases/guide-panel";
 import { AdaptPanel } from "./phases/adapt-panel";
 import { MeasurePanel } from "./phases/measure-panel";
 
-/** Who reads again when a person rules now: nobody while the last plan is on this page, else the models the server names. */
-function asksAgain({ program, plannerStatus, settings }: MissionSession): RulingsProps["asksAgain"] {
+/** Who reads again when a person rules now: nobody while the last plan is on this page, else the models the server names and the decision model. */
+function asksAgain({ program, plannerStatus, deciderLabel, settings }: MissionSession): RulingsProps["asksAgain"] {
   if (program && lastPlanOf(program)) return "nobody";
-  if (settings.plannerPreference === "heuristic") return [];
-  return [...new Set(READER_JOBS.flatMap((job) => askedFor(plannerStatus, job).map(modelName)))];
+  const models = settings.plannerPreference === "heuristic" ? [] : READER_JOBS.flatMap((job) => askedFor(plannerStatus, job).map(modelName));
+  return [...new Set([...models, ...(deciderLabel ? [deciderLabel] : [])])];
 }
 
 /** The eight-phase operator's view: one panel per phase, driven by the shared session. */

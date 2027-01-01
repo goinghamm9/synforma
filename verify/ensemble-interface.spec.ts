@@ -148,7 +148,7 @@ async function block() {
   check("3 the option on another form is listed without a button", /Status on Leads Named by the rules by field names On another form: this plan cannot fill it No field on this list/.test(text), text);
   check("3 each button says by itself what it does", (markup.match(/aria-label="Use this field: [^"]+, for requirement \d"/g) ?? []).length === 5, String(markup.match(/aria-label="[^"]+"/g)));
   check("3 while it may not be pressed, no button can be, and the block says why", (html(c, { busy: "A run is under way." }).match(/<button[^>]*disabled=""/g) ?? []).length === 8 && html(c, { busy: "A run is under way." }).includes("A run is under way."));
-  check("3 who reads again is said before a ruling", text.includes("nobody is asked a second time") && textOf(html(c, { asksAgain: ["local · a"] })).includes("once more to local · a") && textOf(html(c, { asksAgain: [] })).includes("No planning model is asked"));
+  check("3 who reads again is said before a ruling", text.includes("nobody is asked a second time") && textOf(html(c, { asksAgain: ["local · a"] })).includes("once more to local · a") && textOf(html(c, { asksAgain: [] })).includes("No model is asked"));
   check("3 a change that is announced: the open questions, and planning", /role="status"[^>]*>3 questions need your ruling\.</.test(markup) && /role="status"[^>]*>Planning again…</.test(html(c, { planning: true })), markup.slice(0, 600));
 
   const mine = await ruled(c, "mapping:r2", null);

@@ -96,7 +96,7 @@ function AsksAgain({ who: asked }: { who: RulingsProps["asksAgain"] }) {
     <p className="text-xs leading-relaxed text-slate [overflow-wrap:anywhere]" data-testid="rulings-asks" data-asks={asked === "nobody" ? "nobody" : asked.length}>
       {asked === "nobody"
         ? "After a ruling the plan is made again from what the readers already said: nobody is asked a second time."
-        : `This page no longer holds what the readers said, so a ruling makes them read again. ${asked.length ? `That sends the objective and the field names once more to ${asked.join(", ")}.` : "No planning model is asked."} If they answer differently, the ruling may no longer fit.`}
+        : `This page no longer holds what the readers said, so a ruling makes them read again. ${asked.length ? `That sends the objective and the field names once more to ${asked.join(", ")}.` : "No model is asked."} If they answer differently, the ruling may no longer fit.`}
     </p>
   );
 }
