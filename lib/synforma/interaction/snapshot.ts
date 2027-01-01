@@ -234,13 +234,14 @@ const textsOf = (names: Above[]) => names.map((n) => n.text).filter((t, i, all) 
  * that stands over every field is the screen's own. What a tab or a button shows is a part of the screen, whatever it
  * holds. A name of its own (`aria-label`) is always read. A screen without fields has only its first h1.
  *
- * A value is also made with `choices`: toggle buttons, tabs that show nothing, buttons that open a menu. They count like
- * fields. `items` come and go with the menu or the list they are in: they mark a heading's part, but do not count among
- * every field, or a heading would change what it is while a list is open.
+ * `choices` are toggle buttons and tabs that show nothing: a value is made with them, so they count like fields. `menus`
+ * are buttons that open a menu, and what stands in a menu or a list. They mark a heading's part, because a value can be
+ * made there, but do not count among every field: a menu in the page's header would make every step's heading a part's,
+ * and a list would change what a heading is while it is open.
  */
-function standing(doc: Document, fields: Element[], choices: Element[], items: Element[]): (names: Above[]) => string[] {
+function standing(doc: Document, fields: Element[], choices: Element[], menus: Element[]): (names: Above[]) => string[] {
   const every = [...fields, ...choices];
-  const marks = [...every, ...items];
+  const marks = [...every, ...menus];
   const headings = Array.from(doc.querySelectorAll(HEADINGS)).filter(isVisible);
   const first = headings.find((h) => h.tagName.toLowerCase() === "h1");
   const rank = (h: Element) => Number(h.getAttribute("aria-level") ?? /^h([1-6])$/i.exec(h.tagName)?.[1] ?? 2);
@@ -551,9 +552,9 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
 
   const fields = models.filter((m) => FIELD_ROLES.has(m.role));
   const elementsOf = (list: SemanticElement[]) => list.map((m) => elements.get(m.key)!);
-  const choices = models.filter((m) => m.pressed !== undefined || (m.role === "tab" && !m.panel) || m.popup);
-  const items = models.filter((m) => m.role === "menuitem" || m.role === "option");
-  const under = standing(doc, elementsOf(fields), elementsOf(choices), elementsOf(items));
+  const choices = models.filter((m) => m.pressed !== undefined || (m.role === "tab" && !m.panel));
+  const menus = models.filter((m) => m.popup || m.role === "menuitem" || m.role === "option");
+  const under = standing(doc, elementsOf(fields), elementsOf(choices), elementsOf(menus));
   for (const m of models) m.under = under(above.get(m)!);
   const actions = models.filter((m) => ["button", "link", "menuitem", "tab"].includes(m.role));
 

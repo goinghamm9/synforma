@@ -235,7 +235,7 @@ const NEW = "/judgment-fixture/new";
       const r = await run(`a menu ${where}`, { ...noted, fills: [["click", "Cleared"], ...noted.fills], answers: { "Delivery note": "At the gate" } });
       check(`a menu ${where}: the plan chooses nothing in it, and nothing is sent [X2]`, !r.sent && !r.clicked.includes("Cleared") && /Choose \(choose it yourself/.test(r.error), JSON.stringify(r));
     }
-    for (const made of ["toggle buttons", "tabs", "a menu"]) {
+    for (const made of ["toggle buttons", "tabs"]) {
       const view = `${made} outside of a part with a field`;
       const seen = await standing(view);
       const r = await run(view, { ...noted, objective: "1. Delivery note recorded", answers: {} });
@@ -246,10 +246,10 @@ const NEW = "/judgment-fixture/new";
       localStorage.setItem("judgment-fixture", "a step");
       await driver.goto("/sandbox/crm");
       await driver.goto(url);
-      document.querySelector("iframe").contentDocument.querySelector("main").insertAdjacentHTML("afterend", '<div role="listbox"><div role="option">Low</div></div>');
+      document.querySelector("iframe").contentDocument.querySelector("main").insertAdjacentHTML("afterend", '<button type="button" aria-haspopup="menu">Projects</button><div role="listbox"><div role="option">Low</div></div>');
       return driver.snapshot().page.fields.map((f) => f.under.join()).join("|");
     }, { url: NEW });
-    check("a list that opens elsewhere on the page does not make a step's heading a part's [X2]", opened === "|", opened);
+    check("a menu or an open list elsewhere on the page does not make a step's heading a part's [X2]", opened === "|", opened);
     // A screen without fields: nothing tells what stands over all of them, and only the page's own heading is left out.
     const named = (html) => page.evaluate(async ({ html, url }) => { await window.__synforma.driver.goto("/sandbox/crm"); await window.__synforma.driver.goto(url); document.querySelector("iframe").contentDocument.querySelector("main").outerHTML = html; return window.__synforma.driver.snapshot().page.actions.map((a) => a.under.join(" > ")).join(); }, { html, url: NEW });
     const button = '<button type="button" aria-pressed="true">Low</button>';
@@ -260,6 +260,8 @@ const NEW = "/judgment-fixture/new";
     check("on a step called Review the plan enters what it binds, and nobody is asked [X2]", stepped.outcome === "completed" && !stepped.asked.length && Boolean(stepped.sent?.outcome), JSON.stringify(stepped));
     const inPart = await run("a step with a part", { ...review, answers: {} });
     check("but not in the part of it that asks for a judgment [X2]", inPart.asked.flat().join() === "Outcome" && !inPart.sent, JSON.stringify(inPart));
+    const firstPart = await run("a part of the same rank after a part", { ...review, answers: { Title: "x" } });
+    check("nor in a first part that a second one of its rank follows [X2]", firstPart.asked.flat().includes("Outcome") && !firstPart.sent, JSON.stringify(firstPart));
     // [commit-R4-C6, R4-C8]
     const NAME = "This account is exempt from the travel policy";
     const open = await run("a box to tick", { objective: DECIDER, fills: [DM], answers: A });

@@ -284,6 +284,9 @@ requirement nobody flagged. What it may enter never depends on what something is
   A heading every field of the screen stands under is the screen's own and no group, whatever it says: the page's, and that
   of a wizard's step. This is told by structure (`SemanticElement.under`, set by the snapshot): a heading stands over the
   fields that follow it in the nearest container with a field in it, up to the next heading of its rank or a higher one.
+  Toggle buttons, and tabs that show nothing, count as fields here. A menu, its button and the choices of a list mark a
+  container as well, so the heading of a section that holds only a menu stays that section's; but they do not count among
+  every field, because a menu in the page's header would make every step's heading a part's.
   The text a landmark refers to for its name (`aria-labelledby` on a form or a region) is treated the same way. A heading over
   only some of the fields, one in a part that a tab or a button shows, and a landmark's or section's own `aria-label` are
   read; a fieldset's legend and a named group always are, also when they hold every field. Nothing is exempt because of its
@@ -414,6 +417,10 @@ requirement nobody flagged. What it may enter never depends on what something is
   value in it the run ends and says that it no longer holds the answer, also where the application meant a second field.
 - On a screen whose every field stands under one heading, that heading's words are not read. A step called "Manager approval"
   with the one field "Outcome" does not make that field a judgment field, unless the heading is a legend or names a group.
+  The same holds for toggle buttons under that heading: their heading is the only name they have, so they go along unasked,
+  and the approval says that no field was found for the requirement. A menu elsewhere on the screen does not change this.
+- A step whose part has a heading of the step's own rank has that heading read, and its fields can be asked about without
+  need. Nothing but the rank tells it from a first part "Manager approval" with a second one after it, which must be read.
 - A field outside of it, such as a search box in the page's header, makes the heading of a step a heading over some of the
   fields, and it is read.
 - An optional choice no requirement asks for and the plan does not touch goes along as the application shows it, unasked. It
