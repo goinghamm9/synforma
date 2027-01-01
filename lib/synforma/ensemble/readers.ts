@@ -2,11 +2,11 @@ import type { z } from "zod";
 import type { PlanDecisions } from "../decisions/planning";
 import { normalizeText, similarity } from "../interaction/text";
 import { requirementFieldScore } from "../planner/heuristic";
+import type { Planned } from "../planner/plan-guard";
+import type { Positions } from "../planner/positions";
 import type { FieldMappingSchema } from "../planner/protocol";
 import type { DiscoveredState } from "../engine/explorer";
 import type { Requirement } from "../types";
-import type { Planned } from "./changes";
-import type { Positions } from "./positions";
 import type { ItemAnswer } from "./types";
 
 /**

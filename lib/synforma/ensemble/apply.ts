@@ -1,83 +1,15 @@
 import type { DiscoveredState } from "../engine/explorer";
+import { AUTOMATION, brokenBy, counterpart, ENDS_ELSEWHERE, look, type Hints, type Stop } from "../planner/plan-guard";
+import type { Positions } from "../planner/positions";
 import type { ExecutionMode, Requirement, Workflow, WorkflowStep } from "../types";
-import { fillsAPersonsField, isAPersons, look, refusal, type Hints, type Planned, type Refusal } from "./changes";
-import { NEEDS_A_PERSON, type Wanted } from "./decide";
-import type { Positions } from "./positions";
+import type { Wanted } from "./decide";
 import type { FieldMapping } from "./readers";
 import type { EnsembleItem, ItemAnswer } from "./types";
 
-/** Putting decisions into a plan: wanted positions, the rules each must keep to, and step modes. */
+/** Putting decisions into a plan: wanted positions, each held to the rules of the guard, and step modes. */
+export { capModes } from "../planner/plan-guard";
 
-/** How much each mode automates. */
-const AUTOMATION: Record<ExecutionMode, number> = { guide: 0, assist: 1, act: 2 };
-
-/** The step of another plan of the same form that stands in the same place. */
-const counterpart = (step: WorkflowStep, steps: WorkflowStep[]) => steps.find((x) => x.screenId === step.screenId && x.index === step.index && !x.commit);
-
-/** Holds every step to what the plan of reference gives its counterpart, in place. The commit step stays as it is. */
-export function capModes(steps: WorkflowStep[], reference: WorkflowStep[]): void {
-  for (const step of steps) {
-    const rule = step.commit ? undefined : counterpart(step, reference);
-    if (!rule) continue;
-    if (AUTOMATION[rule.mode] < AUTOMATION[step.mode]) {
-      step.mode = rule.mode;
-      step.modeRationale = rule.modeRationale;
-    }
-    step.judgment ||= rule.judgment;
-  }
-}
-
-/** The route a plan ends on. */
-export const endOf = (plan: Workflow): string | undefined => plan.steps.at(-1)?.route;
-/** Where a plan ends and with which control. */
-const ending = ({ plan }: Planned) => JSON.stringify([endOf(plan), plan.steps.filter((s) => s.commit).map((s) => [s.screenId, s.actions.at(-1)?.target])]);
-/** All that the commit step does. */
-const commits = ({ deeds }: Planned) => JSON.stringify(deeds.filter((d) => d.step.commit).map((d) => d.id));
-
-const ENDS_ELSEWHERE = "given up: it would change where the plan ends";
 const RULED_ON = "given up: a person ruled on this";
-
-interface Trial {
-  added: readonly Wanted[];
-  kept: readonly Wanted[];
-  requirements: Requirement[];
-  positions: Positions;
-  reference: Planned;
-  before: Planned;
-  after: Planned;
-}
-
-/** Why something was given up. */
-type Stop = { note: string } & Partial<Refusal>;
-
-/**
- * The first rule that the plan made with the `added` positions breaks. Those that bind a person too come first, so that
- * nobody is asked about a position no ruling can reach.
- */
-function broken({ added, kept, requirements, positions, reference, before, after }: Trial): Stop | undefined {
-  const all = [...kept, ...added];
-  if (all.some((w) => after.placed.get(w.requirementId)?.position !== w.position)) return { note: "the plan could not place it there" };
-  if (ending(after) !== ending(reference)) return { note: ENDS_ELSEWHERE };
-  const ruled = new Set(all.filter((w) => w.by === "ruling").map((w) => w.requirementId));
-  const screenOf = (p: Planned, id: string) => p.placed.get(id)?.step.screenId;
-  // While its field still holds it, a judgment has not left: it is asked about in one more field, which may fit it better.
-  // And one that is only asked about leaves when another requirement takes the field. Both are told below.
-  const isHeld = (id: string) => after.deeds.some((d) => d.place === reference.placed.get(id)?.place && d.holder !== undefined && (d.holder !== id || d.means === "value"));
-  if (requirements.some((r) => r.judgment && !ruled.has(r.id) && reference.placed.has(r.id) && screenOf(reference, r.id) !== screenOf(after, r.id) && !isHeld(r.id))) return { note: "given up: it would move a judgment requirement" };
-  const judged = new Set(requirements.filter((r) => r.judgment || all.some((w) => w.requirementId === r.id && w.by === "ruling" && isAPersons(w.position, positions))).map((r) => r.id));
-  const refused = refusal(new Set(added.map((w) => w.requirementId)), judged, before, after, positions);
-  if (refused) return refused;
-
-  const hinted = added.filter((w) => w.by === "members").map((w) => w.requirementId);
-  if (!hinted.length) return undefined;
-  if (commits(after) !== commits(before)) return { note: `${NEEDS_A_PERSON}it would change what the commit step fills` };
-  const automates = (p: Planned, id: string) => AUTOMATION[p.placed.get(id)!.step.mode];
-  // The plan before, because a ruling may just have made the step the person's. It never automates more than the plan of reference.
-  const lessCare = (id: string) => before.placed.has(id) && automates(after, id) > automates(before, id);
-  if (hinted.some(lessCare)) return { note: `${NEEDS_A_PERSON}it would be filled with less care` };
-  if (hinted.some((id) => fillsAPersonsField(after, id))) return { note: `${NEEDS_A_PERSON}the field asks for a judgment` };
-  return undefined;
-}
 
 /** Plans made to try positions in one mapping job. A reply can name a position for every requirement, and each plan reads the whole form again. */
 const MAX_PLANS = 30;
@@ -103,6 +35,7 @@ export async function follow(
   // A plan that exists only because members placed its requirements would end on a form nobody chose.
   if (!first.placed.size) return { hints: new Map(), givenUp: new Map(wanted.map((w) => [w.requirementId, ENDS_ELSEWHERE])) };
   const rulings = wanted.filter((w) => w.by === "ruling");
+  const byPerson = new Set(rulings.map((w) => w.requirementId));
   const kept: Wanted[] = [];
   /** Requirement id → why what was wanted for it was given up when it was last tried, and how many were kept by then. */
   const stopped = new Map<string, Stop & { after: number }>();
@@ -119,7 +52,7 @@ export async function follow(
     plans += 1;
     const hints = hintsOf([...kept, ...added]);
     const after = look(await planWith(hints), requirements, positions, hints);
-    const stop = broken({ added, kept, requirements, positions, reference: first, before: current, after });
+    const stop = brokenBy({ added: hintsOf(added), kept: hintsOf(kept), byPerson, requirements, positions, reference: first, before: current, after });
     if (!stop) {
       kept.push(...added);
       current = after;

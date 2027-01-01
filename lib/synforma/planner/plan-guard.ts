@@ -1,11 +1,13 @@
-import { CONSENT_RE, isStatement, needsJudgment, requirementFieldScore } from "../planner/heuristic";
-import type { Action, Requirement, SemanticElement, Workflow, WorkflowStep } from "../types";
+import type { Action, ExecutionMode, Requirement, SemanticElement, Workflow, WorkflowStep } from "../types";
+import { CONSENT_RE, isStatement, needsJudgment, requirementFieldScore } from "./heuristic";
 import type { Positions } from "./positions";
 
 /**
- * Everything a plan does, as one list, and what of it may change when requirements are moved. Pure.
+ * What may change in a plan when somebody other than the rules says where a requirement goes: the one guard of the
+ * single-model planner (./remote.ts) and of the planning ensemble. Everything a plan does, as one list, and what of it
+ * may change when requirements are moved. Pure, and it does not know who wants the move.
  *
- * Following a hint or a ruling makes the rules plan again, and the new plan can differ in more than was asked for: a date
+ * Moving a requirement makes the rules plan again, and the new plan can differ in more than was asked for: a date
  * beside the field, a switch in front of it, an option that is free again. So the list leaves nothing out, and what a
  * move may change is said in full: whatever is not said here stops the move. Every rule and every note reads this list.
  */
@@ -270,3 +272,81 @@ export const fillsAPersonsField = (p: Planned, requirementId: string): boolean =
 
 /** The same of a position: a person who rules a requirement there makes it a judgment requirement. */
 export const isAPersons = (position: string | undefined, positions: Positions): boolean => positions.fieldsOf(position).some(asksAPerson);
+
+/** How much each mode automates. */
+export const AUTOMATION: Record<ExecutionMode, number> = { guide: 0, assist: 1, act: 2 };
+
+/** The step of another plan of the same form that stands in the same place. */
+export const counterpart = (step: WorkflowStep, steps: WorkflowStep[]) => steps.find((x) => x.screenId === step.screenId && x.index === step.index && !x.commit);
+
+/** Holds every step to what the plan of reference gives its counterpart, in place. The commit step stays as it is. */
+export function capModes(steps: WorkflowStep[], reference: WorkflowStep[]): void {
+  for (const step of steps) {
+    const rule = step.commit ? undefined : counterpart(step, reference);
+    if (!rule) continue;
+    if (AUTOMATION[rule.mode] < AUTOMATION[step.mode]) {
+      step.mode = rule.mode;
+      step.modeRationale = rule.modeRationale;
+    }
+    step.judgment ||= rule.judgment;
+  }
+}
+
+/** The route a plan ends on. */
+export const endOf = (plan: Workflow): string | undefined => plan.steps.at(-1)?.route;
+/** Where a plan ends and with which control. */
+const ending = ({ plan }: Planned) => JSON.stringify([endOf(plan), plan.steps.filter((s) => s.commit).map((s) => [s.screenId, s.actions.at(-1)?.target])]);
+/** All that the commit step does. */
+const commits = ({ deeds }: Planned) => JSON.stringify(deeds.filter((d) => d.step.commit).map((d) => d.id));
+
+export const ENDS_ELSEWHERE = "given up: it would change where the plan ends";
+/** How the note of something only a person may allow begins. */
+export const NEEDS_A_PERSON = "needs a person: ";
+
+/** One requirement placed at a position, on top of others. */
+export interface Placement {
+  /** Requirement id → position: what is placed now, in most cases one, and what was before and holds. */
+  added: Hints;
+  kept: Hints;
+  /** Those of them that a person placed there. */
+  byPerson: ReadonlySet<string>;
+  /** Of every kind, as the plans were made from them. */
+  requirements: Requirement[];
+  positions: Positions;
+  /** What the rules plan alone; the plan with what is kept; the plan with all of it. All held to the modes of the first. */
+  reference: Planned;
+  before: Planned;
+  after: Planned;
+}
+
+/** Why a placement is given up. */
+export type Stop = { note: string } & Partial<Refusal>;
+
+/**
+ * The first rule that a plan breaks, or none. Those that bind a person too come first, so that nobody is asked about a
+ * place that no person's word can reach. The others begin with NEEDS_A_PERSON.
+ */
+export function brokenBy({ added, kept, byPerson, requirements, positions, reference, before, after }: Placement): Stop | undefined {
+  const all = new Map([...kept, ...added]);
+  if ([...all].some(([id, position]) => after.placed.get(id)?.position !== position)) return { note: "the plan could not place it there" };
+  if (ending(after) !== ending(reference)) return { note: ENDS_ELSEWHERE };
+  const screenOf = (p: Planned, id: string) => p.placed.get(id)?.step.screenId;
+  // While its field still holds it, a judgment has not left: it is asked about in one more field, which may fit it better.
+  // And one that is only asked about leaves when another requirement takes the field. Both are told below.
+  const isHeld = (id: string) => after.deeds.some((d) => d.place === reference.placed.get(id)?.place && d.holder !== undefined && (d.holder !== id || d.means === "value"));
+  const placedByPerson = (id: string) => all.has(id) && byPerson.has(id);
+  if (requirements.some((r) => r.judgment && !placedByPerson(r.id) && reference.placed.has(r.id) && screenOf(reference, r.id) !== screenOf(after, r.id) && !isHeld(r.id))) return { note: "given up: it would move a judgment requirement" };
+  const judged = new Set(requirements.filter((r) => r.judgment || (placedByPerson(r.id) && isAPersons(all.get(r.id), positions))).map((r) => r.id));
+  const refused = refusal(new Set(added.keys()), judged, before, after, positions);
+  if (refused) return refused;
+
+  const alone = [...added.keys()].filter((id) => !byPerson.has(id));
+  if (!alone.length) return undefined;
+  if (commits(after) !== commits(before)) return { note: `${NEEDS_A_PERSON}it would change what the commit step fills` };
+  const automates = (p: Planned, id: string) => AUTOMATION[p.placed.get(id)!.step.mode];
+  // The plan before, because a person may just have made the step theirs. It never automates more than the plan of reference.
+  const lessCare = (id: string) => before.placed.has(id) && automates(after, id) > automates(before, id);
+  if (alone.some(lessCare)) return { note: `${NEEDS_A_PERSON}it would be filled with less care` };
+  if (alone.some((id) => fillsAPersonsField(after, id))) return { note: `${NEEDS_A_PERSON}the field asks for a judgment` };
+  return undefined;
+}

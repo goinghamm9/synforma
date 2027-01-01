@@ -1,5 +1,6 @@
+import { NEEDS_A_PERSON } from "../planner/plan-guard";
+import type { Positions } from "../planner/positions";
 import type { Requirement } from "../types";
-import type { Positions } from "./positions";
 import type { Dispute, EnsembleItem, ItemAnswer, Ruling } from "./types";
 
 /** The mapping job: from the answers about one requirement to what becomes of it. Pure. */
@@ -79,9 +80,6 @@ export function decideMapping(r: Requirement, answers: ItemAnswer[], standing: S
   }
   return agreed ? { item: { ...item, outcome, applied: agreed.applied }, wanted: agreed.wanted, dispute } : { item: { ...item, outcome: "disputed" }, dispute };
 }
-
-/** How the note of something only a person may allow begins. */
-export const NEEDS_A_PERSON = "needs a person: ";
 
 /** Why a ruling was given up, as `./apply.ts` says it of anything wanted. */
 const unmet = (note: string) => `ruled, but ${note.replace(/^given up: /, "")}`;
