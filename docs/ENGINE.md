@@ -706,8 +706,8 @@ connections"). **The gate is advisory in this stage**: it judges what the agent 
 does not control the agent. It has no part in Synforma's own runs, which keep the runner's gate (§6).
 
 Names, dialogs and addresses are read by the engine's readers (§1), and the class is the one above; to navigate has the
-class of its address, and code run in the page (`script`) is D. The gate has no reading of its own, except for one question
-the engine need not ask: whether the name of a link or a tab is made of words for places ("Orders", "Payment history").
+class of its address, and code run in the page (`script`) is D. The gate asks those readers and adds two lists of
+words for what the engine can see: words for places ("Orders", "Payment history"), and words for secrets.
 
 It may only make the engine's answer stricter, in the order A, B, C, D, and only because it is told about a control
 instead of seeing it. `OWN_RULES` in `gate.ts` is the complete list. The answer names the rule that made it stricter in
@@ -716,7 +716,7 @@ instead of seeing it. `OWN_RULES` in `gate.ts` is the complete list. The answer 
 | `rule` | What it does |
 |---|---|
 | `caller` | `commits`, `submitsForm` and the input types `submit`, `image` and `reset` make it at least C; only a click on search, find, filter, buscar or filtrar may submit. `judgment` leaves the action to a person and `conflicting` stops it. |
-| `left_out` | A click without a name, a key press without a key, an address that is missing, and a relative one without `currentUrl` are C. |
+| `left_out` | A click without a name, a key press without a key, opening an address that is missing, and a relative address without `currentUrl` are C. |
 | `role` | The engine trusts a tab, a link, a menu item and an option for its role. Here the words are read as a button's as well: words that act are C, and an instruction on a tab is D, as on a link. A link or a tab nobody recognises is C, unless its name is a place or its address settles it: another page (not only another `#`) of the site given as `currentUrl` that does not repeat the unknown name ("Upgrade" at `/plan/upgrade` asks). An option is C unless its name is known, because options are also entries of action menus; `select` chooses a value. |
 | `dialog` | In a dialog whose title is not about looking at things ("Filters"), a click is C unless it is a way out. The engine lets "Next" and "Show details" keep their own reading there. A checkbox with a name of its own stays a draft. |
 | `address` | An address counts on any role. One on another site is C. A word that on a link is a place ("/invoices/paid") or a record ("/payments/PAY-3020") is C. `javascript:` on a control is D, and `javascript:void(0)` is C: the control does something else. |
