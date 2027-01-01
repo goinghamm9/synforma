@@ -115,13 +115,13 @@ export function deriveMode(input: { getItDone: boolean; recentFailure: boolean; 
   return "learning";
 }
 
-/** Teach-after recap computed from events: what Synforma handled, which judgment fields it left, what was approved. What the person then entered is not known here and not claimed. */
+/** Teach-after recap computed from events: what Synforma handled, which fields it left, what was approved. What the person then entered is not known here and not claimed. */
 export function composeRecap(events: RunEvent[], runId: string): { handled: string[]; left: string[]; approvals: number; text: string } {
   const mine = events.filter((e) => e.runId === runId);
   const handled = Array.from(new Set(mine.filter((e) => e.type === "action_executed" && e.data?.ok !== false && !e.data?.decidedByPerson).map((e) => e.message ?? "").filter((m) => m && !/^Undo/.test(m))));
   const left = Array.from(new Set(mine.filter((e) => e.type === "note" && e.data?.skippedJudgment).map((e) => String(e.data?.skippedJudgment))));
   const approvals = mine.filter((e) => e.type === "approval_granted").length;
-  const text = `Synforma handled ${handled.length} routine action${handled.length === 1 ? "" : "s"} and left ${left.length || "no"} judgment field${left.length === 1 ? "" : "s"} to you.${approvals ? ` You gave ${approvals} approval${approvals === 1 ? "" : "s"}.` : ""}`;
+  const text = `Synforma handled ${handled.length} routine action${handled.length === 1 ? "" : "s"} and left ${left.length || "no"} field${left.length === 1 ? "" : "s"} to you.${approvals ? ` You gave ${approvals} approval${approvals === 1 ? "" : "s"}.` : ""}`;
   return { handled, left, approvals, text };
 }
 

@@ -335,6 +335,13 @@ async function wander(page, box, ms) {
     await goToLead(page);
     await convert(page);
     check("(d) on Basics before Get It Done", (await attr(page, "step-s3", "data-state")) === "current");
+    // No requirement asks for the amount and the date, and the form needs a judgment: they are the person's.
+    await page.getByTestId("get-it-done").click();
+    await page.waitForFunction(() => (JSON.parse(localStorage.getItem("synforma-store-v1") || "{}").state?.events ?? []).some((e) => e.data?.via === "get_it_done" && e.data?.failed), null, { timeout: 45000 }).catch(() => {});
+    const ended = (await readStore(page)).events.filter((e) => e.data?.via === "get_it_done" && e.data?.failed).pop()?.message ?? "";
+    check("(d) Get It Done makes up neither the amount nor the date: it ends on Basics and names them", /Amount/.test(ended) && /Expected close date/.test(ended) && /Synforma submitted nothing/.test(ended) && (await frameOf(page).getByLabel("Amount").inputValue()) === "", ended);
+    await frameOf(page).getByLabel("Amount").fill("48000");
+    await frameOf(page).getByLabel("Expected close date").fill(isoDate(45));
     await page.getByTestId("get-it-done").click();
     const status = page.getByTestId("get-it-done-status");
     // While the runner works through Qualification the observer is on that step: the checklist must flag the skipped judgment fields.
@@ -364,7 +371,7 @@ async function wander(page, box, ms) {
     if (dialogShown) {
       const dt = await dialog.textContent();
       check("(d) approval names the judgment fields left for you (Decision-maker, Funding stage)", (await count(page, "approval-left-for-you")) === 1 && /Decision-maker/.test(dt) && /Funding stage/.test(dt), dt.slice(0, 200));
-      check("(d) approval payload carries the routine values (Amount, Next step)", /Amount/.test(dt) && /48000/.test(dt) && /Next step/.test(dt));
+      check("(d) approval lists what Synforma entered for a requirement (Decision timeline, Next step), and the amount as the person's", /Decision timeline/.test(dt) && /Next step/.test(dt) && !/48000/.test(dt) && /Left for you: [^.]*Amount/.test(dt), dt.slice(0, 300));
       check("(d) approval says the commit cannot be undone here", /cannot be undone here/.test(dt));
       check("(d) deny button reads 'Let me finish first'", (await page.getByTestId("deny-commit").textContent()).trim() === "Let me finish first");
       await shot(page, "10-gid-approval");
@@ -408,12 +415,12 @@ async function wander(page, box, ms) {
       const runId = Object.keys(st.runs)[0];
       const evs = st.events.filter((e) => e.runId === runId);
       const handledExpected = new Set(evs.filter((e) => e.type === "action_executed" && e.data?.ok !== false).map((e) => e.message).filter((m) => m && !/^Undo/.test(m))).size;
-      const skipped = evs.filter((e) => e.type === "note" && e.data?.skippedJudgment).length;
+      const skipped = new Set(evs.filter((e) => e.type === "note" && e.data?.skippedJudgment).map((e) => e.data.skippedJudgment)).size;
       const approvals = evs.filter((e) => e.type === "approval_granted").length;
       const h = Number(await page.getByTestId("recap-handled").textContent());
       const d = Number(await page.getByTestId("recap-left").textContent());
       const a = Number(await page.getByTestId("recap-approvals").textContent());
-      check("(5) recap numbers match the stored events (handled / left / approvals)", h === handledExpected && d === skipped && a === approvals && h > 0 && d === 2 && a === 1, JSON.stringify({ h, handledExpected, d, skipped, a, approvals }));
+      check("(5) recap numbers match the stored events (handled / left / approvals)", h === handledExpected && d === skipped && a === approvals && h > 0 && d === 5 && a === 1, JSON.stringify({ h, handledExpected, d, skipped, a, approvals }));
       check("(5) recap names the judgment fields left to the person, and claims no decision", /Decision-maker/.test(await recap.textContent()) && /Funding stage/.test(await recap.textContent()) && !/decided/i.test(await recap.textContent()));
       check("(5) run flagged getItDone and approval events via get_it_done", st.runs[runId]?.getItDone === true && evs.some((e) => e.type === "approval_denied" && e.data?.deferred === true) && evs.some((e) => e.type === "approval_granted" && e.data?.via === "get_it_done"));
       check("(5) completion verified 5 of 5 after Get It Done + your judgment", (await page.getByTestId("completion-summary").textContent()).includes("5 of 5"));
