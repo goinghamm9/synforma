@@ -83,7 +83,7 @@ export class FramePool<F> implements Source<F> {
     for (const frame of this.idle.splice(0)) this.dispose(frame);
   }
 
-  /** Whatever frame is free goes to whoever asked first; a frame is made only for someone no frame is on its way to. */
+  /** Whatever frame is free goes to whoever asked first; one is made for each who waits, while there is room. */
   private serve(): void {
     while (this.idle.length > 0 && this.queue.length > 0) {
       const frame = this.idle.shift() as F;
@@ -91,8 +91,10 @@ export class FramePool<F> implements Source<F> {
       this.held.set(want, frame);
       want.grant(frame);
     }
-    while (!this.closed && this.queue.length > this.making.size && this.held.size + this.idle.length + this.making.size < this.size) {
-      this.make(this.queue.find((w) => !this.making.has(w))!);
+    while (!this.closed && this.held.size + this.idle.length + this.making.size < this.size) {
+      const want = this.queue.find((w) => !this.making.has(w));
+      if (!want) return;
+      this.make(want);
     }
   }
 

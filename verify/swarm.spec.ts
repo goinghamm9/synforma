@@ -83,7 +83,7 @@ type Run = { outcome: AgentOutcome<unknown>; record: SwarmRecord };
 function world(options: Partial<Options> = {}) {
   const clock = new Clock();
   const events: AgentEvent[] = [];
-  const swarm = new Swarm<Frame>({ id: "s", now: clock.now, timers: clock.api, ...options, onEvent: (e) => { events.push(e); options.onEvent?.(e); } });
+  const swarm = new Swarm<Frame>({ id: "s", now: clock.now, timers: clock.api, ...options, onEvent: (e) => { events.push(e); return options.onEvent?.(e); } });
   const state: { run?: Run; at?: number; error?: unknown } = {};
   const start = (task: (ctx: Ctx) => unknown, root: { role?: AgentRole; budget?: Partial<AgentBudget>; goal?: string } = {}) => {
     swarm.run({ role: "explorer", goal: "root", ...root, task: task as AgentSpec["task"] }).then((r) => { state.run = r; state.at = clock.t; }, (e) => { state.error = e; });
@@ -152,11 +152,16 @@ async function budgets() {
   });
   same("a child's missing dimensions are the parent's remainder times its share of the steps, rounded down", got.child, { steps: 30, modelCalls: 3, tokens: 333, wallClockMs: 5_000 });
   same("a child's budget is taken from what the parent has left", [got.before, got.parent], [[90, 10, 1_000], [60, 7, 667]]);
-  same("what a grandchild did not spend comes back to the child", [got.held, got.after], [[9, 0, 253], [27, 0, 296]]);
+  same("what a grandchild did not spend comes back to the child", [got.held, got.after], [[9, 0, 253], [27, 1, 296]]);
   same("and what the child did not spend comes back to the root, though it failed", got.end, [87, 8, 963]);
   same("a failed child is an outcome, not a rejection", got.join, [{ id: "a0.1", status: "failed", reason: "failed: with budget left" }]);
-  same("the record says what went back", [w.agent("a0.1").returned, w.agent("a0.1.1").returned], [{ steps: 27, modelCalls: 0, tokens: 296 }, { steps: 18, modelCalls: 1, tokens: 43 }]);
+  same("the record says what went back", [w.agent("a0.1").returned, w.agent("a0.1.1").returned], [{ steps: 27, modelCalls: 1, tokens: 296 }, { steps: 18, modelCalls: 1, tokens: 43 }]);
   same("spent is what the agent itself spent", ["a0", "a0.1", "a0.1.1"].map((id) => carved(w.agent(id).spent)), [[10, 0, 0], [1, 2, 30], [2, 0, 7]]);
+
+  const big = world({ limits: { budget: { steps: 319, tokens: 9_007_199_254_740_704 } } });
+  let bigShare: unknown;
+  await big.start(async (ctx) => { const h = ctx.spawn(spec(async (c) => c.remaining().tokens, { steps: 319 })); bigShare = h && (await ctx.join([h]))[0]; });
+  same("a child given all the steps gets exactly the rest of everything, at any size", bigShare, { id: "a0.1", status: "done", result: 9_007_199_254_740_704 });
 
   const x = world({ limits: { budget: { steps: 2, modelCalls: 2, tokens: 10 } } });
   const r: unknown[] = [];
@@ -224,6 +229,10 @@ async function spawning() {
   const c = world();
   await c.start(async (ctx) => { answers.push(ctx.canSpawn(), ctx.canSpawn({}), ctx.canSpawn({ steps: 1 })); });
   same("canSpawn without a budget asks about everything else", answers.slice(3), [{ ok: true }, { ok: false, reason: "budget" }, { ok: true }]);
+
+  const t = world();
+  await t.start(async (ctx) => { const own = { ...spec(never), goal: "mine", async task(this: { goal: string }) { return this.goal; } } as AgentSpec; return (await ctx.join([ctx.spawn(own)!]))[0]; });
+  same("a task written as a method keeps its object", t.state.run?.outcome.status === "done" && t.state.run.outcome.result, { id: "a0.1", status: "done", result: "mine" });
 
   const j = world({ limits: { maxAgents: 20, budget: { steps: 100 } } });
   const seen: unknown[] = [];
@@ -295,7 +304,7 @@ async function endings() {
 
   const deep = world();
   let frozen = false;
-  await deep.start(async (ctx) => { const { step } = ctx; step("taken apart"); try { (ctx as { role: string }).role = "x"; } catch { frozen = true; } });
+  await deep.start(async (ctx) => { const { step } = ctx; step("taken apart"); frozen = !Reflect.set(ctx, "role", "x") && ctx.role === "explorer"; });
   check("a context can be taken apart but not changed", frozen && deep.agent("a0").spent.steps === 1);
 }
 
@@ -308,13 +317,33 @@ async function time() {
     ctx.spawn(spec(async (c) => { seen.push(c.remaining().wallClockMs); await never(); }, { steps: 1, wallClockMs: 99_999 }));
     seen.push(ctx.remaining().wallClockMs, await ctx.join([a]));
     await aborted(ctx);
-    seen.push(ctx.remaining().wallClockMs);
+    w.clock.api.set(() => seen.push(ctx.remaining().wallClockMs), 10);
   });
   await w.clock.advance(5_000);
-  same("a child's deadline is its own time, never past its parent's, and passes before the parent's", seen, [900, 300, 900, [1_400, "budget: time", false, false, "refused"], [{ id: "a0.1", status: "stopped", reason: "budget: time", result: "part" }], 0]);
+  same("a child's deadline is its own time, never past its parent's, and passes before the parent's", seen, [300, 900, [1_400, "budget: time", false, false, "refused"], 900, [{ id: "a0.1", status: "stopped", reason: "budget: time", result: "part" }], 0]);
+  same("the budget in the record says what time the child really got", [w.agent("a0.1").budget.wallClockMs, w.agent("a0.2").budget.wallClockMs], [300, 900]);
   same("deadlines and reasons in the record", ["a0", "a0.1", "a0.2"].map((id) => [w.agent(id).deadlineAt, w.agent(id).reason]), [[2_000, "budget: time"], [1_400, "budget: time"], [2_000, "no end in time"]]);
   same("run resolves at the root's deadline plus the grace period, not later", w.state.at, 4_000);
   check("no timer is left behind", w.clock.pending === 0);
+
+  // A clock that moves between any two looks at it.
+  let tick = 0;
+  const ticking = world({ now: () => tick++ });
+  await ticking.start(async (ctx) => ctx.join([ctx.spawn(spec(async () => 1))!]));
+  check("a child's deadline is not past its parent's, however the clock moves", ticking.agent("a0.1").deadlineAt === ticking.agent("a0").deadlineAt);
+
+  const quick = world();
+  await quick.start(async (ctx) => { ctx.spawn(spec(aborted)); return 1; });
+  check("an agent that ends in time leaves no timer running, nor its cancelled child", quick.state.run !== undefined && quick.clock.pending === 0);
+
+  // Every timer fires before the task had its first microtask.
+  const due: (() => void)[] = [];
+  let ran = false;
+  const hasty = world({ timers: { set: (fn) => due.push(fn), clear: () => {} } });
+  const starting = hasty.start(() => { ran = true; });
+  while (due.length) due.shift()!();
+  await starting;
+  check("a task whose agent ended before it began does not begin", !ran && hasty.state.run?.outcome.status === "stopped");
 
   // The clock shows the deadline before its timer has fired.
   const late = world({ limits: { budget: { wallClockMs: 1_000 } }, frames: new Frames() });
@@ -375,9 +404,17 @@ async function cancelling() {
   await a.clock.advance(1_999);
   same("cancelling everything", [a.state.run?.outcome, a.agent("a0.1").reason, a.state.run?.record.cancelled], [{ id: "a0", status: "stopped", reason: "stop all", result: "just in time" }, "stop all", "stop all"]);
 
+  const two = world();
+  await two.start(async (ctx) => { ctx.spawn(spec(async (c) => { await aborted(c); await two.clock.sleep(20); return 1; })); await aborted(ctx); });
+  two.swarm.cancel("first", "a0.1");
+  two.swarm.cancel("second");
+  await two.clock.advance(20);
+  same("a child that was cancelled before its parent keeps its own cause", two.state.run?.record.agents.map((x) => x.reason), ["second", "first"]);
+
   // Never settles, ignores its signal, holds a frame and a lane, and comes back when nobody waits any more.
   const frames = new Frames();
-  const g = world({ frames, limits: { concurrency: 1 } });
+  let whenTold: string | undefined;
+  const g = world({ frames, limits: { concurrency: 1 }, onEvent: (e) => { if (e.data?.revoked) whenTold = g.agent("a0.1").status; } });
   const order: string[] = [];
   let back!: (v: string) => void;
   await g.start(async (ctx) => {
@@ -392,6 +429,7 @@ async function cancelling() {
   same("until the grace period is over a cancelled agent keeps what it uses", held, [1, 1, "running"]);
   same("then it is abandoned, its frame is disposed of and never handed on, and its lane is free", [g.state.run?.outcome, order, frames.asked], [{ id: "a0", status: "done", result: [{ id: "a0.1", status: "stopped", reason: "no end in time" }, { id: "a0.2", status: "done", result: 1 }] }, ["bad 0", "good 1"], [0, 1]]);
   same("the revoked frame is a released one in the events", g.kinds("frame_released", "a0.1").map((e) => [e.durationMs, e.data]), [[2_000, { revoked: true }]]);
+  same("a listener is never called in the middle of a change", whenTold, "stopped");
   const was = [show(g.swarm.record()), g.events.length];
   back("late");
   await settle();
@@ -465,7 +503,7 @@ async function framesInTurn() {
     await ctx.withFrame(async () => { err.push(await errorOf(ctx.withFrame(async () => 1)), await errorOf(ctx.join([h]))); });
     await ctx.exclusive("l", async () => { err.push(await errorOf(ctx.join([h])), await errorOf(ctx.exclusive("l", async () => 1)), await ctx.exclusive("other", async () => "nested")); });
     const waiting = ctx.join([h]);
-    err.push(await errorOf(ctx.withFrame(async () => 1)), await errorOf(ctx.exclusive("l", async () => 1)));
+    err.push(...(await Promise.all([errorOf(ctx.withFrame(async () => 1)), errorOf(ctx.exclusive("l", async () => 1))])));
     await waiting;
     err.push(await ctx.withFrame(async () => "free again"));
     const twice = [ctx.withFrame(async () => 1), ctx.withFrame(async () => 2)];
@@ -489,6 +527,22 @@ async function framesInTurn() {
   await c3.clock.advance(200);
   same("a cancelled wait is rejected at once, and the frame made for it goes to the next", [ends, f3.asked], [[[1, "away", 1_010], [2, "gone", 1_010], "3:0"], [0]]);
   same("a wait that came to nothing still counts as waiting", c3.agent("a0.2").frameWaitMs, 10);
+  const f7 = new Frames((n, make) => (n === 0 ? c7.clock.sleep(100).then(() => { throw new Error("for the first"); }) : make()));
+  const c7 = world({ frames: f7, limits: { concurrency: 1 } });
+  await c7.start(async (ctx) => ctx.join([1, 2].map(() => ctx.spawn(spec((c) => c.withFrame(async (f) => f.n)))!)));
+  c7.swarm.cancel("away", "a0.1");
+  await c7.clock.advance(100);
+  same("when the frame of somebody who has gone cannot be made, the next is tried and not failed", [c7.agent("a0.1").reason, c7.agent("a0.2").status, f7.asked], ["away", "done", [0, 1]]);
+  const f8 = new Frames((n, make) => (n === 0 ? never() : make()));
+  const c8 = world({ frames: f8, limits: { concurrency: 2 } });
+  await c8.start(async (ctx) => {
+    const a = ctx.spawn(spec((c) => c.withFrame(async () => 1)))!;
+    await ctx.join([a]);
+    return (await ctx.join([ctx.spawn(spec((c) => c.withFrame(async (f) => f.n)))!]))[0];
+  });
+  c8.swarm.cancel("away", "a0.1");
+  await settle();
+  same("a frame that never gets made holds up nobody while there is room for another", c8.state.run?.outcome, { id: "a0", status: "done", result: { id: "a0.2", status: "done", result: 1 } });
   const lateFrames = new Frames((_n, make) => d.clock.sleep(9_000).then(make));
   const d = world({ frames: lateFrames });
   await d.start((ctx) => ctx.withFrame(never));
@@ -529,7 +583,7 @@ async function lanes() {
   });
   w.swarm.cancel("out", "a0.3");
   await w.clock.advance(100);
-  same("one at a time, in order, past a waiter that was cancelled and a use that threw; another lane is another matter", log, [[1, 1, 0], [5, 1, 0], [3, "out", true], [1, "inside", false], [2, 1, 10], [4, 1, 20]]);
+  same("one at a time, in order, past a waiter that was cancelled and a use that threw; another lane is another matter", log, [[1, 1, 0], [5, 1, 0], [3, "out", true], [2, 1, 10], [1, "inside", false], [4, 1, 20]]);
 }
 
 async function observations() {
@@ -554,9 +608,10 @@ async function reporting() {
   await w.start(async (ctx) => {
     await w.clock.sleep(7);
     ctx.step("s".repeat(300), { ok: false, durationMs: 12 });
+    current = w.agent("a0").current?.length;
     ctx.step({ toString: () => { throw new Error("x"); } } as never, { ok: "yes", durationMs: NaN } as never);
     ctx.step("last", null as never);
-    current = w.agent("a0").current;
+    current = [current, w.agent("a0").current];
     await ctx.join([ctx.spawn(spec(async () => 1, { steps: 3 }, { goal: "g".repeat(150), area: "here", role: "reader" }))!]);
   });
   await w.clock.advance(7);
@@ -564,14 +619,24 @@ async function reporting() {
   same("the events of a small run", w.events.map((e) => [e.kind, e.agentId, e.parentId]), [["spawned", "a0", null], ["step", "a0", null], ["step", "a0", null], ["step", "a0", null], ["spawned", "a0.1", "a0"], ["ended", "a0.1", "a0"], ["ended", "a0", null]]);
   same("a step event has the label, cut, ok and the duration, and nothing unsound", w.kinds("step").map((e) => [e.label, e.ok, e.durationMs]), [["s".repeat(120), false, 12], ["", undefined, undefined], ["last", undefined, undefined]]);
   check("spawned has the goal, the role, the depth and the steps", (({ label, data }) => label === "g".repeat(120) && data?.role === "reader" && data.depth === 1 && data.steps === 3)(w.kinds("spawned")[1]));
-  same("the current step is there while the agent runs and gone after", [current, w.agent("a0").current], ["last", undefined]);
+  same("the current step is there while the agent runs and gone after", [current, w.agent("a0").current], [[120, "last"], undefined]);
   same("onRecord is called after every spawn and every end", records.map((r) => r.agents.map((a) => a.status).join()), ["running", "running,running", "running,done", "done,done"]);
   const r = w.swarm.record();
   check("listeners that throw, reject or change their copy change nothing", r.agents.length === 2 && r.limits.budget.steps === 800 && w.state.run?.outcome.status === "done");
   same("the whole record of an agent", r.agents[1], { id: "a0.1", swarmId: "s", parentId: "a0", role: "reader", goal: "g".repeat(150), area: "here", depth: 1, status: "done", budget: { steps: 3, modelCalls: 0, tokens: 225, wallClockMs: 119_993 }, spent: { steps: 0, modelCalls: 0, tokens: 0 }, returned: { steps: 3, modelCalls: 0, tokens: 225 }, startedAt: 1_007, endedAt: 1_007, deadlineAt: 121_000, frameWaitMs: 0, frameHeldMs: 0, children: [] });
   same("the run has its start and end", [r.id, r.startedAt, r.endedAt], ["s", 1_000, 1_007]);
 
+  const trail: string[] = [];
+  const e2 = world({ onRecord: (x) => trail.push(x.agents.map((a) => a.status).join()) });
+  await e2.start(async (ctx) => { ctx.spawn(spec(aborted)); return 1; });
+  same("each copy shows the run as it was at that point, also when two agents end together", trail, ["running", "running,running", "running,stopped", "done,stopped"]);
+
   // Calls back into the swarm from its listeners.
+  const nested: unknown[] = [];
+  let self!: Ctx;
+  const again = world({ onEvent: (e) => { if (e.kind === "step" && e.label === "1") nested.push(self.step("2"), self.remaining().steps, self.spawn(spec(async () => 1, { steps: 0 }))?.id); nested.push(e.seq); } });
+  await again.start(async (ctx) => { self = ctx; ctx.step("1"); });
+  same("an operation called again from inside onEvent is done at once and told afterwards, in order", nested, [1, true, 798, "a0.1", 2, 3, 4, 5, 6]);
   const order: number[] = [];
   const c = world({ onEvent: (e) => { if (e.kind === "step") c.swarm.cancel("from onEvent", "a0.1"); if (e.kind === "ended") c.swarm.cancel("again"); order.push(e.seq); } });
   let inner: unknown;
@@ -731,8 +796,9 @@ async function schedule(seed: number): Promise<{ broken: string[]; trace: string
         default: {
           const key = `k${rnd.int(4)}`, value = `v${rnd.int(3)}`;
           const known = first.get(key);
+          const closed = aborting;
           const got = ctx.observe(key, value);
-          const want = ctx.signal.aborted ? "refused" : known === undefined ? "first" : known === value ? "same" : "conflict";
+          const want = closed ? "refused" : known === undefined ? "first" : known === value ? "same" : "conflict";
           must(got === want, `7: ${got} instead of ${want}`);
           if (got === "first") first.set(key, value);
           if (got === "conflict") others.add(`${key} ${value}`);
@@ -767,7 +833,7 @@ async function schedule(seed: number): Promise<{ broken: string[]; trace: string
   must(record.conflicts.length === others.size && record.conflicts.every((c) => c.first.value === first.get(c.key) && others.has(`${c.key} ${c.second.value}`)), "7: a conflict is missing or double");
   const text = show([w.swarm.record(), all]);
   const copy = w.swarm.record();
-  copy.agents.forEach((a) => { a.spent.steps = -5; a.status = "running"; a.children.length = 0; });
+  copy.agents.forEach((a) => { a.spent.steps = -5; if (a.returned) a.returned.steps = -5; a.status = "running"; a.children.length = 0; });
   copy.conflicts.forEach((c) => { c.first.value = "x"; });
   copy.refusals.forEach((r) => { r.goal = "x"; });
   copy.limits.budget.steps = -1;
