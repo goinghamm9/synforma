@@ -839,8 +839,9 @@ function fillAction(f: SemanticElement, value: string, label: string): Action {
   return { kind, target: f.key, targetName: f.name, targetRole: f.role, targetRegion: f.region, value, label };
 }
 
-/** A context value can only go into a choice field when it is one of the choices. */
+/** A context value can only go into a choice field when it is one of the choices, and into a date only when it is one: "nextStep" is no "Next step date". */
 function isUsableValue(value: string, field?: SemanticElement): boolean {
+  if (field && !field.options && (field.inputType === "date" || /\bdate\b/i.test(field.name))) return /\d/.test(value) && !Number.isNaN(Date.parse(value));
   if (!field?.options?.length) return true;
   return field.options.some((o) => o.toLowerCase() === value.toLowerCase());
 }
