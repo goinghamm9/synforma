@@ -653,7 +653,7 @@ export class Swarm<F = unknown> {
 
   /**
    * Whether a cost is a plain object that names no amount but the two charge knows. True for any other would say that
-   * it was charged. Names that cannot be listed count too, and so would those of a prototype, so it must have none.
+   * it was charged. An amount can also hide in a name that is not listed, or in a prototype.
    */
   private isCost(cost: object): boolean {
     try {

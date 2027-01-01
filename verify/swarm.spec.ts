@@ -1612,7 +1612,7 @@ async function onlyItsWords() {
 
 /** A question is answered for the clock as it is when its own look, callbacks included, is over. */
 async function askedAgain() {
-  const jumps = new Map([["a0.1", 1_300], ["a0.2", 2_060]]);
+  const jumps = new Map([["a0.1", 1_300], ["a0.2", 2_080]]);
   const w = setup({ limits: { ...SHORT, budget: { wallClockMs: 1_000 } }, onEvent: (e) => { if (e.kind === "ended") w.clock.t = Math.max(w.clock.t, jumps.get(e.agentId) ?? 0); } });
   let said: unknown;
   await runRoot(w, coordinator(async (ctx) => {
@@ -1620,7 +1620,7 @@ async function askedAgain() {
     ctx.spawn(agent("reader", never, { steps: 1 }));
     await never();
   }), async () => { w.clock.t = 1_086; said = w.swarm.record().agents.map((a) => a.status); });
-  check("a record shows nobody running whom the clock ended during the callbacks of the same look", same(said, ["running", "stopped", "stopped", "running"]) && w.events.filter((e) => e.kind === "ended")[1].t === 1_300, show([said, kinds(w.events, "ended")]));
+  check("a record shows nobody running whom the clock ended during the callbacks of the same look", same(said, ["running", "stopped", "stopped", "stopped"]) && w.events.filter((e) => e.kind === "ended")[1].t === 1_300, show([said, kinds(w.events, "ended")]));
 }
 
 /** Rules that held but that nothing here would have missed. */
