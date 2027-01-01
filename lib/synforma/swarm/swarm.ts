@@ -109,9 +109,23 @@ function text(value: unknown, max: number): string {
   return typeof value === "number" || typeof value === "boolean" ? String(value) : "";
 }
 
-function messageOf(error: unknown): string {
+/**
+ * One property of a value a task passed in, which may be anything. One that throws when read gives null: unlike
+ * undefined that is never "not given", so it is refused wherever a number or a role is needed.
+ */
+function read(from: unknown, name: string): unknown {
   try {
-    return error instanceof Error ? String(error.message) : String(error);
+    return (from as Record<string, unknown> | null | undefined)?.[name];
+  } catch {
+    return null;
+  }
+}
+
+function messageOf(error: unknown): string {
+  const message = typeof error === "object" ? read(error, "message") : undefined;
+  if (typeof message === "string") return message;
+  try {
+    return String(error);
   } catch {
     return "unknown error";
   }
@@ -123,8 +137,8 @@ function profileOf(role: unknown) {
 
 /** Reads the four values once; what is not an object asks for nothing. */
 function readBudget(budget: unknown): Partial<AgentBudget> {
-  const { steps, modelCalls, tokens, wallClockMs } = (budget ?? {}) as Partial<AgentBudget>;
-  return { steps, modelCalls, tokens, wallClockMs };
+  const value = (name: keyof AgentBudget) => read(budget, name) as number | undefined;
+  return { steps: value("steps"), modelCalls: value("modelCalls"), tokens: value("tokens"), wallClockMs: value("wallClockMs") };
 }
 
 function readLimits(given: Partial<Omit<SwarmLimits, "budget">> & { budget?: Partial<AgentBudget> } = {}): SwarmLimits {
@@ -221,16 +235,19 @@ export class Swarm<F = unknown> {
       this.finish = (agent) => resolve({ outcome: this.outcomeOf<R>(agent), record: this.record() });
       this.act(() => {
         this.startedAt = this.now();
-        this.addAgent(null, root, budget, this.startedAt);
+        const agent = this.addAgent(null, root, budget, this.startedAt);
+        if (this.cancelled !== undefined) this.stop(agent, "cancel", this.cancelled);
       });
     });
   }
 
   cancel(reason: string, agentId?: string): void {
     this.act(() => {
+      const why = text(reason, PERSON_TEXT) || "cancelled";
+      // Before run there is nobody to stop yet. A person's stop is not lost because it came early: run starts stopped.
+      if (!this.root && agentId === undefined) this.cancelled ??= why;
       const agent = agentId === undefined ? this.root : this.agents.get(agentId);
       if (!agent) return;
-      const why = text(reason, PERSON_TEXT) || "cancelled";
       if (this.stop(agent, "cancel", why) && agent === this.root) this.cancelled = why;
     });
   }
@@ -368,18 +385,20 @@ export class Swarm<F = unknown> {
       stopped.push(a);
     };
     visit(agent);
+    // One reading of the clock for all, or a tick between two of them could end a parent's grace before its child's.
+    const now = this.now();
     // Only now that all of them are marked: a place one of them gives up must not go to another of them.
     for (const a of stopped) {
       this.dropWaits(a);
-      if (a.phase === "stopping") a.stopGrace = this.after(this.graceFor(a), () => this.graceOver(a));
+      if (a.phase === "stopping") a.stopGrace = this.after(this.graceFor(a, now), () => this.graceOver(a));
       this.calls.push(() => a.controller.abort(reason));
     }
     return stopped.includes(agent);
   }
 
   /** The grace period counts from the deadline when that was noticed late, so that lateness does not add up. */
-  private graceFor(agent: Agent): number {
-    const late = Math.max(0, this.now() - agent.deadlineAt);
+  private graceFor(agent: Agent, now: number): number {
+    const late = Math.max(0, now - agent.deadlineAt);
     return Math.max(0, this.limits.graceMs - late);
   }
 
@@ -488,39 +507,43 @@ export class Swarm<F = unknown> {
     return this.permission(agent, operation) === "allowed";
   }
 
+  /** In whole milliseconds, also on a clock with fractions: what this says must be a budget a child can be given. */
   private remaining(agent: Agent): AgentBudget {
-    return { ...carvedOf((d) => left(agent, d)), wallClockMs: Math.max(0, agent.deadlineAt - this.now()) };
+    return { ...carvedOf((d) => left(agent, d)), wallClockMs: Math.max(0, Math.floor(agent.deadlineAt - this.now())) };
   }
 
   private step(agent: Agent, label: string, detail?: { ok?: boolean; durationMs?: number }): boolean {
+    // Read before anything is decided, here and in charge and spawn: reading can run code of the task.
+    const ok = read(detail, "ok");
+    const durationMs = read(detail, "durationMs");
     if (!this.allowed(agent, "step") || !this.spend(agent, { steps: 1 })) return false;
     agent.current = text(label, LABEL);
-    const ok = detail?.ok;
-    const durationMs = detail?.durationMs;
     this.emit(agent, "step", {
       label: agent.current,
       ...(typeof ok === "boolean" && { ok }),
-      ...(Number.isFinite(durationMs) && { durationMs }),
+      ...(typeof durationMs === "number" && Number.isFinite(durationMs) && { durationMs }),
     });
     return true;
   }
 
   private charge(agent: Agent, cost: { modelCalls?: number; tokens?: number }): boolean {
-    if (!this.allowed(agent, "charge") || !ROLE_PROFILES[agent.role].models) return false;
     if (typeof cost !== "object" || cost === null) return false;
-    const { modelCalls, tokens } = cost;
-    return this.spend(agent, { modelCalls, tokens });
+    const asked = { modelCalls: read(cost, "modelCalls"), tokens: read(cost, "tokens") } as Partial<Carved>;
+    return this.allowed(agent, "charge") && this.spend(agent, asked, ROLE_PROFILES[agent.role].models);
   }
 
-  /** All of it or nothing. A dimension that does not cover its part is reported the first time. */
-  private spend(agent: Agent, cost: Partial<Carved>): boolean {
-    const short = CARVED.filter((d) => cost[d] !== undefined && !(isCount(cost[d]) && cost[d] <= left(agent, d)));
+  /**
+   * All of it or nothing. A dimension that does not cover its part is reported the first time, and so is one the
+   * role may not use at all: a refusal is always seen.
+   */
+  private spend(agent: Agent, cost: Partial<Carved>, permitted = true): boolean {
+    const short = CARVED.filter((d) => cost[d] !== undefined && !(permitted && isCount(cost[d]) && cost[d] <= left(agent, d)));
     for (const dimension of short) {
       if (agent.refusedDimensions.has(dimension)) continue;
       agent.refusedDimensions.add(dimension);
       this.emit(agent, "budget", { data: { dimension } });
     }
-    if (short.length) return false;
+    if (short.length || !permitted) return false;
     for (const d of CARVED) agent.spent[d] += cost[d] ?? 0;
     return true;
   }
@@ -569,9 +592,10 @@ export class Swarm<F = unknown> {
   }
 
   private spawn<R>(agent: Agent, given: AgentSpec<R>): AgentHandle<R> | null {
-    // Read once: a task may pass anything here, and may change it afterwards.
-    const { role, goal, area, budget: asked, task } = (given ?? {}) as AgentSpec<R>;
-    const budget = this.carveFor(agent, readBudget(asked));
+    // Read once, each on its own: a task may pass anything here, and even a spec that throws ends as an agent or a refusal.
+    const [role, goal, area, task] = ["role", "goal", "area", "task"].map((name) => read(given, name)) as [AgentRole, string, string | undefined, AgentSpec<R>["task"]];
+    const asked = readBudget(read(given, "budget"));
+    const budget = this.carveFor(agent, asked);
     this.stopIfOverdue(agent);
     const reason = this.spawnRefusal(agent, profileOf(role) !== undefined, budget !== null);
     if (reason || !budget) {
