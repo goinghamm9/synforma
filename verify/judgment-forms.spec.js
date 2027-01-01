@@ -165,7 +165,52 @@ const NEW = "/judgment-fixture/new";
     check("an item of a menu says whether it is ticked [INV4-8]", menu.join() === "High:false,Low:true", menu.join());
     // [commit-R4-C1]
     const saved = await run("saved screen by screen", { objective: `${DECIDER}\n2. Delivery note recorded`, fills: [DM], next: ["Save and continue", true], twoScreens: true, second: [["Delivery note", "textbox", "{{req:r2}}"]], answers: A });
-    check("a wizard that is saved screen by screen: the last approval lists the answer of the first, and says that nothing shows it now [R4-C1]", saved.asked.length === 1 && saved.approvals.length === 2 && saved.approvals[1].some((x) => x === `Decision-maker=${TOM} (person)`) && saved.unread[1] === "Decision-maker", JSON.stringify(saved));
+    check("a wizard that is saved screen by screen and shows the answer of the first nowhere later: nothing is submitted [R4-C1, X1]", saved.asked.length === 1 && saved.approvals.length === 1 && !saved.sent && /Decision-maker \(Synforma cannot see whether/.test(saved.error), JSON.stringify(saved));
+    const oneWay = await run("one way", { objective: `${DECIDER}\n2. Delivery note recorded`, fills: [DM], twoScreens: true, second: [["Delivery note", "textbox", "{{req:r2}}"]], answers: A });
+    check("a wizard without a way back whose second screen changes the decision-maker: the run ends abandoned with nothing sent, and says what it cannot see [X1, R4-C1]", oneWay.outcome === "abandoned" && !oneWay.sent && !oneWay.clicked.includes("Create opportunity") && /Decision-maker \(Synforma cannot see whether the form still holds your answer/.test(oneWay.error), JSON.stringify(oneWay));
+
+    // [X2] What stands over every field is the screen's own, whatever it says; what stands over a part of them is read.
+    const standing = (view, before = "") =>
+      page.evaluate(
+        async ({ view, before, url }) => {
+          const { driver } = window.__synforma;
+          localStorage.setItem("judgment-fixture", view);
+          await driver.goto("/sandbox/crm");
+          await driver.goto(url);
+          document.querySelector("iframe").contentDocument.querySelector("main").insertAdjacentHTML("beforebegin", before);
+          return Object.fromEntries(driver.snapshot().page.fields.map((f) => [f.name, `${f.under.join(" > ")}|${f.group ?? ""}`]));
+        },
+        { view, before, url: NEW },
+      );
+    const M = "Manager approval";
+    for (const [view, title, outcome] of [
+      ["a step", "|", "|"],
+      ["a step beside its own header", "|", "|"],
+      ["a region named by a line of text", "|", "|"],
+      ["a step with a part", "|", `${M}|`],
+      ["a step with a part of the same rank", "Step 4 of 4 · Review|", `Step 4 of 4 · Review > ${M}|`],
+      ["a part without a step", "|", `${M}|`],
+      ["a part before the rest", `${M}|`, `${M}|`],
+      ["parts one after the other", "Delivery|", `${M}|`],
+      ["two parts of one name", `${M}|`, `${M}|`],
+      ["a region over a part", "|", `${M}|`],
+      ["a region with a name", `${M}|`, `${M}|`],
+      ["a section with a name", `${M}|`, `${M}|`],
+      ["a fieldset over everything", `|${M}`, `|${M}`],
+      ["a group with a name over everything", `|${M}`, `|${M}`],
+      ["a group named by its heading over everything", `|${M}`, `|${M}`],
+      ["a heading behind a tab", `Main > ${M}|`, `Main > ${M}|`],
+    ]) {
+      const seen = await standing(view);
+      check(`${view}: what its fields stand under [X2]`, seen.Title === title && seen.Outcome === outcome, JSON.stringify(seen));
+    }
+    const beside = await standing("a step", '<input aria-label="Search">');
+    check("a field outside of it, and the heading of a step stands over a part of the fields [X2]", beside.Search === "|" && beside.Title === "New opportunity > Step 4 of 4 · Review|", JSON.stringify(beside));
+    const review = { objective: "1. A title\n2. An outcome recorded", planned: true };
+    const stepped = await run("a step", { ...review, answers: {} });
+    check("on a step called Review the plan enters what it binds, and nobody is asked [X2]", stepped.outcome === "completed" && !stepped.asked.length && Boolean(stepped.sent?.outcome), JSON.stringify(stepped));
+    const inPart = await run("a step with a part", { ...review, answers: {} });
+    check("but not in the part of it that asks for a judgment [X2]", inPart.asked.flat().join() === "Outcome" && !inPart.sent, JSON.stringify(inPart));
     // [commit-R4-C6, R4-C8]
     const NAME = "This account is exempt from the travel policy";
     const open = await run("a box to tick", { objective: DECIDER, fills: [DM], answers: A });

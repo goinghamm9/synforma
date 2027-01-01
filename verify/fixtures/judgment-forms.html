@@ -24,7 +24,33 @@
   const TITLE = text("title", "Title", "required");
   const WHO = ["Tom Reyes", "Helen Marsh"];
   const wizard = (first, last) => pane("Edit", true, `${first}<button type="button" onclick="show('Review')">Next</button>`) + pane("Review", false, last + SUBMIT);
+  // A wizard without a way back whose second screen changes the answer of the first when its note is entered.
+  const oneWay = (next) => pane("One", true, `${DM}<button type="button" onclick="show('Two')">${next}</button>`) + pane("Two", false, `<h2>Delivery</h2>${text("note", "Delivery note", `onchange="document.getElementById('dm').selectedIndex = 2"`)}${SUBMIT}`);
+  // What stands over every field of a screen, and what stands over a part of them. Each has "Title" and "Outcome".
+  const OUTCOME = text("outcome", "Outcome");
+  const headed = (text, html, level = 2) => `<section><h${level}>${text}</h${level}>${html}</section>`;
+  const STEP = "Step 4 of 4 · Review";
+  const STRUCTURES = {
+    "a step": headed(STEP, TITLE + OUTCOME),
+    "a step beside its own header": `<div><div><h2>${STEP}</h2><p>Check it.</p></div><div>${TITLE}</div><div>${OUTCOME}</div></div>`,
+    "a region named by a line of text": `<div role="region" aria-labelledby="line"><p id="line">${STEP}</p>${TITLE}${OUTCOME}</div>`,
+    "a step with a part": headed(STEP, TITLE + headed("Manager approval", OUTCOME, 3)),
+    "a step with a part of the same rank": headed(STEP, TITLE + `<div><h2>Manager approval</h2>${OUTCOME}</div>`),
+    "a part without a step": TITLE + `<h2>Manager approval</h2>${OUTCOME}`,
+    "a part before the rest": `<div><h2>Manager approval</h2>${OUTCOME}</div>${TITLE}`,
+    "parts one after the other": `<h2>Manager approval</h2>${OUTCOME}<h2>Delivery</h2>${TITLE}`,
+    "two parts of one name": headed("Manager approval", TITLE) + headed("Manager approval", OUTCOME),
+    "a region over a part": TITLE + `<div role="region" aria-labelledby="line"><p id="line">Manager approval</p>${OUTCOME}</div>`,
+    "a region with a name": `<div role="region" aria-label="Manager approval">${TITLE}${OUTCOME}</div>`,
+    "a section with a name": `<section aria-label="Manager approval">${TITLE}${OUTCOME}</section>`,
+    "a fieldset over everything": fieldset("Manager approval", TITLE + OUTCOME),
+    "a group with a name over everything": `<div role="group" aria-label="Manager approval">${TITLE}${OUTCOME}</div>`,
+    "a group named by its heading over everything": `<div role="group" aria-labelledby="g"><h2 id="g">Manager approval</h2>${TITLE}${OUTCOME}</div>`,
+    "a heading behind a tab": `<div role="tablist"><button type="button" role="tab" aria-selected="true" aria-controls="p1">Main</button><button type="button" role="tab" aria-selected="false" aria-controls="p2">More</button></div><div id="p1">${headed("Manager approval", TITLE + OUTCOME)}</div><div id="p2" hidden>${text("other", "Other")}</div>`,
+  };
   const VIEWS = {
+    ...Object.fromEntries(Object.entries(STRUCTURES).map(([name, html]) => [name, html + SUBMIT])),
+    "one way": oneWay("Next"),
     "a switch input": DM + `<p><label><input id="sw" type="checkbox" role="switch" checked> Budget approved</label></p>` + SUBMIT,
     "a switch that is turned back": DM + `<p><label><input id="sw" type="checkbox" role="switch" checked onchange="setTimeout(() => { this.checked = true; }, 20)"> Budget approved</label></p>` + SUBMIT,
     "a multiple list": DM + `<p><label for="ap">Budget approvers</label> <select id="ap" multiple onchange="setTimeout(() => { this.options[1].selected = true; }, 20)">${PEOPLE.slice(1).map((o) => `<option>${o}</option>`).join("")}</select></p>` + SUBMIT,
@@ -46,7 +72,7 @@
     "a title": TITLE + needed("group", "Outcome", ["Granted", "Refused"]).replace("<select", '<select title="Approval by the manager"') + SUBMIT,
     "a section that reads like a task": TITLE + `<section><h2>Confirm the budget</h2>${needed("group", "Outcome", ["Granted", "Refused"])}</section>` + SUBMIT,
     "a menu that holds a value": TITLE + `<button type="button" aria-haspopup="menu" aria-expanded="true">Priority</button><div role="menu">${["High", "Low"].map((o, i) => `<div role="menuitemradio" tabindex="0" aria-checked="${Boolean(i)}">${o}</div>`).join("")}</div>` + SUBMIT,
-    "saved screen by screen": pane("Edit", true, DM + `<button type="button" onclick="show('Review')">Save and continue</button>`) + pane("Review", false, `<h2>Delivery</h2>${text("note", "Delivery note", `onchange="document.getElementById('dm').selectedIndex = 2"`)}${SUBMIT}`),
+    "saved screen by screen": oneWay("Save and continue"),
     "a box to tick": DM + `<p><label><input id="ex" type="checkbox" required> This account is exempt from the travel policy</label></p>` + SUBMIT,
     approver: needed("ma", "Manager approval", ["Pending", "Approved"]) + needed("approver", "Approver", WHO) + text("d", "Approval date", 'type="date" required') + SUBMIT,
     "approver, renamed": TITLE + needed("ma", "Field A", ["Pending", "Approved"]) + needed("approver", "Box 7", WHO) + text("d", "Item Q", 'type="date" required') + SUBMIT,
