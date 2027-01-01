@@ -277,6 +277,9 @@ export interface Requirement {
   /** Optional structured expectation used to verify outcomes. */
   expectation?: {
     fieldHint: string;
+    /** The exact field, when somebody chose one: its key, on this route. The name alone cannot tell two fields of one name apart. */
+    fieldKey?: string;
+    fieldRoute?: string;
     /** Values that count as satisfied; empty means "any non-empty". */
     acceptedValues?: string[];
     /** Values that do NOT count (e.g. "Unknown"). */

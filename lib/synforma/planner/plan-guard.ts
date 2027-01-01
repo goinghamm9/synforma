@@ -1,5 +1,5 @@
 import type { Action, ExecutionMode, Requirement, SemanticElement, Workflow, WorkflowStep } from "../types";
-import { CONSENT_RE, isStatement, needsJudgment, requirementFieldScore } from "./heuristic";
+import { CONSENT_RE, hintedAt, isStatement, needsJudgment, requirementFieldScore } from "./heuristic";
 import type { Positions } from "./positions";
 
 /**
@@ -52,11 +52,11 @@ export interface Planned {
 /** requirement id → the position its field hint names. */
 export type Hints = ReadonlyMap<string, string>;
 
-/** Requirements with the hints written the way RemotePlanner writes a model's mapping: the field's name becomes the field hint. */
+/** Requirements with the hints written the way RemotePlanner writes a model's mapping: the field's name becomes the field hint, and the field is named exactly. */
 export function withHints(requirements: Requirement[], hints: Hints, positions: Positions): Requirement[] {
   return requirements.map((r) => {
-    const field = positions.get(hints.get(r.id) ?? "")?.field;
-    return r.kind === "field" && field ? { ...r, expectation: { ...(r.expectation ?? { fieldHint: r.text }), fieldHint: field.name } } : r;
+    const hit = positions.get(hints.get(r.id) ?? "");
+    return r.kind === "field" && hit ? hintedAt(r, hit.field, hit.state.route) : r;
   });
 }
 
@@ -64,10 +64,10 @@ export function withHints(requirements: Requirement[], hints: Hints, positions: 
 const names = (text: string, option: string): boolean => new RegExp(`\\b${option.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text);
 
 /**
- * Does expanding a control only show more? It must be a tab, or something that itself says whether it is expanded, and in
+ * Does expanding a control only show more? It must be a tab, or a button that itself says whether it is expanded, and in
  * no state may it hold a value or commit. A button that says nothing of the kind may be a toggle.
  */
-const onlyOpens = (shown: SemanticElement[]): boolean => shown.length > 0 && shown.every((e) => (e.role === "tab" || e.expanded !== undefined) && e.checked === undefined && !e.commit);
+const onlyOpens = (shown: SemanticElement[]): boolean => shown.length > 0 && shown.every((e) => (e.role === "tab" || (e.role === "button" && e.expanded !== undefined)) && e.checked === undefined && !e.commit);
 
 /**
  * Of all the entries of a requirement, the one in the field the rules placed it in: on the step that says it has the
@@ -161,6 +161,7 @@ const TAKEN: Partial<Record<Means, string>> = {
 };
 const ADDS = "given up: it would add a value the rules did not enter";
 const DROPS = "given up: it would take away what the rules do";
+const TURNED = "given up: the rules turn this control on for something else";
 const REORDERS = "given up: it would change the order of what the plan does";
 
 /** Words for the field that something is entered in. */
@@ -178,7 +179,8 @@ function inWords(d: Deed, positions: Positions, asks: boolean): string {
 /**
  * Rules 4 and 7: what stands in the way of moving these requirements, or what else the plan does then. Undefined when the
  * two plans differ only in this:
- * - a requirement that moves is entered where it goes, and no longer where it was; its date likewise;
+ * - a requirement that moves is entered where it goes, and no longer where it was; its date likewise. But not in a control
+ *   that the plan turns on besides;
  * - one that is a judgment is asked about wherever the rules now ask, as long as no other requirement has the field;
  * - a required field that it left takes a default or the question of another judgment, and the default of the one it
  *   takes is gone;
@@ -198,6 +200,9 @@ export function refusal(moving: ReadonlySet<string>, judged: ReadonlySet<string>
     const met = added.filter((d) => d.means === means).flatMap(inTheWayOf);
     if (met.length) return { rule: "field taken", note: TAKEN[means]!, holders: new Set(met.map((d) => d.holder!).filter((id) => !moving.has(id))) };
   }
+
+  const onTop = added.find((d) => moves(d) && isOwn(d) && after.deeds.some((x) => x.place === d.place && x.means === "switch"));
+  if (onTop) return { rule: "changes more", note: `${TURNED}: ${nameOf(onTop, positions)}`, holders: new Set() };
 
   /** The value where the requirement goes, once unless it is a question, and the date on the same step. */
   const isMove = (d: Deed): boolean => {
