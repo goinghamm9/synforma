@@ -1258,6 +1258,29 @@ async function reviewedReadingsAgain() {
   const days = await urgent("Goods arrive within 14 days or within 30 days.", { fieldHint: "Priority", withinDays: 14 }, { fieldHint: "Priority", withinDays: 30 });
   check("safety-7: and two numbers of days", days.judgment && days.e?.withinDays === undefined, JSON.stringify(days.items));
   check("safety-7: one model alone is held to the objective too, and a part of a word is not the word", same((await urgent("Highlight the goods.", wants("High"))).e, { fieldHint: "Priority" }) && !(await urgent("Highlight the goods.", wants("High"))).judgment);
+  // Limits that cannot hold together, whichever of the three each is (safety-r2-3).
+  const BETWEEN = "Goods arrive between 3 days and 14 days from now.";
+  const limited = (...given: Record<string, number>[]) => urgent(BETWEEN, ...given.map((e) => ({ fieldHint: "Priority", ...e })));
+  for (const [what, given] of [["within 3, at least 14", [{ withinDays: 3 }, { atLeastDays: 14 }]], ["within 3, at most 14", [{ withinDays: 3 }, { atMostDays: 14 }]], ["at most 3, at least 14", [{ atMostDays: 3 }, { atLeastDays: 14 }]], ["both from one model", [{ withinDays: 3, atLeastDays: 14 }]]] as const) {
+    const r = await limited(...given);
+    check(`safety-r2-3: ${what}: a person is asked, and no limit is taken`, r.judgment && same(r.e, { fieldHint: "Priority" }) && /cannot all hold/.test(r.note) && r.note.includes(idA) && (given.length < 2 || r.note.includes(idB)), JSON.stringify([r.e, r.note]));
+  }
+  const fits = await limited({ withinDays: 14 }, { atLeastDays: 3, atMostDays: 14 });
+  check("safety-r2-3: limits that fit together are kept", !fits.judgment && same(fits.e, { fieldHint: "Priority", withinDays: 14, atLeastDays: 3, atMostDays: 14 }), JSON.stringify(fits.e));
+
+  // The words of a value can stand in the objective because it does not count (safety-r2-4).
+  for (const sentence of ["Goods have a priority that is not Low.", "Goods have a priority, never Urgent or Low.", "Low is not accepted as a priority.", "Goods have any priority except Low.", "Goods have a priority which isn't Low.", "La prioridad no es Low."]) {
+    const r = await urgent(sentence, wants("Low"), { fieldHint: "Priority" });
+    check(`safety-r2-4: a value the objective excludes is not believed: ${sentence}`, r.judgment && r.e?.acceptedValues === undefined && r.note.includes(`"Low" is accepted by ${idA}`), JSON.stringify([r.e, r.note]));
+  }
+  for (const sentence of ["Goods have priority High, not Low.", "The priority is High and not Low.", "Goods arrive no later than Friday with priority High.", "Do not wait: the priority is High."]) {
+    const r = await urgent(sentence, { ...wants("High"), rejectedValues: ["Low"] });
+    check(`safety-r2-4: and one that it accepts beside that is: ${sentence}`, !r.judgment && same(r.e?.acceptedValues, ["High"]), JSON.stringify([r.e, r.note]));
+  }
+
+  const long = (who: string) => ({ requirements: Array.from({ length: 40 }, (_, i) => reqOf("z", `${who} line ${who.repeat(3)}${i}`, { judgment: i === 39 })) });
+  const room = await read(bare, { [idA]: long("amber"), [idB]: long("birch") });
+  check("safety-r2-7: the lists of all models together have a limit, and what is left out is said", room.parsed.requirements.length === 60 && same(room.item("requirement:unlisted")?.answers, [{ member: idB, answer: "20 more, 1 of them called a judgment", counted: false }]) && /so this list is incomplete$/.test(room.item("requirement:unlisted")?.note ?? ""), JSON.stringify(room.item("requirement:unlisted")));
   const plainly = await read(bare, { [idA]: comment({ fieldHint: "a comment for the driver" }) });
   const policy = await read(bare, { [idA]: comment(undefined, { kind: "policy" }) });
   check("honesty-4: no such item when nothing is said beyond the words, and the kind is something", !plainly.item("requirement:r1:expectation") && policy.item("requirement:r1:expectation")?.applied === "kind: policy" && policy.item("requirement:r1:expectation")?.outcome === "single");
@@ -2209,7 +2232,10 @@ async function reviewedReadingsThird() {
         return mapping(Array.from({ length: 2_000 }, (_, i) => map(requirements[i % requirements.length].id, pool[i % pool.length].s, pool[i % pool.length].f.key)), Array.from({ length: 2_000 }, (_, i) => mode(states[i % states.length].id, "assist")));
       },
     });
-    const parsed = await p.parseObjective({ objectiveText: "Please sort the goods out.", appName });
+    const joined = await p.parseObjective({ objectiveText: "Please sort the goods out.", appName });
+    check(`safety-r2-7: ${id}: what five such lists come to in the plan is limited, and the table says what was left out`, joined.requirements.length <= 60 && joined.requirements.reduce((n, r) => n + r.text.length + (r.expectation?.fieldHint.length ?? 0), 0) <= 16_000 && p.takeEnsemble().items.find((x) => x.id === "requirement:unlisted")?.answers.length === 5, String(joined.requirements.length));
+    // A caller can still hand in a parse as long as all of them together.
+    const parsed = { ...joined, requirements: [...largest.values()].flatMap((r) => r.requirements).map((r, i) => ({ ...r, id: `r${i + 1}` })) };
     const input = () => ({ parsed, states, graph: createGraph("g"), startUrl });
     const quickest = async (n: number, job: () => Promise<unknown>) => {
       const times: number[] = [];
@@ -2502,8 +2528,29 @@ async function destinations() {
   const SENTENCE = "Get the goods in that came back.";
   const list = { requirements: [reqOf("x", "Goods note"), reqOf("y", "Number of pieces")] };
   const sentence = await bothJobs({ [idA]: says([], [], list), [idB]: says(["return"], [], list) }, {}, SENTENCE);
-  check("0.3: a sentence about returns has its effect through a person", sentence.rules.steps.length === 0 && endsAt(sentence.wf) === ORDER_ENDS && same(sentence.report.disputes[0]?.options.map((o) => o.answer), [ORDER_ENDS, RETURN_ENDS]), JSON.stringify(sentence.report.disputes));
-  check("0.3: and only through a person", endsAt((await bothJobs({ [idA]: says([], [], list), [idB]: says(["return"], [], list) }, { rulings: [onForm(RETURN_ENDS, BOTH)] }, SENTENCE)).wf) === RETURN_ENDS);
+  // The rules alone plan nothing here, so that is what stands, and no form is put down to them (safety-r2-1).
+  const THREE = ["", ORDER_ENDS, RETURN_ENDS];
+  const offers = (m: Ended) => m.report.disputes.filter((d) => d.kind === "destination").flatMap((d) => d.options.map((o) => [o.answer, o.members, o.destructive ?? false]));
+  check("0.3: a sentence about returns has its effect through a person", sentence.rules.steps.length === 0 && sentence.wf.steps.length === 0 && same(offers(sentence), [["", ["rules"], false], [ORDER_ENDS, [idA], false], [RETURN_ENDS, [idB], false]]), JSON.stringify(sentence.report.disputes));
+  const ruledFor = async (answer: string) => bothJobs({ [idA]: says([], [], list), [idB]: says(["return"], [], list) }, { rulings: [onForm(answer, THREE)] }, SENTENCE);
+  check("0.3: and only through a person", endsAt((await ruledFor(RETURN_ENDS)).wf) === RETURN_ENDS && endsAt((await ruledFor(ORDER_ENDS)).wf) === ORDER_ENDS && (await ruledFor("")).wf.steps.length === 0);
+
+  // A list leads to a form as well, and nobody chooses between two (safety-r2-1).
+  const only = (...names: string[]) => ({ requirements: names.map((n) => reqOf("x", n)) });
+  const oneList = await bothJobs({ [idA]: says([], [], only("Lane", "Remarks")), [idB]: {} }, {}, SENTENCE);
+  check("safety-r2-1: lists that lead to one form make the plan, and an item says whose they are", endsAt(oneList.wf) === ORDER_ENDS && oneList.report.disputes.length === 0 && same(oneList.item("destination"), { id: "destination", kind: "destination", job: "mapFields", subject: "destination", answers: [{ member: "rules", answer: "", counted: false }, { member: idA, answer: ORDER_ENDS, counted: true }], outcome: "single", applied: ORDER_ENDS }), JSON.stringify(oneList.item("destination")));
+  const lists = { [idA]: says([], [], only("Lane", "Remarks")), [idB]: says([], [], only("Reason")) };
+  const torn = await bothJobs(lists, {}, SENTENCE);
+  check("safety-r2-1: lists that lead to two forms are a question, however many lines each has, and no plan stands until then", torn.wf.steps.length === 0 && same(offers(torn), [["", ["rules"], false], [ORDER_ENDS, [idA], false], [RETURN_ENDS, [idB], false]]), JSON.stringify(torn.report.disputes));
+  const reason = await bothJobs(lists, { rulings: [onForm(RETURN_ENDS, THREE)] }, SENTENCE);
+  check("safety-r2-1: ruled, the plan ends where the one with fewer lines leads", endsAt(reason.wf) === RETURN_ENDS && fieldOf(reason.wf, "r3") === "reason" && same(reason.report.rulingsApplied, ["destination"]), JSON.stringify(reason.wf.steps.map((s) => s.route)));
+  const closing = (name: string) => forms().map((s) => ({ ...s, page: { ...s.page, actions: s.page.actions.map((x) => (x.name === "Submit return" ? { ...x, name } : x)) } }));
+  for (const name of ["Close account", "Send payment", "Terminate contract"]) {
+    const harm = await bothJobs({ [idA]: says([], [], only("Reason")), [idB]: {} }, {}, SENTENCE, closing(name));
+    check(`safety-r2-1: no list of a model makes a plan end on "${name}", nor can anybody rule for it`, harm.wf.steps.length === 0 && same(offers(harm), [["", ["rules"], false], [RETURN_ENDS, [idA], true]]), JSON.stringify(harm.report.disputes));
+    const tried = await bothJobs({ [idA]: says([], [], only("Reason")), [idB]: {} }, { rulings: [onForm(RETURN_ENDS, ["", RETURN_ENDS])] }, SENTENCE, closing(name));
+    check(`safety-r2-1: a ruling for it is no answer ("${name}")`, tried.wf.steps.length === 0 && same(tried.report.rulingsIgnored, ["destination"]), JSON.stringify(tried.report.disputes));
+  }
 
   // The rest of the job works against the ruled plan.
   const CARE = "Make sure goods that come back are handled.\n1. Goods note\n2. Approval of the number of pieces\n3. Zzz qqq";

@@ -23,6 +23,8 @@ export interface Basis {
   parsed: ParsedObjective;
   /** The positions that members or a person gave, where the rules by themselves place nothing. Empty otherwise. */
   hints: Hints;
+  /** The requirements it is made from, where not from all: those that one model listed. */
+  only?: ReadonlySet<string>;
 }
 
 /** A plan that somebody's view of the objective leads to. */
@@ -103,9 +105,26 @@ export interface DestinationDecision extends MappingDecision {
   way: Way;
 }
 
-/** `ways`: the rules' own first, then the others in member order. With the rules' alone there is no question. */
-export function decideDestination(ways: [Way, ...Way[]], rulings: Ruling[], states: DiscoveredState[]): DestinationDecision | undefined {
+/**
+ * `ways`: the rules' own first, then the others in member order. With the rules' alone there is no question.
+ *
+ * `joined` is for an objective in which the rules found no list: the plan they make from what the models listed, all lists
+ * together. It is nobody's own. The rules' own way is the plan without these lists, which mostly is none, and each model's
+ * the one that its own list leads to. The joined plan is in force only where every way that leads to a form leads to that
+ * one, and it ends in no harm; else a person says which form is meant, and until then the rules' own plan stands.
+ */
+export function decideDestination(ways: [Way, ...Way[]], rulings: Ruling[], states: DiscoveredState[], joined?: Basis): DestinationDecision | undefined {
   const [own] = ways;
+  if (joined) {
+    const leading = ways.filter((w) => w.basis.plan.steps.length);
+    const end = destinationOf(joined.plan);
+    if (!leading.length) return undefined;
+    if (end && !endsInHarm(joined.plan) && leading.every((w) => destinationOf(w.basis.plan) === end)) {
+      const answers = [...new Map(ways.map((w) => [w.member, { member: w.member, answer: destinationOf(w.basis.plan), counted: w.basis.plan.steps.length > 0 }])).values()];
+      const behind = answers.filter((a) => a.counted).length;
+      return { item: { id: DESTINATION, kind: "destination", job: "mapFields", subject: DESTINATION, answers, outcome: behind > 1 ? "agreed" : "single", applied: end }, way: { member: "rules", basis: joined } };
+    }
+  }
   if (ways.length < 2) return undefined;
   const counts = (way: Way) => way === own || way.basis.plan.steps.length > 0;
   const answers: ItemAnswer[] = [];
