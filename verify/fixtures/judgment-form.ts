@@ -8,7 +8,7 @@ import type { PersonValues } from "../../lib/synforma/engine/judgment";
 import { createGraph } from "../../lib/synforma/graph/work-graph";
 import type { DiscoveredState } from "../../lib/synforma/engine/explorer";
 import { HeuristicPlanner, parseRequirements } from "../../lib/synforma/planner/heuristic";
-import type { Action, ApprovalRequest, ElementRole, JudgmentAnswer, JudgmentRequest, LedgerEntry, PageModel, Requirement, RunActor, SemanticElement, Workflow, WorkflowStep } from "../../lib/synforma/types";
+import type { Action, ApprovalDecision, ApprovalRequest, ElementRole, JudgmentAnswer, JudgmentRequest, LedgerEntry, PageModel, Requirement, RunActor, SemanticElement, Workflow, WorkflowStep } from "../../lib/synforma/types";
 import { element, fakeApp, pageWith, type FakeApp } from "./fake-app";
 
 export const TOM = "Tom Reyes — Procurement Analyst";
@@ -39,7 +39,7 @@ export const step = (id: string, actions: Action[], extra: Partial<WorkflowStep>
 export const flow = (...steps: WorkflowStep[]): Workflow => ({ id: "w", title: "W", startUrl: FORM.url, steps, successCriteria: [], confidence: 0.9 });
 
 export type Ask = (q: JudgmentRequest, app: FakeApp, n: number) => JudgmentAnswer | Promise<JudgmentAnswer>;
-export interface Options { requirements?: Requirement[]; context?: Record<string, string>; personKeys?: string[]; ask?: Ask; policy?: Partial<RunPolicy>; actor?: RunActor; approve?: (q: Request, app: FakeApp, n: number) => "granted" | "denied"; signal?: AbortSignal; decider?: Decider; values?: PersonValues; earlier?: LedgerEntry[] }
+export interface Options { requirements?: Requirement[]; context?: Record<string, string>; personKeys?: string[]; ask?: Ask; policy?: Partial<RunPolicy>; actor?: RunActor; approve?: (q: Request, app: FakeApp, n: number) => ApprovalDecision; signal?: AbortSignal; decider?: Decider; values?: PersonValues; earlier?: LedgerEntry[] }
 export type Request = Omit<ApprovalRequest, "id" | "runId" | "requestedAt">;
 
 /** Runs a workflow over a fake application and keeps everything that left the runner. */
