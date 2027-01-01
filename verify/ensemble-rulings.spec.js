@@ -143,6 +143,7 @@ async function agree(browser, rulesPlan) {
   record("the run reaches the approval", await toApproval(page));
 
   await page.goto(`${BASE}/graph`, { waitUntil: "networkidle" });
+  await page.getByTestId("graph-lens-runs").click();
   await page.getByRole("button", { name: "Which model did what" }).click();
   const activity = page.locator('[data-testid="model-activity-row"][data-source="planning"]');
   await activity.first().waitFor({ timeout: 20000 });
