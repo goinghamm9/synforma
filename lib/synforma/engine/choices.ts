@@ -1,5 +1,5 @@
 import { slug } from "../interaction/text";
-import { asksForJudgment, judgmentAnsweredBy } from "../planner/heuristic";
+import { asksForJudgment, judgmentAnsweredBy, sectionsOf } from "../planner/heuristic";
 import type { PageModel, Requirement, SemanticElement, Workflow } from "../types";
 import { wordsOf } from "./judgment";
 
@@ -27,7 +27,7 @@ export const choiceKey = (members: SemanticElement[]) => `choice:${members[0].ro
 /**
  * Judgment fields built from tabs or toggle buttons: a group of them in one place whose section asks for what a flagged
  * requirement asks for or has a judgment word of its own, or of which one is a value that requirement accepts. Each is
- * read as one field with choices. The heading of the page is no name of a group, and tabs with panels of their own are parts
+ * read as one field with choices. The screen's own heading is no name of a group, and tabs with panels of their own are parts
  * of the screen, whatever stands above them. `doubtful`: keys that count as well.
  */
 export function choicesOf(on: PageModel, requirements: Requirement[], doubtful: ReadonlySet<string> = new Set()): Choice[] {
@@ -35,9 +35,9 @@ export function choicesOf(on: PageModel, requirements: Requirement[], doubtful: 
   return groups.flatMap((members) => {
     const [{ region, role, dialogName }] = members;
     const field: SemanticElement = { ...asField(choiceName(members), "radio", choiceKey(members)), region, dialogName, inForm: members.some((m) => m.inForm), options: members.map((m) => m.name), disabledOptions: members.filter((m) => m.disabled).map((m) => m.name), value: members.find((m) => (role === "tab" ? m.expanded : m.pressed))?.name ?? "" };
-    const named = region !== undefined && !members.some((m) => m.panel);
-    const asked = requirements.filter((r) => members.some((m) => isAcceptedValue(r, m.name)) || (named && judgmentAnsweredBy([r], field, on.heading).length > 0));
-    const byItself = named && asksForJudgment({ ...field, name: "" }, on.heading);
+    const named = region !== undefined && sectionsOf(members[0]).includes(region) && !members.some((m) => m.panel);
+    const asked = requirements.filter((r) => members.some((m) => isAcceptedValue(r, m.name)) || (named && judgmentAnsweredBy([r], field).length > 0));
+    const byItself = named && asksForJudgment({ ...field, name: "" });
     return members.length > 1 && (asked.length || byItself || doubtful.has(field.key)) ? [{ field, members, requirements: asked }] : [];
   });
 }
@@ -56,6 +56,6 @@ export function choiceFieldsOf(page: PageModel, requirements: Requirement[]): Ma
 export function judgmentFieldsOn(page: PageModel, requirements: Requirement[], workflow?: Workflow): SemanticElement[] {
   const flagged = new Set(requirements.filter((r) => r.judgment).map((r) => r.id));
   const planned = (workflow?.steps ?? []).flatMap((s) => s.actions).filter((a) => flagged.has(/^\{\{req:(\w+)/.exec(a.value ?? "")?.[1] ?? ""));
-  const fields = page.fields.filter((f) => judgmentAnsweredBy(requirements, f, page.heading).length || asksForJudgment(f, page.heading) || planned.some((a) => a.target === f.key || a.targetName === f.name));
+  const fields = page.fields.filter((f) => judgmentAnsweredBy(requirements, f).length || asksForJudgment(f) || planned.some((a) => a.target === f.key || a.targetName === f.name));
   return [...fields, ...choicesOf(page, requirements).map((c) => c.field)];
 }

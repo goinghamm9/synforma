@@ -851,7 +851,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
    */
   const boundTo = (planned: Action, f: SemanticElement, heading: string): Requirement | undefined => {
     const r = isFill(planned) ? requirements.find((x) => x.id === requirementIdOfAction(planned) && !x.judgment) : undefined;
-    return r && !asksForJudgment(f, heading) && (!isChoice(f) || carriesWordsOf(r, f, heading)) ? r : undefined;
+    return r && !asksForJudgment(f) && (!isChoice(f) || carriesWordsOf(r, f, heading)) ? r : undefined;
   };
 
   /**
@@ -896,7 +896,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     if (cached !== undefined) return cached;
     const planned = plannedFor(f, on).flatMap((p) => p.requirements);
     const leftBefore = (policy.leave ?? []).some((name) => findField(on, { kind: "type", targetName: name, label: name }, FULL_CAPABILITIES)?.key === f.key);
-    const verdict = planned.length || leftBefore || asksForJudgment(f, on.heading) ? Array.from(new Set([...planned, ...judgmentAnsweredBy(requirements, f, on.heading)])) : null;
+    const verdict = planned.length || leftBefore || asksForJudgment(f) ? Array.from(new Set([...planned, ...judgmentAnsweredBy(requirements, f)])) : null;
     cache.set(f.key, verdict);
     return verdict;
   };
@@ -938,7 +938,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       if (live.role === "menuitem") {
         // The item of a menu is a value when the menu holds one: by its own sign, or because the menu asks for a judgment.
         const menus = on.actions.filter((a) => a.popup && a.expanded);
-        const judging = menus.find((m) => asksForJudgment({ ...m, role: "combobox" }, on.heading));
+        const judging = menus.find((m) => asksForJudgment({ ...m, role: "combobox" }));
         const asked = chosenBy(live, on);
         return live.checked !== undefined || judging || asked.length ? chooseYourself((judging ?? (menus.length === 1 ? menus[0] : undefined))?.name ?? live.name, asked) : null;
       }
@@ -996,8 +996,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
 
   /** Takes note of a field that is the person's: under the flagged requirements it may answer, or under none. */
   const putToPerson = (f: SemanticElement, on: PageModel): MetField => {
-    const m = meet(f, on, Array.from(new Set([...(judgmentOf(f, on) ?? []), ...judgmentAnsweredBy(requirements, f, on.heading)])));
-    if (!m.requirements.length && !asksForJudgment(f, on.heading)) m.plain = true;
+    const m = meet(f, on, Array.from(new Set([...(judgmentOf(f, on) ?? []), ...judgmentAnsweredBy(requirements, f)])));
+    if (!m.requirements.length && !asksForJudgment(f)) m.plain = true;
     waiting.delete(fieldId(f, on.url));
     return m;
   };
@@ -1043,7 +1043,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
         continue;
       }
       const sure = judgmentOf(f, page);
-      const answers = sure ?? judgmentAnsweredBy(requirements, f, page.heading);
+      const answers = sure ?? judgmentAnsweredBy(requirements, f);
       const part = isForm || f.inForm || f.required;
       if (sure || answers.length) {
         if (hasEntry(f, page) && !sure) waiting.delete(id);
@@ -1655,7 +1655,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       const entry = metField(f, page) ? undefined : entryIn(f, page);
       return entry?.bound ? (repaired.has(entry.id) ? undefined : entry.planned) : entry ? undefined : fillToCome(f, page);
     };
-    return repairValidation(page, requirements, { contextFor, personKeys: opts.personKeys, heading: page.heading, planOf: simulated ? undefined : planOf }, (action, source, f) => {
+    return repairValidation(page, requirements, { contextFor, personKeys: opts.personKeys, planOf: simulated ? undefined : planOf }, (action, source, f) => {
       const planned = simulated ? { ...action, value: undefined } : planOf(f)!;
       repaired.add(entryIn(f, page)?.id ?? fieldId(f, page.url));
       // The fill was still to come, and is made with this.
@@ -2091,7 +2091,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
           }
           ctx.field = idOf(field);
         }
-        const { value, source } = resolveValueFrom(action, requirements, contextFor(field ?? undefined), field ?? undefined, { simulatePerson: simulated, personKeys: opts.personKeys, heading: page.heading });
+        const { value, source } = resolveValueFrom(action, requirements, contextFor(field ?? undefined), field ?? undefined, { simulatePerson: simulated, personKeys: opts.personKeys });
         if (field && !simulated && source === "context") {
           // They wrote it under another name: nobody can tell whether it was meant for this field.
           putToPerson(field, page);
@@ -2388,7 +2388,7 @@ function recognisablyTheSameField(hit: GroundingCandidate): boolean {
 async function repairValidation(
   page: PageModel,
   requirements: Requirement[],
-  work: { contextFor: (f: SemanticElement) => Record<string, string>; personKeys?: readonly string[]; heading: string; /** The plan's own fill of a field; without it a simulated person makes values up. */ planOf?: (f: SemanticElement) => Action | undefined },
+  work: { contextFor: (f: SemanticElement) => Record<string, string>; personKeys?: readonly string[]; /** The plan's own fill of a field; without it a simulated person makes values up. */ planOf?: (f: SemanticElement) => Action | undefined },
   perform: (a: Action, source: ValueSource, f: SemanticElement) => Promise<ActionResult>,
   mayRepair: (f: SemanticElement) => boolean,
 ): Promise<boolean> {
@@ -2401,7 +2401,7 @@ async function repairValidation(
       continue;
     }
     const context = work.contextFor(f);
-    const resolved = () => resolveValueFrom(work.planOf?.(f) ?? { kind: "type", value: `{{field:${f.key}}}`, label: "" }, requirements, context, f, { personKeys: work.personKeys, heading: work.heading });
+    const resolved = () => resolveValueFrom(work.planOf?.(f) ?? { kind: "type", value: `{{field:${f.key}}}`, label: "" }, requirements, context, f, { personKeys: work.personKeys });
     let value = "";
     let source: ValueSource = "rule";
     const alertText = page.alerts.join(" ");
