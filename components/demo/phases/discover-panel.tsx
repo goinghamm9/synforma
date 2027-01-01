@@ -4,7 +4,7 @@ import { ArrowRight, Loader2, Play, Square } from "lucide-react";
 import { Badge, Button, Label, Progress, Switch } from "@/components/ui";
 import { PlannerWaitLine } from "@/components/planner/planner-wait-line";
 import { formatDuration } from "@/lib/utils";
-import type { Program, WorkGraph } from "@/lib/synforma/types";
+import type { PlannerKind, Program, WorkGraph } from "@/lib/synforma/types";
 import type { ExploreStats } from "@/lib/synforma/engine/explorer";
 import type { PlannerWait } from "@/lib/synforma/planner/types";
 import type { LogLine } from "../types";
@@ -26,6 +26,8 @@ export interface DiscoveryState {
   stats: ExploreStats | null;
   error: string | null;
   startedAt: number | null;
+  /** What plans the program while it is being planned: the plan it still has can be another planner's. */
+  planningWith?: PlannerKind;
   /** The planner call under way while planning with a language model. */
   waiting?: PlannerWait | null;
   /** How many models several readers wait for in that job; absent when it is one model's call. */

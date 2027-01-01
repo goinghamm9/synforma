@@ -1,7 +1,8 @@
 import { readerName, storedReport } from "@/lib/synforma/engine/disputes";
 import { askedFor, modelName, READER_JOBS } from "@/lib/synforma/models/participants";
+import { programPlannerKind, resolvePlannerKind } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
-import type { Program, SynformaSettings } from "@/lib/synforma/types";
+import type { PlannerKind, Program, SynformaSettings } from "@/lib/synforma/types";
 import { lastPlanOf } from "./last-plan";
 
 /** What a ruling needs to take effect: the last plan on this page, or everybody who read for it. */
@@ -33,9 +34,32 @@ export function whyNoRuling(program: Program, { plannerStatus, preference, hasDe
   return `This page no longer holds what the readers said, and ${names} cannot be asked again: ${why}. Without ${gone.length === 1 ? "that reader" : "those readers"} a ruling could not take effect, so the plan and its questions stay as they are.`;
 }
 
-/** Who reads again when a person rules now: nobody while the last plan is on this page, else the models that are asked, by name, and the decision model. */
-export function asksAgain(program: Program, { plannerStatus, preference, hasDecider }: ReadersNow, deciderName: string | null): "nobody" | string[] {
-  if (lastPlanOf(program)?.report) return "nobody";
-  const models = preference === "heuristic" ? [] : program.ensemble ? READER_JOBS.flatMap((job) => askedFor(plannerStatus, job).map(modelName)) : program.planner === "heuristic" ? [] : READER_JOBS.flatMap((job) => { const m = plannerStatus?.jobs?.[job] ?? plannerStatus; return m?.configured ? [modelName(m)] : []; });
+/** What a plan is made with: its planner, and what the server has as far as that one is told. */
+export interface Planning {
+  kind: PlannerKind;
+  /** Null under "Heuristic only": then no model is one of the readers. */
+  status: PlannerStatus | null;
+}
+
+/** What plans the program again after a ruling, when its last plan is not on this page. What the block says and what is done both come from here. */
+export const planningAfterRuling = (program: Program, { plannerStatus, preference }: Pick<ReadersNow, "plannerStatus" | "preference">): Planning => ({
+  kind: program.ensemble ? "ensemble" : programPlannerKind(program, preference, plannerStatus),
+  status: preference === "heuristic" ? null : plannerStatus,
+});
+
+/** Everybody such a plan sends the objective to, by name. */
+function askedBy({ kind, status }: Planning, { hasDecider }: Pick<ReadersNow, "hasDecider">, deciderName: string | null): string[] {
+  const models = READER_JOBS.flatMap((job) => {
+    if (kind === "heuristic") return [];
+    if (kind === "ensemble") return askedFor(status, job).map(modelName);
+    const model = status?.jobs?.[job] ?? status;
+    return model?.configured ? [modelName(model)] : [];
+  });
   return [...new Set([...models, ...(hasDecider && deciderName ? [deciderName] : [])])];
 }
+
+/** Who reads again when a person rules now: nobody while the last plan is on this page. */
+export const asksAgain = (program: Program, now: ReadersNow, deciderName: string | null): "nobody" | string[] => (lastPlanOf(program)?.report ? "nobody" : askedBy(planningAfterRuling(program, now), now, deciderName));
+
+/** Who reads when the person plans again from the objective; null while the server's models are not known. */
+export const asksForNewPlan = (now: ReadersNow, deciderName: string | null): string[] | null => now.plannerStatus && askedBy({ kind: resolvePlannerKind(now.preference, now.plannerStatus), status: now.plannerStatus }, now, deciderName);

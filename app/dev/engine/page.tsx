@@ -134,7 +134,7 @@ export default function EngineHarness() {
         const { planned, states } = api as unknown as { planned: PlannedProgram; states: DiscoveredState[] };
         const ruling = answer === undefined ? null : rulingOn(programNow(), itemId, answer, "you");
         if (answer !== undefined && !ruling) throw new Error(`"${answer}" is not a choice for ${itemId}`);
-        api.rulings = ruling ? withRuling(api.rulings, ruling) : api.rulings.filter((r) => r.itemId !== itemId);
+        api.rulings = ruling ? withRuling(api.rulings, ruling, programNow()) : api.rulings.filter((r) => r.itemId !== itemId);
         const again = await planAgain(planned, states, (api as Record<string, unknown>).graph as ReturnType<typeof createGraph>, api.rulings);
         if (!again) throw new Error("the last plan was not made by several readers");
         return api.keep(again);

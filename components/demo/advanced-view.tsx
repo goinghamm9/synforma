@@ -2,7 +2,7 @@
 import * as React from "react";
 import { useSynforma } from "@/lib/synforma/store";
 import { PanelSkeleton } from "./bits";
-import { asksAgain, whyNoRuling } from "./session/can-rule";
+import { asksAgain, asksForNewPlan, whyNoRuling } from "./session/can-rule";
 import { useMissionSession } from "./session/context";
 import { TargetPicker } from "./target-picker";
 import { ConnectPanel } from "./phases/connect-panel";
@@ -91,11 +91,13 @@ export function AdvancedView() {
           error: discovery.state.status === "error" ? discovery.state.error : null,
           blocked: whyNoRuling(program, readers),
           asksAgain: asksAgain(program, readers, s.deciderLabel),
+          asksForNewPlan: asksForNewPlan(readers, s.deciderLabel),
           onRule: discovery.rule,
           onWithdraw: discovery.withdrawRuling,
           onRenew: discovery.renewRuling,
           onSetAside: discovery.setReportAside,
-          onPlanAgain: () => void discovery.start(program.objectiveText, { values: s.context, personKeys: s.personKeys }, "replan"),
+          // The panel is gone while this plans, and with it the button: afterwards the focus goes to where the button stood.
+          onPlanAgain: () => void discovery.planAgain({ values: s.context, personKeys: s.personKeys }).then((isPlanned) => isPlanned && s.reviewEvidence()),
         }}
         states={states}
         onReviewEvidence={s.reviewEvidence}

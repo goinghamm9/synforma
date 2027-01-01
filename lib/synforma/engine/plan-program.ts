@@ -1,9 +1,11 @@
 import type { Decider } from "../decisions/types";
 import { annotatePlanDecisions, decidePlan, NO_PLAN_DECISIONS, type PlanDecisions } from "../decisions/planning";
 import { EnsemblePlanner, type EnsembleReport } from "../ensemble";
+import { nodeId } from "../graph/work-graph";
+import { HeuristicPlanner, needsJudgment } from "../planner/heuristic";
 import type { Planner } from "../planner/types";
-import type { ParsedObjective, Requirement, StoredEnsemble, StoredRuling, WorkGraph, Workflow } from "../types";
-import { rulingsToPlanWith, takenOn, wordsFor } from "./disputes";
+import type { KeptFlag, ParsedObjective, Requirement, StoredEnsemble, StoredRuling, WorkGraph, Workflow } from "../types";
+import { readerName, rulingsToPlanWith, takenOn, wordsFor } from "./disputes";
 import type { DiscoveredState } from "./explorer";
 
 /**
@@ -27,8 +29,18 @@ export interface PlanInput {
   decider?: Decider | null;
   /** Every ruling on record. Which of them a plan can follow is for the readers; what a person took on holds in any plan. */
   rulings?: StoredRuling[];
-  /** The words of the requirements that an earlier plan of this objective had as judgments (`Program.flagged`). */
-  flagged?: readonly string[];
+  /** What readers of an earlier plan of this objective called a judgment (`storedFlags(program)`). */
+  flagged?: readonly KeptFlag[];
+  /** The words of every requirement of that plan, where they are still known. */
+  listed?: readonly string[];
+}
+
+/** What is known of earlier plans of the same objective. */
+interface Earlier {
+  flagged: readonly KeptFlag[];
+  listed: readonly string[];
+  /** When the plan at hand was made: a flag set in it has this time. */
+  at: number;
 }
 
 export interface PlannedProgram {
@@ -43,25 +55,68 @@ export interface PlannedProgram {
   decisions: PlanDecisions;
   /** The decision model's name. */
   decidedBy?: string;
-  /** The words of every requirement that a reader called a judgment, in this plan or an earlier one of the objective. Not what only a person took on. */
-  flagged: string[];
+  /** What a reader called a judgment, in this plan or an earlier one of the objective. Not what only a person took on, nor what the rules flag in their own list: they will again. */
+  flagged: KeptFlag[];
+  earlier: Earlier;
   /** Of an ensemble. */
   report?: StoredEnsemble;
 }
 
 const marked = (requirements: Requirement[], taken: ReturnType<typeof takenOn>): Requirement[] => requirements.map((r) => (taken.has(r.id) ? { ...r, judgment: true, takenOn: taken.get(r.id) } : r));
 
-export async function planProgram({ planner, objectiveText, appName, states, graph, startUrl, decider, rulings = [], flagged = [] }: PlanInput): Promise<PlannedProgram> {
+/** The most lines kept that no plan has any more. One is enough for every new line to be asked about. */
+const MAX_GONE = 60;
+
+/**
+ * Which requirements stay judgments because a reader called them one in an earlier plan of the same objective. A flag is known
+ * by the requirement's words. Where the rules find no list a model writes these words, and another way each time: a flag whose
+ * line is gone may then belong to any line that no earlier plan had, so each of those is a judgment. Asking a person once too
+ * often is the cheap mistake. `gone` are the flags whose line this plan does not have.
+ */
+function keptFlags(requirements: Requirement[], { flagged, listed }: Earlier): { kept: Map<string, KeptFlag>; gone: KeptFlag[] } {
+  const byText = new Map(flagged.map((f) => [f.text, f]));
+  const gone = flagged.filter((f) => !f.for && !requirements.some((r) => r.text === f.text)).slice(-MAX_GONE);
+  const standsIn = (text: string): KeptFlag => ({ text, by: [...new Set(gone.flatMap((f) => f.by))], at: Math.max(...gone.map((f) => f.at)), for: gone.slice(0, 3).map((f) => f.text) });
+  const kept = requirements.flatMap((r) => {
+    const flag = byText.get(r.text) ?? (gone.length && !listed.includes(r.text) ? standsIn(r.text) : undefined);
+    return flag ? [[r.id, flag] as const] : [];
+  });
+  return { kept: new Map(kept), gone };
+}
+
+/** The flags to keep with the program, and the mark on each requirement that is a judgment only because of an earlier plan. `now`: who flagged what in this one. */
+function rememberFlags(requirements: Requirement[], { kept, gone }: ReturnType<typeof keptFlags>, now: Map<string, string[]>, at: number): { flagged: KeptFlag[]; mark: (r: Requirement) => Requirement } {
+  const flagged = [...gone, ...requirements.flatMap((r) => (now.has(r.id) ? [{ text: r.text, by: now.get(r.id)!, at }] : (kept.get(r.id) ?? [])))];
+  const mark = (r: Requirement): Requirement => {
+    const flag = now.has(r.id) ? undefined : kept.get(r.id);
+    return flag ? { ...r, flaggedBefore: { by: flag.by, at: flag.at, ...(flag.for && { for: flag.for }) } } : r;
+  };
+  return { flagged, mark };
+}
+
+export async function planProgram({ planner, objectiveText, appName, states, graph, startUrl, decider, rulings = [], flagged = [], listed = [] }: PlanInput): Promise<PlannedProgram> {
   const read = await planner.parseObjective({ objectiveText, appName });
-  if (planner instanceof EnsemblePlanner) return withReaders({ planner, objectiveText, startUrl, read, decidedBy: decider?.name, flagged: [...flagged] }, states, graph, rulings);
+  const earlier: Earlier = { flagged, listed, at: Date.now() };
+  if (planner instanceof EnsemblePlanner) return withReaders({ planner, objectiveText, startUrl, read, decidedBy: decider?.name, earlier }, states, graph, rulings);
   const taken = takenOn(rulings, read.requirements);
-  const careful = { ...read, requirements: read.requirements.map((r) => ({ ...r, judgment: r.judgment || taken.has(r.id) || flagged.includes(r.text) })) };
+  const before = keptFlags(read.requirements, earlier);
+  const careful = { ...read, requirements: read.requirements.map((r) => ({ ...r, judgment: r.judgment || taken.has(r.id) || before.kept.has(r.id) })) };
   // Where the rules are weak, the decision model places requirements and flags judgment, each with its probability.
   const { parsed, decisions } = await decidePlan(decider, careful, states, { objective: objectiveText, appName });
   const workflow = await planner.inferWorkflow({ parsed, states, graph, startUrl });
   annotatePlanDecisions(graph, decisions, decider?.name);
-  const byReaders = new Set([...read.requirements.filter((r) => r.judgment).map((r) => r.id), ...decisions.judgment.filter((j) => j.applied).map((j) => j.requirementId)]);
-  return { planner, objectiveText, startUrl, read, parsed: { ...parsed, requirements: marked(parsed.requirements, taken) }, workflow, decisions, decidedBy: decider?.name, flagged: read.requirements.filter((r) => byReaders.has(r.id) || flagged.includes(r.text)).map((r) => r.text) };
+  // What the rules flag in their own list they flag again. In words that a model wrote they may not the next time.
+  const own = planner.kind === "heuristic" ? read : await new HeuristicPlanner().parseObjective({ objectiveText, appName });
+  const now = new Map(
+    read.requirements.flatMap((r) => {
+      const byRules = needsJudgment(`${r.text} ${r.expectation?.fieldHint ?? ""}`);
+      const isOwn = own.requirements.some((x) => x.text === r.text && (x.judgment || byRules));
+      const by = [...(r.judgment && !isOwn ? [byRules ? "the rules" : "the language model"] : []), ...(decisions.judgment.some((j) => j.applied && j.requirementId === r.id) ? [decider?.name ?? "the decision model"] : [])];
+      return by.length ? [[r.id, by] as const] : [];
+    }),
+  );
+  const { flagged: remembered, mark } = rememberFlags(read.requirements, before, now, earlier.at);
+  return { planner, objectiveText, startUrl, read, parsed: { ...parsed, requirements: marked(parsed.requirements, taken).map(mark) }, workflow, decisions, decidedBy: decider?.name, flagged: remembered, earlier };
 }
 
 /** The same plan with other rulings, from what its readers already said about these states: nobody is asked. Null when one planner made it. */
@@ -69,32 +124,51 @@ export async function planAgain(plan: PlannedProgram, states: DiscoveredState[],
   return plan.planner instanceof EnsemblePlanner ? withReaders({ ...plan, planner: plan.planner }, states, graph, rulings) : null;
 }
 
-type ReadBySeveral = Pick<PlannedProgram, "objectiveText" | "startUrl" | "read" | "decidedBy" | "flagged"> & { planner: EnsemblePlanner };
+type ReadBySeveral = Pick<PlannedProgram, "objectiveText" | "startUrl" | "read" | "decidedBy" | "earlier"> & { planner: EnsemblePlanner };
 
-async function withReaders({ planner, objectiveText, startUrl, read, decidedBy, flagged }: ReadBySeveral, states: DiscoveredState[], graph: WorkGraph, rulings: StoredRuling[]): Promise<PlannedProgram> {
+async function withReaders({ planner, objectiveText, startUrl, read, decidedBy, earlier }: ReadBySeveral, states: DiscoveredState[], graph: WorkGraph, rulings: StoredRuling[]): Promise<PlannedProgram> {
   // Which ruling is about which requirement can only be said once the objective is read, so they are handed over here.
+  const before = keptFlags(read.requirements, earlier);
   const workflow = await planner.replan(
     { parsed: read, states, graph, startUrl },
     rulingsToPlanWith(rulings, { objectiveText, parsed: read }),
-    read.requirements.filter((r) => flagged.includes(r.text)).map((r) => r.id),
+    [...before.kept.keys()],
   );
   const report = planner.takeEnsemble();
   const by = decidedBy ?? "the decision model";
   const decisions = decisionsIn(report, states);
   annotatePlanDecisions(graph, decisions, by);
   const words = Object.fromEntries(report.items.flatMap((x) => (x.outcome === "ruled" && x.applied !== undefined && (x.kind === "mapping" || x.kind === "destination") ? [[x.applied, wordsFor(x.id, x.applied, states) ?? x.applied]] : [])));
-  const byReaders = new Set(report.items.filter((x) => x.kind === "judgment" && x.applied !== undefined).map((x) => x.subject));
+  const name = (member: string) => (member === "decision" ? by : readerName(member, report.members));
+  const writers = new Map(report.items.flatMap((x) => (x.kind === "requirement" && x.id === `requirement:${x.subject}` ? [[x.subject, x.answers.map((a) => a.member)] as const] : [])));
+  const now = new Map(
+    report.items.flatMap((x) => {
+      if (x.kind !== "judgment" || x.applied === undefined) return [];
+      // A flag that no reader set by itself: what its writers say does not hold together, or it is kept from an earlier plan.
+      const flaggedBy = x.answers.length ? x.answers.map((a) => a.member) : before.kept.has(x.subject) ? [] : (writers.get(x.subject) ?? []);
+      // What the rules flag in their own list they flag again. In words that a model wrote they may not the next time.
+      const isOwn = !writers.has(x.subject) && flaggedBy.every((m) => m === "rules");
+      return isOwn ? [] : [[x.subject, flaggedBy.map(name)] as const];
+    }),
+  );
+  const { flagged, mark } = rememberFlags(read.requirements, before, now, earlier.at);
   const parsed = withFlags(read, report, decisions, by);
+  // A requirement that only models listed is no word of the organization's.
+  for (const [id] of writers) {
+    const node = graph.nodes.find((n) => n.id === nodeId("requirement", id));
+    if (node) Object.assign(node, { confidence: read.confidence, status: "hypothesis", provenance: { source: "planner_inference", trust: "MODEL_INFERRED", observedAt: node.discoveredAt, by: "ensemble" } } satisfies Partial<typeof node>);
+  }
   return {
     planner,
     objectiveText,
     startUrl,
     read,
-    parsed: { ...parsed, requirements: marked(parsed.requirements, takenOn(rulings, read.requirements)) },
+    parsed: { ...parsed, requirements: marked(parsed.requirements, takenOn(rulings, read.requirements)).map(mark) },
     workflow,
     decisions,
     decidedBy,
-    flagged: read.requirements.filter((r) => byReaders.has(r.id)).map((r) => r.text),
+    flagged,
+    earlier,
     report: { ...report, workflowId: workflow.id, ...(Object.keys(words).length && { words }) },
   };
 }

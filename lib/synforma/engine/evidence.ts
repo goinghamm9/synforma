@@ -1,5 +1,5 @@
 import type { DiscoveredState } from "./explorer";
-import { claimsForRun, isReadersClaim } from "./disputes";
+import { authorOf, claimsForRun, isReadersClaim, writtenBy } from "./disputes";
 import { similarity } from "../interaction/text";
 import { requirementFieldScore } from "../planner/heuristic";
 import { nodeId } from "../graph/work-graph";
@@ -59,18 +59,21 @@ export function claimsFromProgram(program: Program, graph: WorkGraph, states: Di
   const now = Date.now();
   const scope = parsed?.population ?? "all users";
 
-  // 1. Objective claims: requirements and policy constraints.
+  // 1. Objective claims: requirements and policy constraints. What only a model of several readers wrote is its own word, and
+  // as sure as the rules are of an objective in which they found no list: what a model says of itself is no evidence.
+  const stated = { source: "objective", sourceRef: "objective", authority: "ORGANIZATION_APPROVED", confidence: 1 } as const;
+  const modelled = { source: "planner_inference", sourceRef: "planner:ensemble", authority: "MODEL_INFERRED", confidence: parsed?.confidence ?? 0 } as const;
+  const writers = writtenBy(program);
   for (const r of parsed?.requirements ?? []) {
+    const names = writers.get(r.id)?.map((w) => w.reader).join(", ");
+    const origin = names ? modelled : stated;
     claims.push(
       mk(program.id, {
         subject: `requirement:${r.id}`,
         predicate: "requires",
         object: r.text,
-        statement: `A qualified record requires: ${r.text}`,
-        source: "objective",
-        sourceRef: "objective",
-        authority: "ORGANIZATION_APPROVED",
-        confidence: 1,
+        statement: names ? `A qualified record requires, as ${names} read${names.includes(", ") ? "" : "s"} the objective, which has no list: ${r.text}` : `A qualified record requires: ${r.text}`,
+        ...origin,
         scope,
         observedAt: program.createdAt,
       }),
@@ -81,11 +84,8 @@ export function claimsFromProgram(program: Program, graph: WorkGraph, states: Di
           subject: `requirement:${r.id}`,
           predicate: "accepts",
           object: r.expectation.acceptedValues.join(" | "),
-          statement: `Requirement ${r.id.replace("r", "")} counts as met only with: ${r.expectation.acceptedValues.join(", ")}`,
-          source: "objective",
-          sourceRef: "objective",
-          authority: "ORGANIZATION_APPROVED",
-          confidence: 1,
+          statement: `Requirement ${r.id.replace("r", "")} counts as met only with: ${r.expectation.acceptedValues.join(", ")}${names ? ` (as ${names} read${names.includes(", ") ? "" : "s"} the objective)` : ""}`,
+          ...origin,
           scope,
           observedAt: program.createdAt,
         }),
@@ -93,16 +93,14 @@ export function claimsFromProgram(program: Program, graph: WorkGraph, states: Di
     }
   }
   for (const pc of parsed?.policyConstraints ?? []) {
+    const author = authorOf(program, "constraint", "", pc);
     claims.push(
       mk(program.id, {
         subject: "policy",
         predicate: "constrains",
         object: pc,
-        statement: pc,
-        source: "objective",
-        sourceRef: "objective",
-        authority: "ORGANIZATION_APPROVED",
-        confidence: 1,
+        statement: author ? `${pc} (as ${author} words it)` : pc,
+        ...(author ? modelled : stated),
         scope,
         observedAt: program.createdAt,
       }),

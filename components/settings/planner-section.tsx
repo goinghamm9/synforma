@@ -21,7 +21,7 @@ const OPTIONS: { value: Preference; label: string; hint: string }[] = [
   {
     value: "ensemble",
     label: "Several readers",
-    hint: "Several readers plan side by side, and where they disagree you rule. It costs one call for each planning model that is asked and each of two jobs, ten at most. Readers of a plan, above, says who is asked and what each is sent.",
+    hint: "Several readers plan side by side, and where they disagree you rule. It costs one call for each planning model that is asked and each of two jobs, ten at most, and the questions of the decision model, when there is one, besides. Readers of a plan, above, says who is asked and what each is sent.",
   },
 ];
 /** What Automatic does on a server that names models as readers. */
@@ -58,7 +58,7 @@ export function Readers({ status, decider }: { status: PlannerStatus; decider: s
           </p>
         ) : null}
         <p className="mt-2 text-[13px] leading-relaxed text-slate" data-testid="settings-reader-budget">
-          A plan may use {LIMIT.maxMembers} models, {LIMIT.maxCalls} calls, {number.format(LIMIT.maxTokens)} tokens and {seconds(LIMIT.maxWallClockMs)} s of waiting. Each model that is asked does each of the two jobs once and alone. Where the rules find no list in the objective, the list the models wrote goes to every reader for the second job.
+          A plan may use {LIMIT.maxMembers} models, {LIMIT.maxCalls} calls, {number.format(LIMIT.maxTokens)} tokens and {seconds(LIMIT.maxWallClockMs)} s of waiting. {decider ? "The questions to the decision model are not counted in this. " : ""}Each model that is asked does each of the two jobs once and alone. Where the rules find no list in the objective, the list the models wrote goes to every reader for the second job.
         </p>
       </div>
     </FieldRow>

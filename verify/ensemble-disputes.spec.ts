@@ -30,7 +30,7 @@ import { valuesOf } from "../lib/synforma/ensemble/report";
 import { createGraph } from "../lib/synforma/graph/work-graph";
 import { HeuristicPlanner } from "../lib/synforma/planner/heuristic";
 import type { PlannerStatus } from "../lib/synforma/planner/protocol";
-import type { Claim, PageModel, ParsedObjective, PlannerCallRecord, Program, RunActor, SemanticElement, StoredRuling } from "../lib/synforma/types";
+import type { Claim, KeptFlag, PageModel, ParsedObjective, PlannerCallRecord, Program, RunActor, SemanticElement, StoredRuling } from "../lib/synforma/types";
 import { loadDiscovered } from "./fixtures/discovered";
 import { element, fakeApp, pageWith } from "./fixtures/fake-app";
 
@@ -95,7 +95,7 @@ async function planned(models: Record<string, Model>, { states = app(), text = T
 async function ruled(c: Case, itemId: string, answer: string | null | undefined, at = 100): Promise<Case> {
   const ruling = answer === undefined ? null : rulingOn(c.program, itemId, answer, "you", at);
   if (answer !== undefined && !ruling) throw new Error(`no such choice: ${answer}`);
-  const rulings = ruling ? withRuling(storedRulings(c.program), ruling) : storedRulings(c.program).filter((r) => r.itemId !== itemId);
+  const rulings = ruling ? withRuling(storedRulings(c.program), ruling, c.program) : storedRulings(c.program).filter((r) => r.itemId !== itemId);
   const plan = (await planAgain(c.plan, c.states, createGraph("g"), rulings))!;
   return { ...c, plan, program: programOf(plan, rulings) };
 }
@@ -201,7 +201,7 @@ async function storing() {
   const [view] = disputesOf(elsewhere.program);
   check("2 an option on another form is listed and cannot be ruled", view.options.length === 2 && view.options.some((o) => o.barred === "elsewhere" && o.label === "Status on Leads" && rulingOn(elsewhere.program, view.itemId, o.answer, "you") === null), JSON.stringify(view));
   check("2 and its claim says that it is on another form", /"Status on Leads", on another form \(the rules by field names\)/.test(readers(claimsOf(elsewhere))[0].statement));
-  const second = withRuling(withRuling([{ ...good, itemId: "mapping:r2" }], good), { ...good, answer: null, at: 2 });
+  const second = withRuling(withRuling([{ ...good, itemId: "mapping:r2", about: "Number of pieces" }], good, open.program), { ...good, answer: null, at: 2 }, open.program);
   check("2 one ruling a question", same(second.map((r) => [r.itemId, r.answer]), [["mapping:r2", LANE], ["mapping:r1", null]]));
 }
 
@@ -340,7 +340,7 @@ async function neverCommits(name: string, c: Case, detail = "") {
   if (fake.clicked.length || alone.outcome !== "abandoned") bad.push(`commit step: ${JSON.stringify(alone)}`);
   check(name, bad.length === 0, `${bad.join(" ")} ${detail}`);
 }
-const byRules = (rulings: StoredRuling[], { flagged, text = TEXT }: { flagged?: string[]; text?: string } = {}) => planProgram({ planner: new HeuristicPlanner(), objectiveText: text, appName: "App", states: app(), graph: createGraph("g"), startUrl: "/app", rulings, flagged });
+const byRules = (rulings: StoredRuling[], { flagged, text = TEXT }: { flagged?: KeptFlag[]; text?: string } = {}) => planProgram({ planner: new HeuristicPlanner(), objectiveText: text, appName: "App", states: app(), graph: createGraph("g"), startUrl: "/app", rulings, flagged });
 /** The program as one planner planned it, with the rulings that are on record. */
 const asCase = (plan: PlannedProgram, rulings: StoredRuling[] = []): Case => ({ plan, asked: [], states: app(), program: programOf(plan, rulings, { planner: "heuristic", flagged: plan.flagged }) });
 const statuses = (c: Case | Program) => disputesOf("program" in c ? c.program : c).map((d) => `${d.itemId} ${d.status}`).join();
@@ -389,15 +389,15 @@ async function whatIsOpen() {
   // Readers' flags outlive a plan as well.
   const own = await new HeuristicPlanner().parseObjective({ objectiveText: TEXT, appName: "App" });
   const flagged = await planned({ a: { reads: { requirements: own.requirements.map((r) => ({ ...r, judgment: r.id === "r2" })) } } });
-  check("a reader's flag is kept for the next plan of the objective", same(flagged.plan.flagged, ["Number of pieces"]), JSON.stringify(flagged.plan.flagged));
+  check("a reader's flag is kept for the next plan of the objective", same(flagged.plan.flagged.map((f) => [f.text, f.by]), [["Number of pieces", ["local · a"]]]), JSON.stringify(flagged.plan.flagged));
   const nextByRules = asCase(await byRules([], { flagged: flagged.plan.flagged }));
   const planner = new EnsemblePlanner({ models: [{ configured: true, provider: "local", model: "a" }], call: async (_m, request) => ({ ok: true, result: request.task === "mapFields" ? (sent.push(JSON.stringify(request)), { mappings: [map("r1", "textbox:lane")], stepModes: [] }) : own }) });
   const sent: string[] = [];
   const nextBySeveral = await planProgram({ planner, objectiveText: TEXT, appName: "App", states: app(), graph: createGraph("g"), startUrl: "/app", flagged: flagged.plan.flagged });
-  check("whoever makes that one", requirement(nextByRules, "r2").judgment && nextBySeveral.parsed.requirements[1].judgment && same(nextBySeveral.report?.judgment, ["r2"]) && same([nextByRules.plan.flagged, nextBySeveral.flagged], [["Number of pieces"], ["Number of pieces"]]) && nextBySeveral.report?.items.find((x) => x.id === "judgment:r2")?.note === "flagged in an earlier plan of this objective", JSON.stringify(nextBySeveral.report?.items));
+  check("whoever makes that one", requirement(nextByRules, "r2").judgment && nextBySeveral.parsed.requirements[1].judgment && same(nextBySeveral.report?.judgment, ["r2"]) && same([nextByRules.plan.flagged, nextBySeveral.flagged], [flagged.plan.flagged, flagged.plan.flagged]) && nextBySeveral.report?.items.find((x) => x.id === "judgment:r2")?.note === "flagged in an earlier plan of this objective", JSON.stringify(nextBySeveral.report?.items));
   check("no model is told of it", sent.length === 1 && !/"judgment":true/.test(sent[0]), sent[0]);
   const settledLater = (await planAgain(nextBySeveral, app(), createGraph("g"), [rulingOn(programOf(nextBySeveral), "mapping:r1", LANE, "you", 5)!]))!;
-  check("and a ruling after it asks nobody and keeps it", sent.length === 1 && settledLater.parsed.requirements[1].judgment && same(settledLater.flagged, ["Number of pieces"]));
+  check("and a ruling after it asks nobody and keeps it", sent.length === 1 && settledLater.parsed.requirements[1].judgment && same(settledLater.flagged, flagged.plan.flagged));
 
   // What cannot be read is open, never absent.
   const report = open.program.ensemble!;
@@ -425,7 +425,7 @@ async function whatIsOpen() {
   const unread = { ...lane, program: { ...lane.program, rulings: [...lane.program.rulings!, { itemId: "mapping:r2", answer: PIECES }] as never } };
   check("safety-3: so does a ruling that cannot be read, next to one that is followed", statuses(unread) === "mapping:r1 ruled,mapping:r2 unreadable");
   await neverCommits("safety-3: and no run commits then", unread);
-  check("safety-3: a new ruling takes the place of one about the same that cannot be read, and leaves the others", same(withRuling([{ itemId: "mapping:r1" }, 7, { itemId: "mapping:r2" }], lane.program.rulings![0]).map((r) => (r as StoredRuling).itemId ?? r), [7, "mapping:r2", "mapping:r1"]) && rulingEntries({ rulings: 7 }).length === 1);
+  check("safety-3: a new ruling takes the place of one about the same that cannot be read, and leaves the others", same(withRuling([{ itemId: "mapping:r1" }, 7, { itemId: "mapping:r2" }], lane.program.rulings![0], lane.program).map((r) => (r as StoredRuling).itemId ?? r), [7, "mapping:r2", "mapping:r1"]) && rulingEntries({ rulings: 7 }).length === 1);
 
   // A report about another workflow says nothing about this one.
   const demonstrate = (c: Case): Case => ({ ...c, program: { ...c.program, workflow: { ...c.program.workflow!, id: "wf_demonstrated", origin: "demonstration", steps: c.program.workflow!.steps.map((s) => ({ ...s, requirementIds: [], actions: s.actions.map((a) => (a.value === "{{req:r1}}" ? { ...a, target: "textbox:lane", targetName: "Lane", value: "{{field:textbox:lane}}" } : a)) })) } } });
