@@ -1516,9 +1516,10 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
    * What keeps a run from submitting: every field of the person's met so far, or planned in this step, that nobody has
    * answered for this run or that holds something else than the answer. A field the look itself turns up is asked about.
    * An answer to a judgment field that nothing shows any more ends the run, whoever approves. One to a field that asks for
-   * no judgment is in the approval as not visible; where nobody approves, the run ends for that, too.
+   * no judgment is in the approval as not visible; where nobody approves, the run ends for that, too. `covered`: a dialog
+   * in front of the form asks for an answer and the plan's commit is still to come. What the dialog hides is read then.
    */
-  const openJudgment = async (step: WorkflowStep, next: Action): Promise<LeftJudgment[]> => {
+  const openJudgment = async (step: WorkflowStep, next: Action, covered = false): Promise<LeftJudgment[]> => {
     let broken = new Map<MetField, string>();
     for (let round = 0; round < 4; round++) {
       if (policy.leave) {
@@ -1541,7 +1542,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const open: LeftJudgment[] = [];
     const answered = (r: Requirement) => met.some((m) => m.state === "answered" && m.requirements.includes(r));
     for (const m of met) {
-      const listed = broken.get(m) === UNCONFIRMED && requireApproval && m.plain;
+      const listed = broken.get(m) === UNCONFIRMED && (covered || (requireApproval && m.plain));
       const why = m.state === "answered" ? (listed ? undefined : broken.get(m)) : (m.state === "boxed" && ticksAtApproval(m)) || m.state === "declined" || (m.state === "fixed" && m.requirements.every(answered)) ? undefined : m.why;
       // A person who does a step themselves reads in the approval what was left to them.
       if (why && (wholeAgentRun || m.state === "answered")) open.push({ ...leftJudgment(m), why });
@@ -1804,7 +1805,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     if (never) return never;
     const pending = pendingRequirements();
     if (!routineOnly && !simulated) {
-      const open = await openJudgment(step, action);
+      const commitAhead = queue.some((a) => isCommitAction(a, step)) || steps.some((s) => s.index > step.index && s.actions.some((a) => isCommitAction(a, s)));
+      const open = await openJudgment(step, action, Boolean(live.agrees) && commitAhead);
       if (open.length) return stopForJudgment(open, step, name);
       // Where nobody approves, nobody can state that they have judged it.
       const unjudged = requireApproval ? [] : [...unansweredRequirements().map((r) => ({ r, why: "no field was found for it" })), ...(wholeAgentRun ? pending.map((r) => ({ r, why: NOT_REACHED })) : [])];

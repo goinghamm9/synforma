@@ -1,4 +1,4 @@
-import { actsOnMany, alsoNamesAList, classifyName, endingAmong, endsWhateverFollows, isProofOfNoun, joinedVerb, onlyTells, type NameClass } from "./vocabulary";
+import { actsOnMany, alsoNamesAList, classifyName, endingAmong, endsWhateverFollows, isOnlyAVerb, isProofOfNoun, joinedVerb, onlyTells, type NameClass } from "./vocabulary";
 
 /**
  * Address reader: what opening an address would do, by its own words.
@@ -171,12 +171,14 @@ function actingWord({ path, onRecord, query }: Address): Found {
     ?? first(onRecord, instructionIn) ?? first(instructions, instructionIn);
 }
 
+const RECORD = /(?<![^/=&?#;,])([A-Z]{1,6})(?:-\d+)+(?![^/=&?#;,])/g;
 /** Somewhere for a relative address to start from. Its own words are not read. */
 const SOMEWHERE = "http://localhost/";
 
 /**
  * What opening an address does. Without `base`, a relative one is read on its own. `link`: the address of a link on a page
- * somebody sees, where a form that only tells is a place as it is in the link's name ("/mail/sent", "/invoices/paid").
+ * somebody sees. There, as in the link's name, a form that only tells is a place ("/mail/sent", "/invoices/paid"), and an
+ * identifier is a record ("/payments/PAY-3020").
  */
 export function readAddress(address: string, { base = SOMEWHERE, link = false }: { base?: string; link?: boolean } = {}): AddressVerdict {
   const url = parseAddress(address, base);
@@ -188,7 +190,7 @@ export function readAddress(address: string, { base = SOMEWHERE, link = false }:
   const pairs = [...url.searchParams, ...new URLSearchParams(routeQuery.join("&"))];
   const texts = [url.pathname, route, ...pairs.flat()].map(unescapeAll);
   if (texts.some((t) => t === undefined)) return { class: "unknown", why: "the address cannot be read" };
-  const pieces = (text: string) => piecesOf(text).map((p) => (link ? p.filter((w) => !onlyTells(w)) : p)).filter((p) => p.length);
+  const pieces = (text: string) => piecesOf(link ? text.replace(RECORD, (id, letters: string) => (isOnlyAVerb(letters.toLowerCase()) ? id : "")) : text).map((p) => (link ? p.filter((w) => !onlyTells(w)) : p)).filter((p) => p.length);
   const [path, hash, ...rest] = texts.map((t) => pieces(t!));
   const acts = actingWord({
     path: [...path, ...hash],

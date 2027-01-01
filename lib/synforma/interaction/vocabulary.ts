@@ -842,6 +842,8 @@ export const onlyTells = (w: string): boolean => {
   const form = [DESTRUCTIVE, COMMIT].flatMap((v) => [v.anywhere.get(w), v.whereAVerbStands.get(w)]).find(Boolean) ?? CANCEL_OR_CLOSE.get(w) ?? END_OR_STOP.get(w);
   return form !== undefined && form !== "instruction";
 };
+/** An instruction that is no other word: "delete", not "pay". */
+export const isOnlyAVerb = (w: string): boolean => [DESTRUCTIVE, COMMIT].some((v) => v.anywhere.get(w) === "instruction");
 /** "Archive", "Transfer", "Pay": in an address the name of a list as well as an instruction. */
 export const alsoNamesAList = (w: string): boolean => DESTRUCTIVE_OR_NOUN.has(w);
 /** A form of cancel or close that instructs, or, where the caller says so, of end or stop. "Closed" is a state. */
