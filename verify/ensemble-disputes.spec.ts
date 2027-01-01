@@ -215,6 +215,8 @@ async function claims() {
   const [view] = disputesOf(open.program);
   check("3 options come by label, whoever is behind them, and none is marked; where the plan has it is said beside them", same(view.options.map((o) => [o.label, o.readers.length, o.barred]), [["Goods note on Goods", 2, null], ["Lane on Goods", 1, null]]) && view.now === "Goods note on Goods" && view.status === "open" && view.requirement?.number === "1");
   const crowd = await planned({ a: { maps: [map("r1", "textbox:lane")] }, b: { maps: [map("r1", "textbox:lane")] }, c: { maps: [map("r1", "textbox:lane")] } });
+  const later = disputesOf((await planned({ a: { maps: [map("r2", "textbox:lane")] } })).program)[0];
+  check("3 and the one that the plan has now is in its place among them", same(later.options.map((o) => o.label), ["Lane on Goods", "Number of pieces on Goods"]) && later.now === "Number of pieces on Goods", JSON.stringify(later));
   check("3 also when more readers are behind a later one", same(disputesOf(crowd.program)[0].options.map((o) => [o.label, o.readers.length]), [["Goods note on Goods", 1], ["Lane on Goods", 3]]));
   check("3 a model's own words are in no claim", !JSON.stringify(claimsOf(open)).includes("my own words"));
 

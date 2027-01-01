@@ -175,6 +175,8 @@ async function block() {
   check("honesty-10: no two buttons have the same name", new Set([...markup.matchAll(/aria-label="((?:Use|None|Leave)[^"]+)"/g)].map((m) => m[1])).size === buttons.length, String([...markup.matchAll(/aria-label="((?:Use|None|Leave)[^"]+)"/g)].map((m) => m[1])));
   check("no option carries a mark that the others lack: where the plan has it is one line below them", !/As planned now/i.test(text) && (markup.match(/data-testid="dispute-now"/g) ?? []).length === 3 && text.includes("The plan has this requirement here now: Decision timeline on New opportunity."), text);
   check("3 every choice has a button that looks the same, and nothing is chosen", buttons.length === 8 && new Set(buttons.map((b) => b.look)).size === 1 && !/checked|aria-pressed|aria-selected|autofocus/i.test(markup), JSON.stringify(buttons.map((b) => b.words)));
+  const labels = [...markup.matchAll(/data-testid="dispute-option"[^>]*><div[^>]*><p class="([^"]*)">[^<]*<\/p><p([^>]*)>/g)];
+  check("3 no option is written otherwise than the others, however many are behind it", labels.length === 6 && new Set(labels.map((m) => m[1] + m[2])).size === 1, JSON.stringify(labels.map((m) => m.slice(1))));
   check("3 nothing recommends", !/recommend|suggest|best|likely|most readers|majority|preferred|\d+ (?:of \d+ )?readers? /i.test(text), text);
   check("3 the options come by name, whoever is behind them", text.indexOf("Decision timeline on New opportunity") < text.indexOf("Next step on New opportunity"));
   check("3 the option on another form is listed without a button", /Status on Leads Named by the rules by field names On another form: this plan cannot fill it No field on this list/.test(text), text);

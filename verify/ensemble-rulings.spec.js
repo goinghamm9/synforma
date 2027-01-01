@@ -3,7 +3,7 @@
 // five default objectives. Run from synforma/: CHROMIUM_PATH=/path/to/chrome node verify/ensemble-rulings.spec.js
 // (server on :3000). Models are played in the page (verify/fixtures/ensemble-mock.js); none is called.
 const { chromium } = require("playwright");
-const { approveAll, ASSISTANT_PERSON, untilApproval } = require("./fixtures/judgment");
+const { approveAll, ASSISTANT_PERSON, DATA_PERSON, untilApproval } = require("./fixtures/judgment");
 const { mockEnsemble, nothingRead, placing } = require("./fixtures/ensemble-mock");
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
@@ -69,9 +69,9 @@ async function lastRun(page) {
   return { run, stop: events.find((e) => e.type === "run_abandoned"), entered: events.filter((e) => e.type === "action_executed" && e.data.action.kind !== "click" && e.data.action.kind !== "navigate").map((e) => e.data.action.targetName ?? e.data.action.label) };
 }
 /** A run with the person answering what the form asks: does it get to the approval, and is it refused there? */
-async function toApproval(page) {
+async function toApproval(page, answers) {
   await start(page);
-  const dialog = await untilApproval(page, { done: page.getByTestId("trust-stop") });
+  const dialog = await untilApproval(page, { answers, done: page.getByTestId("trust-stop") });
   if (!dialog) return false;
   const asks = await dialog.isVisible();
   await dialog.getByRole("button", { name: "Deny", exact: true }).click();
@@ -140,7 +140,7 @@ async function agree(browser, rulesPlan) {
   record("its counts are those of the stored report", counts.startsWith(`5 readers answered · ${items.length} items: agreed ${n("agreed")}, one answer counted ${n("single")}`) && (await readers.getByTestId("item-row").count()) === items.length, counts);
   record("and so is the budget", /Used for this plan: 4 of 10 model calls · 480 of 60,000 tokens · [\d.]+ of 60 s of waiting/.test(await text(page.getByTestId("readers-budget"))), await text(page.getByTestId("readers-budget")));
   record("there is nothing to rule on", (await page.getByTestId("rulings").count()) === 0);
-  record("the run reaches the approval", await toApproval(page));
+  record("the run reaches the approval", await toApproval(page, DATA_PERSON));
 
   await page.goto(`${BASE}/graph`, { waitUntil: "networkidle" });
   await page.getByTestId("graph-lens-runs").click();

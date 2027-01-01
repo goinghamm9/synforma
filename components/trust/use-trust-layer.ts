@@ -2,7 +2,7 @@
 import * as React from "react";
 import { DemonstrationRecorder, reconstructWorkflow, type Reconstruction, type TraceEvent } from "@/lib/synforma/engine/demonstration";
 import { claimsFromProgram, claimsFromRegrounding, validateClaim } from "@/lib/synforma/engine/evidence";
-import { isReadersClaim } from "@/lib/synforma/engine/disputes";
+import { claimsForRun, isReadersClaim } from "@/lib/synforma/engine/disputes";
 import { rollbackEntries, type UndoScope } from "@/lib/synforma/engine/ledger";
 import { defaultContract } from "@/lib/synforma/engine/trust";
 import { cloneGraph, nodeId, upsertEdge, upsertNode } from "@/lib/synforma/graph/work-graph";
@@ -76,7 +76,10 @@ export function addWorkflowToGraph(graph: WorkGraph, workflow: Workflow): WorkGr
 export function useTrustLayer(program: Program | null, getDriver: () => IframeDriver | null): TrustLayerApi {
   const programId = program?.id ?? null;
   const workflowId = program?.workflow?.id ?? null;
-  const claims = useSynforma((s) => (programId ? (s.claims[programId] ?? EMPTY_CLAIMS) : EMPTY_CLAIMS));
+  const derived = useSynforma((s) => (programId ? (s.claims[programId] ?? EMPTY_CLAIMS) : EMPTY_CLAIMS));
+  // What is open about the plan changes with a ruling, an import or a demonstration, and the stored claims are from before. So
+  // it is read from the program, as for a run.
+  const claims = React.useMemo(() => (program ? claimsForRun(program, derived) : derived), [program, derived]);
   const contract = useSynforma((s) => (workflowId ? s.contracts[workflowId] : undefined));
   const ledger = useSynforma((s) => s.ledger);
   const [undoing, setUndoing] = React.useState(false);
