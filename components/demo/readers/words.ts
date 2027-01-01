@@ -66,7 +66,7 @@ export interface JobWords {
 export function jobWords(member: MemberReport, job: EnsembleJob): JobWords {
   const entry = member.jobs[job];
   if (!entry) return { text: "Not its job" };
-  const cost = [entry.latencyMs !== undefined && `${number.format(Math.round(entry.latencyMs))} ms`, entry.tokens !== undefined && some(entry.tokens, "token")].filter(Boolean).join(" · ");
+  const cost = [entry.latencyMs !== undefined && `${number.format(Math.round(entry.latencyMs))} ms`, entry.tokens !== undefined && `${number.format(entry.tokens)} ${entry.tokens === 1 ? "token" : "tokens"}`].filter(Boolean).join(" · ");
   return { text: entry.reason ? `${STATUS[entry.status]}: ${REASONS[entry.reason] ?? entry.reason}` : STATUS[entry.status], ...(cost && { cost }) };
 }
 

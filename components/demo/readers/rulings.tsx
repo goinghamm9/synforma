@@ -201,7 +201,7 @@ function Ruled({ dispute: d, ruling }: { dispute: DisputeView; ruling: NonNullab
         {who(ruling.by)} ruled on {when(ruling.at)}: {ruling.answer === null ? "none of these, a person does this" : (ruling.label ?? ruling.answer)}
       </p>
       <p>{ruling.answer === null ? YOURS : d.kind === "destination" ? "The plan ends on this form." : "The plan has the requirement in this field."}</p>
-      {also ? <p data-testid="ruling-consequences">In the plan: {capital(also)}.</p> : null}
+      {also ? <p data-testid="ruling-consequences">Note: {capital(also)}.</p> : null}
     </div>
   );
 }
