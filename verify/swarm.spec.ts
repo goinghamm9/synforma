@@ -406,6 +406,15 @@ async function joining() {
   const fr = await runRoot(f, coordinator(async (ctx) => { ctx.spawn(agent("reader", never)); throw new Error("fell"); }), async () => { await f.clock.advance(10); f.swarm.cancel("by hand"); });
   check("an agent cancelled while its last children end is stopped", same(fr.outcome, { id: "a0", status: "stopped", reason: "by hand" }) && fr.record.cancelled === "by hand", show(fr.outcome));
 
+  // The same with a clock that ticks at every reading, as a real one may.
+  const tick = new Clock();
+  let ticks = 0;
+  const ticking = new Swarm({ id: "t", limits: { graceMs: 100, budget: { wallClockMs: 1_000 } }, now: () => tick.t + ticks++, timers: tick.timers });
+  let answer: unknown;
+  void ticking.run(coordinator(async (ctx) => (await ctx.join(handlesOf([ctx.spawn(agent("reader", async () => "found")), ctx.spawn(agent("reader", never))]))).map((x) => x.status))).then((x) => (answer = x.outcome));
+  await tick.advance(5_000);
+  check("a parent is never abandoned before its child because the clock ticked", same(answer, { id: "a0", status: "stopped", reason: "budget: time", result: ["done", "stopped"] }), show(answer));
+
   const g = setup();
   const gr = await runRoot(g, coordinator(async (ctx) => { ctx.spawn(agent("reader", never)); return "kept"; }, { wallClockMs: 500 }));
   check("a deadline that passes while the last children end stops the agent, its result kept", same(gr.outcome, { id: "a0", status: "stopped", reason: "budget: time", result: "kept" }) && gr.at === 3_000, show([gr.outcome, gr.at]));
@@ -443,14 +452,15 @@ async function cancelling() {
   check("an agent that is stopping still counts as running, without a reason", same(states, ["running", undefined]));
   let nested = 0;
   let deepest = 0;
+  let mine: AgentContext | undefined;
   const again = setup({ onEvent: (e, swarm) => {
     nested += 1;
     deepest = Math.max(deepest, nested);
-    if (e.kind === "step") swarm.cancel("from inside", "a0.1");
+    if (e.kind === "step") { swarm.cancel("from inside", "a0.1"); mine?.step("once more"); }
     nested -= 1;
   } });
-  await runRoot(again, coordinator(async (ctx) => { ctx.spawn(agent("reader", async (c) => { await aborted(c); return 1; })); ctx.step("x"); ctx.step("y"); }));
-  check("a listener is not called again before it has returned", deepest === 1);
+  await runRoot(again, coordinator(async (ctx) => { mine = ctx; ctx.spawn(agent("reader", async (c) => { await aborted(c); return 1; })); ctx.step("x"); }, { steps: 20 }));
+  check("a listener that acts is not called again before it has returned, and events stay in order", deepest === 1 && kinds(again.events, "step").length === 10 && again.events.every((e, i) => e.seq === i + 1));
 
   for (const at of ["spawned", "step", "frame", "frame_wait", "ended"] as const) {
     const frames = new Frames();
@@ -478,11 +488,11 @@ async function cancelling() {
 
   const abort = setup();
   const ar = await runRoot(abort, coordinator(async (ctx) => {
-    ctx.signal.addEventListener("abort", () => { notes.during = [ctx.step("x"), ctx.canSpawn()]; abort.swarm.cancel("nested"); });
+    ctx.signal.addEventListener("abort", () => { notes.during = [ctx.step("x"), ctx.canSpawn(), abort.swarm.record().cancelled]; abort.swarm.cancel("nested"); });
     ctx.spawn(agent("reader", aborted));
     await aborted(ctx);
   }), async () => abort.swarm.cancel("outer"));
-  check("a listener of the signal finds the agent already cancelled", same(notes.during, [false, { ok: false, reason: "cancelled" }]) && ar.record.cancelled === "outer" && ar.agent("a0.1").reason === "outer");
+  check("a listener of the signal finds the agent already cancelled", same(notes.during, [false, { ok: false, reason: "cancelled" }, "outer"]) && ar.record.cancelled === "outer" && ar.agent("a0.1").reason === "outer");
 }
 
 async function framesInTurn() {

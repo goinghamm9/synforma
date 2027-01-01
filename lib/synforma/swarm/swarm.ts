@@ -323,7 +323,8 @@ export class Swarm<F = unknown> {
       status: "running",
       verdict: "nothing",
       startedAt,
-      deadlineAt: startedAt + budget.wallClockMs,
+      // Cut here as well: the clock may have ticked since the budget was carved.
+      deadlineAt: Math.min(startedAt + budget.wallClockMs, parent?.deadlineAt ?? Infinity),
       frameWaitMs: 0,
       frameHeldMs: 0,
       controller: new AbortController(),
@@ -367,18 +368,20 @@ export class Swarm<F = unknown> {
       stopped.push(a);
     };
     visit(agent);
+    // One reading of the clock for all: a tick in between would let a parent's grace period end before its child's.
+    const now = this.now();
     // Only now that all of them are marked: a place one of them gives up must not go to another of them.
     for (const a of stopped) {
       this.dropWaits(a);
-      if (a.phase === "stopping") a.stopGrace = this.after(this.graceFor(a), () => this.graceOver(a));
+      if (a.phase === "stopping") a.stopGrace = this.after(this.graceFor(a, now), () => this.graceOver(a));
       this.calls.push(() => a.controller.abort(reason));
     }
     return stopped.includes(agent);
   }
 
   /** The grace period counts from the deadline when that was noticed late, so that lateness does not add up. */
-  private graceFor(agent: Agent): number {
-    const late = Math.max(0, this.now() - agent.deadlineAt);
+  private graceFor(agent: Agent, now: number): number {
+    const late = Math.max(0, now - agent.deadlineAt);
     return Math.max(0, this.limits.graceMs - late);
   }
 
