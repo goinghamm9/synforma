@@ -190,8 +190,8 @@ export function readAddress(address: string, { base = SOMEWHERE, link = false }:
   const pairs = [...url.searchParams, ...new URLSearchParams(routeQuery.join("&"))];
   const texts = [url.pathname, route, ...pairs.flat()].map(unescapeAll);
   if (texts.some((t) => t === undefined)) return { class: "unknown", why: "the address cannot be read" };
-  const pieces = (text: string) => piecesOf(link ? text.replace(RECORD, (id, letters: string) => (isOnlyAVerb(letters.toLowerCase()) ? id : "")) : text).map((p) => (link ? p.filter((w) => !onlyTells(w)) : p)).filter((p) => p.length);
-  const [path, hash, ...rest] = texts.map((t) => pieces(t!));
+  const pieces = (text: string, isKey = false) => piecesOf(link ? text.replace(RECORD, (id, letters: string) => (isOnlyAVerb(letters.toLowerCase()) ? id : "")) : text).map((p) => (link ? p.filter((w) => !onlyTells(w) || (isKey && COMMITTING_KEYS.has(w))) : p)).filter((p) => p.length);
+  const [path, hash, ...rest] = texts.map((t, i) => pieces(t!, i >= 2 && i % 2 === 0));
   const acts = actingWord({
     path: [...path, ...hash],
     onRecord: [...pieces(afterRecord(texts[0]!)), ...pieces(afterRecord(texts[1]!))],
