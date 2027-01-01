@@ -211,11 +211,18 @@ discovered through that item.
 ## 4. From objective to program (`HeuristicPlanner.parseObjective`)
 
 - Requirements = numbered/bulleted list items (or obligation sentences). Each gets keywords, a
-  `judgment` flag (`JUDGMENT_WORDS`: decision-maker, buyer, stakeholder, champion, sponsor, budget, fund, judge, assess,
-  review, approve, confirm, verify, accurate, appropriate, each in every ending: "Approver", "reviewed by"),
-  and an expectation: accepted values from "(A or B)", rejected values from "(not X)", quoted values,
+  `judgment` flag (below), and an expectation: accepted values from "(A or B)", rejected values from "(not X)", quoted values,
   "within N days" / "at least N days" (date horizons) and "N days or less" / "no more than N days" (a
   capped duration, `atMostDays`).
+- **What a judgment requirement is.** One whose text or field hint has a word of `JUDGMENT_WORDS`: who decides
+  (decision-maker, "who decides", "decided by", decision owner), buyer, stakeholder, champion, sponsor, budget, fund, judge,
+  assess, review, approve, authorise, sign off, endorse, confirm, verify, validate, certify, attest, accurate, appropriate.
+  The list has an entry per word, each matches with its endings and in both spellings ("Approver", "reviewed by",
+  "authorization"), and other dashes, spaces, underscores and invisible characters do not hide one. A word that only describes
+  something decided elsewhere flags too: "an approved template" asks the person to choose the template, which costs one
+  question and never a wrong entry. A model or the decision model can add the flag and never takes it away.
+  *Not covered:* the list is English and is a list. A requirement that asks for a person's decision in other words
+  ("Signature of the director", "Agreed with legal", "Exception granted", "Aprobado por") is routine unless a model flags it.
 - Population from role nouns (account executives, reps, employees…); object hint from "create a … X";
   entry hint from "from a … lead"; policy constraints = sentences with without/never/must not/
   restricted/confidential/policy; success = the sentence mentioning %, sustained, adoption or success.
@@ -1159,7 +1166,8 @@ judgment requirement is `judgmentAnsweredBy(requirements, field)` in `planner/he
 judgment by its own words `asksForJudgment(field)`, whether a choice carries words of a requirement
 `carriesWordsOf(requirement, field, heading?)`.
 `verify/judgment.spec.ts`, `judgment-rules.spec.ts`, `judgment-bound.spec.ts`, `judgment-readback.spec.ts` and `judgment-anyform.spec.ts` (what an agent may enter, on any form),
-`judgment-screens.spec.ts` (screens, review, records) and `judgment-stored.spec.ts` (approvals outside a run, the filter)
+`judgment-screens.spec.ts` (screens, review, records), `judgment-stored.spec.ts` (approvals outside a run, the filter) and
+`judgment-words.spec.ts` (the words, and every reader of the flag)
 hold every rule of "Judgment fields" in place, `verify/judgment-forms.spec.js` those that need a real document.
 
 ## Human observer (Guide) — `@/lib/synforma/engine/observer`

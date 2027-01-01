@@ -78,17 +78,22 @@ async function getItDone(browser, seed, version) {
   await page.getByTestId("get-it-done").click();
   await dialog.waitFor({ timeout: 60000 });
   const asked = words(await dialog.textContent());
-  const reviewer = app.getByRole("combobox", { name: "Reviewer", exact: true });
-  check(`${version}: the approval names the reviewer as left for the person, and nobody is chosen`, /Reviewer/.test(words(await page.getByTestId("approval-left-for-you").textContent())) && (await reviewer.inputValue()) === "", asked);
+  check(`${version}: the approval names the reviewer as left for the person`, /Reviewer/.test(words(await page.getByTestId("approval-left-for-you").textContent())), asked);
   check(`${version}: it shows what Synforma entered for a requirement`, /Data retention/.test(asked) && !/Natarajan|Okafor|Marin/.test(asked), asked);
   check(`${version}: nothing is created before the person agrees`, (await created(page)).length === 0);
 
   await page.getByTestId("deny-commit").click();
+  // On the second version the retention is on a tab of its own; the reviewer and the box are on the first one.
+  const summaryTab = app.getByRole("tab", { name: "Summary" });
+  if (await summaryTab.count()) await summaryTab.click();
+  const reviewer = app.getByRole("combobox", { name: "Reviewer", exact: true });
+  const policy = app.getByRole("checkbox", { name: "I confirm this project follows the AI use policy" });
+  check(`${version}: nobody is chosen and nothing is confirmed in the form`, (await reviewer.inputValue()) === "" && !(await policy.isChecked()));
+  await policy.check();
   await reviewer.selectOption(ASSISTANT_PERSON.Reviewer);
   await page.waitForTimeout(400);
   await page.getByTestId("reopen-approval").click();
   await dialog.waitFor();
-  for (const box of await dialog.getByTestId("approval-box").all()) await box.locator("input").check();
   await page.getByTestId("approve-commit").click();
   await page.getByTestId("completion-card").waitFor({ timeout: 60000 }).catch(() => {});
   const [project, ...more] = await created(page);
