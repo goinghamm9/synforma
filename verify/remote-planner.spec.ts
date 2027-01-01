@@ -382,6 +382,33 @@ function mockFetch(answer: (req: PlannerRequest) => { result: unknown; delayMs?:
   const onlyModel = await mapBy("I want clerks to finish the form.\n1. Zebra", [shelfForm], [["r1", "h1", "f:shelf"]]);
   check("where the rules have no plan, a model's mappings make one", onlyModel.answered && onlyModel.rulesPlan.steps.length === 0 && endOf(onlyModel.plan) === "/app/returns/new » Submit return" && onlyModel.where("r1") === "commit Shelf", `${endOf(onlyModel.plan)} | ${onlyModel.where("r1")}`);
 
+  // 4f. The guard is the planning ensemble's (planner/plan-guard.ts). These are the points where it is stricter than the
+  // comparison this planner had of its own, and there is nobody here to ask.
+  const plainEnd = { ...stateOf("z2", "/app/links/new?step=2", "Step 2 of 2 · Review", [], [el("a:create", "Create link", "button", commit)], 2, "z1"), route: "/app/links/new" };
+  const plainForm = (fields: SemanticElement[], actions: SemanticElement[] = [], over: Partial<DiscoveredState> = {}) => [{ ...stateOf("z1", "/app/links/new", "Step 1 of 2 · Link", fields, [...actions, el("a:next", "Next", "button")], 1), route: "/app/links/new", ...over }, plainEnd];
+  const LINKS = "I want clerks to share a link.\n1. Item code\n2. Zzz qqq";
+  const item = el("f:item", "Item code", "textbox");
+  const withinCommit = await mapBy("I want clerks to finish the form.\n1. Note for the order clerk", [onePage("q1", "/app/orders/new", "New order", [el("f:comment", "Comment note", "textbox"), el("f:memo", "Memo", "textbox")], [el("a:create", "Create order", "button", commit)])], [["r1", "q1", "f:memo"]]);
+  check("a mapping does not move a requirement from one field of the commit step to another", withinCommit.answered && withinCommit.where("r1", withinCommit.rulesPlan) === "commit Comment note" && withinCommit.same, withinCommit.where("r1"));
+  const ontoPerson = await mapBy(LINKS, plainForm([item, el("f:ok", "Manager approval", "textbox")]), [["r2", "z1", "f:ok"]]);
+  check("nor put one into a field that asks for a judgment", ontoPerson.answered && ontoPerson.rulesPlan.steps.length > 0 && ontoPerson.same, ontoPerson.where("r2"));
+  const ontoConsent = await mapBy(LINKS, plainForm([item, el("f:ok", "Goods certified safe for transport", "checkbox")]), [["r2", "z1", "f:ok"]]);
+  check("nor into a box that attests something", ontoConsent.answered && ontoConsent.same, ontoConsent.where("r2"));
+  const inUse = await mapBy(LINKS, plainForm([item, el("f:public", "Public link", "switch"), el("f:lnote", "Link note", "textbox", { required: true })], [], { revealed: { "Public link": ["f:lnote"] } }), [["r2", "z1", "f:public"]]);
+  check("nor into a switch that the rules turn on for a field behind it", inUse.answered && turns(inUse.rulesPlan) === "check Public link" && inUse.same, turns(inUse.plan));
+  const byLink = await mapBy(LINKS, plainForm([item, el("f:lnote", "Link note", "textbox")], [el("a:more", "More details", "link", { expanded: false })], { revealed: { "More details": ["f:lnote"] } }), [["r2", "z1", "f:lnote"]]);
+  check("only a tab or a button is opened to reach a field", byLink.answered && turns(byLink.rulesPlan) === "" && byLink.same, turns(byLink.plan));
+  const onlyAsked = await mapBy("I want clerks to share a link.\n1. Item code\n2. Budget approved by the manager", plainForm([item, el("f:bud", "Budget approved by", "textbox", { required: true }), el("f:lnote", "Link note", "textbox")]), [["r2", "z1", "f:lnote"]]);
+  check("a judgment requirement that the rules ask about stays where they ask", onlyAsked.answered && valuesOf(onlyAsked.rulesPlan).includes("Budget approved by={{req:r2}}") && onlyAsked.same, valuesOf(onlyAsked.plan));
+  const idle = await mapBy("I want clerks to share a link.\n1. Item code\n2. Note zzz qqq ppp nnn", plainForm([item, el("f:public", "Public link", "switch"), el("f:lnote", "Link note", "textbox"), el("f:memo", "Memo", "textbox")], [], { revealed: { "Public link": ["f:lnote"] } }), [["r2", "z1", "f:memo"]]);
+  check("a switch that was turned only to reach the field a requirement leaves is no longer turned", idle.answered && turns(idle.rulesPlan) === "check Public link" && turns(idle.plan) === "" && idle.where("r2") === "assist Memo", `${turns(idle.plan)} | ${idle.where("r2")}`);
+  const cities = plainForm([item, el("f:cb", "City", "textbox", { region: "Billing" }), el("f:cs", "City", "textbox", { region: "Shipping" })]);
+  const shipped = await mapBy(LINKS, cities, [["r2", "z1", "f:cs"]]);
+  check("of two fields of one name a mapping takes the one it names", shipped.answered && shipped.plan.steps.flatMap((x) => x.actions).find((a) => a.value === "{{req:r2}}")?.target === "f:cs", valuesOf(shipped.plan));
+  const exactly = (fieldKey: string, fieldRoute = "/app/links/new") => ({ id: "r1", text: "City", kind: "field" as const, keywords: ["city"], judgment: false, expectation: { fieldHint: "City", fieldKey, fieldRoute } });
+  const takes = async (r: Requirement) => (await heuristic.inferWorkflow({ parsed: { ...base, requirements: [r] }, states: cities, graph: createGraph("exact"), startUrl: "/app" })).steps.flatMap((x) => x.actions).find((a) => a.value === "{{req:r1}}")?.target;
+  check("the rules take the field that a requirement names by its key, on its route, before another that fits as well", (await takes(exactly("f:cs"))) === "f:cs" && (await takes(exactly("f:cb"))) === "f:cb" && (await takes(exactly("f:cs", "/app/else"))) === "f:cb");
+
   // 5. A 503 (no provider) is a clean fallback.
   mockFetch(() => null);
   const none = new RemotePlanner("claude", "/api/planner", 2_000);
