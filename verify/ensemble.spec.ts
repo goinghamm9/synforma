@@ -14,6 +14,7 @@ import type { EnsembleItem, EnsembleOptions, MemberCall, MemberReply, Ruling } f
 import { align } from "../lib/synforma/ensemble/align";
 import { capModes, follow } from "../lib/synforma/ensemble/apply";
 import { gather } from "../lib/synforma/ensemble/gather";
+import { leanFor } from "../lib/synforma/ensemble/lean";
 import { Positions } from "../lib/synforma/ensemble/positions";
 import { createGraph, nodeId, upsertNode } from "../lib/synforma/graph/work-graph";
 import { similarity } from "../lib/synforma/interaction/text";
@@ -1738,6 +1739,178 @@ async function closed() {
 /** The field itself that a plan fills for a requirement: its screen and its key. */
 const placeIn = (wf: Workflow, id: string): (string | undefined)[] | undefined => wf.steps.flatMap((s) => s.actions.map((a) => ({ a, s }))).filter(({ a }) => a.value === `{{req:${id}}}`).map(({ a, s }) => [s.screenId, a.target])[0];
 
+/** The third review round: readings, the report, the records and what a job may cost. */
+async function reviewedReadingsThird() {
+  const rules = (text: string) => new HeuristicPlanner().parseObjective({ objectiveText: text, appName: "App" });
+  const read = async (text: string, requirements: Requirement[]) => {
+    const p = planner({ call: async (_m, q) => (q.task === "mapFields" ? mapping() : { ok: true, result: reading({ requirements }) }) });
+    const parsed = await p.parseObjective({ objectiveText: text, appName: "App" });
+    return { p, parsed, report: p.takeEnsemble() };
+  };
+  /** A model's list as the prompt asks for it: numbered r1, r2, ... in its own order. */
+  const own = (flagged: string, ...texts: string[]) => texts.map((t, i) => reqOf(`r${i + 1}`, t, { judgment: t === flagged }));
+
+  // A list that the model numbered itself.
+  const LIST = "I want buyers to create an order.\n1. Item code\n2. Delivery note\n3. Warehouse";
+  const extra = await read(LIST, own("Item code", "An order is created", "Item code", "Delivery note", "Warehouse"));
+  check("safety-r3-4, honesty-r3-1: one line more at the top moves no flag", same(extra.report.judgment, ["r1"]), JSON.stringify(extra.report.judgment));
+  const lastOne = await read(LIST, own("Warehouse", "Create an order", "Item code", "Delivery note", "Warehouse"));
+  check("honesty-r3-1: nor does it lose the last one", same(lastOne.report.judgment, ["r3"]) && lastOne.report.items.find((x) => x.id === "requirement:unlisted")?.answers[0].answer === "1 more");
+  check("safety-r3-4: a list in another order, numbered by that order", same((await read(LIST, own("Item code", "Warehouse", "Delivery note", "Item code"))).report.judgment, ["r1"]));
+  check("23: of two pairs as alike the one earlier in both lists comes first", same((await read("Create an order.\n1. Shelf height\n2. Shelf height", own("", "Shelf height", "Shelf height").map((r, i) => ({ ...r, judgment: i === 0 })))).report.judgment, ["r1"]));
+  for (const id of DISCOVERED_TARGETS) {
+    const { objective } = loadDiscovered(id);
+    const base = await rules(objective);
+    const wrong: string[] = [];
+    for (const r of base.requirements) {
+      const m = await read(objective, own(r.text, "The person opens the form first", ...base.requirements.map((x) => x.text)));
+      const expected = base.requirements.filter((x) => x.judgment || x.id === r.id).map((x) => x.id);
+      if (!same(m.report.judgment, expected)) wrong.push(`${r.id}: ${m.report.judgment}`);
+    }
+    check(`honesty-r3-1: ${id}: with one line more every flag is where the model put it`, wrong.length === 0, wrong.join("; "));
+  }
+
+  // What the caller changed between the jobs.
+  const TITLED = { title: "Model title", policyConstraints: ["Buyers create an order"], requirements: [reqOf("z", "A comment for the driver", { expectation: { fieldHint: "Paint", acceptedValues: ["Blue"] } })] };
+  const told = async (change: (p: ParsedObjective) => void) => {
+    const p = planner({ call: async (_m, q) => (q.task === "mapFields" ? mapping() : { ok: true, result: reading(TITLED) }) });
+    const parsed = structuredClone(await p.parseObjective({ objectiveText: "Buyers create an order.", appName: "App" }));
+    change(parsed);
+    await p.inferWorkflow(inputOf(parsed));
+    return p.takeEnsemble().items.filter((x) => x.job === "parseObjective" && x.applied !== undefined).map((x) => x.id);
+  };
+  const ALL = ["requirement:r1", "requirement:r1:expectation", "constraint:1", "wording:title"];
+  check("honesty-r3-4: the parse as it was handed out keeps its items", same(await told(() => {}), ALL), JSON.stringify(await told(() => {})));
+  check("honesty-r3-4: an item goes when the caller replaced what it is about", same(await told((p) => (p.title = "My own title")), ALL.slice(0, 3)) && same(await told((p) => (p.policyConstraints = [])), [...ALL.slice(0, 2), ALL[3]]) && same(await told((p) => (p.requirements[0].expectation = { fieldHint: "Notes" })), [ALL[0], ...ALL.slice(2)]) && same(await told((p) => (p.requirements[0].kind = "policy")), [ALL[0], ...ALL.slice(2)]));
+
+  // Two objectives, and a report that is taken in between.
+  const [GOODS, MONEY] = ["Create an order.\n1. Item code", "Create an order.\n1. Budget approved by the manager"];
+  let answer: (() => void) | undefined;
+  let asked = 0;
+  const between = planner({ models: [A], call: (_m, q) => (q.task === "mapFields" && ++asked === 2 ? new Promise((done) => (answer = () => done(mapping()))) : Promise.resolve(q.task === "mapFields" ? mapping() : { ok: true, result: reading() })) });
+  const [goods, money] = [await between.parseObjective({ objectiveText: GOODS, appName: "App" }), await between.parseObjective({ objectiveText: MONEY, appName: "App" })];
+  await between.inferWorkflow(inputOf(money));
+  const before = JSON.stringify([between.takeEnsemble().items, between.takeEnsemble().judgment]);
+  const waiting = between.inferWorkflow(inputOf(goods));
+  await time.settle();
+  check("honesty-r3-5: while the second job waits the report is about the first, whole", answer !== undefined && JSON.stringify([between.takeEnsemble().items, between.takeEnsemble().judgment]) === before);
+  answer!();
+  await waiting;
+  check("honesty-r3-5: and about the second when it is done", between.takeEnsemble().judgment.length === 0 && between.takeEnsemble().items.find((x) => x.id === "judgment:r1")?.outcome === "silent");
+  const broken = planner({ models: [] });
+  await broken.inferWorkflow(inputOf(await broken.parseObjective({ objectiveText: MONEY, appName: "App" })));
+  const kept = JSON.stringify(broken.takeEnsemble());
+  const thrown = await broken.inferWorkflow({ ...inputOf(usual()), graph: null as never }).then(() => false, () => true);
+  check("honesty-r3-5: a job that throws leaves the report as it was", thrown && JSON.stringify(broken.takeEnsemble()) === kept);
+
+  const first = planner({ call: async (_m, q) => (q.task === "mapFields" ? mapping() : { ok: true, result: reading((q as { objectiveText: string }).objectiveText === GOODS ? { title: "Another" } : {}) }) });
+  const [titled, plain] = [await first.parseObjective({ objectiveText: GOODS, appName: "App" }), await first.parseObjective({ objectiveText: MONEY, appName: "App" })];
+  const kinds = [first.kindFor("parseObjective")];
+  await first.inferWorkflow(inputOf(titled));
+  kinds.push(first.kindFor("parseObjective"));
+  await first.inferWorkflow(inputOf(plain));
+  check("kind: for the objective job it is about the reading that was mapped last", same([...kinds, first.kindFor("parseObjective")], ["heuristic", "ensemble", "heuristic"]), kinds.join());
+  let round = 0;
+  const again = planner({ call: async (_m, q) => (q.task === "mapFields" ? mapping() : { ok: true, result: reading({ title: `Title ${++round}` }) }) });
+  await again.parseObjective({ objectiveText: LIST, appName: "App" });
+  const second = structuredClone(await again.parseObjective({ objectiveText: LIST, appName: "App" }));
+  second.population = "Changed";
+  await again.parseObjective({ objectiveText: MONEY, appName: "App" });
+  await again.inferWorkflow(inputOf(second));
+  check("report: a changed parse is traced to the newest of those it is as like", again.takeEnsemble().items.find((x) => x.id === "wording:title")?.applied === "Title 2");
+  const sent: PlannerRequest[] = [];
+  const copies = planner({ call: async (_m, q) => (sent.push(q), q.task === "mapFields" ? mapping() : { ok: true, result: reading({ title: "MODEL" }) }) });
+  const handed = await copies.parseObjective({ objectiveText: LIST, appName: "App" });
+  const pristine = structuredClone(handed);
+  handed.requirements[0].text = "Scribbled over";
+  handed.title = "Scribbled over";
+  await copies.inferWorkflow(inputOf(pristine));
+  check("copies: what the caller does to a parse does not reach the planner's own", !/MODEL|Scribbled/.test(JSON.stringify(sent[1])) && copies.takeEnsemble().items.some((x) => x.id === "wording:title"));
+  handed.requirements[0].text = "Item code";
+  handed.title = "Mine";
+  await copies.inferWorkflow(inputOf(handed));
+  check("copies: nor does it change what an edited parse is compared with", !copies.takeEnsemble().items.some((x) => x.id === "wording:title"));
+
+  // Records.
+  const claims = async (modelReported: string, model: string) => {
+    const p = planner({ models: [{ configured: true, provider: "local", model }], call: async () => ({ ...mapping(), meta: { modelReported } }) });
+    await p.inferWorkflow(inputOf(usual()));
+    return p.takeCalls()[0].modelReported;
+  };
+  const leaks: string[] = [];
+  for (const [model, claimed] of [["claude-opus-5", "claude.internal.example.com"], ["gpt-5", "gw/gpt.corp.example.com"], ["o3", "ghp_9o3xKq81LmZ2tVwR7"], ["o3", "hf_8o1abcdefghij"], ["o4-mini", "AKIA7O2QWERTYUIOP12"]]) if ((await claims(claimed, model)) !== undefined) leaks.push(claimed);
+  check("honesty-r3-6: no host name and no key is recorded, also for a model with a short name", leaks.length === 0, leaks.join());
+  const names = [["o3", "o3-2025-04-16"], ["claude-opus-latest", "claude-opus-4"], ["gemini-2.5-pro", "gemini-2.5-pro-002"]];
+  const lost: string[] = [];
+  for (const [model, claimed] of names) if ((await claims(claimed, model)) !== claimed) lost.push(claimed);
+  check("honesty-r3-6: and a version of the model that was asked is", lost.length === 0, lost.join());
+
+  // What a requirement may carry, and what a job then costs.
+  const carrying = async (acceptedValues: string[], rejectedValues: string[] = []) => (await read("Order goods for the store.", [reqOf("z", "Item code", { expectation: { fieldHint: "Item code", acceptedValues, rejectedValues } })])).report.members[3].jobs.parseObjective;
+  const values = (n: number, length = 3) => Array.from({ length: n }, (_, i) => `${i}`.padEnd(length, "v"));
+  check("27: twenty accepted and twenty rejected values of a hundred characters are read", (await carrying(values(20, 100), values(20, 100)))?.status === "answered");
+  check("27: one more, or one character more, is too large", (await carrying(values(21)))?.reason === "answer too large" && (await carrying([], values(21)))?.reason === "answer too large" && (await carrying([...values(1), "v".repeat(101)]))?.reason === "answer too large");
+
+  const models = Array.from({ length: 5 }, (_, i): ModelStatus => ({ configured: true, provider: "local", model: `m${i}` }));
+  const MOST = 40;
+  for (const id of DISCOVERED_TARGETS) {
+    const { objective, appName, startUrl, states } = loadDiscovered(id);
+    const end = (await new HeuristicPlanner().inferWorkflow({ parsed: await new HeuristicPlanner().parseObjective({ objectiveText: objective, appName }), states, graph: createGraph("g"), startUrl })).steps.at(-1)!.route;
+    const pool = states.filter((s) => s.route === end).flatMap((s) => s.page.fields.map((f) => ({ s: s.id, f })));
+    const random = numbers(31);
+    const letters = (n: number) => Array.from({ length: n }, () => String.fromCharCode(97 + Math.floor(random() * 26))).join("");
+    const phrase = (words: number) => Array.from({ length: words }, () => letters(6)).join(" ");
+    const largest = new Map(models.map((m) => [
+      `model:local/${m.model}`,
+      reading({ requirements: Array.from({ length: 60 }, (_, i) => reqOf(`z${i}`, `${i < 3 ? `${pool[i].f.name} ` : ""}${phrase(140)}`, { expectation: { fieldHint: `${i < 3 ? `${pool[i].f.name} ` : ""}${phrase(140)}`, acceptedValues: Array.from({ length: 20 }, () => phrase(14)), rejectedValues: Array.from({ length: 20 }, () => phrase(14)) } })) }),
+    ]));
+    const p = planner({
+      models,
+      budget: { maxTokens: 1e12, maxCalls: 1_000 },
+      call: async (m, q) => {
+        if (q.task === "parseObjective") return { ok: true, result: largest.get(m.id)! };
+        const { requirements } = (q as { parsed: ParsedObjective }).parsed;
+        return mapping(Array.from({ length: 2_000 }, (_, i) => map(requirements[i % requirements.length].id, pool[i % pool.length].s, pool[i % pool.length].f.key)), Array.from({ length: 2_000 }, (_, i) => mode(states[i % states.length].id, "assist")));
+      },
+    });
+    const parsed = await p.parseObjective({ objectiveText: "Please sort the goods out.", appName });
+    const input = () => ({ parsed, states, graph: createGraph("g"), startUrl });
+    const quickest = async (n: number, job: () => Promise<unknown>) => {
+      const times: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const started = process.hrtime.bigint();
+        await job();
+        times.push(Number(process.hrtime.bigint() - started) / 1e6);
+      }
+      return Math.min(...times);
+    };
+    await p.inferWorkflow(input());
+    const [job, alone] = [await quickest(2, () => p.inferWorkflow(input())), await quickest(4, () => new HeuristicPlanner().inferWorkflow(input()))];
+    const report = p.takeEnsemble();
+    const untried = report.items.filter((x) => /^not tried/.test(x.note ?? "")).length;
+    console.log(`MEASURED ${id}: the largest replies of five models, ${parsed.requirements.length} requirements: ${job.toFixed(0)} ms, ${(job / alone).toFixed(1)} times the rules' own plan`);
+    check(`safety-r3-3, 27: ${id}: the largest replies cost at most ${MOST} times the rules' own plan`, parsed.requirements.length === 300 && report.members.slice(3, 8).every((m) => m.jobs.parseObjective?.status === "answered" && m.jobs.mapFields?.status === "answered") && untried > 200 && job <= MOST * alone, `${job} ms against ${alone} ms, ${untried} not tried`);
+  }
+
+  // The values and keywords that a plan leaves out of its work decide nothing in it.
+  const differ: string[] = [];
+  for (const id of DISCOVERED_TARGETS) {
+    const { objective, appName, startUrl, states } = loadDiscovered(id);
+    const fields = states.flatMap((s) => s.page.fields);
+    const options = [...new Set(fields.flatMap((f) => f.options ?? []))];
+    for (let seed = 1; seed <= 20; seed++) {
+      const random = numbers(seed * 31);
+      const pick = <T>(list: T[]) => list[Math.floor(random() * list.length)];
+      const some = () => Array.from({ length: Math.floor(random() * 5) }, () => (random() < 0.3 ? pick(fields).name : options.length && random() < 0.7 ? pick(options) : "nothing known"));
+      const parsed = await new HeuristicPlanner().parseObjective({ objectiveText: objective, appName });
+      parsed.requirements = parsed.requirements.map((r) => ({ ...r, keywords: [...r.keywords, ...some()], expectation: { fieldHint: random() < 0.5 ? r.text : pick(fields).name, acceptedValues: some(), rejectedValues: some() } }));
+      const plan = (requirements: Requirement[]) => new HeuristicPlanner().inferWorkflow({ parsed: { ...parsed, requirements }, states, graph: createGraph("g"), startUrl });
+      if (!same((await plan(parsed.requirements)).steps, (await plan(leanFor(states)(parsed.requirements))).steps)) differ.push(`${id} ${seed}`);
+    }
+  }
+  check("27: what a plan need not compare changes nothing in it", differ.length === 0, differ.join());
+}
+
 const LEVEL = { guide: 0, assist: 1, act: 2 };
 /** A repeatable source of numbers in [0, 1). */
 function numbers(seed: number) {
@@ -1818,7 +1991,7 @@ async function applications() {
 }
 
 (async () => {
-  for (const part of [positions, members, budget, guests, objectives, mappings, decisionModel, rulings, modes, reports, reviewed, reviewedReadings, reviewedAgain, reviewedReadingsAgain, ruledTogether, reviewedThird, closed, applications]) await part();
+  for (const part of [positions, members, budget, guests, objectives, mappings, decisionModel, rulings, modes, reports, reviewed, reviewedReadings, reviewedAgain, reviewedReadingsAgain, ruledTogether, reviewedThird, reviewedReadingsThird, closed, applications]) await part();
   check("nothing was rejected behind the checks' back", unhandled.length === 0, String(unhandled[0]));
   globalThis.setTimeout = realSetTimeout;
   console.log(failed ? `\n${failed} of ${count} check(s) failed` : `\nAll checks passed (${count})`);
