@@ -3,7 +3,7 @@ import { ground, groundedByEvidence, onPlannedSide, roleCompatible, type Groundi
 import { ACCEPT_PROBABILITY, type Decider } from "../decisions/types";
 import { generalizeRoute } from "../interaction/snapshot";
 import { classifyControl, explainVerdict } from "../interaction/vocabulary";
-import { similarity } from "../interaction/text";
+import { similarity, tokenize } from "../interaction/text";
 import { anchorMatches, asksForJudgment, carriesWordsOf, CONSENT_RE, contextValueFor, isStatement, judgmentAnsweredBy, resolveValueFrom } from "../planner/heuristic";
 import { FULL_CAPABILITIES, type RunCapabilities } from "../planner/types";
 import type {
@@ -535,7 +535,10 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const news = r.ok && r.page ? [...r.page.alerts, ...(r.page.statuses ?? [])].find((a) => saysDone(a) && ![...before.alerts, ...(before.statuses ?? [])].includes(a)) : undefined;
     if (news) said = news;
     if (r.ok && live) lastClicked = live;
-    if (r.ok && (action.kind === "click" || action.kind === "press" || action.kind === "navigate") && !ctx?.person && live?.model?.role !== "tab" && live?.model?.expanded === undefined) screen += 1;
+    if (r.ok && (action.kind === "click" || action.kind === "press" || action.kind === "navigate") && !ctx?.person && live?.model?.role !== "tab" && live?.model?.expanded === undefined) {
+      screen += 1;
+      if (r.page && (r.page.url !== before.url || !before.fields.some((f) => r.page!.fields.some((x) => x.key === f.key)))) ways.push(action.kind === "click" && WIZARD_NAV_RE.test(live?.name ?? ""));
+    }
     if (r.refused) hooks.onEvent("note", isFill(action) || ctx?.guarded ? { notEntered: target?.name ?? action.targetName, reason: r.error } : { notActivated: live?.name ?? action.targetName, planned: ctx?.planned.targetName ?? null, reason: r.error }, step.id, r.error);
     else hooks.onEvent("action_executed", { action: { ...action, target: undefined, ...(ctx?.person ? { value: undefined } : {}) }, ...(ctx?.person ? { decidedByPerson: true } : {}), ok: r.ok, durationMs: Math.round(r.durationMs), regrounded: Boolean(r.regrounded), regroundedTo: r.regroundedTo ?? null, regroundedToName: r.regroundedToName ?? null, error: r.error ?? null }, step.id, `${action.label}${r.ok ? "" : ` — ${r.error}`}`);
     if (r.regrounded) {
@@ -593,6 +596,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   /** How many times the run has moved on with a click, a key or an address, and how many clicks it has made, tabs included. */
   let screen = 0;
   let clicks = 0;
+  /** For each screen the run has left, whether a plain "Next" led on from it: only then can it step back and come here again. */
+  let ways: boolean[] = [];
   /** The last message with which the application reported that something was done. */
   let said: string | undefined;
   const fieldId = (f: Pick<SemanticElement, "key" | "region" | "name">, url: string) => [generalizeRoute(url), f.key, f.region ?? "", f.name].join("\n");
@@ -1454,7 +1459,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
 
   const wayThrough = (re: RegExp) => page.actions.find((a) => a.role === "button" && re.test(a.name) && !a.commit && !a.disabled && a.expanded === undefined);
   const BACK_RE = /^(back|previous)$/i;
-  const canStepBack = () => Boolean(wayThrough(BACK_RE));
+  const canStepBack = () => ways[ways.length - 1] !== false && Boolean(wayThrough(BACK_RE));
 
   /** Steps back through the form while `visit` misses something, and forward again by as many screens. */
   const stepBack = async (step: WorkflowStep, visit: () => Promise<boolean>): Promise<void> => {
@@ -1465,14 +1470,15 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       return r.ok && was !== page.fingerprint + page.headings.join() + page.fields.map((f) => f.key).join();
     };
     const filled = [...collected.values()].filter((c) => !c.kept && heldNow(c, page) === c.value);
-    const at = screen;
+    const at = { screen, ways: [...ways] };
     let back = 0;
-    for (let c = wayThrough(BACK_RE); c && back < 6 && (await through(c)); c = wayThrough(BACK_RE)) {
+    const isOpen = (i: number) => at.ways[at.ways.length - 1 - i] !== false;
+    for (let c = wayThrough(BACK_RE); c && isOpen(back) && back < 6 && (await through(c)); c = wayThrough(BACK_RE)) {
       back += 1;
       if (!(await visit())) break;
     }
     for (let c = wayThrough(WIZARD_NAV_RE); c && back > 0 && (await through(c)); c = wayThrough(WIZARD_NAV_RE)) back -= 1;
-    screen = at;
+    ({ screen, ways } = at);
     // A form that builds its last screen anew has lost what the run entered there. It was this look that emptied it.
     for (const c of filled) {
       const f = fieldOfEntry(c, page);
@@ -2334,7 +2340,9 @@ function findField(page: PageModel, action: Action, caps: RunCapabilities, requi
     return plain ?? null;
   }
   // The requirement's own wording is evidence too: a renamed field keeps options or help text that still say what it holds.
-  const reqText = requirements.find((r) => r.id === requirementIdOfAction(action))?.text;
+  // Only what it says beyond the old name: "A cost code" says no more about "Cost remarks" than "Cost code" does.
+  const named = new Set(tokenize(action.targetName));
+  const reqText = requirements.find((r) => r.id === requirementIdOfAction(action))?.text.split(/\s+/).filter((w) => !tokenize(w).every((t) => named.has(t))).join(" ");
   const hints = [...(action.value && !action.value.startsWith("{{") ? [action.value] : []), ...(reqText ? [reqText] : [])];
   const hit = ground({ name: action.targetName, role: action.targetRole, kind: "field", hints: hints.length ? hints : undefined }, page);
   if (!hit || !recognisablyTheSameField(hit)) return null;

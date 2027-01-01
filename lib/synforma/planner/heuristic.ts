@@ -753,7 +753,7 @@ const isBox = (f: SemanticElement) => f.role === "checkbox" || f.role === "switc
 /** What a field stands under directly: the group the form puts it in, and its section. The heading of the whole page is no group. */
 const standsUnder = (f: SemanticElement, heading?: string): string[] => [f.group, f.region !== heading ? f.region : undefined].filter((x): x is string => Boolean(x) && !f.name.toLowerCase().includes(x!.toLowerCase()));
 /** The same with every group and section around those. Only what asks for care reads this far: it never lets a value in. */
-const standsWithin = (f: SemanticElement, heading?: string): string[] => Array.from(new Set([...standsUnder(f, heading), ...(f.outerGroups ?? []), ...f.path.filter((p) => p !== heading)]));
+const standsWithin = (f: SemanticElement, heading?: string): string[] => Array.from(new Set([...standsUnder(f, heading), ...(f.outerGroups ?? []), ...(f.path ?? []).filter((p) => p !== heading)]));
 
 /** How far a field asks for what a requirement asks for: by its name alone, with its help text or with what it stands under. Each can add evidence, none removes it. */
 function answerScore(r: Requirement, f: SemanticElement, heading?: string): number {
