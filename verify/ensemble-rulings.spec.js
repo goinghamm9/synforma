@@ -264,7 +264,7 @@ async function disagree(browser) {
   await page.reload({ waitUntil: "networkidle" });
   const stale = page.locator('[data-testid="open-point"][data-status="unfollowed"]');
   await stale.waitFor();
-  record("a ruling that the plan does not follow is shown as that, with the reason", /A ruling that this plan does not follow You ruled for “Funding stage on New opportunity”.*about “Another requirement”\. No requirement of the plan has these words now/.test(await text(stale)) && (await question(page, "mapping:r2").getAttribute("data-status")) !== "ruled", await text(stale));
+  record("a ruling that the plan does not follow is shown as that, with the reason", /A ruling that this plan does not follow You ruled for “Funding stage on New opportunity”.*about “Another requirement”\. No requirement of the plan has these words now/.test(await text(stale)) && (await page.locator('[data-testid="open-point"][data-item="mapping:r2"][data-status="unfounded"]').count()) === 1, await text(stale));
   await stale.getByRole("button").click();
   await stale.waitFor({ state: "detached" });
   record("it can be removed, and the focus goes to the questions", (await programOf(page)).rulings.length === 1 && (await focused(page)) === "rulings");

@@ -309,7 +309,7 @@ async function storage(browser) {
   await page.locator('[data-testid="lost-rulings"][data-lost="1"]').waitFor({ timeout: 10000 });
   record("another wording says which ruling it ends, before it is planned", /ends 1 ruling of yours.*Competitors recorded/.test(await text(note)) && (await programOf(page)).rulings.length === 2, await text(note));
   await box.fill(was);
-  await page.locator('[data-testid="lost-rulings"][data-lost="0"]').waitFor({ timeout: 10000 });
+  await page.locator('[data-testid="lost-rulings"][data-lost="0"]').waitFor({ state: "attached", timeout: 10000 });
   await box.fill(was.replace("Competitors recorded", "Rivals recorded"));
   await discover(page);
   const edited = await programOf(page);
@@ -325,7 +325,7 @@ async function storage(browser) {
   await page.goto(`${BASE}/demo`, { waitUntil: "networkidle" });
   await understand(page);
   const imported = point(page, "imported");
-  record("an imported ruling is shown as the file's and is open", (await imported.count()) === 1 && /Whoever made the file ruled for “Funding stage on New opportunity”.*not your ruling until you renew it/.test(await text(imported)), await text(page.getByTestId("rulings")));
+  record("an imported ruling is shown as the file's and is open", (await imported.count()) === 1 && /Whoever made the file ruled for “Funding stage on New opportunity”.*not your ruling until you renew it/.test(await text(imported)) && /came with an imported file/.test(await text(page.getByTestId("contested-claims"))), await text(page.getByTestId("rulings")));
   await imported.getByRole("button", { name: /^Make it my ruling/ }).click();
   await settledAs(page, "mapping:r2", "ruled");
   record("renewed, it is the person's, and the plan that follows it is not made again", (await programOf(page)).workflow.version === edited.workflow.version && (await programOf(page)).rulings[0].imported === undefined);
@@ -348,21 +348,41 @@ async function duringARun(browser) {
   await plan(page);
   await understand(page);
   await rule(page, "mapping:r2", /^Use this field: Funding stage/);
+  const { version } = (await programOf(page)).workflow;
   await view(page, "Simple");
   await page.getByTestId("simple-run").click();
+  await page.waitForFunction((k) => Object.values(JSON.parse(localStorage.getItem(k)).state.runs).some((r) => r.actor === "agent" && !r.outcome), KEY, { timeout: 60000 });
+  await understand(page);
+  const block = page.getByTestId("rulings");
+  const off = await block.getByRole("button").evaluateAll((els) => els.length > 0 && els.every((b) => b.disabled));
+  record("while a run is under way no ruling can be given or taken back, and the block says why", off && /A run is under way\./.test(await text(block)), await text(block));
   const approval = await untilApproval(page, { answers: CRM_PERSON, done: page.getByTestId("simple-result") });
-  const version = (await programOf(page)).workflow.version;
-  const disabled = await page.evaluate(() => [...document.querySelectorAll('[data-testid="change-ruling"]')].every((b) => b.disabled));
-  await approval.getByRole("button", { name: "Deny", exact: true }).click();
-  await page.getByTestId("simple-result").waitFor({ timeout: 60000 });
-  record("the plan is not changed under a run", disabled && (await programOf(page)).workflow.version === version);
+  if (approval) await approval.getByRole("button", { name: "Deny", exact: true }).click();
+  await page.waitForFunction((k) => Object.values(JSON.parse(localStorage.getItem(k)).state.runs).every((r) => r.outcome), KEY, { timeout: 60000 });
+  const after = await programOf(page);
+  record("and the plan is the one the run started with", after.workflow.version === version && after.rulings.length === 1);
+  await context.close();
+}
+
+// ── 10 Heuristic only, on a server that names models meanwhile ──
+async function onlyRules(browser) {
+  const { context, page } = await open(browser, { settings: { plannerPreference: "ensemble" } });
+  await plan(page);
+  const asked = await mockEnsemble(context, TWO, quiet({}));
+  await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); s.state.settings.plannerPreference = "heuristic"; localStorage.setItem(k, JSON.stringify(s)); }, KEY);
+  await page.reload({ waitUntil: "networkidle" });
+  await understand(page);
+  await page.getByTestId("rulings-asks").waitFor({ timeout: 20000 });
+  const says = await text(page.getByTestId("rulings-asks"));
+  await rule(page, "mapping:r2", /^Use this field: Funding stage/);
+  record("under Heuristic only a ruling after a reload sends nothing to the models the server names, and the block says so", /No model is asked\./.test(says) && asked.length === 0, `${says} ${asked.join()}`);
   await context.close();
 }
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const only = process.env.PART?.split(",");
-  const parts = { unplaced, guide, laterPlans, otherForm, afterReload, whoDidIt, modelsList, storage, duringARun };
+  const parts = { unplaced, guide, laterPlans, otherForm, afterReload, whoDidIt, modelsList, storage, duringARun, onlyRules };
   try {
     for (const [name, run] of Object.entries(parts)) {
       if (only && !only.includes(name)) continue;
