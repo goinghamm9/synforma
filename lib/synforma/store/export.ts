@@ -31,8 +31,7 @@ function exportedEntry(e: LedgerEntry, values: PersonValues): LedgerEntry {
 /** A program without what a person wrote in its work context. Any field can be theirs to answer, and whoever imports the file is asked. */
 function exportedProgram(program: Program): Program {
   const written = writtenEntries(program);
-  const { personKeys: _theirs, ...rest } = program;
-  return program.context ? { ...rest, context: Object.fromEntries(Object.entries(program.context).filter(([key]) => !(key in written))) } : rest;
+  return { ...program, ...(program.context ? { context: Object.fromEntries(Object.entries(program.context).filter(([key]) => !(key in written))) } : {}), personKeys: undefined };
 }
 
 /** The slices of an export that can hold a person's decision, without it. */

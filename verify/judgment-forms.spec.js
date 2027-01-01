@@ -24,29 +24,29 @@ const NEW = "/judgment-fixture/new";
   await page.waitForFunction(() => Boolean(window.__synforma));
 
   /** One whole agent run over a view, with a hand-written plan; what was asked, what was approved and what the form sent. */
-  const run = (view, { objective, fills = [], answers = {}, twoScreens = false, second = [], planned = false }) =>
+  const run = (view, { objective, fills = [], answers = {}, twoScreens = false, second = [], planned = false, next = ["Next", false] }) =>
     page.evaluate(
-      async ({ view, objective, fills, answers, twoScreens, second, planned, url }) => {
+      async ({ view, objective, fills, answers, twoScreens, second, planned, next, url }) => {
         const s = window.__synforma;
         localStorage.setItem("judgment-fixture", view);
         localStorage.removeItem("judgment-fixture-sent");
         await s.driver.goto("/sandbox/crm");
         await s.driver.goto(url);
         const seen = s.driver.snapshot().page;
-        const fields = seen.fields.map((f) => ({ name: f.name, disabled: Boolean(f.disabled), readOnly: Boolean(f.readOnly), checked: f.checked, value: f.value, options: f.options, group: f.group, off: f.disabledOptions }));
+        const fields = seen.fields.map((f) => ({ name: f.name, disabled: Boolean(f.disabled), readOnly: Boolean(f.readOnly), checked: f.checked, value: f.value, options: f.options, group: f.group, outer: f.outerGroups, description: f.description, required: f.required, off: f.disabledOptions }));
         s.parsed = await s.planner.parseObjective({ objectiveText: `Every opportunity must have:\n${objective}`, appName: "Fixture" });
         const click = (name, commit) => ({ kind: "click", target: `button:${name.toLowerCase().replace(/ /g, "-")}`, targetName: name, targetRole: "button", targetCommit: commit, label: `Click ${name}` });
         const type = (name, role, value) => ({ kind: role === "combobox" ? "select" : "type", target: `${role}:${name.toLowerCase().replace(/ /g, "-")}`, targetName: name, targetRole: role, value, label: `Fill ${name}` });
         const step = (id, index, actions) => ({ id, index, title: id, route: url, actions, requirementIds: [], mode: "act", modeRationale: "", commit: actions.some((a) => a.targetCommit), judgment: false, anchor: {} });
         const actions = fills.map((f) => (f[0] === "expand" ? { kind: "expand", target: `tab:${f[1].toLowerCase()}`, targetName: f[1], targetRole: "tab", label: `Expand ${f[1]}` } : type(...f)));
-        const steps = twoScreens ? [step("s1", 0, [...actions, click("Next", false)]), step("s2", 1, [...second.map((f) => type(...f)), click("Create opportunity", true)])] : [step("s1", 0, [...actions, click("Create opportunity", true)])];
+        const steps = twoScreens ? [step("s1", 0, [...actions, click(...next)]), step("s2", 1, [...second.map((f) => type(...f)), click("Create opportunity", true)])] : [step("s1", 0, [...actions, click("Create opportunity", true)])];
         const plan = planned
           ? await s.planner.inferWorkflow({ parsed: s.parsed, states: [{ id: "S", screenNodeId: "n", label: "F", url, route: url, fingerprint: "f", depth: 0, path: [], page: seen, revealed: {} }], graph: { id: "g", nodes: [], edges: [] }, startUrl: url })
           : { id: "w", title: "W", startUrl: url, steps, successCriteria: [], confidence: 0.9 };
         const r = await s.act({}, true, { answers, workflowOverride: plan });
-        return { fields, outcome: r.result.outcome, error: r.result.error ?? "", asked: r.questions.map((q) => q.fields.map((f) => f.name)), options: r.questions.flatMap((q) => q.fields.map((f) => f.options)), approvals: r.approvals.map((a) => a.fields.map((f) => `${f.label}=${f.value} (${f.source})`)), clicked: r.ledger.filter((e) => e.action.kind === "click").map((e) => e.action.targetName), sent: JSON.parse(localStorage.getItem("judgment-fixture-sent")) };
+        return { fields, outcome: r.result.outcome, error: r.result.error ?? "", asked: r.questions.map((q) => q.fields.map((f) => f.name)), options: r.questions.flatMap((q) => q.fields.map((f) => f.options)), boxes: r.approvals.map((a) => (a.boxes ?? []).map((b) => b.name).join()), unread: r.approvals.map((a) => a.fields.filter((f) => f.unread).map((f) => f.name).join()), approvals: r.approvals.map((a) => a.fields.map((f) => `${f.label}=${f.value} (${f.source})`)), clicked: r.ledger.filter((e) => e.action.kind === "click").map((e) => e.action.targetName), sent: JSON.parse(localStorage.getItem("judgment-fixture-sent")) };
       },
-      { view, objective, fills, answers, twoScreens, second, planned, url: NEW },
+      { view, objective, fills, answers, twoScreens, second, planned, next, url: NEW },
     );
   const DECIDER = "1. A named decision-maker contact";
   const BUDGET = "1. Budget status confirmed (Approved or Allocated)";
@@ -149,6 +149,29 @@ const NEW = "/judgment-fixture/new";
     }
     const segment = await run("buyer segment", { objective: "1. A named economic buyer\n2. A title", planned: true, answers: { "Buyer segment": "SMB" } });
     check("a segment does not answer who buys: the signatory is asked about in the same question [INV3-2]", segment.asked.length === 1 && segment.asked[0].join() === "Buyer segment,Signatory" && !segment.sent, JSON.stringify(segment));
+
+    // [invention-INV4-4, INV4-5] Every group around a field is read, whatever its heading sounds like.
+    for (const [view, group, outer] of [["nested fieldsets", "Details", "Manager approval"], ["a group without a name inside", "Manager approval", undefined], ["a radio question in a fieldset", "Outcome", "Manager approval"], ["a title", undefined, undefined], ["a section that reads like a task", undefined, undefined]]) {
+      const r = await run(view, { objective: "1. A title", planned: true, answers: { Title: "x" } });
+      check(`${view}: the field inside is asked about [INV4-4, INV4-5]`, r.fields[1].group === group && r.fields[1].outer?.join() === outer && r.fields[1].required === true && r.asked.flat().join() === "Outcome" && !r.sent, JSON.stringify(r));
+    }
+    const menu = await page.evaluate(async ({ url }) => {
+      const { driver } = window.__synforma;
+      localStorage.setItem("judgment-fixture", "a menu that holds a value");
+      await driver.goto("/sandbox/crm");
+      await driver.goto(url);
+      return driver.snapshot().page.actions.filter((a) => a.role === "menuitem").map((a) => `${a.name}:${a.checked}`);
+    }, { url: NEW });
+    check("an item of a menu says whether it is ticked [INV4-8]", menu.join() === "High:false,Low:true", menu.join());
+    // [commit-R4-C1]
+    const saved = await run("saved screen by screen", { objective: `${DECIDER}\n2. Delivery note recorded`, fills: [DM], next: ["Save and continue", true], twoScreens: true, second: [["Delivery note", "textbox", "{{req:r2}}"]], answers: A });
+    check("a wizard that is saved screen by screen: the last approval lists the answer of the first, and says that nothing shows it now [R4-C1]", saved.asked.length === 1 && saved.approvals.length === 2 && saved.approvals[1].some((x) => x === `Decision-maker=${TOM} (person)`) && saved.unread[1] === "Decision-maker", JSON.stringify(saved));
+    // [commit-R4-C6, R4-C8]
+    const NAME = "This account is exempt from the travel policy";
+    const open = await run("a box to tick", { objective: DECIDER, fills: [DM], answers: A });
+    check("a box is in the approval, and without the person's tick nothing is sent [R4-C6, R4-C8]", open.boxes.join() === NAME && !open.sent && /you did not tick it/.test(open.error), JSON.stringify(open));
+    const ticks = await run("a box to tick", { objective: DECIDER, fills: [DM], answers: { ...A, [NAME]: "true" } });
+    check("ticked there, it is ticked in the form and sent with one approval [R4-C6]", ticks.approvals.length === 1 && ticks.sent?.ex === true, JSON.stringify(ticks));
   } catch (e) {
     check("script", false, e.stack || String(e));
   }

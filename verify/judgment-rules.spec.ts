@@ -856,7 +856,7 @@ async function recordCases() {
   check("export: the label of an entry that names the person's choice is filtered", file.ledger.at(-1).action.label === "Fill Notes for [Decision-maker]", JSON.stringify(file.ledger.at(-1)));
   begin({ context: { economicBuyer: TOM, amount: "5" }, personKeys: ["economicBuyer", "amount"], parsed: { requirements: reqs("1. The signatory", "r1") } as Program["parsed"], workflow: flow() });
   s().addLedger({ ...routine, id: "l3", action: { ...routine.action, targetName: "Economic buyer", liveName: undefined } });
-  check("export: an entry under the name of a field an earlier run decided is left out", JSON.stringify(JSON.parse(s().exportJSON()).programs.p.context) === '{"amount":"5"}', JSON.stringify(JSON.parse(s().exportJSON()).programs.p.context));
+  check("export: nothing a person wrote in the work context is in it, nor that they wrote something [V10, records-R4-3]", JSON.stringify(JSON.parse(s().exportJSON()).programs.p.context) === "{}" && !("personKeys" in JSON.parse(s().exportJSON()).programs.p), JSON.stringify(JSON.parse(s().exportJSON()).programs.p.context));
   s().deleteProgram("p");
   s().upsertProgram(program());
   s().addRun({ id: "r", programId: "p", workflowId: "w", actor: "human", mode: "guide", startedAt: 0, interventionIds: [], requirementsMet: [], regroundings: 0 });

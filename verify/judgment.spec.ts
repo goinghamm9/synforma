@@ -627,7 +627,7 @@ async function recordCases() {
   store().upsertProgram(program({ context, personKeys: ["decisionMaker", "amount"] }));
   const file = store().exportJSON();
   const p = JSON.parse(file).programs.p as Program;
-  check("export: the entry with which a person answers a judgment field is left out, with its key; their other entries stay", !VALUE.test(JSON.stringify(p.context)) && !("decisionMaker" in p.context!) && p.context!.amount === "61000" && p.personKeys!.join() === "amount", JSON.stringify(p));
+  check("export: nothing a person wrote in the work context is in the file, nor who wrote what [V10, records-R4-3]", !VALUE.test(JSON.stringify(p.context)) && !("decisionMaker" in p.context!) && !("amount" in p.context!) && !("personKeys" in p), JSON.stringify(p));
   check("export: a suggestion for a judgment field is nobody's decision and stays", p.context!.fundingStage === "Unknown");
   check("export: the stored program is not changed by it", store().programs.p.context!.decisionMaker === TOM);
   store().importJSON(file);

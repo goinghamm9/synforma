@@ -241,7 +241,7 @@ export function useGuideRun(program: Program, iframeRef: RefObject<HTMLIFrameEle
         onPage: (p) => {
           // Called before anything else is read from a screen: an application can repeat in a complaint, also on a later
           // screen, or in an address what the person has entered.
-          noteTypedValues(useSynforma.getState().valuesOf({ programId: program.id }), p, requirements, workflow, refs.ledgerRef.current);
+          noteTypedValues(useSynforma.getState().valuesOf({ programId: program.id }), p, requirements, workflow, ledgerRef.current);
           setPage((prev) => (prev && prev.url === p.url && prev.heading === p.heading && prev.fingerprint === p.fingerprint ? prev : p));
           measureFrame();
           updateOverlay(p);

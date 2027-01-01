@@ -68,5 +68,5 @@ export function noteTypedValues(values: PersonValues, page: PageModel, requireme
     else if (isTheirs && !bySynforma) values.typed(f.name, value, id);
   }
   const here = new Set(fields.map((f) => idOf(f.key)));
-  values.keepTyped((id) => !here.has(id), [...page.alerts, ...(page.statuses ?? []), ...page.headings, ...page.definitions.map((d) => d.value)].join("\n"));
+  values.keepTyped((id) => !here.has(id), [...page.alerts, ...(page.statuses ?? [])].join("\n"));
 }
