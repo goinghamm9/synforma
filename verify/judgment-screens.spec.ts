@@ -7,7 +7,7 @@
 import { holds, offeredOptions, usableAnswer } from "../lib/synforma/engine/judgment";
 import type { Action, PageModel, SemanticElement } from "../lib/synforma/types";
 import { fakeApp, pageWith } from "./fixtures/fake-app";
-import { answers, bound, BOTH, box, button, byTabs, byWizard, click, commit, CREATE, DM, f, fill, flow, FORM, FS, HELEN, NEXT, nobody, people, PEOPLE, planned, R1, REQS, run, savingApp, screensApp, stage, step, TOM, type Options } from "./fixtures/judgment-form";
+import { answers, bound, BOTH, box, button, byTabs, byWizard, click, commit, CREATE, DM, f, fill, flow, FORM, FS, HELEN, NEXT, nobody, people, PEOPLE, planned, R1, REQS, reqs, run, savingApp, screensApp, stage, step, TOM, type Options } from "./fixtures/judgment-form";
 
 let failed = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -108,6 +108,20 @@ async function reviewCases() {
   const about = (value: string) => run(review([text("Column name"), key], key.name, value), flow(step("s1", [column.fill, N]), step("s2", [commit])), { requirements: [column.need], context: { columnName: "id_7" }, ask: everyone("true") });
   const [other, refused] = [await about("id_7"), await about("Refused")];
   check("under a ticked box the value of another field says what it is about and nothing against it; any other text does", other.app.saved.length === 1 && !refused.app.saved.length && /something else than your answer/.test(refused.error ?? ""), other.shown + refused.shown);
+
+  // Two tabs in front of the commit: one repeats the answers of earlier screens, the other one has a field.
+  const tabsAtEnd = screensApp([{ els: [DM, NEXT] }, { els: [tab("Summary", true), tab("Policies", false), button("Back"), CREATE], extra: { definitions: [{ label: "Decision-maker", value: TOM }] } }, { els: [tab("Summary", false), tab("Policies", true), FS, button("Back"), CREATE] }], (n, at) => ({ Next: 1, Back: 0, Summary: 1, Policies: 2 })[n] ?? at);
+  const tabsPlan = flow(step("s1", [fill(DM, "{{req:r1}}"), N]), step("s2", [fill(FS, "{{req:r2}}"), commit]));
+  const twoTabs = await run(tabsAtEnd, tabsPlan, { ask: BOTH });
+  check("an answer a tab repeats is read there, and one in the field of another tab there", twoTabs.app.saved[0]?.["Funding stage"] === "Allocated" && !twoTabs.app.clicked.includes("Back"), twoTabs.shown);
+  const stepsBack = screensApp([{ els: [DM, NEXT] }, { els: [tab("Summary", true), tab("Policies", false), button("Back"), CREATE] }, { els: [tab("Summary", false), tab("Policies", true), FS, button("Back"), CREATE] }], (n, at) => ({ Next: 1, Back: 0, Summary: 1, Policies: 2 })[n] ?? at);
+  const both = await run(stepsBack, tabsPlan, { ask: BOTH });
+  check("after the look one step back the answer behind the tab still counts as read", both.app.saved[0]?.["Funding stage"] === "Allocated" && both.app.clicked.includes("Back"), both.shown);
+  const Q = reqs("1. Policy name and role reviewed", "r1");
+  const [policy, role] = [text("Policy name"), text("Policy role")];
+  const moved = screensApp([{ els: [text("Delivery note"), NEXT] }, { els: [policy, role, button("Back"), CREATE] }], byWizard);
+  const expected = await run(moved, flow(step("s1", [NOTE.fill, fill(policy, "{{req:r1}}"), fill(role, "{{req:r1}}"), N]), step("s2", [commit])), { requirements: [...Q, NOTE.need], ask: everyone("given") });
+  check("two fields of one requirement that the updated form shows on a later screen are found there, and none stays 'not yet reached'", expected.app.saved.length === 1 && asked(expected) === "Policy name,Policy role", expected.shown);
 
   // [R3-C10]
   const rebuilt = screensApp([{ els: [DM, NEXT] }, { els: [text("Delivery note"), button("Back"), CREATE] }], byWizard, { rebuilt: ["Delivery note"] });

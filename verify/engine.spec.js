@@ -2,7 +2,7 @@
 // Set CHROMIUM_PATH if Playwright's bundled Chromium is not installed (npx playwright install chromium).
 // Set SKIP_V2=1 to skip the vendor-UI-update self-healing pass.
 const { chromium } = require('playwright');
-const { CRM_PERSON, crmPersonForAll } = require('./fixtures/judgment');
+const { CRM_BASICS, CRM_PERSON, crmPersonForAll } = require('./fixtures/judgment');
 let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok || !detail ? '' : ` — ${detail}`}`); if (!ok) failed += 1; };
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
@@ -20,9 +20,11 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
   for (const [version, names] of [['v1', ['Decision-maker', 'Funding stage']], ...(process.env.SKIP_V2 ? [] : [['v2', ['Economic buyer', 'Budget confirmation']]])]) {
     await page.evaluate((v) => window.__synforma.vendorUpdate(v), version);
     const before = await records();
-    const alone = await page.evaluate(() => window.__synforma.act());
-    check(`${version}, nobody to ask: the run stops in front of the commit and names both fields`, alone.result.outcome === 'abandoned' && names.every((n) => alone.result.error.includes(n)) && alone.result.leftForYou.map((l) => l.name).join() === names.join(), JSON.stringify(alone.result));
-    check(`${version}, nobody to ask: no approval for the commit, no record, nothing entered in either field`, !alone.approvals.some((a) => a.commit) && (await records()) === before && !alone.ledger.some((e) => names.includes(e.action.targetName)), JSON.stringify(alone.approvals));
+    const nobody = await page.evaluate(() => window.__synforma.act());
+    check(`${version}, nobody to ask: nothing is made up on the first screen either, and the run ends there and names its fields`, nobody.result.outcome === 'abandoned' && ['Amount', 'Expected close date'].every((n) => nobody.result.error.includes(n)) && !nobody.ledger.some((e) => e.after) && (await records()) === before, JSON.stringify(nobody.result));
+    const alone = await page.evaluate((answers) => window.__synforma.act(undefined, true, { answers }), CRM_BASICS);
+    check(`${version}, with the first screen answered only: the run stops in front of the commit and names both fields`, alone.result.outcome === 'abandoned' && names.every((n) => alone.result.error.includes(n)) && alone.result.leftForYou.map((l) => l.name).join() === names.join(), JSON.stringify(alone.result));
+    check(`${version}, with the first screen answered only: no approval for the commit, no record, nothing entered in either field`, !alone.approvals.some((a) => a.commit) && (await records()) === before && !alone.ledger.some((e) => names.includes(e.action.targetName)), JSON.stringify(alone.approvals));
     // A model may flag every requirement: the question holds what is on the screen, and the run still completes.
     const all = await page.evaluate(async (answers) => {
       const requirements = window.__synforma.parsed.requirements;
@@ -32,14 +34,14 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
       requirements.forEach((q, i) => { q.judgment = flags[i]; });
       return r;
     }, crmPersonForAll());
-    check(`${version}, every requirement flagged: one question holds all nine fields and the run completes`, all.questions.length === 1 && all.questions[0].fields.length === 9 && all.result.outcome === 'completed' && all.result.requirementsMet.length === 5, JSON.stringify({ result: all.result, questions: all.questions.map((q) => q.fields.map((f) => f.name)) }));
+    check(`${version}, every requirement flagged: one question per screen holds what is on it and the run completes`, all.questions.map((q) => q.fields.length).join() === '3,9' && all.result.outcome === 'completed' && all.result.requirementsMet.length === 5, JSON.stringify({ result: all.result, questions: all.questions.map((q) => q.fields.map((f) => f.name)) }));
     check(`${version}, every requirement flagged: no answer is in an event`, !/Helen|Marsh|walkthrough/i.test(JSON.stringify(all.events)));
   }
   // A choice the application disabled is not offered, and the driver does not select it.
   await page.evaluate(() => window.__synforma.vendorUpdate('v1'));
   const disabled = await page.evaluate(async (person) => {
     const { driver } = window.__synforma;
-    const r = await window.__synforma.act(undefined, true, { answers: (field) => person[field.requirements[0].id] });
+    const r = await window.__synforma.act(undefined, true, { answers: (field) => person[field.name] ?? person[field.requirements[0]?.id] });
     await window.__synforma.snapshot('/sandbox/crm/leads/L-1001');
     driver.doc.body.insertAdjacentHTML('beforeend', '<label>Approval state <select><option>Open</option><option disabled>Granted</option><optgroup label="Old" disabled><option>Waived</option></optgroup></select></label>');
     const field = driver.snapshot().page.fields.find((f) => f.name.startsWith('Approval state'));

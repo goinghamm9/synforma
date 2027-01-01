@@ -840,6 +840,9 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     see(m, f, on);
     m.planned ??= planned ?? unfound?.planned ?? plannedFor(f, on)[0]?.action;
     for (const r of answers) if (!m.requirements.includes(r)) m.requirements = [...m.requirements, r];
+    // It was expected on a later screen, and here it is.
+    const expected = met.findIndex((x) => !x.key && x.planned && x.planned === m.planned && x.requirements.every((r) => m.requirements.includes(r)));
+    if (expected >= 0) met.splice(expected, 1);
     return m;
   };
 
@@ -1249,27 +1252,30 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     page = driver.snapshot().page;
     const answered = met.filter((m) => m.state === "answered");
     for (const m of answered) m.readElsewhere = false;
-    let missing = answered.filter((m) => !isOn(m, page) && says(m, page) === "silent");
     const changed = new Set<MetField>();
-    const read = () => {
-      for (const m of missing) {
+    const unread = () => answered.filter((m) => !m.readElsewhere && !changed.has(m));
+    /** Reads what is on the screen; true while an answer is missing. `repeated`: a screen that repeats an answer counts. */
+    const read = (repeated: boolean) => {
+      for (const m of unread()) {
         const f = isOn(m, page);
-        if (f && holds(f, m.answer!)) m.readElsewhere = true;
+        if (f ? holds(f, m.answer!) : repeated && says(m, page) === "repeats") m.readElsewhere = true;
         else if (f) changed.add(m);
       }
-      missing = missing.filter((m) => !m.readElsewhere && !changed.has(m));
-      return missing.length > 0;
+      return unread().length > 0;
     };
-    if (missing.length) {
+    const silent = () => unread().filter((m) => says(m, page) === "silent");
+    read(true);
+    if (silent().length) {
       const view = viewNow();
-      await openEach(step, () => !read());
+      await openEach(step, () => !read(true));
       await putBack(view, step);
-      if (missing.length)
+      if (silent().length)
         await stepBack(step, async () => {
           lookAround(step);
-          return read();
+          return read(false);
         });
     }
+    const missing = silent();
     const why = (m: MetField) => (missing.includes(m) ? UNCONFIRMED : changed.has(m) || isOn(m, page) ? CHANGED : OTHERWISE);
     return new Map(answered.filter((m) => changed.has(m) || !stands(m, page)).map((m) => [m, why(m)]));
   };
@@ -1559,7 +1565,9 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     };
     const never = forbidden(live);
     if (never) return never;
-    let unanswered = unansweredRequirements();
+    // A click on the way to the form (a menu item, "New") submits nothing of it: whether a requirement has a field there is not known yet.
+    const beforeForm = !ctx.commit && !collected.size && !met.length && steps.some((s) => s.index > step.index && s.actions.some(isFill));
+    let unanswered = beforeForm ? [] : unansweredRequirements();
     if (!wholeAgentRun) {
       // Nobody may read "Decided by you" next to a value the form does not hold.
       page = driver.snapshot().page;
@@ -1568,7 +1576,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     } else {
       const open = await openJudgment(step);
       if (open.length) return stopForJudgment(open, step, name);
-      unanswered = unansweredRequirements();
+      unanswered = beforeForm ? [] : unansweredRequirements();
       // Where nobody approves, nobody can state that they have judged it.
       if (!requireApproval && unanswered.length) return stopForJudgment(unanswered.map((r) => ({ name: requirementName(r), why: "no field was found for it", requirementIds: [r.id] })), step, name);
       // Looking for an answer behind a tab can have changed the screen.
