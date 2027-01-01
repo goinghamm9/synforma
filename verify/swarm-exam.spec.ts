@@ -43,7 +43,8 @@ function add(id: string, says: string, run: Case["run"], assumes?: string) {
   cases.push({ id, says, run, assumes });
 }
 
-const CASE_MS = 4_000;
+/** Short enough that a swarm that hangs in every case is still through within the unit runner's ten minutes. */
+const CASE_MS = 2_000;
 const SLOW_CASE_MS = 120_000;
 const WATCHDOG_MS = 20_000;
 
@@ -1967,7 +1968,7 @@ let played: Promise<{ faults: Faults; counts: Record<string, number> }> | null =
 /** All trees, played once for the eight cases: each tree three times, plainly twice and once with every copy spoiled. */
 function allTrees() {
   return (played ??= (async () => {
-    const faults: Faults = {}; const counts: Record<string, number> = {};
+    const faults: Faults = {}; const counts: Record<string, number> = {}; let hung = 0;
     const take = (p: number, what: string[]) => { (faults[p] ??= []).push(...what); };
     for (let seed = 1; seed <= TREES; seed += 1) {
       const tree = makeTree(seed);
@@ -1975,7 +1976,7 @@ function allTrees() {
       const turns: { faults: Faults; text: string; counts: Record<string, number> }[] = [];
       for (const vandal of [false, false, true]) {
         const ran = await within(playTree(tree, vandal), CASE_MS).catch((e: unknown) => String(e instanceof Error ? e.message : e));
-        if (typeof ran === "string") { take(5, [`tree ${seed}: ${ran}`]); break; }
+        if (typeof ran === "string") { take(5, [`tree ${seed}: ${ran}`]); hung += 1; break; }
         turns.push(ran);
       }
       if (turns[0]) for (const [p, f] of Object.entries(turns[0].faults)) take(Number(p), f);
@@ -1983,7 +1984,7 @@ function allTrees() {
       if (turns[1] && turns[0].text !== turns[1].text) take(6, [`tree ${seed}: two runs of the same tasks differ${firstDifference(turns[0].text, turns[1].text)}`]);
       if (turns[2] && turns[0].text !== turns[2].text) take(8, [`tree ${seed}: a run whose copies were spoiled differs${firstDifference(turns[0].text, turns[2].text)}`]);
       if (strays.length > before) take(5, [`tree ${seed}: an error that reached the process: ${strays[before]}`]);
-      if (Object.values(faults).reduce((n, f) => n + f.length, 0) > 2_000) break;
+      if (hung >= 5 || Object.values(faults).reduce((n, f) => n + f.length, 0) > 2_000) break;
     }
     return { faults, counts };
   })());
