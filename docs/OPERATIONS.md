@@ -446,6 +446,8 @@ of their own a mapping moves its own requirement and nothing else, so it cannot 
 to or take from what the commit step fills, have a requirement filled with less care, or make the rules enter a
 value they did not enter; neither a step mode nor a mapping raises a step's automation; a model's own requirement
 list gets its ids from the client), and the record each call leaves.
+`discovered.spec.ts` checks the recorded discovery states of the five practice applications
+(`verify/fixtures/discovered`): each loads, and the rules plan a workflow with a commit step from it.
 `planner-content.spec.ts` runs the content checks on two garbled answers recorded from the live route, on
 close variants of them, on the rule-based reading of every sandbox objective, on a table of ordinary texts that
 must pass, and on one failing example per rule; it also covers the expectations of the reliability script.

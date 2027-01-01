@@ -46,6 +46,9 @@ for (const group of SYNONYM_GROUPS) {
   for (const term of group) CANONICAL.set(term, canon);
 }
 
+/** The terms of more than one word, which are looked for before a text is split. Compiled once: every comparison of two texts needs them. */
+const MULTIWORD = [...CANONICAL].filter(([term]) => /[ -]/.test(term)).map(([term, canon]) => ({ pattern: new RegExp(term.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&"), "g"), canon: canon.replace(/[\s-]+/g, "_") }));
+
 export function normalizeText(s: string): string {
   return s
     .toLowerCase()
@@ -62,16 +65,40 @@ export function slug(s: string): string {
     .slice(0, 48);
 }
 
+/**
+ * What was made of a text the last time. Planning the same form again compares the same texts again, and the ensemble
+ * plans once for each position it tries. Emptied when full, so that it holds no more than about a million characters.
+ */
+function keeping<T>(make: (text: string) => T): (text: string) => T {
+  const MAX_CHARACTERS = 1_000_000;
+  const made = new Map<string, T>();
+  let characters = 0;
+  return (text) => {
+    const known = made.get(text);
+    if (known !== undefined) return known;
+    const value = make(text);
+    if (characters + text.length > MAX_CHARACTERS) {
+      made.clear();
+      characters = 0;
+    }
+    // One more for each, so that many very short texts fill it too.
+    characters += text.length + 1;
+    made.set(text, value);
+    return value;
+  };
+}
+
+const splitOnce = keeping<readonly string[]>(split);
+
 /** Tokenize with synonym canonicalization (multi-word synonyms are matched first). */
 export function tokenize(s: string): string[] {
+  return [...splitOnce(s)];
+}
+
+function split(s: string): string[] {
   let text = normalizeText(s);
   // Replace multi-word synonyms with their canonical form joined by underscore.
-  for (const [term, canon] of CANONICAL) {
-    if (term.includes(" ") || term.includes("-")) {
-      const re = new RegExp(term.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&"), "g");
-      text = text.replace(re, canon.replace(/[\s-]+/g, "_"));
-    }
-  }
+  for (const { pattern, canon } of MULTIWORD) text = text.replace(pattern, canon);
   return text
     .split(/[^a-z0-9_]+/)
     .filter((t) => t.length > 1 && !STOPWORDS.has(t))
@@ -114,17 +141,16 @@ export function acronymsIn(s: string): string[] {
 }
 
 /** Replace a run of tokens whose initials spell one of the acronyms with that acronym ("row level security" → "rls"). */
-export function collapseAcronyms(tokens: string[], acronyms: string[]): string[] {
+export function collapseAcronyms(tokens: readonly string[], acronyms: readonly string[]): readonly string[] {
   let out = tokens;
+  // The initials as one text, so that an acronym nobody spells costs one search and not a step for each token.
+  let initials = tokens.map((t) => t[0]).join("");
   for (const acronym of acronyms) {
-    if (out.includes(acronym)) continue;
-    const n = acronym.length;
-    for (let i = 0; i + n <= out.length; i++) {
-      if (out.slice(i, i + n).map((t) => t[0]).join("") === acronym) {
-        out = [...out.slice(0, i), acronym, ...out.slice(i + n)];
-        break;
-      }
-    }
+    const i = initials.indexOf(acronym);
+    if (i < 0 || out.includes(acronym)) continue;
+    const end = i + acronym.length;
+    out = [...out.slice(0, i), acronym, ...out.slice(end)];
+    initials = initials.slice(0, i) + acronym[0] + initials.slice(end);
   }
   return out;
 }
@@ -136,21 +162,42 @@ export function collapseAcronyms(tokens: string[], acronyms: string[]): string[]
  * ("RLS protection" ≈ "Row level security"), so a renamed control keeps its meaning.
  */
 export function similarity(a: string, b: string): number {
-  const na = normalizeText(a);
-  const nb = normalizeText(b);
+  return phraseSimilarity(phraseOf(a), phraseOf(b));
+}
+
+/** A text made ready for comparing. Worth keeping when one text is compared with many: splitting it is the slow part. */
+export interface Phrase {
+  readonly normalized: string;
+  readonly tokens: readonly string[];
+  /** The tokens, each once. */
+  readonly words: ReadonlySet<string>;
+  readonly acronyms: readonly string[];
+}
+
+export const phraseOf: (text: string) => Phrase = keeping((text) => {
+  const normalized = normalizeText(text);
+  const tokens = tokenize(normalized);
+  return { normalized, tokens, words: new Set(tokens), acronyms: acronymsIn(text) };
+});
+
+/** `similarity` of two texts that are ready. */
+export function phraseSimilarity(a: Phrase, b: Phrase): number {
+  const [na, nb] = [a.normalized, b.normalized];
   if (!na || !nb) return 0;
   if (na === nb) return 1;
-  let ta = tokenize(na);
-  let tb = tokenize(nb);
-  const acrA = acronymsIn(a);
-  const acrB = acronymsIn(b);
-  if (acrB.length) ta = collapseAcronyms(ta, acrB);
-  if (acrA.length) tb = collapseAcronyms(tb, acrA);
-  if (!ta.length || !tb.length) return na.includes(nb) || nb.includes(na) ? 0.6 : 0;
-  const ov = overlap(ta, tb);
-  const jc = jaccard(ta, tb);
+  // With the other text's abbreviations read into its own words.
+  const wordsWith = (p: Phrase, acronyms: readonly string[]) => {
+    const tokens = acronyms.length ? collapseAcronyms(p.tokens, acronyms) : p.tokens;
+    return tokens === p.tokens ? p.words : new Set(tokens);
+  };
+  const [wa, wb] = [wordsWith(a, b.acronyms), wordsWith(b, a.acronyms)];
+  if (!wa.size || !wb.size) return na.includes(nb) || nb.includes(na) ? 0.6 : 0;
+  const [fewer, more] = wa.size < wb.size ? [wa, wb] : [wb, wa];
+  let inter = 0;
+  for (const t of fewer) if (more.has(t)) inter++;
+  // The overlap and the Jaccard index of the two sets, from one count.
   const contains = na.includes(nb) || nb.includes(na) ? 0.15 : 0;
-  return Math.min(1, 0.55 * ov + 0.35 * jc + contains);
+  return Math.min(1, 0.55 * (inter / fewer.size) + 0.35 * (inter / (wa.size + wb.size - inter)) + contains);
 }
 
 export function hashString(s: string): string {
