@@ -15,7 +15,7 @@ import { decideMapping, givenUp, sortRulings, type MappingDecision } from "./dec
 import { decideDestination, plansOf, withLead, type Basis, type Way } from "./destination";
 import { gather, type Settled } from "./gather";
 import { leanFor } from "./lean";
-import { readObjective, wordedAsJudgment, type Lead } from "./objective";
+import { names, readObjective, wordedAsJudgment, type Lead } from "./objective";
 import { decisionAnswers, isProbability, modelAnswers, namesAnswers, optionsAnswers, rulesAnswers, type Answers, type FieldMapping } from "./readers";
 import { callRecord, heard, MappingReader, objectiveReader, type HeardModel, type Reader } from "./replies";
 import { composeReport, earlierItems, flagItems, itemsStillTrue, modelEntries, originOf, valuesOf, type JobEntry, type JobResult } from "./report";
@@ -385,7 +385,7 @@ export class EnsemblePlanner implements Planner {
     const rulesBasis = await basisOf(input.parsed);
     const ways: [Way, ...Way[]] = [{ member: "rules", basis: rulesBasis }];
     const sameHints = from && valuesOf([from.parsed.objectHints, from.parsed.entryHints]) === valuesOf([input.parsed.objectHints, input.parsed.entryHints]);
-    for (const lead of sameHints ? from.leads : []) ways.push({ member: lead.member, lead, basis: await basisOf({ ...input.parsed, objectHints: lead.objectHints, entryHints: lead.entryHints }) });
+    for (const lead of sameHints ? from.leads.filter(names) : []) ways.push({ member: lead.member, lead, basis: await basisOf({ ...input.parsed, objectHints: lead.objectHints, entryHints: lead.entryHints }) });
     if (!rulesBasis.plan.steps.length) {
       const { decided } = decideOn(rulesBasis);
       const planWith = async (hints: Hints) => (await basisOf(input.parsed, hints)).plan;
