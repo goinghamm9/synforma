@@ -127,7 +127,7 @@ async function agree(browser, rulesPlan) {
   record("the waiting line says how many readers are awaited, for which job, and until when", /^status Waiting for 2 readers to read the objective/.test(waits) && /Waiting for 2 readers to match the requirements to fields/.test(waits) && /goes on with those that have answered, after 28 s at the latest/.test(waits), waits);
   const program = await programOf(page);
   record("two models that agree with the rules: the plan is the rules' plan", deeds(program) === rulesPlan && asked.length === 4, asked.join());
-  record("the Simple view says it in one line", /^4 readers planned this\. Of 6 items: the readers said the same on 2, .*they differed and the rules' plan stands on 3\. Nothing needs your ruling$/.test(await text(page.getByTestId("reading-line"))), await text(page.getByTestId("reading-line")));
+  record("the Simple view says it in one line", /^4 readers planned this\. Of 11 items: the readers said the same on 2, .*they differed and the rules' plan stands on 3, nobody called a requirement a judgment on 5\. Nothing needs your ruling$/.test(await text(page.getByTestId("reading-line"))), await text(page.getByTestId("reading-line")));
   await view(page, "Advanced");
   await page.getByRole("button", { name: /Understand/ }).first().click();
   const readers = page.getByTestId("readers-section");
@@ -138,7 +138,7 @@ async function agree(browser, rulesPlan) {
   const n = (o) => items.filter((x) => x.outcome === o).length;
   const counts = await text(page.getByTestId("readers-counts"));
   record("its counts are those of the stored report", counts.startsWith(`5 readers answered · ${items.length} items: agreed ${n("agreed")}, one answer counted ${n("single")}`) && (await readers.getByTestId("item-row").count()) === items.length, counts);
-  record("and so is the budget", /Used for this plan: 4 of 10 model calls · 480 of 60,000 tokens · [\d.]+ of 60 s of waiting/.test(await text(page.getByTestId("readers-budget"))), await text(page.getByTestId("readers-budget")));
+  record("and so is the budget", /Used for this plan: 4 of 10 calls to planning models · 480 of 60,000 tokens of the planning models · [\d.]+ of 60 s of waiting/.test(await text(page.getByTestId("readers-budget"))), await text(page.getByTestId("readers-budget")));
   record("there is nothing to rule on", (await page.getByTestId("rulings").count()) === 0);
   record("the run reaches the approval", await toApproval(page, DATA_PERSON));
 
@@ -257,7 +257,7 @@ async function disagree(browser) {
   record("after a reload the rulings are still there, and the block says who would be asked again", (await r4.getAttribute("data-status")) === "ruled" && /once more to local · a, local · b/.test(await text(page.getByTestId("rulings-asks"))), await text(page.getByTestId("rulings-asks")));
   await r4.getByTestId("change-ruling").click();
   await settledAs(page, "mapping:r4", "open");
-  record("Change my ruling brings the question back; the two others still hold", target(await programOf(page)) === "None identified" && asked.length === 8 && (await question(page, "mapping:r2").getAttribute("data-status")) === "ruled" && (await question(page, "mapping:r3").getAttribute("data-status")) === "ruled", `${asked.length} requests`);
+  record("Change my ruling brings the question back; the two others still hold", target(await programOf(page)) === "None identified" && asked.length === 6 && asked.slice(4).every((x) => x.startsWith("mapFields")) && (await question(page, "mapping:r2").getAttribute("data-status")) === "ruled" && (await question(page, "mapping:r3").getAttribute("data-status")) === "ruled", `${asked.length} requests`);
 
   // A ruling about other words, as after an edit of the objective.
   await page.evaluate(() => { const s = JSON.parse(localStorage.getItem("synforma-store-v1")); const p = Object.values(s.state.programs)[0]; p.rulings.find((r) => r.itemId === "mapping:r2").about = "Another requirement"; localStorage.setItem("synforma-store-v1", JSON.stringify(s)); });
@@ -281,7 +281,7 @@ async function silent(browser) {
   const program = await programOf(page);
   const waited = program.ensemble.budget.waitedMs;
   record("a model that fails and then hangs: the plan is made from the others, and the wait ends on time", program.workflow.steps.length > 0 && asked.length === 4 && waited >= 27000 && waited < 32000, `${waited} ms`);
-  record("the line says that one gave nothing", (await text(page.getByTestId("reading-line"))) === "3 readers planned this. Of 6 items: the readers said the same on 2, one reader's answer was used on 1, they differed and the rules' plan stands on 3. Nothing needs your ruling. 1 reader gave no usable answer in at least one job", await text(page.getByTestId("reading-line")));
+  record("the line says that one gave nothing", (await text(page.getByTestId("reading-line"))) === "3 readers planned this. Of 11 items: the readers said the same on 2, one reader's answer was used on 1, they differed and the rules' plan stands on 3, nobody called a requirement a judgment on 5. Nothing needs your ruling. 1 reader gave no usable answer in at least one job", await text(page.getByTestId("reading-line")));
   await view(page, "Advanced");
   await page.getByRole("button", { name: /Understand/ }).first().click();
   const row = await text(page.locator('[data-testid="reader-row"][data-reader="model:local/a"]'));

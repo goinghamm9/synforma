@@ -308,6 +308,11 @@ async function route(mock: Mock) {
     const gateway = await post({ ...MAP, member: vendor });
     check(`safety-r2-8: what a server behind ${vendor}'s base URL writes in an error stays on the server`, gateway.status === 502 && !/internal|10\.2\.3|AKIA/.test(gateway.text) && /answered HTTP 400/.test(gateway.text), gateway.text);
   }
+  // A withheld name is withheld in every answer as well, also when the server itself says it back (point 32).
+  configure({ ...on, PLANNER_ENSEMBLE: "local/@hidden/one" });
+  mock.prepare({ ...(completion(MAPPING) as object), model: "@hidden/one" } as never, { status: 400, body: wrote });
+  const [named200, named502] = [await post({ ...MAP, member: "local" }), await post({ ...MAP, member: "local" })];
+  check("32: nor is a withheld name in an answer, whichever it is", named200.status === 200 && named502.status === 502 && !/hidden/.test(named200.text + named502.text) && !("model" in named200.body), `${named200.text} ${named502.text}`);
   configure(on);
   mock.prepare(completion({ mappings: "none" }), completion(MAPPING));
   const corrected = await post({ ...MAP, member });
@@ -635,12 +640,12 @@ async function settings() {
   // Whoever ruled in an exported program is not the person who imports it.
   const ruling = { itemId: "mapping:r1", answer: null, among: [], by: "you", at: 5, about: "x" };
   const store = () => useSynforma.getState();
-  store().upsertProgram({ id: "p", title: "t", objectiveText: "o", rulings: [ruling, 7] } as unknown as Program);
+  store().upsertProgram({ id: "p", title: "t", objectiveText: "o", rulings: [ruling, 7], accepted: { reader: "local · a", requirements: [], by: "you", at: 5, about: "o" } } as unknown as Program);
   store().upsertProgram({ id: "q", title: "t", objectiveText: "o" } as unknown as Program);
   const file = store().exportJSON();
   check("7 in this browser a ruling stays the person's", !/imported/.test(file));
   store().importJSON(file);
-  check("7 after an import every ruling is marked as the file's, and one that cannot be read stays there", same(store().programs.p.rulings, [{ ...ruling, imported: true }, 7]) && store().programs.q.rulings === undefined, JSON.stringify(store().programs.p.rulings));
+  check("7 after an import every ruling is marked as the file's, and one that cannot be read stays there", same(store().programs.p.rulings, [{ ...ruling, imported: true }, 7]) && store().programs.q.rulings === undefined && store().programs.p.accepted?.imported === true && !("accepted" in store().programs.q), JSON.stringify(store().programs.p.rulings));
   store().resetAll();
 }
 
