@@ -17,9 +17,9 @@ export function useApprovalBoxes(request: Pick<ApprovalRequest, "id" | "boxes"> 
 export function ApprovalBoxes({ boxes, ticked, toggle, missing }: Pick<ReturnType<typeof useApprovalBoxes>, "boxes" | "ticked" | "toggle" | "missing">) {
   const id = React.useId();
   if (!boxes.length) return null;
-  const about = (b: ApprovalBox) => [b.section, b.statement ? "A statement you make" : undefined, b.required ? "The form does not go on without it" : "You can leave it unticked"].filter(Boolean).join(" · ");
+  const about = (b: ApprovalBox) => [b.section, b.statement ? "A statement you make" : undefined, b.required ? "The form does not go on without it" : "Not marked as required, but the application may still ask for it"].filter(Boolean).join(" · ");
   return (
-    <fieldset className="mt-3 min-w-0 rounded-lg border border-line px-3 py-2.5 text-sm" data-testid="approval-boxes">
+    <fieldset className="min-w-0 rounded-lg border border-line px-3 py-2.5 text-sm" data-testid="approval-boxes">
       <legend className="px-1 text-xs text-slate">Yours to tick</legend>
       {boxes.map((b) => (
         <label key={b.key} className="flex cursor-pointer items-start gap-2 py-1" data-testid="approval-box" data-box={b.name} data-required={Boolean(b.required)}>

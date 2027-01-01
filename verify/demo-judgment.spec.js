@@ -43,7 +43,7 @@ const recorded = (s) => JSON.stringify([s.runs, s.events, s.signals, s.audit, s.
 async function nothingLeaves(context, page, label, decision) {
   const s = await store(page);
   const approvals = Object.values(s.approvals).sort((a, b) => b.requestedAt - a.requestedAt);
-  check(`${label}: the stored approval says that a person decided four fields, and not what`, approvals[0].decision === decision && approvals[0].fields.filter((f) => f.source === "person" && /Decided by a person/.test(f.value)).length === 4 && !VALUE_RE.test(JSON.stringify(approvals)), JSON.stringify(approvals[0]));
+  check(`${label}: the stored approval says that a person decided four fields, and not what`, approvals[0].decision === decision && approvals[0].fields.filter((f) => f.source === "person" && /Decided by a person/.test(f.value)).length === 4 && !VALUE_RE.test(JSON.stringify(approvals)), /.{0,160}(Whitaker|Plant Manager|Allocated).{0,60}/i.exec(JSON.stringify(approvals))?.[0] ?? JSON.stringify(approvals[0].fields.map((f) => `${f.name}: ${f.source}`)));
   const file = await exported(context);
   const leak = VALUE_RE.exec(recorded(file));
   const decided = file.ledger.filter((e) => e.decidedBy === "person");
@@ -381,6 +381,9 @@ async function endInFront(page, version, before, names, label) {
       const q = await readQuestion(page);
       const date = q.fields.find((f) => /delivery date/i.test(f.name));
       check("three days later: the date suggested when the program was planned is asked about, and nothing is entered", saved < suggestedNow && date && !date.text, JSON.stringify({ saved, suggestedNow, fields: q.fields.map((f) => f.name) }));
+      await page.keyboard.press("Escape");
+      // The application then asks for what it does not mark as required, and that is put to the person as well.
+      await readQuestion(page);
       await page.keyboard.press("Escape");
       await result(page).waitFor({ timeout: 120000 });
       const s = await store(page);

@@ -217,7 +217,7 @@ async function storeCases() {
   const kept2 = JSON.stringify([s().approvals, JSON.parse(s().exportJSON()).approvals]);
   check("nor one the form held already, one nobody decided, or the parameters of the control's address [records-R4-7, records-R4-13]", !/Maria|C-204|lopez/.test(kept2) && /"name":"Approver","why":"x"/.test(kept2) && /contact=:v/.test(kept2), kept2);
   begin();
-  s().addLedger({ ...r0, screens: { before: "/app/new", after: "/app/new?contact=C-204" } });
+  s().addLedger({ ...r0, screens: { before: "/app/new?contact=C-204", after: "/app/new?contact=C-204" } });
   check("an exported ledger entry has no parameters in its addresses, the one in the browser has [records-R4-7]", !/C-204/.test(JSON.stringify(JSON.parse(s().exportJSON()).ledger)) && /C-204/.test(JSON.stringify(s().ledger)), JSON.stringify(JSON.parse(s().exportJSON()).ledger));
 
   // [records-R4-3] An export carries no answer of a person's, in whatever field, and an import has none
