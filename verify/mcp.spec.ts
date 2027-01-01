@@ -549,15 +549,22 @@ async function tools() {
   check("objective: brackets that never close come back as written", brackets.objective.requirements[0].text === "A (budget “x (and" && brackets.objective.requirements[1].text.startsWith("An owner (Ana or Ben) ( (") && brackets.objective.requirements[1].expectation?.acceptedValues?.join() === "Ana,Ben" && !/[\uFDD0-\uFDD2]/.test(JSON.stringify(brackets)));
   const long = "9".repeat(60);
   check("objective: a long number comes back as written", (await structureObjective({ objective: `1. An account ${long} (Major or Minor)` })).objective.requirements[0].text === `An account ${long} (Major or Minor)`);
-  for (const [label, filler] of [["(", "("], ["“", "“"], ["line breaks", "\n"], ["spaces", " "], ["0", "0"], ["1 after a bracket", "1", "1. A budget ("], ["' ", "' "], ["o", "o"], ["short items", "\n- a"]]) {
-    const text = `1. a${filler.repeat(Math.floor(7_980 / filler.length))}b`;
+  // Growth, not speed. A machine under load is slow at every length; only a quadratic reading is four times slower at
+  // twice the length. The fastest of four runs at each length, and a floor below which a timer measures nothing.
+  const fastestOf = async (text: string) => {
     let fastest = Infinity;
     for (let i = 0; i < 4; i++) {
       const start = performance.now();
       await structureObjective({ objective: text });
       fastest = Math.min(fastest, performance.now() - start);
     }
-    check(`objective: 8,000 characters of ${label} take no quadratic time`, fastest < 60, `${fastest.toFixed(0)} ms`);
+    return fastest;
+  };
+  for (const [label, filler, head = "1. a"] of [["(", "("], ["“", "“"], ["line breaks", "\n"], ["spaces", " "], ["0", "0"], ["1 after a bracket", "1", "1. A budget ("], ["' ", "' "], ["o", "o"], ["short items", "\n- a"]]) {
+    const ofLength = (length: number) => `${head}${filler.repeat(Math.floor(length / filler.length))}b`;
+    const half = await fastestOf(ofLength(3_990));
+    const all = await fastestOf(ofLength(7_980));
+    check(`objective: 8,000 characters of ${label} take no quadratic time`, all < Math.max(3 * half, 25) && all < 1_000, `${half.toFixed(0)} ms for half of it, ${all.toFixed(0)} ms for all`);
   }
   check("objective: nothing found is said", /No requirement was found/.test(await notes("Hello there.")));
 }
