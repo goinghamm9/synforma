@@ -64,7 +64,7 @@ const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} 
     ["Continue in \"Delete all records?\"", { name: "Continue", dialog: "Delete all records?" }, "person_only", /The dialog's name, the word “delete”/],
     ["OK in \"Are you sure?\"", { name: "OK", dialog: "Are you sure?" }, "ask_person", /nothing in the dialog's name says what going ahead does/i],
     ["Cancel PO-1042", { name: "Cancel PO-1042" }, "person_only", /the word “cancel”/],
-    ["Continue - $49.99", { name: "Continue - $49.99" }, "ask_person", /an amount, an identifier or a symbol/],
+    ["Continue - $49.99", { name: "Continue - $49.99" }, "ask_person", /holds an amount, a percentage or a numbered reference/],
     ["switch Dark mode", { name: "Dark mode", role: "switch" }, "ask_person", /takes effect at once[\s\S]*The control's role/],
     ["checkbox Newsletter", { name: "Newsletter", role: "checkbox", kind: "check" }, "proceed", /as long as it is in a form that is not sent yet/],
     ["link Löschen", { name: "Löschen", role: "link" }, "ask_person", /nothing in its name says where it leads/i],
