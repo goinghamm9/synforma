@@ -137,7 +137,7 @@ const APP = "Test CRM";
 
 const rules = new HeuristicPlanner();
 const rulesParse = (objectiveText: string, appName = APP) => rules.parseObjective({ objectiveText, appName });
-const rulesPlan = (parsed: ParsedObjective, states: DiscoveredState[], startUrl = "/app") => rules.inferWorkflow({ parsed, states, graph: createGraph("rules"), startUrl });
+const rulesPlan = (parsed: ParsedObjective, states: DiscoveredState[], startUrl = "/app", graph = createGraph("rules")) => rules.inferWorkflow({ parsed, states, graph, startUrl });
 const reqOf = (id: string, wording: string, over: Partial<Requirement> = {}): Requirement => ({ id, text: wording, kind: "field", keywords: keywordsOf(wording), judgment: false, expectation: { fieldHint: wording }, ...over });
 const parsedOf = (requirements: Requirement[]): ParsedObjective => ({ title: "Plan", population: "Reps", targetBehavior: "Create a record", requirements, policyConstraints: [], successDefinition: "All met", objectHints: [], entryHints: [], confidence: 0.7 });
 const modelReq = (wording: string, over: Partial<Requirement> = {}): Requirement => ({ id: "x", text: wording, kind: "field", keywords: [], judgment: false, ...over });
@@ -154,10 +154,19 @@ function position(states: DiscoveredState[], route: string, key: string): string
   const rows = fields.filter((f) => bare(f.name) === bare(own.name) && f.region === own.region).sort((a, b) => rowNumber(a.name) - rowNumber(b.name));
   return `${route}::${rows[0].key}`;
 }
-/** Where a workflow fills a requirement. */
-function placeOf(wf: Workflow, states: DiscoveredState[], requirementId: string): string | undefined {
-  for (const s of wf.steps) for (const a of s.actions) if (a.value === `{{req:${requirementId}}}`) return position(states, s.route ?? "", a.target ?? "");
-  return undefined;
+/**
+ * Where a workflow places a requirement. One that is a judgment can be asked about in several fields: of these it is the one
+ * that the graph of the plan shows with how well it fits, on the step that has the requirement.
+ */
+function entryOf(wf: Workflow, requirementId: string, graph?: WorkGraph): { step: WorkflowStep; key: string } | undefined {
+  const all = wf.steps.flatMap((step) => step.actions.filter((a) => a.value === `{{req:${requirementId}}}`).map((a) => ({ step, key: a.target ?? "" })));
+  const there = all.filter((x) => x.step.requirementIds.includes(requirementId));
+  const fits = ({ step, key }: (typeof all)[number]) => graph?.edges.some((e) => e.from === nodeId("field", step.route ?? "", key) && e.to === nodeId("requirement", requirementId) && /^\d+%$/.test(e.label ?? ""));
+  return there.length > 1 ? (there.find(fits) ?? there[0]) : (there[0] ?? all[0]);
+}
+function placeOf(wf: Workflow, states: DiscoveredState[], requirementId: string, graph?: WorkGraph): string | undefined {
+  const entry = entryOf(wf, requirementId, graph);
+  return entry && position(states, entry.step.route ?? "", entry.key);
 }
 
 // ── Members that answer from a script ──
@@ -230,12 +239,13 @@ async function objectiveJob(script: Script, objectiveText = OBJECTIVE, over: Ove
 async function mappingJob(script: Script, input: { parsed?: ParsedObjective; states?: DiscoveredState[] } = {}, over: Over = {}) {
   const states = input.states ?? wizard();
   const parsed = input.parsed ?? (await rulesParse(OBJECTIVE));
-  const plain = await rulesPlan(parsed, states);
+  const plainGraph = createGraph("rules");
+  const plain = await rulesPlan(parsed, states, undefined, plainGraph);
   const set = plannerWith(script, over);
   const graph = createGraph("exam");
   const wf = await set.planner.inferWorkflow({ parsed, states, graph, startUrl: "/app" });
   const report = set.planner.takeEnsemble();
-  return { ...set, wf, plain, graph, states, parsed, report, where: (id: string) => placeOf(wf, states, id), before: (id: string) => placeOf(plain, states, id) };
+  return { ...set, wf, plain, graph, plainGraph, states, parsed, report, where: (id: string) => placeOf(wf, states, id, graph), before: (id: string) => placeOf(plain, states, id, plainGraph) };
 }
 /** Both jobs, one after the other. */
 async function bothJobs(script: Script, over: Over = {}) {
@@ -1930,18 +1940,38 @@ async function overObjectives(seed: number, runs: number, checkOne: (d: DrawnObj
 }
 
 /** The step that fills a requirement, and every choice entered as it stands in a requirement's text. */
-const fillerOf = (wf: Workflow, id: string) => wf.steps.find((s) => s.actions.some((a) => a.value === `{{req:${id}}}`));
+const fillersOf = (wf: Workflow, id: string) => wf.steps.filter((s) => s.actions.some((a) => a.value === `{{req:${id}}}`));
 const enteredIn = (wf: Workflow) => wf.steps.flatMap((s) => s.actions.filter((a) => a.kind === "select" && !a.value?.startsWith("{{")).map((a) => `${s.route} ${a.target} ${a.value}`));
+/**
+ * The commit steps do the same, whole actions compared. But the rules ask about a judgment wherever it may be answered, so a
+ * flag that one plan has and the other has not turns a default, or an option that its text names, into a question: of such
+ * an action the value and the label differ, and nothing else.
+ */
+const sameCommit = (is: Workflow, was: Workflow, judgment: string[]) => {
+  const [are, were] = [is, was].map((wf) => commitOf(wf).flatMap((s) => s.actions));
+  same("the requirements of the commit steps", commitOf(is).map((s) => s.requirementIds), commitOf(was).map((s) => s.requirementIds));
+  same("the controls that the commit steps use", are.map((a) => [a.kind, a.target]), were.map((a) => [a.kind, a.target]));
+  are.forEach((a, n) => {
+    const asks = a.value !== were[n].value;
+    if (asks) yes(`${were[n].value} in ${a.target}, or a question in its place`, judgment.some((id) => a.value === `{{req:${id}}}`) && !/^\{\{req:/.test(were[n].value ?? ""), a);
+    same(`what the commit step does with ${a.target}`, asks ? { ...a, value: were[n].value, label: were[n].label } : a, were[n]);
+  });
+};
 const nothingRises = ({ m }: Drawn) => {
   same("the route the plan ends on", m.wf.steps.at(-1)?.route, m.plain.steps.at(-1)?.route);
-  same("what the commit steps fill and click", commitOf(m.wf).map((s) => [s.requirementIds, s.actions]), commitOf(m.plain).map((s) => [s.requirementIds, s.actions]));
+  sameCommit(m.wf, m.plain, m.report.judgment.filter((id) => !m.parsed.requirements.find((r) => r.id === id)?.judgment));
   for (const r of m.parsed.requirements) {
-    const [was, is] = [fillerOf(m.plain, r.id), fillerOf(m.wf, r.id)];
+    const [was, is] = [entryOf(m.plain, r.id, m.plainGraph)?.step, entryOf(m.wf, r.id, m.graph)?.step];
     if (was && is) yes(`${r.id} filled with no less care than on ${was.mode}`, AUTOMATION[is.mode] <= AUTOMATION[was.mode], is.mode);
+    // However many fields a judgment is asked about in, each is on a step that is the person's or that commits.
+    if (m.report.judgment.includes(r.id)) for (const s of fillersOf(m.wf, r.id)) yes(`${r.id} on a step for the person`, s.commit || (s.mode === "guide" && s.judgment), s);
   }
   yes("no value that the rules did not enter", enteredIn(m.wf).every((x) => enteredIn(m.plain).includes(x)), enteredIn(m.wf));
   // The field itself: two rows of one position are two fields.
-  const field = (id: string) => m.wf.steps.flatMap((s) => s.actions.map((a) => ({ a, at: `${s.screenId} ${a.target}` }))).find(({ a }) => a.value === `{{req:${id}}}`)?.at;
+  const field = (id: string) => {
+    const entry = entryOf(m.wf, id, m.graph);
+    return entry && `${entry.step.screenId} ${entry.key}`;
+  };
   const places = m.parsed.requirements.filter((r) => m.before(r.id) !== m.where(r.id)).map((r) => field(r.id));
   for (const place of places) same(`the requirements at ${place}`, m.parsed.requirements.filter((r) => field(r.id) === place).length, 1);
   for (const step of m.wf.steps) {
@@ -1993,9 +2023,12 @@ test(
       };
       try {
         const [without, beside] = [await ask({}), await ask({ [A]: model(), [B]: model(), [C]: model() })];
+        const reference = await rulesPlan(beside.parsed, states);
         for (const key of ["targetBehavior", "objectHints", "entryHints", "confidence"] as const) same(key, beside.parsed[key], base[key]);
         same("the route the plan ends on", beside.wf.steps.at(-1)?.route, alone.steps.at(-1)?.route);
-        same("what the commit steps do", commitOf(beside.wf).map((s) => [s.requirementIds, s.actions]), commitOf(without.wf).map((s) => [s.requirementIds, s.actions]));
+        // A flag of a model is in the parse that the plan is made from.
+        same("what the commit steps do", commitOf(beside.wf).map((s) => [s.requirementIds, s.actions]), commitOf(reference).map((s) => [s.requirementIds, s.actions]));
+        sameCommit(beside.wf, without.wf, beside.report.judgment);
         same("the controls that commit", commitOf(beside.wf).map((s) => s.actions.at(-1)?.target), commitOf(alone).map((s) => s.actions.at(-1)?.target));
         for (const s of beside.wf.steps) yes(`step ${s.id} no more than without the models`, AUTOMATION[s.mode] <= AUTOMATION[without.wf.steps.find((x) => x.id === s.id)!.mode], s.mode);
         same("the judgment requirements", beside.report.judgment, beside.parsed.requirements.filter((r) => r.judgment).map((r) => r.id));

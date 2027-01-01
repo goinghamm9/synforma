@@ -178,16 +178,20 @@ Open `/demo`. Mission Control starts in the **simple view**: one screen, three s
    collapsed section that reveals six fields, a dialog) and never commits. Planning turns the objective
    into a program: requirements with "needs human judgment" flags and a workflow classified Guide /
    Assist / Act per step, with the rationale.
-3. **Run.** Press **Run it**. The agent opens the lead, uses the Actions menu, fills the basics,
-   qualifies, expands the hidden section, acknowledges the data-quality dialog, then stops: approval
-   required, with the exact payload. Approve. The outcome screen is verified: 5 of 5 requirements on
-   the created record, every action audited. The created record cannot be undone here, so no Undo is
-   offered for that run. Deny the approval instead and **Undo** appears: it puts back the fields Synforma
-   filled, as long as the frame is still on that form. Then press **Vendor update** (labels renamed, menu
-   becomes a kebab, collapsible becomes a tab, ids change) and **Run again**: the log shows each control
-   re-grounded by meaning and 5 of 5 verified. Nothing was re-configured. This run asks once more, early: the
-   menu item is now called "Create opportunity from lead", and what Synforma saw "Convert to opportunity" do
-   does not vouch for a control with another name.
+3. **Run.** Press **Run it**. The agent opens the lead, uses the Actions menu, fills the basics, expands
+   the hidden section, and then asks you: **Your call**, decision-maker and funding stage, with the
+   options the form offers and none of them selected. Answer both. It acknowledges the data-quality
+   dialog and stops: approval required, with every value and where it comes from. Approve. The outcome
+   screen is verified: 5 of 5 requirements on the created record, every action audited. The created
+   record cannot be undone here, so no Undo is offered for that run. Choose "I will enter it myself"
+   instead of answering and the run fills the rest, ends in front of the commit and names the two fields;
+   you then submit yourself. Deny the approval instead and **Undo** appears: it puts back the fields
+   Synforma filled, as long as the frame is still on that form. Then press **Vendor update** (labels
+   renamed, menu becomes a kebab, collapsible becomes a tab, ids change) and **Run again**: the log shows
+   each control re-grounded by meaning, the same two questions come back under the fields' new names, and
+   5 of 5 are verified. Nothing was re-configured. This run asks once more, early: the menu item is now
+   called "Create opportunity from lead", and what Synforma saw "Convert to opportunity" do does not
+   vouch for a control with another name.
 
 A one-line trust summary shows the claims, the contested count and the contract status. **Details**
 opens the **advanced view**: the five-phase layout (Connect, Understand, Act, Guide & Observe, Adapt,
@@ -199,8 +203,8 @@ demonstration panel. Three scenes worth showing there:
   without opening the disclosure: after a few seconds the state becomes VISUAL_SEARCH and one cue
   appears anchored to "Advanced qualification"; "Why this?" shows the score. On Review, hover "Create
   opportunity", move away, come back: Synforma does not highlight the button (you found it); it states
-  the consequence instead. **Get It Done** fills the routine fields, leaves the judgment fields to you
-  and stops at approval. After unassisted successes the proficiency panel shows the level and the next
+  the consequence instead. **Get It Done** fills what a requirement asks for, leaves the judgment fields
+  and what no requirement covers to you, and stops at approval. After unassisted successes the proficiency panel shows the level and the next
   run favours DO_NOTHING.
 - **Evidence and contract.** In Understand, every requirement is an organization-approved claim, every
   field a live observation, every mapping a model inference with its confidence. Edit the objective so
@@ -223,7 +227,7 @@ didn't tag the UI? No. It figured out the workflow itself? Yes.*
 ## What is real and what is simulated
 
 Real: the universal interaction layer (semantic DOM snapshot, grounding, driver), autonomous discovery,
-objective parsing, workflow inference, Guide/Assist/Act classification, execution with approval gates and
+objective parsing, workflow inference, Guide/Assist/Act classification, execution with approval gates, judgment fields that only a person decides, and
 audit, outcome verification, human observation with pointer and keyboard-metadata sensing (never typed
 text), an observable friction taxonomy, DO_NOTHING as a first-class decision, intervention scoring and
 composition, proficiency fading, Get It Done, control/treatment cohorts, synthetic users, metrics

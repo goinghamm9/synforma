@@ -7,9 +7,9 @@ import { HeuristicPlanner } from "../planner/heuristic";
 import type { PlannerRequest } from "../planner/protocol";
 import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, DiagnoseOutput, InferWorkflowInput, ParseObjectiveInput, Planner, PlannerWait } from "../planner/types";
 import type { ParsedObjective, PlannerCallRecord, PlannerKind, Workflow } from "../types";
-import { capModes, endOf, follow, setModes, withHints, type Hints } from "./apply";
+import { capModes, endOf, follow, setModes } from "./apply";
 import { budgetWith, callRoll, jobDeadline, modelMembers, type ModelMember, type Roll, type Usage } from "./budget";
-import { alsoChanged, asksAPerson, look } from "./changes";
+import { alsoChanged, isAPersons, look, withHints, type Hints } from "./changes";
 import { decideMapping, givenUp, sortRulings, type MappingDecision } from "./decide";
 import { gather, type Settled } from "./gather";
 import { leanFor } from "./lean";
@@ -239,11 +239,13 @@ export class EnsemblePlanner implements Planner {
     const lean = leanFor(states);
     const reference = await dryRun({ ...input.parsed, requirements: lean(input.parsed.requirements) });
 
-    // Normalise. The decision model's flags count from here on: they can only make a requirement more careful.
-    const flags = new Map(decision.decisions.judgment.filter((j) => isProbability(j.probability) && j.probability >= JUDGMENT_PROBABILITY).map((j) => [j.requirementId, j.probability]));
+    // Normalise. The decision model's flags count from here on: they can only make a requirement more careful. It is asked
+    // about field requirements only, and what it says of another is no answer: a flag there would put a new question into the plan.
+    const askedAbout = new Set(input.parsed.requirements.filter((r) => r.kind === "field").map((r) => r.id));
+    const flags = new Map(decision.decisions.judgment.filter((j) => askedAbout.has(j.requirementId) && isProbability(j.probability) && j.probability >= JUDGMENT_PROBABILITY).map((j) => [j.requirementId, j.probability]));
     const requirements = input.parsed.requirements.map((r) => ({ ...r, judgment: r.judgment || flags.has(r.id) }));
     const fields = requirements.filter((r) => r.kind === "field");
-    const rulesOwn = look(reference, fields, positions);
+    const rulesOwn = look(reference, requirements, positions);
     const said: Answers[] = [
       rulesAnswers(lean(fields), rulesOwn.placed),
       namesAnswers(fields, positions),
@@ -261,7 +263,7 @@ export class EnsemblePlanner implements Planner {
     const personal = new Set(decided.filter((d) => d.personal).map((d) => d.item.subject));
     const confirmed = new Map(decided.flatMap((d) => (d.item.outcome === "ruled" && d.item.applied && !d.wanted ? [[d.item.subject, d.item.applied] as const] : [])));
     const ruled = new Set(decided.filter((d) => d.wanted?.by === "ruling").map((d) => d.item.subject));
-    const asksFor = (id: string, hints: Hints) => positions.fieldsOf(confirmed.get(id) ?? (ruled.has(id) ? hints.get(id) : undefined)).some(asksAPerson);
+    const asksFor = (id: string, hints: Hints) => isAPersons(confirmed.get(id) ?? (ruled.has(id) ? hints.get(id) : undefined), positions);
     const careful = (hints: Hints) => requirements.map((r) => ({ ...r, judgment: r.judgment || personal.has(r.id) || asksFor(r.id, hints) }));
     const short = lean(requirements);
     const planned = (hints: Hints): ParsedObjective => {
@@ -273,7 +275,12 @@ export class EnsemblePlanner implements Planner {
       capModes(plan.steps, reference.steps);
       return plan;
     };
-    const result = await follow(decided.flatMap((d) => d.wanted ?? []), careful(new Map()).filter((r) => r.kind === "field"), reference, positions, tryOut, [...confirmed.values()]);
+    // The rules ask about a judgment requirement in more fields than they fill for another. So where a flag was added, what
+    // it changes is told apart from what a move changes.
+    const unmoved = careful(new Map());
+    const flagged = new Set(unmoved.filter((r, i) => r.judgment && !input.parsed.requirements[i].judgment).map((r) => r.id));
+    const start = flagged.size ? await tryOut(new Map()) : reference;
+    const result = await follow(decided.flatMap((d) => d.wanted ?? []), unmoved, reference, positions, tryOut, [...confirmed.values()], start);
     const wf = await this.rules.inferWorkflow({ ...input, parsed: planned(result.hints) });
     capModes(wf.steps, reference.steps);
     const modeItems = setModes(wf.steps, reference.steps, answers.map((a) => ({ member: a.member.id, stepModes: a.answer?.stepModes ?? [] })), states);
@@ -283,12 +290,12 @@ export class EnsemblePlanner implements Planner {
     for (const id of judgment) annotateNode(input.graph, nodeId("requirement", id), { data: { judgment: true } });
 
     // Report.
-    const final = look(wf, fields, positions);
-    /** What a move brings along, and what a person's ruling makes the person's own. */
+    const final = look(wf, requirements, positions, result.hints);
+    /** What a move or a flag brings along, and what a person's ruling makes the person's own. */
     const withNotes = (d: MappingDecision): MappingDecision => {
       const id = d.item.subject;
-      const notes = [...(result.hints.has(id) ? alsoChanged(id, rulesOwn, final, positions) : []), ...(asksFor(id, result.hints) ? ["the field asks for a judgment"] : [])];
-      return notes.length ? { ...d, item: { ...d.item, note: notes.join("; ") } } : d;
+      const notes = [...alsoChanged(id, rulesOwn, final, positions), ...(asksFor(id, result.hints) ? ["the field asks for a judgment"] : [])];
+      return notes.length ? { ...d, item: { ...d.item, note: [d.item.note ?? [], ...notes].flat().join("; ") } } : d;
     };
     const decisions = decided.map((d) => withNotes(result.givenUp.has(d.item.subject) ? givenUp(d, result.givenUp.get(d.item.subject)!) : d));
     const mappingItems = decisions.map((d) => d.item);
@@ -304,7 +311,7 @@ export class EnsemblePlanner implements Planner {
       disputes: decisions.flatMap((d) => (d.item.outcome === "disputed" && d.dispute ? [d.dispute] : [])),
       rulings: sortRulings(rulings, decisions),
       judgment: [...new Set(judgment)],
-      onCommit: judgment.filter((id) => final.placed.get(id)?.step.commit),
+      onCommit: judgment.filter((id) => final.deeds.some((d) => d.means === "value" && d.holder === id && d.step.commit)),
     };
     const changed = JSON.stringify(wf.steps) !== JSON.stringify(reference.steps) || mappingItems.some((x) => x.outcome === "disputed" || x.outcome === "ruled") || judgment.some((id) => !byRules.has(id));
     this.did.set("mapFields", changed ? "ensemble" : "heuristic");

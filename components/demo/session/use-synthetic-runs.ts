@@ -2,6 +2,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { useSynforma } from "@/lib/synforma/store";
+import { personKeysOf } from "@/lib/synforma/engine/judgment";
 import { runWorkflow } from "@/lib/synforma/engine/runner";
 import { decide } from "@/lib/synforma/engine/adoption";
 import { FRICTION_SHORT } from "@/lib/synforma/engine/friction";
@@ -209,6 +210,7 @@ export function useSyntheticRuns({ connection, programId, context }: Options): S
           workflow,
           requirements: parsed.requirements,
           context: prog.context ?? context,
+          personKeys: personKeysOf(prog),
           actor: "synthetic",
           capabilities: persona.capabilities,
           // No trust gate: a simulation is never blocked by a contested claim. No ledger either: simulation stays out of provenance and undo.

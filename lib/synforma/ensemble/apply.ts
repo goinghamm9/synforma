@@ -1,23 +1,12 @@
 import type { DiscoveredState } from "../engine/explorer";
 import type { ExecutionMode, Requirement, Workflow, WorkflowStep } from "../types";
-import { fillsAPersonsField, look, refusal, type Planned, type Refusal } from "./changes";
+import { fillsAPersonsField, isAPersons, look, refusal, type Hints, type Planned, type Refusal } from "./changes";
 import { NEEDS_A_PERSON, type Wanted } from "./decide";
 import type { Positions } from "./positions";
 import type { FieldMapping } from "./readers";
 import type { EnsembleItem, ItemAnswer } from "./types";
 
 /** Putting decisions into a plan: wanted positions, the rules each must keep to, and step modes. */
-
-/** requirement id → the position its field hint names. */
-export type Hints = ReadonlyMap<string, string>;
-
-/** Requirements with the hints written the way RemotePlanner writes a model's mapping: the field's name becomes the field hint. */
-export function withHints(requirements: Requirement[], hints: Hints, positions: Positions): Requirement[] {
-  return requirements.map((r) => {
-    const field = positions.get(hints.get(r.id) ?? "")?.field;
-    return r.kind === "field" && field ? { ...r, expectation: { ...(r.expectation ?? { fieldHint: r.text }), fieldHint: field.name } } : r;
-  });
-}
 
 /** How much each mode automates. */
 const AUTOMATION: Record<ExecutionMode, number> = { guide: 0, assist: 1, act: 2 };
@@ -71,8 +60,12 @@ function broken({ added, kept, requirements, positions, reference, before, after
   if (ending(after) !== ending(reference)) return { note: ENDS_ELSEWHERE };
   const ruled = new Set(all.filter((w) => w.by === "ruling").map((w) => w.requirementId));
   const screenOf = (p: Planned, id: string) => p.placed.get(id)?.step.screenId;
-  if (requirements.some((r) => r.judgment && !ruled.has(r.id) && reference.placed.has(r.id) && screenOf(reference, r.id) !== screenOf(after, r.id))) return { note: "given up: it would move a judgment requirement" };
-  const refused = refusal(new Set(added.map((w) => w.requirementId)), before, after, positions);
+  // While its field still holds it, a judgment has not left: it is asked about in one more field, which may fit it better.
+  // And one that is only asked about leaves when another requirement takes the field. Both are told below.
+  const isHeld = (id: string) => after.deeds.some((d) => d.place === reference.placed.get(id)?.place && d.holder !== undefined && (d.holder !== id || d.means === "value"));
+  if (requirements.some((r) => r.judgment && !ruled.has(r.id) && reference.placed.has(r.id) && screenOf(reference, r.id) !== screenOf(after, r.id) && !isHeld(r.id))) return { note: "given up: it would move a judgment requirement" };
+  const judged = new Set(requirements.filter((r) => r.judgment || all.some((w) => w.requirementId === r.id && w.by === "ruling" && isAPersons(w.position, positions))).map((r) => r.id));
+  const refused = refusal(new Set(added.map((w) => w.requirementId)), judged, before, after, positions);
   if (refused) return refused;
 
   const hinted = added.filter((w) => w.by === "members").map((w) => w.requirementId);
@@ -93,7 +86,8 @@ const NOT_TRIED = "not tried: the job's planning limit was reached";
 /**
  * Tries each wanted position on top of those kept before it, rulings first, so that none is lost to what the members
  * say. `planWith` lets the rules plan with some hints, held to the modes of the plan of reference. What breaks a rule is
- * given up alone, and the plan without it stands. `confirmed` are positions a person ruled for that the rules have anyway.
+ * given up alone, and the plan without it stands. `requirements` are those of every kind, with the flags that hold before
+ * anything is moved, and `start` is the plan of reference with these flags: what a flag changes, no move did. `confirmed` are positions a person ruled for that the rules have anyway.
  */
 export async function follow(
   wanted: Wanted[],
@@ -102,6 +96,7 @@ export async function follow(
   positions: Positions,
   planWith: (hints: Hints) => Promise<Workflow>,
   confirmed: string[] = [],
+  start: Workflow = reference,
 ): Promise<{ hints: Hints; givenUp: Map<string, string> }> {
   const hintsOf = (list: Wanted[]): Hints => new Map(list.map((w) => [w.requirementId, w.position]));
   const first = look(reference, requirements, positions);
@@ -111,7 +106,7 @@ export async function follow(
   const kept: Wanted[] = [];
   /** Requirement id → why what was wanted for it was given up when it was last tried, and how many were kept by then. */
   const stopped = new Map<string, Stop & { after: number }>();
-  let current = first;
+  let current = look(start, requirements, positions);
   let plans = 0;
 
   /** Keeps all of them, or gives all of them up. */
@@ -122,7 +117,8 @@ export async function follow(
       return false;
     }
     plans += 1;
-    const after = look(await planWith(hintsOf([...kept, ...added])), requirements, positions);
+    const hints = hintsOf([...kept, ...added]);
+    const after = look(await planWith(hints), requirements, positions, hints);
     const stop = broken({ added, kept, requirements, positions, reference: first, before: current, after });
     if (!stop) {
       kept.push(...added);

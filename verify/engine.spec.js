@@ -2,6 +2,9 @@
 // Set CHROMIUM_PATH if Playwright's bundled Chromium is not installed (npx playwright install chromium).
 // Set SKIP_V2=1 to skip the vendor-UI-update self-healing pass.
 const { chromium } = require('playwright');
+const { CRM_BASICS, CRM_PERSON, crmPersonForAll } = require('./fixtures/judgment');
+let failed = 0;
+const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok || !detail ? '' : ` — ${detail}`}`); if (!ok) failed += 1; };
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
@@ -12,9 +15,43 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
   await page.evaluate(async () => { await window.__synforma.driver.goto('/sandbox/crm/settings?ui=v1'); localStorage.removeItem('meridian-crm-db'); });
   await page.evaluate(() => window.__synforma.discover());
   await page.evaluate(() => window.__synforma.plan());
+  const records = () => page.evaluate(() => (JSON.parse(localStorage.getItem('meridian-crm-db') || '{}').opportunities || []).length);
+  // Judgment fields. Without a person an agent run chooses nothing and submits nothing; with one it asks once and completes.
+  for (const [version, names] of [['v1', ['Decision-maker', 'Funding stage']], ...(process.env.SKIP_V2 ? [] : [['v2', ['Economic buyer', 'Budget confirmation']]])]) {
+    await page.evaluate((v) => window.__synforma.vendorUpdate(v), version);
+    const before = await records();
+    const nobody = await page.evaluate(() => window.__synforma.act());
+    check(`${version}, nobody to ask: nothing is made up on the first screen either, and the run ends there and names its fields`, nobody.result.outcome === 'abandoned' && ['Amount', 'Expected close date'].every((n) => nobody.result.error.includes(n)) && !nobody.ledger.some((e) => e.after) && (await records()) === before, JSON.stringify(nobody.result));
+    const alone = await page.evaluate((answers) => window.__synforma.act(undefined, true, { answers }), CRM_BASICS);
+    check(`${version}, with the first screen answered only: the run stops in front of the commit and names both fields`, alone.result.outcome === 'abandoned' && names.every((n) => alone.result.error.includes(n)) && alone.result.leftForYou.map((l) => l.name).join() === names.join(), JSON.stringify(alone.result));
+    check(`${version}, with the first screen answered only: no approval for the commit, no record, nothing entered in either field`, !alone.approvals.some((a) => a.commit) && (await records()) === before && !alone.ledger.some((e) => names.includes(e.action.targetName)), JSON.stringify(alone.approvals));
+    // A model may flag every requirement: the question holds what is on the screen, and the run still completes.
+    const all = await page.evaluate(async (answers) => {
+      const requirements = window.__synforma.parsed.requirements;
+      const flags = requirements.map((r) => r.judgment);
+      requirements.forEach((r) => { r.judgment = true; });
+      const r = await window.__synforma.act(undefined, true, { answers });
+      requirements.forEach((q, i) => { q.judgment = flags[i]; });
+      return r;
+    }, crmPersonForAll());
+    check(`${version}, every requirement flagged: one question per screen holds what is on it and the run completes`, all.questions.map((q) => q.fields.length).join() === '3,9' && all.result.outcome === 'completed' && all.result.requirementsMet.length === 5, JSON.stringify({ result: all.result, questions: all.questions.map((q) => q.fields.map((f) => f.name)) }));
+    check(`${version}, every requirement flagged: no answer is in an event`, !/Helen|Marsh|walkthrough/i.test(JSON.stringify(all.events)));
+  }
+  // A choice the application disabled is not offered, and the driver does not select it.
+  await page.evaluate(() => window.__synforma.vendorUpdate('v1'));
+  const disabled = await page.evaluate(async (person) => {
+    const { driver } = window.__synforma;
+    const r = await window.__synforma.act(undefined, true, { answers: (field) => person[field.name] ?? person[field.requirements[0]?.id] });
+    await window.__synforma.snapshot('/sandbox/crm/leads/L-1001');
+    driver.doc.body.insertAdjacentHTML('beforeend', '<label>Approval state <select><option>Open</option><option disabled>Granted</option><optgroup label="Old" disabled><option>Waived</option></optgroup></select></label>');
+    const field = driver.snapshot().page.fields.find((f) => f.name.startsWith('Approval state'));
+    const selected = await driver.perform({ kind: 'select', target: field.key, targetName: field.name, targetRole: 'combobox', value: 'Granted', label: 'Select' });
+    return { outcome: r.result.outcome, options: field.options, disabled: field.disabledOptions, ok: selected.ok, value: driver.doc.querySelector('body > label:last-child select').value };
+  }, CRM_PERSON);
+  check('a disabled option is marked in the snapshot and refused by the driver', disabled.disabled?.join() === 'Granted,Waived' && disabled.options.includes('Granted') && disabled.ok === false && disabled.value === 'Open', JSON.stringify(disabled));
   if (!process.env.SKIP_V2) {
   await page.evaluate(async () => { await window.__synforma.driver.goto('/sandbox/crm/settings?ui=v2'); });
-  const act2 = await page.evaluate(() => window.__synforma.act());
+  const act2 = await page.evaluate((answers) => window.__synforma.act(undefined, true, { answers }), CRM_PERSON);
   console.log('ACT V2', JSON.stringify(act2.result), 'regrounded:', act2.events.filter(e => e.type==='action_regrounded').map(e => e.message).join(' | '));
   await page.evaluate(async () => { await window.__synforma.driver.goto('/sandbox/crm/settings?ui=v1'); });
   }
@@ -51,5 +88,7 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
   console.log('SIGNALS', JSON.stringify(out.signals));
   const checklist = await page.evaluate(() => window.__synforma.checklist);
   console.log('CHECKLIST', JSON.stringify(checklist.map((c) => `${c.requirementId}:${c.met ? 'met' : 'unmet'}`)));
+  console.log(failed ? `\n${failed} check(s) failed` : '\nALL PASS');
+  process.exitCode = failed ? 1 : 0;
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });

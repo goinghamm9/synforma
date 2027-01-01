@@ -2,7 +2,7 @@
 import { useMemo, useRef, type RefObject } from "react";
 import type { HumanObserver } from "@/lib/synforma/engine/observer";
 import type { IframeDriver } from "@/lib/synforma/interaction/driver";
-import type { AssistancePreference, Intervention, Run, RunEventType, WorkflowStep } from "@/lib/synforma/types";
+import type { AssistancePreference, Intervention, LedgerEntry, Run, RunEventType, WorkflowStep } from "@/lib/synforma/types";
 import type { RunPhase } from "./types";
 
 /**
@@ -29,6 +29,8 @@ export interface GuideRefs {
   getItDoneRef: RefObject<boolean>;
   /** Step on which the person has already located the target: no ring for a found control. */
   foundRef: RefObject<string | null>;
+  /** What Synforma did for the person in this run, assists and Get It Done together. Kept here for what the run says at its end; not stored. */
+  ledgerRef: RefObject<LedgerEntry[]>;
 }
 
 export function useGuideRefs(initialPreference: AssistancePreference): GuideRefs {
@@ -42,8 +44,9 @@ export function useGuideRefs(initialPreference: AssistancePreference): GuideRefs
   const preferenceRef = useRef<AssistancePreference>(initialPreference);
   const getItDoneRef = useRef(false);
   const foundRef = useRef<string | null>(null);
+  const ledgerRef = useRef<LedgerEntry[]>([]);
   return useMemo(
-    () => ({ driverRef, observerRef, runIdRef, phaseRef, currentStepRef, interventionRef, assistingRef, preferenceRef, getItDoneRef, foundRef }),
+    () => ({ driverRef, observerRef, runIdRef, phaseRef, currentStepRef, interventionRef, assistingRef, preferenceRef, getItDoneRef, foundRef, ledgerRef }),
     [],
   );
 }

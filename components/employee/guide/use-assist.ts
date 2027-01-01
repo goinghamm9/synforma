@@ -2,6 +2,8 @@
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
+import { endText, finished } from "@/lib/synforma/engine/judgment";
+import { performedControls } from "@/lib/synforma/engine/ledger";
 import { runWorkflow } from "@/lib/synforma/engine/runner";
 import { useSynforma } from "@/lib/synforma/store";
 import type { Requirement, Workflow } from "@/lib/synforma/types";
@@ -23,6 +25,7 @@ export function useAssist({
   workflow,
   requirements,
   context,
+  personKeys,
   record,
   currentRun,
   requestApproval,
@@ -35,6 +38,7 @@ export function useAssist({
   workflow: Workflow;
   requirements: Requirement[];
   context: Record<string, string>;
+  personKeys: readonly string[];
   record: RecordEvent;
   currentRun: CurrentRun;
   requestApproval: ApprovalsApi["requestApproval"];
@@ -43,7 +47,7 @@ export function useAssist({
   /** Decision model for the assist run; null → lexical rules only. */
   decider: RemoteDecider | null;
 }): AssistApi {
-  const { driverRef, runIdRef, phaseRef, interventionRef, assistingRef, observerRef } = refs;
+  const { driverRef, runIdRef, phaseRef, interventionRef, assistingRef, observerRef, ledgerRef } = refs;
   const [assistingStepId, setAssistingStepId] = useState<string | null>(null);
 
   const assistStep = useCallback(
@@ -64,10 +68,15 @@ export function useAssist({
           workflow,
           requirements,
           context,
+          personKeys,
           actor: "human",
           policy: { commits: st.settings.requireApprovalForCommit ? "ask" : "auto", scope: "all", steps: [stepId] },
           decider: decider ?? undefined,
+          values: st.valuesOf({ programId }),
+          ledger: { runId: id, programId },
+          earlier: [...ledgerRef.current],
           hooks: {
+            onLedger: (entry) => ledgerRef.current.push(entry),
             onEvent: (type, data, sid, message) => {
               // The observer already tracks the person's step progress; keep the runner's action-level trail.
               if (type === "step_entered" || type === "step_completed" || type === "run_completed") return;
@@ -76,14 +85,18 @@ export function useAssist({
             requestApproval: (req) => requestApproval(req),
           },
         });
-        record("assist_completed", { via: "assist", outcome: result.outcome, regroundings: result.regroundings, error: result.error ?? null }, stepId, result.outcome === "completed" ? `Synforma did "${step.title}"` : `Synforma could not finish "${step.title}": ${result.error ?? result.outcome}`);
+        const done = finished(result);
+        const left = (result.leftForYou ?? []).map((l) => l.name);
+        const ended = endText(result, performedControls(ledgerRef.current));
+        const outcome = done ? "completed" : result.outcome === "completed" ? "failed" : result.outcome;
+        record("assist_completed", { via: "assist", outcome, regroundings: result.regroundings, error: done ? null : ended }, stepId, done ? `Synforma did "${step.title}"${left.length ? `. Left for you: ${left.join(", ")}` : ""}` : `Synforma could not finish "${step.title}": ${ended}`);
         const run = currentRun();
         if (run && result.regroundings) useSynforma.getState().updateRun(run.id, { regroundings: run.regroundings + result.regroundings });
-        useSynforma.getState().addAudit({ actor: "synforma", action: "assist completed", target: step.title, detail: `${result.outcome}${result.regroundings ? ` · ${result.regroundings} re-grounding${result.regroundings === 1 ? "" : "s"}` : ""}`, runId: id, programId });
-        if (result.outcome !== "completed") toast.error(`Synforma could not finish "${step.title}"`, { description: result.error ?? result.outcome });
+        useSynforma.getState().addAudit({ actor: "synforma", action: "assist completed", target: step.title, detail: `${outcome}${result.regroundings ? ` · ${result.regroundings} re-grounding${result.regroundings === 1 ? "" : "s"}` : ""}`, runId: id, programId });
+        if (!done) toast.error(`Synforma could not finish "${step.title}"`, { description: ended });
         else if (interventionRef.current?.stepId === stepId) dismissIntervention("resolved");
       } catch (e) {
-        const message = e instanceof Error ? e.message : String(e);
+        const message = endText({ outcome: "failed", error: e instanceof Error ? e.message : String(e), consequential: [] }, performedControls(ledgerRef.current));
         record("assist_completed", { via: "assist", outcome: "failed", error: message }, stepId, `Assist failed: ${message}`);
         toast.error("Assist failed", { description: message });
       } finally {
@@ -93,7 +106,7 @@ export function useAssist({
         observerRef.current?.touch();
       }
     },
-    [assistingRef, context, currentRun, decider, dismissIntervention, driverRef, interventionRef, observerRef, phaseRef, programId, record, requestApproval, requirements, runIdRef, setCursor, workflow],
+    [assistingRef, context, currentRun, decider, dismissIntervention, driverRef, interventionRef, ledgerRef, observerRef, personKeys, phaseRef, programId, record, requestApproval, requirements, runIdRef, setCursor, workflow],
   );
 
   return { assistingStepId, assistStep };

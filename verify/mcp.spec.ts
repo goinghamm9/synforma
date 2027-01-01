@@ -530,9 +530,12 @@ async function tools() {
     check(`objective: a deadline that is not in the structure is reported: ${text}`, /^r1: a time or a date/.test(await notes(`1. ${text}`)));
   }
   for (const text of ["A close date within 90 days", "At least 3 days", "A delivery address", "A name on the form"]) check(`objective: not reported as a deadline: ${text}`, !/a time or a date/.test(await notes(`1. ${text}`)));
-  for (const text of ["Contract approved by legal", "Sign-off from the finance director", "Authorization by the CFO", "Consent of the patient", "Un presupuesto aprobado por el gerente"]) {
+  for (const text of ["Sign-off from the finance director", "Authorization by the CFO", "Consent of the patient", "Un presupuesto aprobado por el gerente"]) {
     check(`objective: an agreement without judgment is reported: ${text}`, /^r1: somebody has to agree/.test(await notes(`1. ${text}`)));
   }
+  // The rules read "approved" as the judgment word it is since their list matches a word in its other endings: the flag says it, so no note is needed.
+  const flaggedAgreement = await structureObjective({ objective: "1. Contract approved by legal" });
+  check("objective: an agreement the rules flag as a judgment needs no such note", flaggedAgreement.objective.requirements[0].judgment === true && !flaggedAgreement.notes.some((n) => /somebody has to agree/.test(n)), JSON.stringify(flaggedAgreement.notes));
   check("objective: an agreement among the accepted values is not", (await notes("1. A status (Approved, Draft)")) === "");
   // Nothing the parser fills in by itself may look like a reading.
   const bare = await objective("1. A budget\n2. An owner");

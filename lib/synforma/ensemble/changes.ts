@@ -1,4 +1,4 @@
-import { CONSENT_RE, needsJudgment } from "../planner/heuristic";
+import { CONSENT_RE, isStatement, needsJudgment, requirementFieldScore } from "../planner/heuristic";
 import type { Action, Requirement, SemanticElement, Workflow, WorkflowStep } from "../types";
 import type { Positions } from "./positions";
 
@@ -11,8 +11,9 @@ import type { Positions } from "./positions";
  */
 
 /**
- * What an action is to the requirements. `default` is the value of a required field nobody asks for. `option` is a fixed
- * value, in most cases an option that a requirement's text names. `switch` turns a control that holds a value, for
+ * What an action is to the requirements. `value` enters a requirement; where that one is a judgment it is a question to the
+ * person, and there can be several. `default` is the value of a required field nobody asks for. `option` is a fixed value,
+ * in most cases an option that a requirement's text names. `switch` turns a control that holds a value, for
  * whatever reason. `opening` shows more of the screen and holds no value. `other` is all the rest.
  */
 type Means = "value" | "date" | "option" | "default" | "switch" | "opening" | "other";
@@ -28,6 +29,8 @@ export interface Deed {
   position: string;
   /** The field as the states of the step's screen show it; empty for a control that is none. */
   fields: SemanticElement[];
+  /** Where the field stands among those of its route. */
+  nth: number;
   action: Action;
   /** The requirement it is done for. What turns a switch on is done for the field it brings up. */
   holder?: string;
@@ -38,8 +41,21 @@ export interface Deed {
 export interface Planned {
   plan: Workflow;
   deeds: Deed[];
-  /** Requirement id → what fills it, for the requirements the plan places. */
+  /** Requirement id → the entry in the field it is placed in. A judgment requirement can be asked about in others as well. */
   placed: ReadonlyMap<string, Deed>;
+  /** Those that are placed nowhere: the rules only ask about them, and any one of these fields stands for them. */
+  onlyAsked: ReadonlySet<string>;
+}
+
+/** requirement id → the position its field hint names. */
+export type Hints = ReadonlyMap<string, string>;
+
+/** Requirements with the hints written the way RemotePlanner writes a model's mapping: the field's name becomes the field hint. */
+export function withHints(requirements: Requirement[], hints: Hints, positions: Positions): Requirement[] {
+  return requirements.map((r) => {
+    const field = positions.get(hints.get(r.id) ?? "")?.field;
+    return r.kind === "field" && field ? { ...r, expectation: { ...(r.expectation ?? { fieldHint: r.text }), fieldHint: field.name } } : r;
+  });
 }
 
 /** An option as the rules look for it in a requirement's text. */
@@ -51,15 +67,31 @@ const names = (text: string, option: string): boolean => new RegExp(`\\b${option
  */
 const onlyOpens = (shown: SemanticElement[]): boolean => shown.length > 0 && shown.every((e) => (e.role === "tab" || e.expanded !== undefined) && e.checked === undefined && !e.commit);
 
-export function look(plan: Workflow, requirements: Requirement[], positions: Positions): Planned {
+/**
+ * Of all the entries of a requirement, the one in the field the rules placed it in: on the step that says it has the
+ * requirement, in the field that fits best. But where a hint names a position that has an entry, that entry is meant.
+ */
+function placeOf(r: Requirement, entries: Deed[], wanted: string | undefined): Deed | undefined {
+  const there = [entries.filter((d) => d.position === wanted), entries.filter((d) => d.step.requirementIds.includes(r.id)), entries].find((list) => list.length) ?? [];
+  const fit = (d: Deed) => Math.max(...d.fields.map((f) => requirementFieldScore(r, f)));
+  if (there.length < 2) return there[0];
+  return there.map((d) => ({ d, fit: fit(d) })).reduce((best, x) => (x.fit > best.fit || (x.fit === best.fit && x.d.nth < best.d.nth) ? x : best)).d;
+}
+
+/** `requirements` are those of every kind that the plan was made from, and `hints` the hints that were written into them. */
+export function look(plan: Workflow, requirements: Requirement[], positions: Positions, hints: Hints = new Map()): Planned {
   const entered = new Map(requirements.flatMap((r) => (["value", "date"] as const).map((means) => [means === "value" ? `{{req:${r.id}}}` : `{{req:${r.id}:date}}`, { means, holder: r.id }] as const)));
-  const meaning = ({ kind, target, value }: Action, { screenId }: WorkflowStep, isField: boolean): { means: Means; holder?: string } => {
+  // The rules take options from the text of a field requirement only.
+  const naming = requirements.filter((r) => r.kind === "field");
+  const meaning = ({ kind, target, value }: Action, { screenId }: WorkflowStep, fields: SemanticElement[]): { means: Means; holder?: string } => {
+    const isField = fields.length > 0;
     const own = value === undefined ? undefined : entered.get(value);
     if (own && isField) return own;
-    if (kind === "check") return { means: /^\{\{field:/.test(value ?? "") ? "default" : "switch" };
+    // A statement that the form requires is ticked like any other required field nobody asks for.
+    if (kind === "check") return { means: /^\{\{field:/.test(value ?? "") || (value === "true" && fields.some((f) => f.required && isStatement(f))) ? "default" : "switch" };
     if ((kind === "type" || kind === "select") && isField) {
       if (/^\{\{field:/.test(value ?? "")) return { means: "default" };
-      return { means: "option", holder: kind === "select" ? requirements.find((r) => names(r.text, value ?? ""))?.id : undefined };
+      return { means: "option", holder: kind === "select" ? naming.find((r) => names(r.text, value ?? ""))?.id : undefined };
     }
     const shown = positions.controls(screenId, target);
     if (kind === "expand") return { means: !isField && onlyOpens(shown) ? "opening" : "switch" };
@@ -70,11 +102,12 @@ export function look(plan: Workflow, requirements: Requirement[], positions: Pos
       const hit = positions.at(step.route, action.target, step.screenId);
       const control = action.target ?? action.targetName;
       return {
-        ...meaning(action, step, hit !== undefined),
+        ...meaning(action, step, hit?.fields ?? []),
         id: JSON.stringify([step.route, step.screenId, step.index, action.kind, control, action.value, action.url]),
         place: JSON.stringify([step.screenId, control]),
         position: hit?.position ?? `${step.route}::${control}`,
         fields: hit?.fields ?? [],
+        nth: hit?.nth ?? -1,
         action,
         step,
       };
@@ -83,8 +116,14 @@ export function look(plan: Workflow, requirements: Requirement[], positions: Pos
     return list.map((d, i) => (d.means === "switch" && list[i + 1]?.means !== "switch" ? { ...d, holder: list[i + 1]?.holder } : d));
   });
   const placed = new Map<string, Deed>();
-  for (const d of deeds) if (d.means === "value" && !placed.has(d.holder!)) placed.set(d.holder!, d);
-  return { plan, deeds, placed };
+  const onlyAsked = new Set<string>();
+  for (const r of withHints(requirements, hints, positions)) {
+    const place = placeOf(r, deeds.filter((d) => d.means === "value" && d.holder === r.id), hints.get(r.id));
+    if (!place) continue;
+    placed.set(r.id, place);
+    if (place.position !== hints.get(r.id) && !place.step.requirementIds.includes(r.id)) onlyAsked.add(r.id);
+  }
+  return { plan, deeds, placed, onlyAsked };
 }
 
 /** What `list` has and `other` has not. Something done twice is there twice. */
@@ -98,11 +137,12 @@ function minus(list: Deed[], other: Deed[]): Deed[] {
   });
 }
 
-/** What a plan does for one requirement in the one field that is its own. */
+/** The value or the date of a requirement. */
 const isOwn = (d: Deed, holder?: string): boolean => (d.means === "value" || d.means === "date") && (holder === undefined || d.holder === holder);
 
-/** A default only where the form asks for a value. */
-const isRequiredDefault = (d: Deed): boolean => d.means === "default" && d.fields.some((f) => f.required);
+/** In a field that the form asks a value for. */
+const isRequired = (d: Deed): boolean => d.fields.some((f) => f.required);
+const isRequiredDefault = (d: Deed): boolean => d.means === "default" && isRequired(d);
 
 /** Why a move is refused. */
 export interface Refusal {
@@ -121,9 +161,14 @@ const ADDS = "given up: it would add a value the rules did not enter";
 const DROPS = "given up: it would take away what the rules do";
 const REORDERS = "given up: it would change the order of what the plan does";
 
-function inWords(d: Deed, positions: Positions): string {
-  const label = d.fields.length ? positions.label(d.position) : (d.action.targetName ?? d.action.label);
-  if (d.means === "switch") return `${label} would be switched on`;
+/** Words for the field that something is entered in. */
+const nameOf = (d: Deed, positions: Positions) => positions.labelAt(d.step.route, d.action.target, d.step.screenId);
+const numberOf = (requirementId: string) => requirementId.replace("r", "");
+
+function inWords(d: Deed, positions: Positions, asks: boolean): string {
+  const label = d.fields.length ? nameOf(d, positions) : (d.action.targetName ?? d.action.label);
+  if (asks) return `${label} would be asked for requirement ${numberOf(d.holder!)}`;
+  if (d.means === "switch" || (d.action.kind === "check" && d.action.value === "true")) return `${label} would be switched on`;
   if (d.means === "option") return `${label} would be set to ${d.action.value}`;
   return d.means === "other" || d.means === "opening" ? d.action.label : `${label} would be filled`;
 }
@@ -132,52 +177,81 @@ function inWords(d: Deed, positions: Positions): string {
  * Rules 4 and 7: what stands in the way of moving these requirements, or what else the plan does then. Undefined when the
  * two plans differ only in this:
  * - a requirement that moves is entered where it goes, and no longer where it was; its date likewise;
- * - a required field that it left takes a default, and the default of the one it takes is gone;
+ * - one that is a judgment is asked about wherever the rules now ask, as long as no other requirement has the field;
+ * - a required field that it left takes a default or the question of another judgment, and the default of the one it
+ *   takes is gone;
  * - what only opens a part of the screen is done, or is no longer done.
  */
-export function refusal(moving: ReadonlySet<string>, before: Planned, after: Planned, positions: Positions): Refusal | undefined {
+export function refusal(moving: ReadonlySet<string>, judged: ReadonlySet<string>, before: Planned, after: Planned, positions: Positions): Refusal | undefined {
   const [added, removed] = [minus(after.deeds, before.deeds), minus(before.deeds, after.deeds)];
   const moves = (d: Deed) => d.holder !== undefined && moving.has(d.holder);
 
   // One requirement a field. A group that changes places is no obstacle to itself.
-  // But an option stays its requirement's when that one moves: its text still names it.
-  const inTheWayOf = (d: Deed): Deed[] => [...after.deeds, ...removed.filter((x) => !moves(x) || x.means === "option")].filter((x) => x.place === d.place && x.holder !== undefined && x.holder !== d.holder);
+  // But an option stays its requirement's when that one moves: its text still names it. So does a field that a judgment is
+  // asked about in besides its own: moving it does not free that one for the next.
+  const isItsPlace = (d: Deed, p: Planned) => p.placed.get(d.holder!) === d;
+  const staysIts = (x: Deed, d: Deed) => x.means === "option" || (x.means === "value" && !isItsPlace(x, before) && moves(d) && isItsPlace(d, after));
+  const inTheWayOf = (d: Deed): Deed[] => [...after.deeds, ...removed.filter((x) => !moves(x) || staysIts(x, d))].filter((x) => x.place === d.place && x.holder !== undefined && x.holder !== d.holder);
   for (const means of ["value", "date", "switch"] as const) {
     const met = added.filter((d) => d.means === means).flatMap(inTheWayOf);
     if (met.length) return { rule: "field taken", note: TAKEN[means]!, holders: new Set(met.map((d) => d.holder!).filter((id) => !moving.has(id))) };
   }
 
-  /** Entered once: the value where the requirement goes, and the date on the same step. */
+  /** The value where the requirement goes, once unless it is a question, and the date on the same step. */
   const isMove = (d: Deed): boolean => {
     if (!moves(d) || !isOwn(d)) return false;
     const goesTo = after.placed.get(d.holder!);
-    return d.means === "value" ? d === goesTo : d.step === goesTo?.step && d === after.deeds.find((x) => x.means === "date" && x.holder === d.holder);
+    return d.means === "value" ? d === goesTo || judged.has(d.holder!) : d.step === goesTo?.step && d === after.deeds.find((x) => x.means === "date" && x.holder === d.holder);
   };
   const taken = new Set(added.filter(isMove).map((d) => d.place));
   const left = new Set(removed.filter((d) => moves(d) && d.means === "value").map((d) => d.place));
-  const stop = (note: string, d: Deed): Refusal => ({ rule: "changes more", note: `${note}: ${inWords(d, positions)}`, holders: new Set() });
+  /** Put to the person for a requirement that stays where it is. */
+  const isQuestion = (d: Deed) => d.means === "value" && !moves(d) && judged.has(d.holder!);
+  const stop = (note: string, d: Deed): Refusal => ({ rule: "changes more", note: `${note}: ${inWords(d, positions, isQuestion(d))}`, holders: new Set() });
   // Of its own, all that the plan has counts: it may be in no second field, nor stay where it was.
-  const extra = [...added, ...after.deeds.filter((d) => moves(d) && isOwn(d))].find((d) => !isMove(d) && d.means !== "opening" && !(isRequiredDefault(d) && left.has(d.place)));
+  const extra = [...added, ...after.deeds.filter((d) => moves(d) && isOwn(d))].find((d) => !isMove(d) && d.means !== "opening" && !(left.has(d.place) && (isRequiredDefault(d) || (isQuestion(d) && isRequired(d)))));
   if (extra) return stop(ADDS, extra);
   // An option that was entered for the requirement gives way to the requirement itself. Any other was met above.
   const gone = removed.find((d) => !(moves(d) && (isOwn(d) || (d.means === "option" && taken.has(d.place)))) && d.means !== "opening" && !(d.means === "default" && taken.has(d.place)));
+  if (gone && isQuestion(gone)) return { ...stop(DROPS, gone), note: `${DROPS}: ${nameOf(gone, positions)} would no longer be asked for requirement ${numberOf(gone.holder!)}` };
   if (gone) return { ...stop(DROPS, gone), note: gone.holder !== undefined && !moves(gone) ? TAKEN.value! : `${DROPS}: ${gone.action.label}` };
   // What brings a field up comes right before the first field that needs it, which may be another one now.
-  const rest = (all: Deed[], changed: Deed[]) => JSON.stringify(all.filter((d) => !changed.includes(d) && d.means !== "opening" && d.means !== "switch").map((d) => d.id));
+  // And where a judgment that moves is still asked about, the rules ask in another turn.
+  const rest = (all: Deed[], changed: Deed[]) => JSON.stringify(all.filter((d) => !changed.includes(d) && !(moves(d) && isOwn(d)) && d.means !== "opening" && d.means !== "switch").map((d) => d.id));
   if (rest(before.deeds, removed) !== rest(after.deeds, added)) return { rule: "changes more", note: REORDERS, holders: new Set() };
   return undefined;
 }
 
-/** What else changed with a requirement that was moved, in words for a person: no member named any of it. */
+/**
+ * What else changed for a requirement when this one or another was moved or flagged, in words for a person: no member named
+ * any of it.
+ */
 export function alsoChanged(requirementId: string, reference: Planned, final: Planned, positions: Positions): string[] {
   const own = (p: Planned, means: Means) => p.deeds.filter((d) => d.means === means && d.holder === requirementId);
+  const places = (deeds: Deed[]) => new Set(deeds.map((d) => d.place));
+  const labels = (deeds: Deed[]) => [...new Set(deeds.map((d) => nameOf(d, positions)))].join(", ");
+  /** Where the rules placed a requirement, not one of the fields they only ask about it in. */
+  const isItsPlace = (d: Deed, p: Planned) => !p.onlyAsked.has(d.holder!) && p.placed.get(d.holder!) === d;
+  const besides = (p: Planned) => own(p, "value").filter((d) => !isItsPlace(d, p));
+
   const [dateWas, dateIs] = [own(reference, "date")[0], own(final, "date")[0]];
-  const left = new Set(own(reference, "value").map((d) => d.place));
+  const [asked, has] = [places(besides(reference)), places(own(final, "value"))];
+  const alsoAsked = besides(final).filter((d) => !asked.has(d.place));
+  const notAsked = besides(reference).filter((d) => !has.has(d.place));
+  const left = places(own(reference, "value").filter((d) => !has.has(d.place)));
   const known = new Set(reference.deeds.map((d) => d.id));
+  const inItsPlace = final.deeds.filter((d) => isRequired(d) && !known.has(d.id) && left.has(d.place));
   return [
-    ...(dateIs && dateIs.place !== dateWas?.place ? [`its date goes into ${positions.label(dateIs.position)}`] : []),
+    ...(dateIs && dateIs.place !== dateWas?.place ? [`its date goes into ${nameOf(dateIs, positions)}`] : []),
     ...(dateWas && !dateIs ? ["its date is no longer entered"] : []),
-    ...final.deeds.filter((d) => isRequiredDefault(d) && !known.has(d.id) && left.has(d.place)).map((d) => `${positions.label(d.position)} is required and now takes a default`),
+    ...(alsoAsked.length ? [`also asked in ${labels(alsoAsked)}`] : []),
+    ...(notAsked.length ? [`no longer asked in ${labels(notAsked)}`] : []),
+    ...inItsPlace.flatMap((d) => {
+      const label = `${nameOf(d, positions)} is required and`;
+      if (d.means === "default") return [`${label} now takes a default`];
+      // One that was moved here itself has an item of its own that says so.
+      return d.means === "value" && !isItsPlace(d, final) ? [`${label} is now asked for requirement ${numberOf(d.holder!)}`] : [];
+    }),
   ];
 }
 
@@ -188,8 +262,11 @@ export function alsoChanged(requirementId: string, reference: Planned, final: Pl
 export function asksAPerson(f: SemanticElement): boolean {
   const isBox = f.role === "checkbox" || f.role === "switch";
   const words = isBox ? `${f.name} ${f.description ?? ""}` : f.name;
-  return needsJudgment(`${words} ${f.region ?? ""}`) || (isBox && CONSENT_RE.test(words));
+  return needsJudgment([words, f.group ?? "", f.region ?? ""].join(" · ")) || (isBox && CONSENT_RE.test(words));
 }
 
 /** Does a plan put a requirement into such a field? */
 export const fillsAPersonsField = (p: Planned, requirementId: string): boolean => p.deeds.some((d) => isOwn(d, requirementId) && d.fields.some(asksAPerson));
+
+/** The same of a position: a person who rules a requirement there makes it a judgment requirement. */
+export const isAPersons = (position: string | undefined, positions: Positions): boolean => positions.fieldsOf(position).some(asksAPerson);

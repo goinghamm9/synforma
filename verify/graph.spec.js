@@ -4,6 +4,7 @@
 // Run from synforma/: CHROMIUM_PATH=/path/to/chrome node verify/graph.spec.js (dev server on :3000). Fixture: verify/fixtures/employee-seed.json.
 const path = require("path");
 const { chromium } = require("playwright");
+const { approveAll, decideNext } = require("./fixtures/judgment");
 const seed = require("./fixtures/employee-seed.json");
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
@@ -82,19 +83,6 @@ async function seedStore(page) {
   }, state);
 }
 
-/** Approves every request of a run and returns their texts: a control whose name now says it commits asks too, not only the step's commit. */
-async function approveAll(page, done) {
-  const dialog = page.getByRole("dialog", { name: /Approval required/ });
-  const asked = [];
-  await dialog.waitFor({ timeout: 120000 });
-  for (;;) {
-    asked.push((await dialog.innerText()).replace(/\s+/g, " "));
-    await dialog.getByRole("button", { name: "Approve", exact: true }).click();
-    await dialog.waitFor({ state: "hidden", timeout: 10000 });
-    await dialog.or(done).first().waitFor({ timeout: 120000 });
-    if (await done.count()) return asked;
-  }
-}
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
@@ -249,11 +237,6 @@ async function approveAll(page, done) {
   // ── (c) Runs from Mission Control's simple view, then the Runs lens ──
   {
     const { context, page } = await newPage(browser, "runs");
-    const approve = async (decision) => {
-      const dialog = page.getByRole("dialog", { name: /Approval required/ });
-      await dialog.waitFor({ timeout: 120000 });
-      await dialog.getByRole("button", { name: decision, exact: true }).click();
-    };
     try {
       await page.goto(`${BASE}/demo`, { waitUntil: "networkidle", timeout: 120000 });
       await page.evaluate(() => localStorage.clear());
@@ -263,7 +246,7 @@ async function approveAll(page, done) {
       await page.getByTestId("simple-discover").click();
       await page.locator('[data-testid="simple-progress"][data-stage="planned"]').waitFor({ timeout: 90000 });
       await page.getByTestId("simple-run").click();
-      await approve("Approve");
+      await decideNext(page, "Approve");
       await page.locator('[data-testid="simple-result"][data-outcome="completed"]').waitFor({ timeout: 120000 });
       record("(c) Mission Control: discovery, plan and an approved run completed", /Completed/.test(await page.getByTestId("simple-result").innerText()));
       await page.getByTestId("simple-vendor-update").click();

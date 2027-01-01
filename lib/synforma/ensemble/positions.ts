@@ -42,12 +42,14 @@ function representative(field: SemanticElement, onRoute: { state: DiscoveredStat
 /** A field as one state shows it. */
 interface Shown {
   screenId: string;
+  /** The label of the state. */
+  on: string;
   field: SemanticElement;
 }
 
 /** Every position of a set of states, looked up by route and key. */
 export class Positions {
-  private readonly routes = new Map<string, Map<string, { position: string; shown: Shown[] }>>();
+  private readonly routes = new Map<string, Map<string, { position: string; nth: number; shown: Shown[] }>>();
   private readonly byPosition = new Map<string, PlacedField>();
   private readonly fields = new Map<string, SemanticElement[]>();
   /** Screen → key → the element, fields and all else, as each state of the screen shows it. */
@@ -69,16 +71,16 @@ export class Positions {
       // The same key again is the same position, so each key is given one once.
       const seen = new Set<string>();
       const distinct = onRoute.filter(({ field }) => !seen.has(field.key) && seen.add(field.key));
-      const byKey = new Map<string, { position: string; shown: Shown[] }>();
+      const byKey = new Map<string, { position: string; nth: number; shown: Shown[] }>();
       for (const { state, field } of distinct) {
         const rep = representative(field, distinct) ?? { state, field };
         const placed = { position: `${route}::${rep.field.key}`, state: rep.state, field: rep.field };
-        byKey.set(field.key, { position: placed.position, shown: [] });
+        byKey.set(field.key, { position: placed.position, nth: byKey.size, shown: [] });
         if (!this.byPosition.has(placed.position)) this.byPosition.set(placed.position, placed);
       }
       for (const { state, field } of onRoute) {
         const { position, shown } = byKey.get(field.key)!;
-        shown.push({ screenId: state.screenNodeId, field });
+        shown.push({ screenId: state.screenNodeId, on: state.label, field });
         this.fields.set(position, [...(this.fields.get(position) ?? []), field]);
       }
       this.routes.set(route, byKey);
@@ -87,13 +89,22 @@ export class Positions {
 
   /**
    * The position of a key on a route, with the field that has that very key, as each state of the screen shows it (of any
-   * screen, when none is named or none there has it); undefined when there is none.
+   * screen, when none is named or none there has it), and where it stands on the route; undefined when there is none.
    */
-  at(route: string | undefined, key: string | undefined, screenId?: string): { position: string; fields: SemanticElement[] } | undefined {
+  at(route: string | undefined, key: string | undefined, screenId?: string): { position: string; nth: number; fields: SemanticElement[] } | undefined {
     const hit = route === undefined || key === undefined ? undefined : this.routes.get(route)?.get(key);
     if (!hit) return undefined;
     const there = hit.shown.filter((x) => x.screenId === screenId);
-    return { position: hit.position, fields: (there.length ? there : hit.shown).map((x) => x.field) };
+    return { position: hit.position, nth: hit.nth, fields: (there.length ? there : hit.shown).map((x) => x.field) };
+  }
+
+  /** Words for the field itself: those of its position, or its own where it is another row or on another screen. */
+  labelAt(route: string | undefined, key: string | undefined, screenId?: string): string {
+    const hit = route === undefined || key === undefined ? undefined : this.routes.get(route)?.get(key);
+    if (!hit) return `${route}::${key}`;
+    const { state, field } = this.byPosition.get(hit.position)!;
+    const own = hit.shown.find((x) => x.screenId === screenId);
+    return !own || (field.key === key && state.screenNodeId === screenId) ? this.label(hit.position) : `${own.field.name} on ${own.on}`;
   }
 
   /** A control of a screen, field or not, as each state there shows it. */

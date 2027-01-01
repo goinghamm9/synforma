@@ -8,7 +8,9 @@ import { stepCannotBeUndone } from "@/lib/synforma/engine/ledger";
 import type { Program } from "@/lib/synforma/types";
 import { cn, formatDuration } from "@/lib/utils";
 import { ChangeList, ErrorNote, LogView, ModeBadge, Note, OutcomeBadge, PanelSkeleton, TrustStopCard } from "./bits";
+import { JudgmentStop } from "./judgment-stop";
 import { useMissionSession } from "./session/context";
+import { PERSON_ENTRY_NOTE, useWorkContext } from "./session/use-work-context";
 import { TargetPicker } from "./target-picker";
 import { useSecondsWhile } from "./use-elapsed";
 import type { ActState } from "./phases/act-panel";
@@ -165,9 +167,9 @@ function ProgressLine({ program }: { program: Program | null }) {
 }
 
 function ObjectiveStage({ program }: { program: Program | null }) {
-  const { connection, discovery, context, act, synth, uiBusy, target } = useMissionSession();
+  const { connection, discovery, context, personKeys, act, synth, uiBusy, target } = useMissionSession();
   const [text, setText] = React.useState(program?.objectiveText ?? target.objective);
-  const [ctx, setCtx] = React.useState<Record<string, string>>(context);
+  const work = useWorkContext(context, personKeys);
   const [details, setDetails] = React.useState(false);
   const busy = discovery.state.status === "running" || discovery.state.status === "planning";
   const engineBusy = busy || act.state.status === "running" || synth.state.status === "running" || uiBusy;
@@ -192,14 +194,14 @@ function ObjectiveStage({ program }: { program: Program | null }) {
         </button>
         {details ? (
           <fieldset className="mt-2 space-y-2" disabled={busy}>
-            <p className="text-[11px] text-slate">Work context Synforma may use when acting on behalf of a person. Judgment fields are never guessed from these.</p>
+            <p className="text-[11px] text-slate">Work context Synforma may use when acting on behalf of a person. Judgment fields are never guessed from these. {PERSON_ENTRY_NOTE}</p>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {target.contextFields.map((f) => (
                 <div key={f.key} className="min-w-0 space-y-1">
                   <Label htmlFor={`simple-ctx-${f.key}`} className="text-xs">
                     {f.label}
                   </Label>
-                  <Input id={`simple-ctx-${f.key}`} value={ctx[f.key] ?? ""} onChange={(e) => setCtx((c) => ({ ...c, [f.key]: e.target.value }))} className={cn("h-8 text-xs", f.key === "entryUrl" && "mono-data")} />
+                  <Input id={`simple-ctx-${f.key}`} value={work.values[f.key] ?? ""} onChange={(e) => work.edit(f.key, e.target.value)} className={cn("h-8 text-xs", f.key === "entryUrl" && "mono-data")} />
                 </div>
               ))}
             </div>
@@ -207,7 +209,7 @@ function ObjectiveStage({ program }: { program: Program | null }) {
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={() => void discovery.start(text, ctx, "discover")} disabled={!valid || engineBusy || !connection.connected} data-testid="simple-discover">
+        <Button onClick={() => void discovery.start(text, work, "discover")} disabled={!valid || engineBusy || !connection.connected} data-testid="simple-discover">
           {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : planned ? <RotateCcw aria-hidden="true" /> : <Compass aria-hidden="true" />}
           {busy ? (discovery.state.status === "planning" ? "Planning…" : "Discovering…") : "Discover and plan"}
         </Button>
@@ -296,7 +298,7 @@ function ResultCard({ program, state }: { program: Program; state: ActState }) {
           {state.uiVariant ? ` · UI ${state.uiVariant}` : ""}
         </span>
       </div>
-      {result.error ? <p className="text-xs text-signal">{result.error}</p> : null}
+      {state.judgmentStop ? <JudgmentStop result={result} /> : result.error ? <p className="text-xs text-signal">{result.error}</p> : null}
       {changes.length ? (
         <div className="space-y-1.5" data-testid="simple-self-healed" data-count={changes.length}>
           <div className="inline-flex items-center gap-1 text-xs font-medium text-verdant">
@@ -439,12 +441,12 @@ function PresenterNotes() {
 }
 
 export function SimpleView() {
-  const { ready, program } = useMissionSession();
+  const { ready, program, target } = useMissionSession();
   if (!ready) return <PanelSkeleton />;
   return (
     <div className="space-y-3 p-4 sm:p-5" data-testid="simple-view">
       <ConnectStage />
-      <ObjectiveStage key={program?.id ?? "new"} program={program} />
+      <ObjectiveStage key={program?.id ?? target.id} program={program} />
       <RunStage program={program} />
       <TrustLine program={program} />
       <PresenterNotes />

@@ -14,6 +14,7 @@ import type { LogLevel, PhaseId } from "../types";
 import { writePrefs } from "../demo-prefs";
 import type { DiscoveryState } from "../phases/discover-panel";
 import type { ConnectionApi } from "./use-connection";
+import type { WorkContextInput } from "./use-work-context";
 import { EMPTY_COUNTERS, INITIAL_DISCOVERY, appendLog, errorMessage, mkLine, patchProgram, stripPlan, versionWorkflow } from "./helpers";
 
 /** Planning makes two calls each time; this keeps the last twenty plans of a program. */
@@ -24,7 +25,7 @@ export interface DiscoveryApi {
   /** The Work Graph as the explorer builds it (throttled); null when nothing is being discovered. */
   liveGraph: WorkGraph | null;
   /** Create or update the program, then crawl and plan ("discover") or re-plan from the stored discovery ("replan"). */
-  start: (objectiveText: string, ctx: Record<string, string>, mode: "discover" | "replan") => Promise<void>;
+  start: (objectiveText: string, work: WorkContextInput, mode: "discover" | "replan") => Promise<void>;
   stop: () => void;
   /** Crawl the current program again with its planner. */
   restart: () => void;
@@ -37,13 +38,13 @@ interface Options {
   programId: string | null;
   plannerStatus: PlannerStatus | null;
   setPhase: (id: PhaseId) => void;
-  setContext: (ctx: Record<string, string>) => void;
+  setWork: (work: WorkContextInput) => void;
   /** Decision model for discovery (menu items) and planning (mappings, judgment); null → rules only. */
   decider: RemoteDecider | null;
 }
 
 /** Explorer run with live graph updates, planning and re-planning, and the discovery log. */
-export function useDiscovery({ connection, programId, plannerStatus, setPhase, setContext, target, decider }: Options): DiscoveryApi {
+export function useDiscovery({ connection, programId, plannerStatus, setPhase, setWork, target, decider }: Options): DiscoveryApi {
   const { getDriver, driverLogSinkRef, abortRef, hideOverlays } = connection;
   const graphTimer = React.useRef<number | null>(null);
   const pendingGraph = React.useRef<WorkGraph | null>(null);
@@ -192,7 +193,7 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
   );
 
   const start = React.useCallback(
-    async (objectiveText: string, ctx: Record<string, string>, mode: "discover" | "replan") => {
+    async (objectiveText: string, work: WorkContextInput, mode: "discover" | "replan") => {
       const s = useSynforma.getState();
       const status = plannerStatus ?? (await fetchPlannerStatus());
       const kind = resolvePlannerKind(s.settings.plannerPreference, status);
@@ -204,7 +205,8 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
           title: "New program",
           objectiveText,
           application: { name: target.name, baseUrl: target.baseUrl },
-          context: ctx,
+          context: work.values,
+          personKeys: work.personKeys,
           graphId: shortId("g"),
           status: "discovering",
           planner: kind,
@@ -216,10 +218,10 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
         s.saveGraph(createGraph(prog.graphId));
         s.addAudit({ actor: "admin", action: "Program created", programId: prog.id, target: target.name, detail: `planner: ${plannerWord(kind)}` });
       } else {
-        prog = { ...prog, objectiveText, planner: kind, context: ctx };
+        prog = { ...prog, objectiveText, planner: kind, context: work.values, personKeys: work.personKeys };
         s.upsertProgram(prog);
       }
-      setContext(ctx);
+      setWork({ values: work.values, personKeys: work.personKeys });
       writePrefs(prog.id, { phase: "discover" });
       const existing = s.discoveries[prog.id];
       if (mode === "replan" && existing?.length) {
@@ -233,7 +235,7 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
       }
       await discover(prog, kind);
     },
-    [discover, plan, plannerStatus, programId, pushDiscoveryLog, setContext, setPhase, target],
+    [discover, plan, plannerStatus, programId, pushDiscoveryLog, setPhase, setWork, target],
   );
 
   const stop = React.useCallback(() => {

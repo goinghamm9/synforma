@@ -2,24 +2,29 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
-import { liveCommit, runWorkflow } from "@/lib/synforma/engine/runner";
+import { endText, finished, statementText, storedPayload } from "@/lib/synforma/engine/judgment";
+import { performedControls } from "@/lib/synforma/engine/ledger";
+import { asHeldNow, liveCommit, runWorkflow, shownValues, type ShownValues } from "@/lib/synforma/engine/runner";
 import { sameControlName } from "@/lib/synforma/engine/trust";
 import { useSynforma } from "@/lib/synforma/store";
-import type { Action, AssistancePreference, ControlIdentity, Program, Requirement, Workflow } from "@/lib/synforma/types";
+import type { Action, ApprovalField, ApprovalRequest, AssistancePreference, ControlIdentity, Program, Requirement, Workflow } from "@/lib/synforma/types";
 import type { CurrentRun, GuideRefs, RecordEvent } from "./shared";
 import type { GetItDoneState } from "./types";
 import type { ApprovalsApi } from "./use-approvals";
 import type { InterventionsApi } from "./use-interventions";
 import type { OverlayApi } from "./use-overlay";
 
-const IDLE_GID: GetItDoneState = { status: "idle", leftForYou: [], handledStepIds: [], stoppedBefore: null, error: null };
+const IDLE_GID: GetItDoneState = { status: "idle", leftForYou: [], handledStepIds: [], stoppedBefore: null, error: null, submitted: [] };
 
 /** The commit Synforma prepared and stopped before, waiting for the person's approval. */
 interface PreparedCommit {
   commitStepId: string;
   actions: Action[];
-  payload: Record<string, string>;
+  /** The routine values entered, with their sources. */
+  entered: ApprovalField[];
   left: { requirementId: string | null; fieldName: string }[];
+  /** Judgment requirements no field answers: approving states that the person has judged them. */
+  statements: NonNullable<ApprovalRequest["statements"]>;
   targetName: string;
 }
 
@@ -53,6 +58,7 @@ export function useGetItDone({
   workflow,
   requirements,
   context,
+  personKeys,
   record,
   currentRun,
   approvals,
@@ -66,6 +72,7 @@ export function useGetItDone({
   workflow: Workflow;
   requirements: Requirement[];
   context: Record<string, string>;
+  personKeys: readonly string[];
   record: RecordEvent;
   currentRun: CurrentRun;
   approvals: Pick<ApprovalsApi, "requestApproval" | "hasPending">;
@@ -75,14 +82,14 @@ export function useGetItDone({
   /** Decision model for Get It Done runs; null → lexical rules only. */
   decider: RemoteDecider | null;
 }): GetItDoneApi {
-  const { driverRef, runIdRef, phaseRef, currentStepRef, interventionRef, assistingRef, observerRef, preferenceRef, getItDoneRef } = refs;
+  const { driverRef, runIdRef, phaseRef, currentStepRef, interventionRef, assistingRef, observerRef, preferenceRef, getItDoneRef, ledgerRef } = refs;
   const { requestApproval, hasPending } = approvals;
   const [getItDone, setGid] = useState<GetItDoneState>(IDLE_GID);
   const gidRef = useRef<PreparedCommit | null>(null);
   const keyDocRef = useRef<Document | null>(null);
   const shortcutRef = useRef<() => void>(() => {});
 
-  const commitNow = useCallback(async (approved: ControlIdentity | undefined) => {
+  const commitNow = useCallback(async (approved: ControlIdentity | undefined, approvedValues: ShownValues) => {
     const driver = driverRef.current;
     const id = runIdRef.current;
     const g = gidRef.current;
@@ -92,6 +99,16 @@ export function useGetItDone({
     assistingRef.current = "get_it_done";
     setGid((prev) => ({ ...prev, status: "committing", error: null }));
     driver.paceMs = 250;
+    const before = ledgerRef.current.length;
+    /** What the person reads when the commit did not go through as asked. Once something was submitted, it cannot be prepared again. */
+    const stopped = (text: string) => {
+      const through = performedControls(ledgerRef.current.slice(before)).some((c) => !c.keptFormOpen);
+      const title = through ? `Synforma did not finish "${step.title}"` : "Synforma could not commit";
+      record("note", { via: "get_it_done", commitFailed: text }, step.id, `${title}: ${text}`);
+      toast.error(title, { description: text });
+      if (through) gidRef.current = null;
+      setGid((prev) => ({ ...prev, status: through ? "idle" : "ready", error: text, submitted: performedControls(ledgerRef.current) }));
+    };
     // Only the actions from the commit control onward: the routine run already did the rest of this step.
     const trimmed: Workflow = { ...workflow, steps: workflow.steps.map((s) => (s.id === step.id ? { ...s, actions: g.actions } : s)) };
     try {
@@ -100,46 +117,45 @@ export function useGetItDone({
         workflow: trimmed,
         requirements,
         context,
+        personKeys,
         actor: "human",
         // The person approved one live control a moment ago. If another one is there by now, the runner asks about that one.
-        policy: { commits: "ask", scope: "all", steps: [step.id], approved },
+        // What was left is the person's: nothing is entered there, not even to repair the form.
+        policy: { commits: "ask", scope: "all", steps: [step.id], approved, approvedValues, leave: g.left.map((l) => l.fieldName) },
         decider: decider ?? undefined,
+        values: useSynforma.getState().valuesOf({ programId: program.id }),
+        ledger: { runId: id, programId: program.id },
+        earlier: [...ledgerRef.current],
         hooks: {
+          onLedger: (entry) => ledgerRef.current.push(entry),
           onEvent: (type, data, sid, message) => {
             if (type === "step_entered" || type === "step_completed" || type === "run_completed") return;
             record(type, { ...(data ?? {}), via: "get_it_done", commit: true }, sid ?? step.id, message);
           },
           requestApproval: (req) => requestApproval(req),
-          onStep: (s, status) => {
-            if (status === "completed") record("note", { via: "get_it_done", committed: s.title }, s.id, `Synforma committed "${s.title}" after approval`);
-          },
         },
       });
       const run = currentRun();
       if (run && result.regroundings) useSynforma.getState().updateRun(run.id, { regroundings: run.regroundings + result.regroundings });
-      if (result.outcome !== "completed") {
-        record("note", { via: "get_it_done", commitFailed: result.error ?? result.outcome }, step.id, `Synforma could not commit: ${result.error ?? result.outcome}`);
-        toast.error("Synforma could not commit", { description: result.error ?? result.outcome });
-        setGid((prev) => ({ ...prev, status: "ready", error: result.error ?? result.outcome }));
-      } else {
+      if (!finished(result, true)) stopped(endText(result, performedControls(ledgerRef.current)));
+      else {
+        record("note", { via: "get_it_done", committed: step.title }, step.id, `Synforma committed "${step.title}" after approval`);
         useSynforma.getState().addAudit({ actor: "synforma", action: "get it done committed", target: g.targetName, runId: id, programId: program.id });
         gidRef.current = null;
         setGid((prev) => ({ ...prev, status: "idle" }));
       }
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      record("note", { via: "get_it_done", commitFailed: message }, step.id, `Synforma could not commit: ${message}`);
-      toast.error("Synforma could not commit", { description: message });
-      setGid((prev) => ({ ...prev, status: "ready", error: message }));
+      stopped(endText({ outcome: "failed", error: e instanceof Error ? e.message : String(e), consequential: [] }, performedControls(ledgerRef.current)));
     } finally {
       assistingRef.current = null;
       driver.paceMs = 300;
       setCursor(null);
       observerRef.current?.touch();
     }
-  }, [assistingRef, context, currentRun, decider, driverRef, observerRef, phaseRef, program.id, record, requestApproval, requirements, runIdRef, setCursor, workflow]);
+  }, [assistingRef, context, currentRun, decider, driverRef, ledgerRef, observerRef, personKeys, phaseRef, program.id, record, requestApproval, requirements, runIdRef, setCursor, workflow]);
 
-  const openGetItDoneApproval = useCallback(() => {
+  /** `again`: the person has had the application to themselves since Synforma filled the form. */
+  const openGetItDoneApproval = useCallback((again = false) => {
     const g = gidRef.current;
     const id = runIdRef.current;
     const driver = driverRef.current;
@@ -147,9 +163,12 @@ export function useGetItDone({
     const leftNames = g.left.map((l) => l.fieldName);
     // The request names the control that is on the screen now; without one the runner asks once it finds it.
     const control = liveCommit(driver, g.actions[0]) ?? undefined;
+    const { page } = driver.snapshot();
+    const entered = asHeldNow(page, g.entered, again);
+    const shown = shownValues(page, entered);
     const name = control?.name ?? g.targetName;
     const plannedName = sameControlName(name, g.targetName) ? undefined : g.targetName;
-    record("approval_requested", { via: "get_it_done", payload: g.payload, leftForYou: leftNames, control: name, ...(plannedName ? { plannedName } : {}) }, g.commitStepId, `Approval requested: ${name}`);
+    record("approval_requested", { via: "get_it_done", payload: storedPayload(entered), sources: Object.fromEntries(entered.map((f) => [f.label, f.source])), leftForYou: leftNames, ...(g.statements.length ? { statements: g.statements.map((s) => s.requirementId) } : {}), control: name, ...(plannedName ? { plannedName } : {}) }, g.commitStepId, `Approval requested: ${name}`);
     void requestApproval(
       {
         stepId: g.commitStepId,
@@ -157,8 +176,10 @@ export function useGetItDone({
         control,
         plannedName,
         commit: true,
-        summary: `Synforma prepared the routine fields and stopped before "${name}". ${leftNames.length ? `Left for you: ${leftNames.join(", ")}.` : "Nothing was left for you."} Approving commits the record in ${program.application.name}.`,
-        payload: { ...g.payload },
+        summary: [`Synforma prepared the routine fields and stopped before "${name}".`, leftNames.length ? `Left for you: ${leftNames.join(", ")}.` : g.statements.length ? "" : "Nothing was left for you.", ...g.statements.map(statementText), `Approving commits the record in ${program.application.name}.`].filter(Boolean).join(" "),
+        payload: Object.fromEntries(entered.map((f) => [f.label, f.value])),
+        fields: entered,
+        ...(g.statements.length ? { statements: g.statements } : {}),
       },
       {
         leftForYou: leftNames,
@@ -166,7 +187,7 @@ export function useGetItDone({
         onDecision: (decision) => {
           if (decision === "granted") {
             record("approval_granted", { via: "get_it_done" }, g.commitStepId, "Approval granted");
-            void commitNow(control);
+            void commitNow(control, shown);
           } else {
             record("approval_denied", { via: "get_it_done", deferred: true }, g.commitStepId, "Approval deferred: the person will finish first");
           }
@@ -192,9 +213,8 @@ export function useGetItDone({
     st.addAudit({ actor: "human", action: "get it done", detail: `${remaining.length} step(s) from "${remaining[0].title}"`, runId: id, programId: program.id });
     if (interventionRef.current) dismissIntervention("resolved");
     assistingRef.current = "get_it_done";
-    setGid({ status: "running", leftForYou: [], handledStepIds: [], stoppedBefore: null, error: null });
+    setGid({ ...IDLE_GID, status: "running", submitted: performedControls(ledgerRef.current) });
     driver.paceMs = 250;
-    const payload: Record<string, string> = {};
     const left: { requirementId: string | null; fieldName: string }[] = [];
     const handled: string[] = [];
     const stopped: { label: string | null } = { label: null };
@@ -204,10 +224,15 @@ export function useGetItDone({
         workflow,
         requirements,
         context,
+        personKeys,
         actor: "human",
         policy: { commits: "ask", scope: "routine", steps: remaining.map((s) => s.id) },
         decider: decider ?? undefined,
+        values: useSynforma.getState().valuesOf({ programId: program.id }),
+        ledger: { runId: id, programId: program.id },
+        earlier: [...ledgerRef.current],
         hooks: {
+          onLedger: (entry) => ledgerRef.current.push(entry),
           onEvent: (type, data, sid, message) => {
             if (type === "step_entered" || type === "step_completed" || type === "run_completed") return;
             if (type === "note" && data?.skippedJudgment) {
@@ -215,10 +240,6 @@ export function useGetItDone({
               setGid((prev) => ({ ...prev, leftForYou: [...left] }));
             }
             if (type === "note" && typeof data?.stoppedBeforeCommit === "string") stopped.label = data.stoppedBeforeCommit;
-            if (type === "action_executed" && data?.ok) {
-              const a = data.action as Action | undefined;
-              if (a && (a.kind === "type" || a.kind === "select" || a.kind === "check") && a.targetName) payload[a.targetName] = a.value ?? "";
-            }
             record(type, { ...(data ?? {}), via: "get_it_done" }, sid, message);
           },
           onStep: (step, status) => {
@@ -236,9 +257,10 @@ export function useGetItDone({
       const fresh = currentRun();
       if (fresh && result.regroundings) useSynforma.getState().updateRun(fresh.id, { regroundings: fresh.regroundings + result.regroundings });
       if (result.outcome !== "completed") {
-        record("note", { via: "get_it_done", failed: result.error ?? result.outcome, stepId: result.failedStepId ?? null }, result.failedStepId, `Get It Done stopped: ${result.error ?? result.outcome}`);
-        toast.error("Synforma could not finish the routine steps", { description: result.error ?? result.outcome });
-        setGid((prev) => ({ ...prev, status: "idle", error: result.error ?? result.outcome }));
+        const ended = endText(result, performedControls(ledgerRef.current));
+        record("note", { via: "get_it_done", failed: ended, stepId: result.failedStepId ?? null }, result.failedStepId, `Get It Done stopped: ${ended}`);
+        toast.error("Synforma could not finish the routine steps", { description: ended });
+        setGid((prev) => ({ ...prev, status: "idle", error: ended }));
         return;
       }
       if (commitStep && stopped.label) {
@@ -247,7 +269,7 @@ export function useGetItDone({
         const lastClick = commitStep.actions.map((a, i) => (a.kind === "click" ? i : -1)).filter((i) => i >= 0).pop() ?? commitStep.actions.length - 1;
         const actions = commitStep.actions.slice(idx >= 0 ? idx : lastClick);
         const targetName = actions[0]?.targetName ?? commitStep.anchor.elementName ?? commitStep.title;
-        gidRef.current = { commitStepId: commitStep.id, actions, payload, left, targetName };
+        gidRef.current = { commitStepId: commitStep.id, actions, entered: result.entered ?? [], left, statements: result.statements ?? [], targetName };
         useSynforma.getState().addAudit({ actor: "synforma", action: "get it done stopped before commit", target: targetName, detail: left.length ? `left for the person: ${left.map((l) => l.fieldName).join(", ")}` : undefined, runId: id, programId: program.id });
         setGid((prev) => ({ ...prev, status: "ready", stoppedBefore: targetName }));
         assistingRef.current = null;
@@ -256,7 +278,7 @@ export function useGetItDone({
         setGid((prev) => ({ ...prev, status: "idle" }));
       }
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      const message = endText({ outcome: "failed", error: e instanceof Error ? e.message : String(e), consequential: [] }, performedControls(ledgerRef.current));
       record("note", { via: "get_it_done", failed: message }, currentStepRef.current?.id, `Get It Done failed: ${message}`);
       toast.error("Get It Done failed", { description: message });
       setGid((prev) => ({ ...prev, status: "idle", error: message }));
@@ -266,7 +288,7 @@ export function useGetItDone({
       setCursor(null);
       observerRef.current?.touch();
     }
-  }, [assistingRef, context, currentRun, currentStepRef, decider, dismissIntervention, driverRef, getItDoneRef, interventionRef, observerRef, openGetItDoneApproval, phaseRef, preferenceRef, program.id, record, requirements, runIdRef, setCursor, workflow]);
+  }, [assistingRef, context, currentRun, currentStepRef, decider, dismissIntervention, driverRef, getItDoneRef, interventionRef, ledgerRef, observerRef, openGetItDoneApproval, personKeys, phaseRef, preferenceRef, program.id, record, requirements, runIdRef, setCursor, workflow]);
 
   const getItDoneNowSync = useCallback(() => {
     void getItDoneNow();
@@ -274,7 +296,7 @@ export function useGetItDone({
 
   const reopenApproval = useCallback(() => {
     if (!gidRef.current || phaseRef.current !== "running") return;
-    openGetItDoneApproval();
+    openGetItDoneApproval(true);
   }, [openGetItDoneApproval, phaseRef]);
 
   const chooseNextTime = useCallback(

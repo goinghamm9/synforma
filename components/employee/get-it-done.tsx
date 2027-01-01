@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Check, Circle, Loader2, Lock, RotateCcw, Zap } from "lucide-react";
 import { Badge, Button, Card, CardContent, CardHeader, Progress } from "@/components/ui";
 import type { composeRecap } from "@/lib/synforma/engine/proficiency";
+import { submittedText } from "@/lib/synforma/engine/judgment";
 import type { WorkflowStep } from "@/lib/synforma/types";
 import { cn } from "@/lib/utils";
 import { PREFERENCE_LABEL } from "./assistance-chooser";
@@ -18,7 +19,7 @@ export function GetItDoneButton({ disabled, onClick }: { disabled: boolean; onCl
         <Zap /> I need this done now
       </Button>
       <p className="min-w-0 flex-1 text-[11px] leading-snug text-slate">
-        Synforma fills the routine fields from here, leaves the judgment fields to you and stops before the commit. <kbd className="mono-data rounded border border-line bg-surface-2 px-1 text-[10px] text-graphite">{SHORTCUT}</kbd>
+        Synforma fills the routine fields from here, leaves the ones that are yours to decide and stops before the commit. <kbd className="mono-data rounded border border-line bg-surface-2 px-1 text-[10px] text-graphite">{SHORTCUT}</kbd>
       </p>
     </div>
   );
@@ -58,9 +59,11 @@ export function GetItDoneStatus({ state, steps, currentIndex, approvalOpen, onRe
               ? `Committing "${state.stoppedBefore ?? "the record"}" after your approval`
               : ready
                 ? `Stopped before "${state.stoppedBefore ?? "the commit"}"`
-                : "Synforma could not finish the routine steps"}
+                : state.stoppedBefore
+                  ? "Synforma did not finish the last step"
+                  : "Synforma could not finish the routine steps"}
         </h2>
-        {ready ? <p className="text-[12px] text-slate">Nothing is saved until you approve. Finish the fields left for you first if you prefer.</p> : null}
+        {ready ? <p className="text-[12px] text-slate">{state.submitted.length ? `${submittedText(state.submitted)} Synforma saves nothing else until you approve.` : "Synforma saves nothing until you approve."} Finish the fields left for you first if you prefer.</p> : null}
       </CardHeader>
       <CardContent className="p-4">
         {running || committing ? (
@@ -75,7 +78,7 @@ export function GetItDoneStatus({ state, steps, currentIndex, approvalOpen, onRe
                     <span className={ok ? "text-graphite" : "text-ink"}>{s.title}</span>
                     {s.judgment ? (
                       <span className="inline-flex items-center gap-1 text-[11px] text-slate">
-                        <Lock className="h-3 w-3" aria-hidden="true" /> judgment fields left for you
+                        <Lock className="h-3 w-3" aria-hidden="true" /> some fields left for you
                       </span>
                     ) : null}
                     {s.commit ? <span className="text-[11px] text-slate">stops before the commit</span> : null}
@@ -121,7 +124,7 @@ interface RecapCardProps {
   onChoose: (next: "teach_me" | "just_do_it") => void;
 }
 
-/** Teach-after: what Synforma handled, what the person decided, and whether to learn it next time. Numbers come from events only. */
+/** Teach-after: what Synforma handled, what it left to the person, and whether to learn it next time. Numbers come from events only. */
 export function RecapCard({ recap, handledSteps, onChoose }: RecapCardProps) {
   const [chosen, setChosen] = useState<"teach_me" | "just_do_it" | null>(null);
   const choose = (next: "teach_me" | "just_do_it") => {
@@ -145,9 +148,9 @@ export function RecapCard({ recap, handledSteps, onChoose }: RecapCardProps) {
             </dd>
           </div>
           <div className="rounded-md bg-surface-2 px-2.5 py-2">
-            <dt className="text-slate">Decided by you</dt>
-            <dd className="mono-data text-ink" data-testid="recap-decided">
-              {recap.decided.length}
+            <dt className="text-slate">Left for you</dt>
+            <dd className="mono-data text-ink" data-testid="recap-left">
+              {recap.left.length}
             </dd>
           </div>
           <div className="rounded-md bg-surface-2 px-2.5 py-2">
@@ -162,9 +165,9 @@ export function RecapCard({ recap, handledSteps, onChoose }: RecapCardProps) {
             Synforma handled: {handledSteps.map((s) => s.title).join(", ")}.
           </p>
         ) : null}
-        {recap.decided.length ? (
+        {recap.left.length ? (
           <p className="mt-1 text-[12px] text-graphite">
-            You decided: {recap.decided.join(", ")}.
+            Left for you: {recap.left.join(", ")}.
           </p>
         ) : null}
         {recap.handled.length ? (

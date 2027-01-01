@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Check, Circle, Loader2, RotateCcw, TrendingDown } from "lucide-react";
 import { Badge, Button, Card, CardContent, CardHeader } from "@/components/ui";
 import { LEVEL_LABEL } from "@/lib/synforma/engine/proficiency";
+import { submittedText } from "@/lib/synforma/engine/judgment";
 import type { Requirement, Run, RunEvent } from "@/lib/synforma/types";
 import { formatDuration } from "@/lib/utils";
 import type { FadedStep } from "./use-guide-run";
@@ -105,7 +106,7 @@ export function CompletionCard({ run, requirements, events, outcomeUrl, starting
   );
 }
 
-export function AbandonedCard({ run, starting, fadedSteps = [], onStartAnother }: { run: Run; starting: boolean; fadedSteps?: FadedStep[]; onStartAnother: () => void }) {
+export function AbandonedCard({ run, submitted, starting, fadedSteps = [], onStartAnother }: { run: Run; submitted: { name: string; keptFormOpen: boolean }[]; starting: boolean; fadedSteps?: FadedStep[]; onStartAnother: () => void }) {
   const duration = run.endedAt ? run.endedAt - run.startedAt : null;
   return (
     <Card data-testid="abandoned-card">
@@ -115,6 +116,11 @@ export function AbandonedCard({ run, starting, fadedSteps = [], onStartAnother }
         <p className="text-[12px] text-slate">
           Recorded as abandoned after <span className="mono-data">{duration !== null ? formatDuration(duration) : "—"}</span>. Abandonments count against the Intent-to-Outcome Rate; nothing is hidden.
         </p>
+        {submitted.length ? (
+          <p className="text-[12px] text-ink" data-testid="abandoned-submitted">
+            Done by Synforma for you: {submittedText(submitted)}
+          </p>
+        ) : null}
       </CardHeader>
       <CardContent className="p-4">
         <FadedSteps steps={fadedSteps} />
