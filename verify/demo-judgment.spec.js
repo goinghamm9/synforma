@@ -43,7 +43,7 @@ const recorded = (s) => JSON.stringify([s.runs, s.events, s.signals, s.audit, s.
 async function nothingLeaves(context, page, label, decision) {
   const s = await store(page);
   const approvals = Object.values(s.approvals).sort((a, b) => b.requestedAt - a.requestedAt);
-  check(`${label}: the stored approval says that a person decided five fields, and not what`, approvals[0].decision === decision && approvals[0].fields.filter((f) => f.source === "person" && /Decided by a person/.test(f.value)).length === 5 && !VALUE_RE.test(JSON.stringify(approvals)), JSON.stringify(approvals[0]));
+  check(`${label}: the stored approval says that a person decided four fields, and not what`, approvals[0].decision === decision && approvals[0].fields.filter((f) => f.source === "person" && /Decided by a person/.test(f.value)).length === 4 && !VALUE_RE.test(JSON.stringify(approvals)), JSON.stringify(approvals[0]));
   const file = await exported(context);
   const leak = VALUE_RE.exec(recorded(file));
   const decided = file.ledger.filter((e) => e.decidedBy === "person");
@@ -127,7 +127,7 @@ async function endInFront(page, version, before, names, label) {
         v1: { [NAMES.v1[0]]: null, [NAMES.v1[1]]: null },
       };
       const q = await toQuestion(page, "v1");
-      check("v1 question on the first screen: the fields no requirement asks for, under one line that says why, with what the form holds and nothing entered", basics.fields.map((f) => f.name).join() === Object.keys(CRM_BASICS).join() && basics.fields.every((f) => f.requirement === "" && !f.text) && basics.text.split("This form needs your judgment, so Synforma makes up nothing that no requirement asks for.").length === 2 && /In the form now: Acme Industrial/.test(basics.fields[0].words) && /3 fields need a value from you in step/.test(basics.text), basics.text);
+      check("v1 question on the first screen: the fields no requirement asks for, under one line that says why, with what the form holds and nothing entered", basics.fields.map((f) => f.name).join() === Object.keys(CRM_BASICS).join() && basics.fields.every((f) => f.requirement === "" && !f.text) && basics.text.split("No requirement says what goes in here, so Synforma does not make it up.").length === 2 && /2 fields need a value from you in step/.test(basics.text), basics.text);
       for (const n of NAMES.v1) live.v1[n] = await frame.getByLabel(n).locator("option").allInnerTexts();
       check("v1 question: the two fields, by their live names, with the requirement's number and text", q.fields.map((f) => f.name).join() === NAMES.v1.join() && q.fields.map((f) => f.requirement).join() === "r1,r2" && /Requirement 1: A named decision-maker contact/.test(q.text) && /Requirement 2: Budget status confirmed/.test(q.text), q.text);
       check("v1 question: what the objective accepts is stated", /The objective accepts: Approved, Allocated\./.test(q.text), q.text);
@@ -162,8 +162,7 @@ async function endInFront(page, version, before, names, label) {
       // Left on the first screen, the run goes on to nothing the person would have to look for.
       await toFirstQuestion(page, "v1");
       await page.screenshot({ path: path.join(OUT, "demo-judgment-first-screen.png") });
-      await page.getByTestId("judgment-keep").first().click();
-      check("v1 question on the first screen: what the form holds can be kept with one click, and only with one", (await page.getByTestId("judgment-text").first().inputValue()) === CRM_BASICS["Opportunity name"] && /1 of 3 answered/.test(await page.getByTestId("judgment-progress").innerText()));
+      check("v1 question on the first screen: the name the lead has given the opportunity is kept and not asked about", (await page.getByTestId("judgment-field").count()) === 2 && /0 of 2 answered/.test(await page.getByTestId("judgment-progress").innerText()));
       await page.keyboard.press("Escape");
       await question(page).waitFor({ state: "hidden", timeout: 5000 });
       await result(page).waitFor({ timeout: 120000 });
@@ -222,8 +221,8 @@ async function endInFront(page, version, before, names, label) {
         const dialog = await untilApproval(page, { answers: PERSON });
         const rows = await dialog.getByTestId("approval-field").evaluateAll((els) => els.map((e) => ({ source: e.dataset.source, name: e.children[0].textContent, said: e.querySelector('[data-testid="approval-source"]')?.textContent })));
         const dialogText = words(await dialog.innerText());
-        check(`${version} approval: the person's five values come first, marked "Decided by you", with the requirement where there is one`, rows.slice(0, 5).map((r) => `${r.name}: ${r.said}`).join() === [...Object.keys(CRM_BASICS).map((n) => `${n}: Decided by you`), ...NAMES[version].map((n, i) => `${n}: Decided by you · requirement ${i + 1}`)].join() && rows.slice(0, 5).every((r) => r.source === "person") && !rows.slice(5).some((r) => r.source === "person") && VALUE_RE.test(dialogText), JSON.stringify(rows));
-        check(`${version} approval: every other value says in words where it comes from and for which requirement it was entered`, rows.length > 7 && rows.every((r) => r.said) && rows.slice(5).every((r) => /requirement \d/.test(r.said)) && rows.some((r) => /^Suggested by Synforma in the work context/.test(r.said)) && rows.some((r) => /^Chosen by Synforma's rules/.test(r.said)), JSON.stringify(rows.map((r) => r.said)));
+        check(`${version} approval: the person's four values come first, marked "Decided by you", with the requirement where there is one`, rows.slice(0, 4).map((r) => `${r.name}: ${r.said}`).join() === [...Object.keys(CRM_BASICS).map((n) => `${n}: Decided by you`), ...NAMES[version].map((n, i) => `${n}: Decided by you · requirement ${i + 1}`)].join() && rows.slice(0, 4).every((r) => r.source === "person") && !rows.slice(4).some((r) => r.source === "person") && VALUE_RE.test(dialogText), JSON.stringify(rows));
+        check(`${version} approval: every other value says in words where it comes from and for which requirement it was entered`, rows.length > 7 && rows.every((r) => r.said) && rows.slice(4).every((r) => /requirement \d/.test(r.said) || (r.source === "application" && r.name === "Opportunity name")) && rows.some((r) => /^Suggested by Synforma in the work context/.test(r.said)) && rows.some((r) => /^Chosen by Synforma's rules/.test(r.said)), JSON.stringify(rows.map((r) => r.said)));
         await page.screenshot({ path: path.join(OUT, `demo-judgment-approval-${version}.png`) });
         await dialog.getByRole("button", { name: "Approve", exact: true }).click();
         await page.locator('[data-testid="simple-result"][data-outcome="completed"]').waitFor({ timeout: 120000 });
@@ -236,7 +235,7 @@ async function endInFront(page, version, before, names, label) {
         check(`${version}: the audit says that a person decided, and not what`, s.audit.some((a) => a.action === "Judgment given" && a.actor === "admin" && NAMES[version].every((n) => a.detail.includes(n))) && !VALUE_RE.test(JSON.stringify(s.audit)));
         const decided = s.ledger.filter((e) => e.decidedBy === "person" && e.runId === Object.values(s.runs).sort((a, b) => b.startedAt - a.startedAt)[0].id);
         await nothingLeaves(context, page, `${version} approved`, "granted");
-        check(`${version}: the ledger marks the person's values`, decided.length === 5 && decided.filter((e) => e.reliedOn.length).length === 2 && decided.filter((e) => e.reliedOn.length).every((e) => VALUE_RE.test(e.after.value)), JSON.stringify(decided.map((e) => e.action.label)));
+        check(`${version}: the ledger marks the person's values`, decided.length === 4 && decided.filter((e) => e.reliedOn.length).length === 2 && decided.filter((e) => e.reliedOn.length).every((e) => VALUE_RE.test(e.after.value)), JSON.stringify(decided.map((e) => e.action.label)));
       }
     } catch (e) {
       check("A script", false, e.stack || String(e));
@@ -291,10 +290,10 @@ async function endInFront(page, version, before, names, label) {
       const dialog = await untilApproval(page, { answers: { ...crmPersonForAll(), ...PERSON, Amount: "48000", "Expected close date": inDays(30), "Decision timeline": "This quarter" }, questions });
       const fields = questions.flatMap((q) => q.fields);
       const unsure = fields.filter((f) => f.requirement === "");
-      check("no field for a judgment requirement: what the rules would have made up is asked about, with the reason and nothing selected", questions.length === 2 && unsure.some((f) => f.name === "Expected close date") && unsure.every((f) => f.checked === 0) && questions[0].text.includes("This form needs your judgment") && !fields.some((f) => f.name === "Decision timeline"), JSON.stringify(questions.map((q) => q.fields.map((f) => `${f.requirement} ${f.name}`))));
+      check("no field for a judgment requirement: what the rules would have made up is asked about, with the reason and nothing selected", questions.length === 2 && unsure.some((f) => f.name === "Expected close date") && unsure.every((f) => f.checked === 0) && questions[0].text.includes("No requirement says what goes in here") && !fields.some((f) => f.name === "Decision timeline"), JSON.stringify(questions.map((q) => q.fields.map((f) => `${f.requirement} ${f.name}`))));
       const row = words(await dialog.locator('[data-testid="approval-field"][data-source="statement"]').innerText().catch(() => ""));
       const said = words(await dialog.innerText());
-      check("no field for a judgment requirement: the approval lists it as the person's statement, once", row.includes(`Requirement 6: ${text}`) && /You make this statement by approving/.test(row) && /Synforma could not tell which field it is about: you decided "Opportunity name"/.test(row) && !/found no field/.test(said) && said.split(text).length === 2, said);
+      check("no field for a judgment requirement: the approval lists it as the person's statement, once", row.includes(`Requirement 6: ${text}`) && /You make this statement by approving/.test(row) && /Synforma could not tell which field it is about: you decided "Amount"/.test(row) && !/found no field/.test(said) && said.split(text).length === 2, said);
       await dialog.getByRole("button", { name: "Deny", exact: true }).click();
     } catch (e) {
       check("C script", false, e.stack || String(e));
@@ -336,14 +335,14 @@ async function endInFront(page, version, before, names, label) {
       await answerQuestion(page, person);
       const dialog = await untilApproval(page, { answers: person });
       const row = words(await dialog.getByTestId("approval-field").filter({ hasText: STEP }).innerText());
-      check("work context: the approval marks the entry as decided by the person", row === `Next step ${STEP} Decided by you · requirement 5`, row);
+      check("work context: the approval says that the entry is from the work context the person wrote", new RegExp(`^Next step ${STEP} From your work context.* · requirement 5$`).test(row), row);
       await dialog.getByRole("button", { name: "Approve", exact: true }).click();
       await page.locator('[data-testid="simple-result"][data-outcome="completed"]').waitFor({ timeout: 120000 });
       const s = await store(page);
       check("work context: the ledger marks it as the person's, and no event or approval holds it", s.ledger.some((e) => e.decidedBy === "person" && e.after?.value === STEP) && !JSON.stringify([s.events, s.approvals, s.audit]).includes(STEP));
       const file = await exported(context);
       const out = Object.values(file.programs)[0];
-      check("work context: the export leaves the entry out, with its key, and keeps the suggestions", !JSON.stringify(file).includes(STEP) && out.personKeys.length === 0 && out.context.amount === "48000", JSON.stringify([out.personKeys, out.context]));
+      check("work context: the export leaves the entry out, with its key, and keeps the suggestions", !JSON.stringify(file).includes(STEP) && !("personKeys" in out) && out.context.amount === "48000", JSON.stringify([out.personKeys, out.context]));
 
       // The same program as a version of Synforma without the record stored it.
       await page.evaluate(() => {

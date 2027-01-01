@@ -34,7 +34,7 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
       requirements.forEach((q, i) => { q.judgment = flags[i]; });
       return r;
     }, crmPersonForAll());
-    check(`${version}, every requirement flagged: one question per screen holds what is on it and the run completes`, all.questions.map((q) => q.fields.length).join() === '3,9' && all.result.outcome === 'completed' && all.result.requirementsMet.length === 5, JSON.stringify({ result: all.result, questions: all.questions.map((q) => q.fields.map((f) => f.name)) }));
+    check(`${version}, every requirement flagged: one question per screen holds what is on it and the run completes`, all.questions.map((q) => q.fields.length).join() === '2,9' && all.result.outcome === 'completed' && all.result.requirementsMet.length === 5, JSON.stringify({ result: all.result, questions: all.questions.map((q) => q.fields.map((f) => f.name)) }));
     check(`${version}, every requirement flagged: no answer is in an event`, !/Helen|Marsh|walkthrough/i.test(JSON.stringify(all.events)));
   }
   // A choice the application disabled is not offered, and the driver does not select it.

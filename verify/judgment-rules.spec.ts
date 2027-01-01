@@ -297,6 +297,8 @@ async function choiceCases() {
   check("a planned tab that brings up no field is taken back and asked about; on every form; one that shows fields is not [S3, V1]", asked(choosing) === "Terms" && choosing.app.clicked.join() === "Extended,Standard" && asked(showing) === "" && showing.app.clicked.join() === "Extended,Standard,Extended,Create opportunity" && asked(sure) === "Terms" && !sure.app.saved.length, choosing.shown + showing.shown);
   const ownTabs = (region: string) => run(savingApp([tab("Yes", false, { region }), tab("No", true, { region }), CREATE], { headings: ["New opportunity", "Review"] }), flow(step("s1", [commit])), { requirements: [], ask: nobody });
   check("a choice whose own name asks for a judgment is one; the heading of the page is no such name [S1, V5]", asked(await ownTabs("Budget approval")) === "Budget approval" && asked(await ownTabs(FORM.heading)) === "");
+  const parts = [tab("Summary", true, { region: "Step 4 of 4 · Review", panel: true }), tab("Details", false, { region: "Step 4 of 4 · Review" }), CREATE];
+  check("tabs with panels of their own are parts of the screen, whatever its heading says: they are opened to look, not asked about", asked(await run(savingApp(parts), flow(step("s1", [commit])), { requirements: [], ask: nobody })) === "");
 
   // Tabs opened only to look
   const pane = (on: string) => [tab("Main", on === "Main"), tab("History", on === "History"), tab("Files", on === "Files"), ...(on === "Main" ? [DM] : []), CREATE];

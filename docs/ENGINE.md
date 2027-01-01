@@ -314,7 +314,8 @@ requirement nobody flagged. What it may enter never depends on what something is
   something was entered there.
 - **Choices that are not fields.** Tabs or toggle buttons (`aria-pressed`) in one place, whose section asks for a judgment
   (by the requirement or by its own name) or of which one is a value the requirement accepts, are read as one field with
-  these choices: asked about, chosen and read back like a list, and never opened to look for something. So are toggle buttons
+  these choices: asked about, chosen and read back like a list, and never opened to look for something. Tabs that have panels
+  of their own (`aria-controls`) are parts of the screen instead, unless one of them is called like an accepted value. So are toggle buttons
   the plan would press, and a tab the plan opens that shows no other fields: it is taken back first. A single toggle, a button
   called like an accepted value, an item of a menu that says whether it is ticked (`menuitemradio`) or whose menu asks for a
   judgment is not clicked; the run ends and names it.

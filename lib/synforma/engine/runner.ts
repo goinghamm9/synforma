@@ -1781,11 +1781,11 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const never = forbidden(live);
     if (never) return never;
     const pending = pendingRequirements();
-    if (!routineOnly) {
+    if (!routineOnly && !simulated) {
       const open = await openJudgment(step, action);
       if (open.length) return stopForJudgment(open, step, name);
       // Where nobody approves, nobody can state that they have judged it.
-      const unjudged = requireApproval || simulated ? [] : [...unansweredRequirements().map((r) => ({ r, why: "no field was found for it" })), ...(wholeAgentRun ? pending.map((r) => ({ r, why: NOT_REACHED })) : [])];
+      const unjudged = requireApproval ? [] : [...unansweredRequirements().map((r) => ({ r, why: "no field was found for it" })), ...(wholeAgentRun ? pending.map((r) => ({ r, why: NOT_REACHED })) : [])];
       if (unjudged.length) return stopForJudgment(unjudged.map(({ r, why }) => ({ name: requirementName(r), why, requirementIds: [r.id] })), step, name);
       // Looking for an answer behind a tab can have changed the screen.
       live = judge(action, ctx);
@@ -1803,7 +1803,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const outside = ctx.shown ? [] : changedOutside();
     const ownEntry = (f: ApprovalField & { id: string }) => !collected.get(f.id)!.kept;
     const seenOutside = (f: ApprovalField) => policy.ticked?.includes(f.name) || policy.approvedValues?.fields.some((x) => x.name === f.name && x.value === f.value);
-    const shown = simulated || (ctx.shown ? fields.every((f) => !ownEntry(f) || (ctx.shown!.get(f.id) === f.value && !(f.unread && ctx.visible!.has(f.id)))) : !outside.length && fields.every((f) => !ownEntry(f) || seenOutside(f)));
+    const shown = simulated || (ctx.shown ? fields.every((f) => (!ownEntry(f) && !ctx.shown!.has(f.id)) || (ctx.shown!.get(f.id) === f.value && !(f.unread && ctx.visible!.has(f.id)))) : !outside.length && fields.every((f) => !ownEntry(f) || seenOutside(f)));
     if (!requireApproval || (ctx.approvals.some((a) => approvalCovers(a, now)) && shown && !boxes.length && (stated || !wholeAgentRun))) {
       ctx.passed = identityOf(now);
       return null;

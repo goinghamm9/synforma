@@ -3,8 +3,8 @@
 
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
-/** The fields of the CRM form that no requirement asks for. The form needs a judgment, so they are the person's as well. */
-const CRM_BASICS = { "Opportunity name": "Acme Industrial — Expansion", Amount: "48000", "Expected close date": inDays(30) };
+/** The fields of the CRM form that no requirement asks for. The opportunity's name comes from the lead and is kept. */
+const CRM_BASICS = { Amount: "48000", "Expected close date": inDays(30) };
 
 /**
  * With the two requirements of the CRM's default objective that the rules flag, on both interface versions. The stage is asked
@@ -21,7 +21,15 @@ const ASSISTANT_PERSON = {
   Instructions: "Draft replies to support tickets from the connected knowledge. Escalate what it does not cover.",
   Reviewer: "Daniel Okafor — Security lead",
   "Project name": "Support triage helper B",
+  // A list of its review step, which asks for a judgment by the step's own heading.
+  Visibility: "Organization only",
+  "I confirm this project follows the AI use policy": "true",
 };
+
+// What the other applications ask: the fields no requirement covers, and the box each has on its commit screen.
+const BILLING_PERSON = { "I confirm this refund follows the refund policy": "true" };
+const DATA_PERSON = { Role: "authenticated", "I understand new tables must keep row level security on": "true" };
+const ERP_PERSON = { Description: "Standing desks for the Berlin office", "This requisition is not split to stay under an approval limit": "true" };
 
 /** Answers for every field of the CRM form when a model flags all five requirements. The first name is the current release's, the second the update's. */
 const crmPersonForAll = () => ({
@@ -73,6 +81,11 @@ async function answerQuestion(page, answers = CRM_PERSON) {
   return question;
 }
 
+/** Ticks the boxes of the commit screen in an open approval, the ones this person ticks. */
+async function tickBoxes(dialog, answers = CRM_PERSON) {
+  for (const box of await dialog.getByTestId("approval-box").all()) if (answers[await box.getAttribute("data-box")] === "true") await box.locator("input").check();
+}
+
 const approvalOf = (page) => page.getByRole("dialog", { name: /Approval required/ });
 
 /** Plays the person until the run asks for an approval or `done` appears; the questions on the way are answered and pushed to `questions`. */
@@ -99,6 +112,7 @@ async function approveAll(page, done, answers = CRM_PERSON) {
     const dialog = await untilApproval(page, { answers, done, questions: asked.questions });
     if (!dialog) return asked;
     asked.push((await dialog.innerText()).replace(/\s+/g, " "));
+    await tickBoxes(dialog, answers);
     await dialog.getByRole("button", { name: "Approve", exact: true }).click();
     await dialog.waitFor({ state: "hidden", timeout: 10000 });
   }
@@ -107,7 +121,8 @@ async function approveAll(page, done, answers = CRM_PERSON) {
 /** Answers the questions up to the next approval and decides that one. */
 async function decideNext(page, decision, answers = CRM_PERSON) {
   const dialog = await untilApproval(page, { answers });
+  if (decision === "Approve") await tickBoxes(dialog, answers);
   await dialog.getByRole("button", { name: decision, exact: true }).click();
 }
 
-module.exports = { ASSISTANT_PERSON, CRM_BASICS, CRM_PERSON, crmPersonForAll, inDays, readQuestion, answerQuestion, untilApproval, approveAll, decideNext };
+module.exports = { ASSISTANT_PERSON, BILLING_PERSON, DATA_PERSON, ERP_PERSON, CRM_BASICS, CRM_PERSON, crmPersonForAll, inDays, readQuestion, answerQuestion, tickBoxes, untilApproval, approveAll, decideNext };

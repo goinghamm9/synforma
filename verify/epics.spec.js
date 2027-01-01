@@ -30,7 +30,7 @@ const { CRM_BASICS, CRM_PERSON } = require('./fixtures/judgment');
   await page.evaluate(async () => { await window.__synforma.driver.goto('/sandbox/crm/settings?ui=v1'); });
   // What the person wrote in the work context under a field's own name is entered for them.
   const gid = await page.evaluate((closeDate) => window.__synforma.act({ ...window.__synforma.defaultContext(), expectedCloseDate: closeDate }, true, { routineOnly: true, personKeys: ['amount', 'expectedCloseDate'] }), CRM_BASICS['Expected close date']);
-  console.log(`${gid.result.outcome === 'completed' && gid.result.entered.filter((f) => f.source === 'context').map((f) => f.name).join() === 'Amount,Expected close date' && gid.result.leftForYou.map((l) => l.name).join() === 'Opportunity name,Decision-maker,Funding stage' ? 'PASS' : 'FAIL'} Get It Done enters the person's own entries and leaves what nobody decided`);
+  console.log(`${gid.result.outcome === 'completed' && gid.result.entered.filter((f) => f.source === 'context').map((f) => f.name).join() === 'Amount,Expected close date' && gid.result.leftForYou.map((l) => l.name).join() === 'Decision-maker,Funding stage' ? 'PASS' : 'FAIL'} Get It Done enters the person's own entries and leaves what nobody decided`);
   console.log('GET IT DONE result:', JSON.stringify(gid.result), '| notes:', gid.events.filter((e) => e.type === 'note').map((e) => e.message).join(' | '));
   console.log('  fields after GID:', JSON.stringify(await page.evaluate(() => window.__synforma.driver.snapshot().page.fields.map((f) => `${f.name}=${f.value ?? (f.checked ? 'checked' : '')}`))).slice(0, 600));
   const rb = await page.evaluate(() => window.__synforma.rollback());
