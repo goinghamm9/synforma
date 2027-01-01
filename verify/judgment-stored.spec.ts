@@ -8,12 +8,13 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 import { JudgmentStop } from "../components/demo/judgment-stop";
 import { sourceText } from "../components/trust/value-source";
-import { CHANGED_SINCE, CHOOSE, endText, finished, PersonValues, storedApproval, storedPayload } from "../lib/synforma/engine/judgment";
+import { CHANGED_SINCE, CHOOSE, endText, finished, personKeysOf, PersonValues, storedApproval, storedPayload } from "../lib/synforma/engine/judgment";
+import { choiceFieldsOf } from "../lib/synforma/engine/choices";
 import { HumanObserver } from "../lib/synforma/engine/observer";
 import { asHeldNow, liveCommit, shownValues } from "../lib/synforma/engine/runner";
 import type { ApprovalField, ApprovalRequest, PageModel, Program, Requirement, RunEvent, SemanticElement, StruggleSignal, Workflow } from "../lib/synforma/types";
 import { pageWith } from "./fixtures/fake-app";
-import { answers, BOTH, bound, box, button, click, commit, CREATE, DM, f, fill, flow, FORM, FS, HELEN, NEXT, nobody, people, PLAN, R1, R2, REQS, run, savingApp, step, TOM } from "./fixtures/judgment-form";
+import { answers, BOTH, bound, box, button, click, commit, CREATE, DM, f, fill, flow, FORM, FS, HELEN, NEXT, nobody, people, PLAN, R1, R2, reqs, REQS, run, savingApp, stage, step, TOM } from "./fixtures/judgment-form";
 
 let failed = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -190,7 +191,9 @@ async function storeCases() {
   values().add("Decision-maker", TOM);
   begin();
   check("14.8: so does a reset", event("Tom Reyes").message === "Tom Reyes", s().events.at(-1)?.message);
+  const entry0 = (await run(savingApp([DM, CREATE]), flow(step("s1", [fill(DM, "{{req:r1}}")])), { requirements: [R1], ask: answers({ "Decision-maker": TOM }) })).ledger[0];
   check("14.9: every entry of the work context a person wrote is theirs, whatever field it is for; the entry address is no value", Object.keys(writtenEntries(program({ context: { counterpart: TOM, amount: "5", note: "x", entryUrl: "/app" }, personKeys: ["counterpart", "amount", "entryUrl"] }))).join() === "counterpart,amount");
+  const r0 = entry0;
   const notes = new PersonValues();
   noteTypedValues(notes, pageWith([people("Approver", { value: "Select a contact" }), box("Budget approved", { checked: true })]), []);
   check("14.10: a placeholder and a tick are no values", notes.size === 0);
@@ -207,6 +210,61 @@ async function storeCases() {
   };
   check("14.12, 14.13: an approval counts at its address and for its class", (await approve(() => ({}))) === 0 && (await approve(() => ({ url: "/app/other" }))) === 1 && (await approve(() => ({ actionClass: "B_reversible_write" }))) === 1);
   const request = { id: "a", runId: "r", requestedAt: 1, stepId: "s", title: "t", summary: "", payload: { Name: PRIVATE }, fields: [{ key: "n", name: "Name", label: "Name", value: PRIVATE, source: "changed" }] } as ApprovalRequest;
+  begin();
+  s().addApproval(request);
+  begin();
+  s().addApproval({ id: "b", runId: "r", requestedAt: 1, stepId: "s", title: "t", summary: 'Nobody decided in this run: "Approver" ("Maria Lopez", x). Approving sends it as it is.', payload: { Name: PRIVATE }, fields: [{ key: "n", name: "Name", label: "Name", value: PRIVATE, source: "application" }], undecided: [{ name: "Approver", value: "Maria Lopez", why: "x" }], control: { key: "k", name: "Create", url: "/app/new?contact=C-204&q=m.lopez", actionClass: "C_consequential_write" } });
+  const kept2 = JSON.stringify([s().approvals, JSON.parse(s().exportJSON()).approvals]);
+  check("nor one the form held already, one nobody decided, or the parameters of the control's address [records-R4-7, records-R4-13]", !/Maria|C-204|lopez/.test(kept2) && /"name":"Approver","why":"x"/.test(kept2) && /contact=:v/.test(kept2), kept2);
+  begin();
+  s().addLedger({ ...r0, screens: { before: "/app/new", after: "/app/new?contact=C-204" } });
+  check("an exported ledger entry has no parameters in its addresses, the one in the browser has [records-R4-7]", !/C-204/.test(JSON.stringify(JSON.parse(s().exportJSON()).ledger)) && /C-204/.test(JSON.stringify(s().ledger)), JSON.stringify(JSON.parse(s().exportJSON()).ledger));
+
+  // [records-R4-3] An export carries no answer of a person's, in whatever field, and an import has none
+  begin({ context: { entryUrl: "/app", fundingStage: "Allocated", opportunityName: "Project Falcon", note: "x" }, personKeys: ["fundingStage", "opportunityName"] });
+  const sentFile = s().exportJSON();
+  s().importJSON(JSON.stringify({ ...JSON.parse(sentFile), programs: { p: program({ context: { fundingStage: "Allocated" }, personKeys: ["fundingStage"] }) } }));
+  const taken = s().programs.p;
+  const asksAgain = await run(savingApp([stage(), CREATE]), flow(step("s1", [fill(stage(), "{{req:r2}}"), commit])), { requirements: [R2], context: taken.context, personKeys: personKeysOf(taken), ask: nobody });
+  check("whoever runs an imported program is asked, whatever its file says [V10, records-R4-3]", !/Allocated"|Falcon/.test(JSON.stringify(JSON.parse(sentFile).programs.p.context)) && asksAgain.questions.length === 1 && !asksAgain.app.saved.length, sentFile.slice(0, 200) + asksAgain.shown);
+
+  // [records-R4-6, records-R4-14] The guide, in any field
+  const stands = (els: SemanticElement[], extra: Partial<PageModel> = {}) => noteTypedValues(s().valuesOf({ runId: "r" }), pageWith(els, { ...FORM, ...extra }), REQS, PLAN);
+  const title = text("Opportunity name");
+  const typeInto = (...seen: string[]) => { begin({ parsed: { requirements: REQS } as Program["parsed"] }); stands([title]); for (const v of seen) stands([{ ...title, value: v }]); };
+  typeInto("Project Falcon");
+  check("the guide keeps out what a person types in any field [V11, records-R4-6]", event('"Project Falcon" is already used').message === '"[Opportunity name]" is already used', s().events.at(-1)?.message);
+  typeInto("New", "New ", "", "Supplier is known");
+  check("text that was typed over is no longer looked for [records-R4-14]", event("x", "outcome_verified", { labels: ["New contract"] }).data?.labels?.toString() === "New contract" && event("Supplier is known to us").message === "[Opportunity name] to us", JSON.stringify(s().events.at(-2)?.data));
+  typeInto("Falcon");
+  stands([text("Amount")], { heading: "Next" });
+  stands([{ ...title, value: "Eagle" }]);
+  check("unless the screen was left with it [records-R4-14]", event("Falcon and Eagle").message === "[Opportunity name] and [Opportunity name]", s().events.at(-1)?.message);
+  typeInto("Falcon");
+  stands([{ ...title, value: "Falcon" }], { alerts: ["Falcon is taken"] });
+  stands([{ ...title, value: "Eagle" }]);
+  check("or the application has repeated it [records-R4-14]", event("Falcon is taken").message === "[Opportunity name] is taken", s().events.at(-1)?.message);
+  begin();
+  noteTypedValues(s().valuesOf({ runId: "r" }), pageWith([text("Region", { value: "EMEA" }), text("Zone")], FORM), REQS, PLAN);
+  noteTypedValues(s().valuesOf({ runId: "r" }), pageWith([text("Region", { value: "EMEA" }), text("Zone", { value: "Confirmed" })], FORM), REQS, PLAN, [{ ...r0, decidedBy: "rule", after: { key: "textbox:zone", value: "Confirmed" } }]);
+  check("what the field held before, and what Synforma entered, is not the person's", event("EMEA Confirmed").message === "EMEA Confirmed", s().events.at(-1)?.message);
+
+  // [records-R4-9]
+  const choices = pageWith([...["Requested", "Allocated"].map((n) => button(n, { region: "Budget status", pressed: n === "Requested" })), f("High", "menuitem", { region: "Priority", checked: false }), ...["Yes", "No"].map((n) => f(n, "tab", { region: "Budget approval", expanded: n === "No" })), NEXT], FORM);
+  const named = choiceFieldsOf(choices, []);
+  check("where the pointer rests on one of several choices, the field is recorded and not the choice [records-R4-9]", ["button:requested", "button:allocated"].every((k) => named.get(k)?.name === "Budget status") && named.get("menuitem:high")?.name === "Priority" && named.get("tab:yes")?.name === "Budget approval" && !named.has("button:next"), JSON.stringify([...named]));
+  const windows: { key: string; name: string; dwellMs: number }[] = (() => {
+    const observer = new HumanObserver({ driver: { snapshot: () => ({ page: choices, elements: new Map() }), doc: { addEventListener() {}, removeEventListener() {} }, win: {}, rectFor: () => null }, workflow: flow(), requirements: [], sensing: false, hooks: { onEvent() {}, onStepChange() {}, onSignal() {}, onComplete() {} } } as unknown as ConstructorParameters<typeof HumanObserver>[0]) as unknown as { tick(): void; withoutChoices(t: { key: string; name: string; dwellMs: number }[]): { key: string; name: string; dwellMs: number }[] };
+    observer.tick();
+    return observer.withoutChoices([{ key: "button:allocated", name: "Allocated", dwellMs: 300 }, { key: "button:requested", name: "Requested", dwellMs: 200 }, { key: "button:next", name: "Next", dwellMs: 400 }]);
+  })();
+  check("the observer merges the choices of one field [records-R4-9]", windows.map((w) => `${w.name}:${w.dwellMs}`).join() === "Budget status:500,Next:400", JSON.stringify(windows));
+  begin();
+  const went = s().addAudit({ actor: "human", action: "opened", target: "/app/contacts?name=Bo+Chen", detail: "from /app/contacts?name=Bo+Chen", runId: "r", programId: "p" });
+  check("the audit keeps no parameter of an address [records-R4-15]", !/Chen/.test(JSON.stringify(went)), JSON.stringify(went));
+  begin({ parsed: { requirements: reqs("1. Budget Approved by finance") } as Program["parsed"] });
+  s().valuesOf({ programId: "p" }).add("Status", "Approved");
+  check("the program's own sentences stay as they are [records-R4-15]", event("", "note", { title: "Budget Approved by finance" }).data?.title === "Budget Approved by finance", JSON.stringify(s().events.at(-1)?.data));
   begin();
   s().addApproval(request);
   check("the store keeps no value a person typed over, whoever files the approval [records-R3-2]", !/Maria/.test(JSON.stringify(s().approvals)) && !/Maria/.test(s().exportJSON()), JSON.stringify(s().approvals));
