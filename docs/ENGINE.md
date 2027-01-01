@@ -404,6 +404,8 @@ requirement nobody flagged. What it may enter never depends on what something is
   identified" for competitors); a computed date; a stock sentence. Each is marked as chosen by the rules.
 - A field on a later screen with the same name, section and key as one that was answered counts as that one. With another
   value in it the run ends and says that it no longer holds the answer, also where the application meant a second field.
+- The price of reading every heading: under a step called "Review" every field counts as asking for a judgment, also one the
+  plan binds. On the updated interfaces of three of the practice applications that is a field or two that moved there.
 - An optional choice no requirement asks for and the plan does not touch goes along as the application shows it, unasked. It
   is named only when a flagged requirement has no field.
 - A tab that brings up fields is taken for a way to look around, also where the application counts it as a choice.
