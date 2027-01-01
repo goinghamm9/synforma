@@ -31,7 +31,7 @@ const ASSISTANT_PERSON = {
 // On the updated interfaces some fields a requirement asks for stand under a step called "Review": they are asked about, too.
 const BILLING_PERSON = { "Note to customer": "We have refunded this charge in full.", "I confirm this refund follows the refund policy": "true" };
 const DATA_PERSON = { Role: "authenticated", "Policy name": "Users read own rows", Command: "SELECT", "Using expression": "auth.uid() = user_id", "I understand new tables must keep row level security on": "true" };
-const ERP_PERSON = { Description: "Standing desks for the Berlin office", "Item description": "Height-adjustable desk 160 cm", Quantity: "8", "This requisition is not split to stay under an approval limit": "true" };
+const ERP_PERSON = { Description: "Standing desks for the Berlin office", "Item description": "Height-adjustable desk 160 cm", Quantity: "8", Justification: "The Berlin office is adding eight desks. They match the standard already used in Munich.", "This requisition is not split to stay under an approval limit": "true" };
 
 /** Answers for every field of the CRM form when a model flags all five requirements. The first name is the current release's, the second the update's. */
 const crmPersonForAll = () => ({

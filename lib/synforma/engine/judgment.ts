@@ -92,14 +92,16 @@ const LINE_RE = /^[-—–.…\s]*$/;
  * only as an unmistakable sentence: "Pick up", "Choose later" and "Select plus" are choices. One offered too many is the
  * cheap mistake.
  */
-const isPlaceholder = (option: string, index: number, blank: readonly string[] = []) => {
+const isPlaceholder = (option: string, index: number, blank: readonly string[] = [], all: readonly string[] = []) => {
+  // "SELECT" beside "INSERT" and "UPDATE" is a command like them.
+  if (!blank.includes(option) && /\p{Lu}{2}/u.test(option) && all.every((o) => o === o.toUpperCase())) return false;
   const text = option.replace(/^[-—–\s]+|[-—–\s]+$/g, "");
   return LINE_RE.test(option) || (blank.includes(option) && ASKS_RE.test(text)) || (index === 0 && INSTRUCTION_RE.test(text) && !/^(select|choose|pick)\s+the\s*$/i.test(text));
 };
 
 /** The choices a person can make in a field right now: no placeholder, nothing the application has disabled. Undefined for a field without choices. */
 export function offeredOptions(f: Pick<SemanticElement, "options" | "disabledOptions" | "blankOptions">): string[] | undefined {
-  return f.options?.filter((o, i) => !isPlaceholder(o, i, f.blankOptions) && !f.disabledOptions?.includes(o));
+  return f.options?.filter((o, i) => !isPlaceholder(o, i, f.blankOptions, f.options) && !f.disabledOptions?.includes(o));
 }
 
 /** Whether a list holds a choice: one of those it offers, or several at once. */

@@ -73,7 +73,15 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
   // Without a person every run ends on both versions, names what is open and creates nothing.
   const stopped = (row) => row.alone.length === 2 && row.alone.every((a) => a.outcome === "abandoned" && a.left.length > 0 && a.left.every((n) => a.error.includes(n)) && a.created === 0);
   // Fields per question, and the boxes in the approvals. Everything else is bound to a requirement, which the approval names.
-  const QUESTIONS = {};
+  const QUESTIONS = {
+    // The name of the opportunity comes from the lead and is kept.
+    crm: "Amount,Expected close date / Decision-maker,Funding stage | Amount,Expected close date / Economic buyer,Budget confirmation",
+    // On the updated interfaces a field that has moved to the review step stands under a heading that asks for a judgment.
+    billing: " | Note to customer",
+    data: "Role | Policy name,Role,Command,Using expression",
+    erp: "Description / Item description,Quantity | Description / Item description,Quantity / Justification",
+    assistant: "Instruction template,Instructions / Reviewer,Visibility | Instruction template,Instructions / Data retention,Reviewer,Visibility",
+  };
   const BOXES = { crm: 0, billing: 1, data: 1, erp: 1, assistant: 1 };
   const questions = (row) => row.questions.map((q) => q.map((names) => names.join()).join(" / ")).join(" | ") === QUESTIONS[row.id] && row.boxes.every((b) => b.length === BOXES[row.id]) && !row.unnamed.length;
   const bad = summary.filter((row) => row.error || !questions(row) || !stopped(row) || !/^completed (\d+)\/\1\b/.test(row.v1) || !/^completed (\d+)\/\1\b/.test(row.v2) || !approvals(row));
