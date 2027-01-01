@@ -21,7 +21,9 @@ import { DEFAULT_SETTINGS } from "../types";
 import type { DiscoveredState } from "../engine/explorer";
 import type { StimulusAnalysis } from "../analysis/stimulus";
 import { shortId } from "@/lib/utils";
+import { decidedValues, type PersonValues } from "../engine/judgment";
 import { approvalRecord, withoutDecidedValues } from "./export";
+import { forgetValues, valuesOf } from "./person-values";
 
 /**
  * Local persistence for the prototype. All state lives in the browser
@@ -82,6 +84,8 @@ export interface SynformaState {
   setSettings: (patch: Partial<SynformaSettings>) => void;
   deleteProgram: (id: string) => void;
   resetAll: () => void;
+  /** The filter that keeps a person's values out of what is stored about a program. A run adds to it; the store applies it itself. */
+  valuesOf: (of: { programId?: string; runId?: string }) => PersonValues;
   /** Everything stored, except the values a person decided in judgment fields. */
   exportJSON: () => string;
   importJSON: (json: string) => boolean;
@@ -113,7 +117,10 @@ export const useSynforma = create<SynformaState>()(
       ...empty(),
       setProficiency: (p) => set((s) => ({ proficiency: { ...s.proficiency, [`${p.programId}/${p.stepId}`]: p } })),
       setClaims: (programId, claims) => set((s) => ({ claims: { ...s.claims, [programId]: claims } })),
-      addLedger: (entry) => set((s) => ({ ledger: [...s.ledger.slice(-2999), entry] })),
+      addLedger: (entry) => {
+        decidedValues([entry], valuesOf(get(), entry));
+        set((s) => ({ ledger: [...s.ledger.slice(-2999), entry] }));
+      },
       updateLedger: (id, patch) => set((s) => ({ ledger: s.ledger.map((e) => (e.id === id ? { ...e, ...patch } : e)) })),
       setContract: (c) => set((s) => ({ contracts: { ...s.contracts, [c.workflowId]: c } })),
       addAnalysis: (a) => set((s) => ({ analyses: { ...s.analyses, [a.id]: a } })),
@@ -131,7 +138,7 @@ export const useSynforma = create<SynformaState>()(
       addRun: (r) => set((s) => ({ runs: { ...s.runs, [r.id]: r } })),
       updateRun: (id, patch) => set((s) => (s.runs[id] ? { runs: { ...s.runs, [id]: { ...s.runs[id], ...patch } } } : {})),
       addEvent: (e) => {
-        const ev: RunEvent = { ...e, id: shortId("ev"), t: e.t ?? Date.now() };
+        const ev: RunEvent = { ...e, ...valuesOf(get(), e).event(e.type, e.data, e.message), id: shortId("ev"), t: e.t ?? Date.now() };
         set((s) => {
           const events = s.events.length >= MAX_EVENTS ? [...s.events.slice(s.events.length - MAX_EVENTS + 1), ev] : [...s.events, ev];
           return { events };
@@ -139,21 +146,24 @@ export const useSynforma = create<SynformaState>()(
         return ev;
       },
       addSignal: (sg) => {
-        const signal: StruggleSignal = { ...sg, id: shortId("sig") };
+        const signal: StruggleSignal = { ...sg, ...(sg.detail ? { detail: valuesOf(get(), sg).text(sg.detail) } : {}), ...(sg.evidence ? { evidence: valuesOf(get(), sg).in(sg.evidence) } : {}), id: shortId("sig") };
         set((s) => ({ signals: [...s.signals, signal] }));
         return signal;
       },
       addHypothesis: (h) => set((s) => ({ hypotheses: { ...s.hypotheses, [h.id]: h } })),
       upsertIntervention: (i) => set((s) => ({ interventions: { ...s.interventions, [i.id]: i } })),
       addAudit: (a) => {
-        const entry: AuditEntry = { ...a, id: shortId("aud"), t: a.t ?? Date.now() };
+        const values = valuesOf(get(), a);
+        const named = (text: string | undefined) => text && values.sentence(text);
+        const entry: AuditEntry = { ...a, action: values.sentence(a.action), ...(a.target ? { target: named(a.target) } : {}), ...(a.detail ? { detail: named(a.detail) } : {}), id: shortId("aud"), t: a.t ?? Date.now() };
         set((s) => ({ audit: [...s.audit.slice(-1999), entry] }));
         return entry;
       },
-      addApproval: (a) => set((s) => ({ approvals: { ...s.approvals, [a.id]: approvalRecord(a, s.ledger.filter((e) => e.runId === a.runId)) } })),
+      addApproval: (a) => set((s) => ({ approvals: { ...s.approvals, [a.id]: approvalRecord(a, valuesOf(s, a)) } })),
       decideApproval: (id, decision) => set((s) => (s.approvals[id] ? { approvals: { ...s.approvals, [id]: { ...s.approvals[id], decision, decidedAt: Date.now() } } } : {})),
       setSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
-      deleteProgram: (id) =>
+      deleteProgram: (id) => {
+        forgetValues(id);
         set((s) => {
           const programs = { ...s.programs };
           const program = programs[id];
@@ -177,8 +187,13 @@ export const useSynforma = create<SynformaState>()(
           // Stimulus analyses linked to this program or to one of its runs go with it; unlinked imports stay.
           const analyses = Object.fromEntries(Object.entries(s.analyses).filter(([, a]) => a.programId !== id && !(a.runId && runIds.has(a.runId))));
           return { programs, graphs, discoveries, runs, events, signals, hypotheses, interventions, approvals, proficiency, claims, ledger, contracts, analyses, activeProgramId: s.activeProgramId === id ? null : s.activeProgramId };
-        }),
-      resetAll: () => set(empty()),
+        });
+      },
+      valuesOf: (of) => valuesOf(get(), of),
+      resetAll: () => {
+        forgetValues();
+        set(empty());
+      },
       exportJSON: () => {
         const s = get();
         const { graphs, discoveries, runs, events, signals, hypotheses, interventions, audit, proficiency, claims, contracts, analyses, settings } = s;
@@ -189,6 +204,7 @@ export const useSynforma = create<SynformaState>()(
         try {
           const data = JSON.parse(json);
           if (!data || typeof data !== "object" || !data.programs) return false;
+          forgetValues();
           set({ ...empty(), ...data, activeProgramId: Object.keys(data.programs)[0] ?? null });
           return true;
         } catch {

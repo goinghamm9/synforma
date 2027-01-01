@@ -3,8 +3,8 @@ import { ground, groundedByEvidence, onPlannedSide, roleCompatible, type Groundi
 import { ACCEPT_PROBABILITY, type Decider } from "../decisions/types";
 import { generalizeRoute } from "../interaction/snapshot";
 import { classifyControl, explainVerdict } from "../interaction/vocabulary";
-import { similarity } from "../interaction/text";
-import { anchorMatches, CONSENT_RE, judgmentAnsweredBy, resolveValueFrom } from "../planner/heuristic";
+import { similarity, slug } from "../interaction/text";
+import { anchorMatches, clearlyAnswers, CONSENT_RE, contextValueFor, couldAnswer, judgmentAnsweredBy, resolveValueFrom } from "../planner/heuristic";
 import { FULL_CAPABILITIES, type RunCapabilities } from "../planner/types";
 import type {
   Action,
@@ -30,7 +30,7 @@ import type {
   Workflow,
   WorkflowStep,
 } from "../types";
-import { holds, JUDGMENT_STOP, LEFT, namesField, offeredOptions, personEntries, personEntryFor, PersonValues, repeatsAnswer, requirementNumber, routineContext, statementText, submittedText, usableAnswer, wordsOf } from "./judgment";
+import { hasTwins, holds, JUDGMENT_STOP, LEFT, namesField, offeredOptions, personEntries, personEntryFor, PersonValues, repeatsAnswer, requirementNumber, routineContext, statementText, shownFor, showsAnotherChoice, submittedText, usableAnswer, wordsOf } from "./judgment";
 import { fieldValue, keptFormOpen, makeLedgerEntry, performedControls, saysDone } from "./ledger";
 import { classifyAction, evidenceFor, policyFor, sameControlName, stepTrust } from "./trust";
 
@@ -116,6 +116,8 @@ export interface RunnerOptions {
   ledger?: LedgerProvenance;
   /** A decision model consulted when the lexical rules are unsure which field is which; omitted → rules only. */
   decider?: Decider;
+  /** What keeps a person's values out of events. Given, the run adds to it what the person decides, for everything the caller stores afterwards. */
+  values?: PersonValues;
 }
 
 export interface RunnerResult {
@@ -141,16 +143,24 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const MAX_GATE_ROUNDS = 3;
 const NOT_FOUND_RE = /could not find an element/i;
 const isActivation = (a: Action) => a.kind === "click" || a.kind === "expand";
+/** Any key but Escape does whatever the focused control does: Enter submits a form. */
+const isKeyPress = (a: Action) => a.kind === "press" && isGated(classifyAction(a));
 const isFill = (a: Action) => a.kind === "type" || a.kind === "select" || a.kind === "check";
 const FIELD_ROLES = new Set(["textbox", "textarea", "combobox", "checkbox", "radio", "switch"]);
 const isEmpty = (f: SemanticElement) => (f.options ? !offeredOptions(f)!.includes(f.value ?? "") : !f.value && !f.checked);
 /** A box or a field that looks through records holds nothing that is submitted. */
 const isSearch = (f: SemanticElement) => f.inputType === "search" || /^(search|filter)\b/i.test(f.name);
 const isGated = (cls: ActionClass) => cls === "C_consequential_write" || cls === "D_external_or_destructive";
+/** The group of a box, as the snapshot writes it in front of its description. */
+const groupOf = (f: SemanticElement) => f.description?.split(" · ")[0];
 const reachedAControl = (r: ActionResult) => !r.refused && !NOT_FOUND_RE.test(r.error ?? "");
 
 /** What the runner knows about the planned action behind a click, across its retries. */
 interface ClickContext {
+  /** The live control the gate has just let through. Right before the click it must still be that one. */
+  passed?: ControlIdentity;
+  /** The values the person saw in the last approval request, by field. */
+  shown?: Map<string, string>;
   /** The action as planned: discovery's evidence belongs to this control. */
   planned: Action;
   /** This click is the step's commit: consequential whatever its name says. */
@@ -161,7 +171,7 @@ interface ClickContext {
   alertsBefore: string[];
   /** The decision model chose the control or the field. */
   decided: boolean;
-  /** Where the value of a fill comes from. */
+  /** Where the value of a fill comes from; made up by the rules when nothing says otherwise. */
   source?: ValueSource;
   /** Requirements the person has stated, by approving, to have judged. */
   stated?: string[];
@@ -187,21 +197,36 @@ interface MetField {
   live?: SemanticElement;
   planned?: Action;
   requirements: Requirement[];
-  /** open: not decided yet · answered: a person gave the value · left: for the person to enter · missing: not on the form · later: expected on a later screen */
-  state: "open" | "answered" | "left" | "missing" | "later";
+  /** The field says nothing that connects it with the requirements; it is asked about because no other field clearly answers them. */
+  unsure?: boolean;
+  /**
+   * open: not decided yet · answered: a person gave the value · left: for the person to enter · missing: not on the form ·
+   * later: expected on a later screen · fixed: the form does not let anyone change it
+   */
+  state: "open" | "answered" | "left" | "missing" | "later" | "fixed";
   why: string;
   answer?: string;
   /** What the screen repeated before the answer was entered; that is another record's. */
   shownBefore: PageModel["definitions"];
-  /** Its form was submitted and accepted. */
-  over?: boolean;
+  /** The boxes of its group. */
+  members?: string[];
+  /** The answer was read back on a screen that is not the one of the click: behind a tab, or a step back. */
+  readElsewhere?: boolean;
 }
+
+/** A value the run entered in the form that is open. */
+type Entered = Omit<ApprovalField, "label"> & { id: string; met?: MetField };
 
 const UNFOUND = "not found on the form";
 const NOT_REACHED = "not yet reached";
 const UNDECIDED = "not decided yet";
-const CHANGED = "changed by the application after you decided it";
+const CHANGED = "it no longer holds your answer";
 const UNCONFIRMED = "Synforma could not read your answer back before submitting";
+const FIXED = "the form does not let it be changed";
+const TWINS = "two of its choices have the same name";
+
+/** A field's name and section without what a form adds while it is filled: "(required)", "*", "(1 of 1 complete)". */
+const plainName = (name = "") => wordsOf(name.replace(/\((required|optional|[^)]*\d+ (of|\/) \d+[^)]*|complete[d]?)\)|\b\d+ (of|\/) \d+( completed?)?\b|\b\d+ ?%|\*/gi, " ")).join(" ");
 
 const identityOf = ({ key, name, role, dialog, region, url, actionClass }: ControlIdentity): ControlIdentity => ({ key, name, role, dialog, region, url, actionClass });
 
@@ -243,6 +268,7 @@ function lostEvidence(planned: Action, name: string, route: string): string {
 
 /** The verdict on an action's live target, or null when it is not on the screen. A driver that cannot look is judged by the plan. */
 function judgeLive(driver: IframeDriver, action: Action, ctx?: ClickContext): Verdict | null {
+  if (isKeyPress(action)) return { key: `press:${action.value}`, name: `${action.value} key`, url: driver.snapshot().page.url, actionClass: "C_consequential_write", why: "a key does whatever the focused control does" };
   if (!driver.locate) {
     const name = action.targetName ?? action.label;
     const judged = classifyAction({ ...action, kind: "click" });
@@ -256,6 +282,15 @@ function judgeLive(driver: IframeDriver, action: Action, ctx?: ClickContext): Ve
 export function liveCommit(driver: IframeDriver, action: Action): ControlIdentity | null {
   const live = judgeLive(driver, action, { planned: action, commit: true, approvals: [], alertsBefore: [], decided: false });
   return live && identityOf(live);
+}
+
+/** The values a run entered as the form holds them by now, for an approval that is asked for after the run. */
+export function asHeldNow(page: PageModel, entered: ApprovalField[]): ApprovalField[] {
+  return entered.map((e) => {
+    const f = page.fields.find((x) => x.key === e.key && x.name === e.name && (x.region ?? "") === (e.section ?? ""));
+    if (!f || holds(f, e.value)) return e;
+    return { ...e, value: f.checked !== undefined ? String(f.checked) : (f.value ?? ""), source: "changed" };
+  });
 }
 
 /** What the person reads: the control as it is called now, the name the plan knows when that differs, and why it asks. */
@@ -282,14 +317,17 @@ function withoutAddresses(data: Record<string, unknown>): Record<string, unknown
  * error carry a field's name where the application, the driver or the plan had put what a person decided.
  */
 export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
-  const values = new PersonValues();
-  const onEvent: RunnerHooks["onEvent"] = (type, data, stepId, message) => opts.hooks.onEvent(type, data && values.in(withoutAddresses(data)), stepId, message && values.text(message));
+  const values = opts.values ?? new PersonValues();
+  const onEvent: RunnerHooks["onEvent"] = (type, data, stepId, message) => {
+    const safe = values.event(type, data && withoutAddresses(data), message);
+    opts.hooks.onEvent(type, safe.data, stepId, safe.message);
+  };
   try {
     const result = await execute({ ...opts, hooks: { ...opts.hooks, onEvent } }, values);
-    return result.error ? { ...result, error: values.text(result.error) } : result;
+    return result.error ? { ...result, error: values.sentence(result.error) } : result;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    const safe = values.text(message);
+    const safe = values.sentence(message);
     throw safe === message ? e : new Error(safe);
   }
 }
@@ -303,7 +341,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   let regroundings = 0;
   const decisions = { asked: 0, accepted: 0 };
   /** Every value the run entered in the form that is open, by the live field it went into. */
-  const collected = new Map<string, Omit<ApprovalField, "label">>();
+  const collected = new Map<string, Entered>();
   /** Every attempt that reached a control. */
   const attempts: LedgerEntry[] = [];
   const simulated = opts.actor === "synthetic";
@@ -314,14 +352,20 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   /** Judges an action's live target right now; null when it is not on the screen. */
   const judge = (action: Action, ctx?: ClickContext): Verdict | null => judgeLive(driver, action, ctx);
 
-  /** Why a click on this live control may not be made now; null when it may. Without a context (a click the runner adds itself) only routine controls pass. */
+  /**
+   * Why a click on this live control may not be made now; null when it may. Without a context (a click the runner adds
+   * itself) only routine controls pass. A consequential click of a whole agent run passes only for the control the gate
+   * has just let through, and while everything the gate read is still so.
+   */
   const refusal = (live: Verdict, ctx?: ClickContext): string | null => {
     if (opts.signal?.aborted) return "the run was stopped";
     if (!isGated(live.actionClass)) return null;
-    const changed = wholeAgentRun ? changedAnswer() : undefined;
-    if (changed) return `"${live.name}" was not activated: "${changed}" does not hold what a person decided`;
-    const allowed = ctx && policyFor(policy.trust?.contract, live.actionClass) !== "never" && (!requireApproval || ctx.approvals.some((a) => approvalCovers(a, live)));
-    return allowed ? null : `"${live.name}" was not activated: ${live.why}`;
+    // A person's own choice among the buttons of a field.
+    if (ctx?.person && live.actionClass !== "D_external_or_destructive" && choiceAt(live.key, driver.snapshot().page)) return null;
+    const allowed = ctx && policyFor(policy.trust?.contract, live.actionClass) !== "never" && (!requireApproval || ctx.approvals.some((a) => approvalCovers(a, live))) && (!wholeAgentRun || (ctx.passed && approvalCovers(ctx.passed, live)));
+    if (!allowed) return `"${live.name}" was not activated: ${live.why}`;
+    const changed = changedSince(ctx);
+    return changed ? `"${live.name}" was not activated: ${changed}` : null;
   };
 
   /**
@@ -331,6 +375,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
    */
   const perform = async (action: Action, step: WorkflowStep, ctx?: ClickContext): Promise<ActionResult> => {
     if (opts.signal?.aborted) throw new Error("aborted");
+    current = step;
     const before = driver.snapshot().page;
     let live: Verdict | null = null;
     let target: SemanticElement | undefined;
@@ -346,10 +391,14 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       const refused = writeRefusal(target, action, ctx);
       if (refused) r = { ok: false, action, error: refused, refused: true, durationMs: 0 };
       else r = await driver.perform(action, (now) => writeRefusal((target = now.model), action, ctx));
+    } else if (isKeyPress(action)) {
+      live = judge(action, ctx)!;
+      const refused = refusal(live, ctx);
+      r = refused ? { ok: false, action, error: refused, refused: true, durationMs: 0 } : await driver.perform(action);
     } else r = await driver.perform(action);
     if (ctx?.person && r.error && !r.refused) r = { ...r, error: NOT_FOUND_RE.test(r.error) ? r.error : "The field did not take the value" };
-    if (r.ok && target) collect(target, action, before.url, ctx);
-    if (r.refused) hooks.onEvent("note", isFill(action) ? { notEntered: target?.name ?? action.targetName, reason: r.error } : { notActivated: live?.name ?? action.targetName, planned: ctx?.planned.targetName ?? null, reason: r.error }, step.id, r.error);
+    if (r.ok && (target || ctx?.person)) collect(target ?? ctx!.person!.field.live!, action, before.url, ctx);
+    if (r.refused) hooks.onEvent("note", isFill(action) || ctx?.guarded ? { notEntered: target?.name ?? action.targetName, reason: r.error } : { notActivated: live?.name ?? action.targetName, planned: ctx?.planned.targetName ?? null, reason: r.error }, step.id, r.error);
     else hooks.onEvent("action_executed", { action: { ...action, target: undefined, ...(ctx?.person ? { value: undefined } : {}) }, ...(ctx?.person ? { decidedByPerson: true } : {}), ok: r.ok, durationMs: Math.round(r.durationMs), regrounded: Boolean(r.regrounded), regroundedTo: r.regroundedTo ?? null, regroundedToName: r.regroundedToName ?? null, error: r.error ?? null }, step.id, `${action.label}${r.ok ? "" : ` — ${r.error}`}`);
     if (r.regrounded) {
       regroundings += 1;
@@ -401,22 +450,53 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   const fieldId = (f: SemanticElement, url: string) => [generalizeRoute(url), f.key, f.region ?? "", f.name].join("\n");
 
   const collect = (f: SemanticElement, action: Action, url: string, ctx: ClickContext | undefined) => {
+    const met = ctx?.person?.field;
     const statement = (f.role === "checkbox" || f.role === "switch") && action.value !== "false" && CONSENT_RE.test(f.name);
-    collected.set(fieldId(f, url), { key: f.key, name: f.name, ...(f.region ? { section: f.region } : {}), value: action.value ?? "", source: ctx?.person ? "person" : statement ? "statement" : (ctx?.source ?? "rule") });
+    const id = fieldId(f, url);
+    const value = met ? ctx!.person!.value : (action.value ?? "");
+    const earlier = collected.get(id);
+    // Filled a second time, the field "already holds" what this run put there: the value comes from where it came from then.
+    const source = met ? "person" : statement ? "statement" : ctx?.source === "application" && earlier?.value === value ? earlier.source : (ctx?.source ?? "rule");
+    collected.set(id, { id, key: f.key, name: f.name, ...(f.region ? { section: f.region } : {}), value, source, ...(met ? { met } : {}) });
   };
 
-  /** The values of the open form with their sources; two fields of one name are told apart by their section. */
-  const approvalFields = (): ApprovalField[] => {
+  /** What a field of the form holds now, where it is on the screen. */
+  const heldNow = (c: Entered, on: PageModel): string | undefined => {
+    const f = c.met ? isOn(c.met, on) : on.fields.find((x) => fieldId(x, on.url) === c.id);
+    if (!f) return undefined;
+    return holds(f, c.value) ? c.value : (f.checked !== undefined ? String(f.checked) : (f.value ?? ""));
+  };
+
+  /** The values of the open form as it holds them now, with their sources; two fields of one name are told apart by their section. */
+  const approvalFields = (): (ApprovalField & { id: string })[] => {
+    const on = driver.snapshot().page;
     const all = [...collected.values()];
     const labels = new Set<string>();
-    return all.map((f) => {
+    return all.map(({ met: _met, ...f }, i) => {
       const twins = all.filter((x) => x.name === f.name).length > 1;
       const base = twins && f.section ? `${f.name} (${f.section})` : f.name;
       let label = base;
       for (let n = 2; labels.has(label); n++) label = `${base} ${n}`;
       labels.add(label);
-      return { ...f, label };
+      const value = heldNow(all[i], on) ?? f.value;
+      return { ...f, label, ...(value === f.value ? {} : { value, source: "changed" as const }) };
     });
+  };
+  const withoutId = ({ id: _id, ...f }: ApprovalField & { id: string }): ApprovalField => f;
+
+  /** What is different from what the gate read and the person approved, or null. Reads only what is on the screen. */
+  const changedSince = (ctx: ClickContext): string | null => {
+    if (wholeAgentRun) {
+      lookAround(current!);
+      const open = met.find((m) => m.state === "open");
+      if (open) return `"${open.name}" needs a person's judgment`;
+      const broken = met.find((m) => m.state === "answered" && !stands(m, page));
+      if (broken) return `"${broken.name}" does not hold what a person decided`;
+    }
+    if (!ctx.shown) return null;
+    const on = driver.snapshot().page;
+    const other = [...collected.values()].find((c) => ctx.shown!.has(c.id) && (heldNow(c, on) ?? ctx.shown!.get(c.id)) !== ctx.shown!.get(c.id));
+    return other ? `"${other.name}" holds another value than the one approved` : null;
   };
 
   /** Consequential controls the run activated, from its own ledger entries, the way Undo reads them. */
@@ -424,17 +504,27 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
 
   /** What every result says besides its outcome. */
   const ending = (): Pick<RunnerResult, "regroundings" | "decisions" | "consequential" | "entered" | "leftForYou"> => {
-    const open = met.filter((m) => m.state !== "answered" && !m.over).map(leftJudgment);
-    return { regroundings, decisions, consequential: consequential(), entered: approvalFields().filter((f) => f.source !== "person"), ...(open.length ? { leftForYou: open } : {}) };
+    const open = met.filter((m) => m.state !== "answered" && m.state !== "fixed").map(leftJudgment);
+    return { regroundings, decisions, consequential: consequential(), entered: approvalFields().filter((f) => collected.get(f.id)!.source !== "person").map(withoutId), ...(open.length ? { leftForYou: open } : {}) };
   };
 
   // ── Judgment fields ──
 
   let page: PageModel = driver.snapshot().page;
+  // What the person entered in the fields an earlier run left is theirs: an alert may repeat it.
+  for (const name of policy.leave ?? []) {
+    const f = findField(page, { kind: "type", targetName: name, label: name }, FULL_CAPABILITIES);
+    if (f?.value && f.checked === undefined && !isEmpty(f)) values.add(f.name, f.value);
+  }
+  let current: WorkflowStep | undefined = steps[0];
   /** The actions of the current step, and those of them that are still to come. */
   let stepActions: Action[] = [];
   let queue: Action[] = [];
   const met: MetField[] = [];
+  /** The answers of forms that were submitted in this run; a later screen may still show that record. */
+  const submittedAnswers: MetField[] = [];
+  /** Fields of lists and searches that ask for a judgment and hold something: not asked about, but named when nothing else answers it. */
+  const passedBy = new Map<string, Requirement[]>();
   const written = personEntries(context, opts.personKeys);
   /** Which field a person's entry went into: it is used for that one only. */
   const usedEntries = new Map<string, MetField>();
@@ -458,8 +548,56 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   };
 
   const plannedJudgment = workflow.steps.flatMap((s) => s.actions.map((action) => ({ action, route: s.route, requirements: judgmentOfAction(action) }))).filter((p) => p.requirements.length);
+  const asField = (name: string, role: SemanticElement["role"] = "textbox", key = ""): SemanticElement => ({ key, name, role, visible: true, path: [] });
 
-  const metField = (f: SemanticElement, on: PageModel) => met.find((m) => m.key === f.key && m.name === f.name && m.section === f.region && m.route === generalizeRoute(on.url));
+  let known = new WeakMap<PageModel, Map<string, Requirement[] | null>>();
+  const choices = new WeakMap<PageModel, { field: SemanticElement; members: SemanticElement[]; requirements: Requirement[] }[]>();
+  const isAcceptedValue = (r: Requirement, name: string) => Boolean(r.judgment && r.expectation?.acceptedValues?.some((v) => wordsOf(v).join(" ") === wordsOf(name).join(" ")));
+
+  /**
+   * Judgment fields built from tabs or toggle buttons: a group of them in one place whose section asks for what a flagged
+   * requirement asks for, or of which one is a value that requirement accepts. Each is read as one field with choices.
+   */
+  const choicesOn = (on: PageModel) => {
+    const cached = choices.get(on);
+    if (cached || simulated) return cached ?? [];
+    const groups = new Map<string, SemanticElement[]>();
+    for (const a of on.actions.filter((x) => x.role === "tab" || x.pressed !== undefined)) {
+      const id = [a.role, a.dialogName, a.region].join("\n");
+      groups.set(id, [...(groups.get(id) ?? []), a]);
+    }
+    const found = [...groups.values()].flatMap((members) => {
+      const [{ region, role, dialogName }] = members;
+      const name = region ?? members.map((m) => m.name).join(" or ");
+      const field: SemanticElement = { ...asField(name, "radio", `choice:${role}:${slug(name)}`), region, dialogName, inForm: members.some((m) => m.inForm), options: members.map((m) => m.name), disabledOptions: members.filter((m) => m.disabled).map((m) => m.name), value: members.find((m) => m.pressed ?? m.expanded)?.name ?? "" };
+      const asked = requirements.filter((r) => members.some((m) => isAcceptedValue(r, m.name)) || (region !== undefined && judgmentAnsweredBy([r], field).length > 0));
+      return members.length > 1 && asked.length ? [{ field, members, requirements: asked }] : [];
+    });
+    choices.set(on, found);
+    return found;
+  };
+  const choiceAt = (key: string, on: PageModel) => choicesOn(on).find((c) => c.members.some((m) => m.key === key));
+  const fieldsOf = (on: PageModel): SemanticElement[] => [...on.fields, ...choicesOn(on).map((c) => c.field)];
+
+  /**
+   * The met field a live field is. A form that is filled changes around its fields: a section counts what is complete, a
+   * label gains "(required)", an autosave gives the form an address. So where the exact field is gone, the only one on the
+   * screen with its role and, apart from such additions, its name and section is that field. On another address, an
+   * answered field that does not hold the answer belongs to another form.
+   */
+  const metField = (f: SemanticElement, on: PageModel): MetField | undefined => {
+    const route = generalizeRoute(on.url);
+    const exact = (m: MetField, x: SemanticElement) => m.key === x.key && m.name === x.name && m.section === x.region;
+    const alike = (m: MetField, x: SemanticElement) => m.live?.role === x.role && plainName(m.name) === plainName(x.name) && (!m.section || !x.region || plainName(m.section) === plainName(x.region));
+    return met.find((m) => {
+      if (!m.key) return false;
+      if (!exact(m, f)) {
+        const all = fieldsOf(on);
+        if (!alike(m, f) || all.some((x) => exact(m, x)) || all.filter((x) => alike(m, x)).length !== 1) return false;
+      }
+      return m.route === route || m.state !== "answered" || holds(f, m.answer!);
+    });
+  };
 
   /**
    * The fills of the plan that lead to this live field and answer a judgment requirement. On the fill's own step that is
@@ -473,7 +611,11 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       return (p.action.target === f.key || sameControlName(p.action.targetName, f.name)) && (!p.action.targetRegion || p.action.targetRegion === f.region);
     });
 
-  let known = new WeakMap<PageModel, Map<string, Requirement[] | null>>();
+  /** The planned judgment fields that have not been looked for yet: what the plan knows of the form beyond this screen. */
+  const expected = () => plannedJudgment.filter((p) => p.action.targetName && !met.some((m) => m.planned === p.action)).map((p) => ({ requirements: p.requirements, field: asField(p.action.targetName!, p.action.targetRole, p.action.target) }));
+  /** Every field known of the form that is open, on this screen or not. */
+  const formOf = (on: PageModel): SemanticElement[] => [...on.fields, ...expected().map((x) => x.field), ...met.flatMap((m) => (m.live ? [m.live] : []))];
+
   /**
    * The judgment requirements a live field answers (an empty list when only an earlier run knows it), or null when it is
    * not a judgment field. The live field decides, however the run got there: this run met it, the plan leads to it, an
@@ -483,68 +625,128 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     if (simulated || !FIELD_ROLES.has(f.role)) return null;
     const m = metField(f, on);
     if (m) return m.requirements;
+    const choice = choicesOn(on).find((c) => c.field.key === f.key);
+    if (choice) return choice.requirements;
     const cache = known.get(on) ?? known.set(on, new Map()).get(on)!;
     const cached = cache.get(f.key);
     if (cached !== undefined) return cached;
     const planned = plannedFor(f, on).flatMap((p) => p.requirements);
     const leftBefore = (policy.leave ?? []).some((name) => findField(on, { kind: "type", targetName: name, label: name }, FULL_CAPABILITIES)?.key === f.key);
-    const answers = Array.from(new Set([...planned, ...judgmentAnsweredBy(requirements, f)]));
+    const answers = Array.from(new Set([...planned, ...judgmentAnsweredBy(requirements, f, formOf(on))]));
     const verdict = answers.length || leftBefore ? answers : null;
     cache.set(f.key, verdict);
     return verdict;
   };
 
+  /** Whether some field of the form, seen or still expected from the plan, is without doubt the one a requirement asks for. */
+  const hasItsField = (r: Requirement, on: PageModel): boolean =>
+    fieldsOf(on).some((f) => judgmentOf(f, on)?.includes(r) && clearlyAnswers(r, f)) ||
+    met.some((m) => m.live && !m.unsure && m.requirements.includes(r) && clearlyAnswers(r, m.live)) ||
+    expected().some((x) => x.requirements.includes(r) && clearlyAnswers(r, x.field));
+
+  /** Whether the plan fills this field for a requirement nobody flagged, or with a value the objective names. */
+  const isBound = (f: SemanticElement) => workflow.steps.some((s) => s.actions.some((a) => isFill(a) && a.value && !/^(true$|\{\{field:)/.test(a.value) && (a.target === f.key || sameControlName(a.targetName, f.name))));
+
+  /** The judgment requirements that have no field of their own and that this field, which says nothing about them, could be the one for. */
+  const doubtsAbout = (f: SemanticElement, on: PageModel): Requirement[] => (simulated || isBound(f) ? [] : requirements.filter((r) => r.judgment && couldAnswer(r, f) && !hasItsField(r, on)));
+
+  /** Whether a fill enters something nobody gave, nobody wrote and the application did not hold. */
+  const isMadeUp = (live: SemanticElement, action: Action, ctx: ClickContext | undefined): boolean => {
+    if (!isFill(action) || ctx?.person || (ctx?.source && ctx.source !== "rule")) return false;
+    if (live.role === "checkbox" && CONSENT_RE.test(live.name)) return false; // a statement the approval shows as one
+    return !ctx || ctx.planned.value === undefined || /^(true$|\{\{)/.test(ctx.planned.value);
+  };
+
   /**
    * The write guard: why nothing may be entered in this live target now, or null. Every entry of the run passes here in
-   * the moment before it is made, and so does every click whose target holds a value.
+   * the moment before it is made, and so does every click whose target holds a value, whatever its role.
    */
   const writeRefusal = (live: SemanticElement | undefined, action: Action, ctx?: ClickContext): string | null => {
     if (simulated || !live) return null;
     const on = driver.snapshot().page;
+    const guarded = (why: string) => {
+      if (ctx) ctx.guarded = true;
+      return why;
+    };
     if (live.role === "option") {
       // An option does not say which field it belongs to, and its list may be a menu nobody recognises as a field.
-      const mayDecide = on.fields.some((f) => judgmentOf(f, on)) || requirements.some((r) => r.judgment && r.kind !== "outcome" && !met.some((m) => m.state === "answered" && m.requirements.includes(r)));
-      if (mayDecide && ctx) ctx.guarded = true;
-      return mayDecide ? `"${live.name}" was not chosen: it may answer a question that needs a person's judgment` : null;
+      const mayDecide = on.fields.some((f) => judgmentOf(f, on)) || requirements.some((r) => r.judgment && !met.some((m) => m.state === "answered" && m.requirements.includes(r)));
+      return mayDecide ? guarded(`"${live.name}" was not chosen: it may answer a question that needs a person's judgment`) : null;
     }
-    if (!FIELD_ROLES.has(live.role)) return isFill(action) ? `"${live.name}" is not a field` : null;
-    const answers = judgmentOf(live, on);
-    if (!answers) return null;
-    const m = meet(live, on, answers);
-    if (ctx?.person?.field === m && ctx.person.value === action.value && isFill(action) && usableAnswer(action.value, live) === action.value) return null;
-    if (ctx) ctx.guarded = true;
-    return m.state === "answered" ? `"${live.name}" holds what a person decided; nothing else is entered there` : `"${live.name}" needs a person's judgment; nothing was entered`;
+    const field = FIELD_ROLES.has(live.role) ? live : choiceAt(live.key, on)?.field;
+    if (!field) {
+      if (isFill(action)) return `"${live.name}" is not a field`;
+      const asked = ctx?.commit ? [] : chosenBy(live, on);
+      if (!asked.length) return null;
+      if (!met.some((m) => m.name === live.name || (m.state === "answered" && asked.every((r) => m.requirements.includes(r))))) met.push({ name: live.name, requirements: asked, state: "left", why: LEFT, shownBefore: [] });
+      return guarded(`"${live.name}" was not chosen: it answers a question that needs a person's judgment`);
+    }
+    const answers = judgmentOf(field, on);
+    if (!answers) {
+      const doubts = isMadeUp(live, action, ctx) ? doubtsAbout(live, on) : [];
+      if (!doubts.length) return null;
+      meet(live, on, doubts).unsure = true;
+      return guarded(`"${live.name}" may ask for a person's judgment; no value was made up for it`);
+    }
+    const m = meet(field, on, answers);
+    const entered = isFill(action) ? action.value : live.name;
+    if (ctx?.person?.field === m && ctx.person.value === entered && usableAnswer(entered, field) === entered) return null;
+    return guarded(m.state === "answered" ? `"${live.name}" holds what a person decided; nothing else is entered there` : `"${live.name}" needs a person's judgment; nothing was entered`);
+  };
+
+  /** The judgment requirements a plain button or a menu item would answer: it is called like a value one accepts, or its menu is called like the field. */
+  const chosenBy = (live: SemanticElement, on: PageModel): Requirement[] => {
+    const menu = live.role === "menuitem" ? on.actions.filter((a) => a.popup && a.expanded) : [];
+    return requirements.filter((r) => isAcceptedValue(r, live.name) || menu.some((p) => judgmentAnsweredBy([r], asField(p.name, "combobox")).length > 0));
   };
 
   /** Takes note of a judgment field that is on the screen. One that was expected under another name is the same field. */
   const meet = (f: SemanticElement, on: PageModel, answers: Requirement[], planned?: Action): MetField => {
+    known = new WeakMap();
     let m = metField(f, on);
-    // The only fill the plan has for a requirement, which was not found by its name, is this field.
+    // The only fill the plan has for a requirement, which was not found by its name, is this field. What else that fill stood for stays open.
     const onlyFill = (r: Requirement) => plannedJudgment.filter((p) => p.requirements.includes(r)).length === 1;
-    const sought = met.findIndex((x) => !x.key && ((planned && x.planned === planned) || x.requirements.some((r) => answers.includes(r) && onlyFill(r))));
-    const [unfound] = sought >= 0 ? met.splice(sought, 1) : [];
+    const unfound = met.find((x) => !x.key && x.planned && ((planned && x.planned === planned) || x.requirements.some((r) => answers.includes(r) && onlyFill(r))));
+    if (unfound) {
+      unfound.requirements = unfound.planned === planned ? [] : unfound.requirements.filter((r) => !answers.includes(r));
+      if (!unfound.requirements.length) met.splice(met.indexOf(unfound), 1);
+    }
     if (!m) {
-      m = { name: f.name, route: generalizeRoute(on.url), key: f.key, section: f.region, requirements: [], state: "open", why: UNDECIDED, shownBefore: [] };
+      m = { name: f.name, requirements: [], state: "open", why: UNDECIDED, shownBefore: [] };
       met.push(m);
     }
-    m.live = f;
-    m.over = false;
+    see(m, f, on);
     m.planned ??= planned ?? unfound?.planned ?? plannedFor(f, on)[0]?.action;
-    for (const r of answers) if (!m.requirements.includes(r)) m.requirements.push(r);
+    for (const r of answers) if (!m.requirements.includes(r)) m.requirements = [...m.requirements, r];
     return m;
   };
 
-  /** Notes every judgment field of the form on the screen; the controls of a list or a search are not part of one. */
+  /** Keeps a met field as it is on the screen now. */
+  const see = (m: MetField, f: SemanticElement, on: PageModel): void => {
+    // What a person enters in the application themselves is kept out of events like an answer.
+    if (m.state === "left" && m.live && !f.options && f.checked === undefined && f.value && f.value !== m.live.value) values.add(f.name, f.value);
+    if (m.state === "left" && f.options && f.value && f.value !== m.live?.value && offeredOptions(f)!.includes(f.value)) values.add(f.name, f.value);
+    Object.assign(m, { name: f.name, route: generalizeRoute(on.url), key: f.key, section: f.region, live: f });
+    if (f.role === "checkbox" && f.description) m.members = on.fields.filter((x) => x.role === "checkbox" && groupOf(x) === groupOf(f)).map((x) => x.name);
+    if (f.disabled && m.state === "open") Object.assign(m, { state: "fixed", why: FIXED });
+    else if (!f.disabled && m.state === "fixed") Object.assign(m, { state: "open", why: UNDECIDED });
+  };
+
+  /**
+   * Notes every judgment field of the form on the screen. The controls of a list or a search are not part of one; those
+   * that ask for a judgment are only remembered by name. A field nobody can change counts when it holds something.
+   */
   const lookAround = (step: WorkflowStep): void => {
     page = driver.snapshot().page;
-    const isForm = step.commit || step.actions.some(isFill);
-    for (const f of page.fields) {
-      if (f.disabled || isSearch(f)) continue;
+    const isForm = step.commit || step.actions.some(isFill) || (!page.tables.length && page.actions.some((a) => a.role === "button" && WIZARD_NAV_RE.test(a.name)));
+    for (const f of fieldsOf(page)) {
       const m = metField(f, page);
-      if (m) m.live = f;
-      if (m && !m.over) continue;
-      const answers = isForm || f.inForm || f.required ? judgmentOf(f, page) : null;
-      if (answers) meet(f, page, answers);
+      if (m) see(m, f, page);
+      const answers = m ? null : judgmentOf(f, page);
+      if (!answers) continue;
+      if (isSearch(f) || !(isForm || f.inForm || f.required)) {
+        if (!isEmpty(f)) passedBy.set(f.name, answers);
+      } else if (!f.disabled || !isEmpty(f)) meet(f, page, answers);
     }
   };
 
@@ -581,7 +783,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     // A vendor update may have moved the field behind a tab or a disclosure: open the one whose name matches the field or the step.
     const byName = revealCandidate(page, [action.targetName ?? "", step.title]);
     // Try the best-named opener first, then the few remaining closed tabs (tabs are reversible and never commit).
-    const openers = [byName, ...page.actions.filter((a) => a.role === "tab" && a.expanded !== true && !a.disabled && a.key !== byName?.key)].filter((a): a is SemanticElement => Boolean(a)).slice(0, 5);
+    const openers = [byName, ...page.actions.filter((a) => a.role === "tab" && a.expanded !== true && !a.disabled && a.key !== byName?.key)].filter((a): a is SemanticElement => Boolean(a && !holdsJudgment(a))).slice(0, 5);
+    const shown = shownTab();
     for (const opener of openers) {
       const opened = await open(opener, step);
       if (!opened) continue;
@@ -596,7 +799,16 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
         return field;
       }
     }
+    await backTo(shown, step);
     return null;
+  };
+
+  /** A tab or a button that chooses a judgment value is no way to look around. */
+  const holdsJudgment = (a: SemanticElement) => Boolean(choiceAt(a.key, page)) || chosenBy(a, page).length > 0;
+  const shownTab = () => page.actions.find((a) => a.role === "tab" && a.expanded === true);
+  /** Opens the tab again that was open before the run looked behind the others. */
+  const backTo = async (shown: SemanticElement | undefined, step: WorkflowStep): Promise<void> => {
+    if (shown && !page.actions.some((a) => a.key === shown.key && a.expanded === true)) await open(shown, step);
   };
 
   /** Opens a tab or a section; true when the screen was read again. */
@@ -604,6 +816,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const opened = await perform({ kind: "click", target: opener.key, targetName: opener.name, targetRole: opener.role, targetCommit: false, label: `Open ${opener.role === "tab" ? "tab" : "section"} ${opener.name}` }, step);
     if (!opened.ok || !opened.page) return false;
     page = opened.page;
+    // What appears is part of the form, whatever the run was looking for.
+    if (!simulated && !policy.leave) lookAround(step);
     return true;
   };
 
@@ -620,10 +834,11 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       }
     }
     if (field) return void meet(field, page, Array.from(new Set([...needed, ...(judgmentOf(field, page) ?? [])])), planned);
-    if (met.some((m) => m.key && !m.planned && needed.every((r) => m.requirements.includes(r) && plannedJudgment.filter((p) => p.requirements.includes(r)).length === 1))) return;
+    if (met.some((m) => m.key && !m.planned && !m.unsure && needed.every((r) => m.requirements.includes(r) && plannedJudgment.filter((p) => p.requirements.includes(r)).length === 1))) return;
     const later = !routineOnly && canComeLater(step);
     let m = met.find((x) => x.planned === planned);
     if (!m) met.push((m = { name: planned.targetName ?? planned.label, planned, requirements: needed, state: "missing", why: UNFOUND, shownBefore: [] }));
+    known = new WeakMap();
     m.state = later ? "later" : "missing";
     m.why = later ? NOT_REACHED : routineOnly ? LEFT : UNFOUND;
     if (later) {
@@ -632,10 +847,10 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     } else leave(m, step, routineOnly ? "needs judgment" : "it could not be found on this form");
   };
 
-  const isOn = (m: MetField, on: PageModel) => on.fields.find((f) => !f.disabled && metField(f, on) === m);
+  const isOn = (m: MetField, on: PageModel) => fieldsOf(on).find((f) => metField(f, on) === m);
 
   /** The closed tabs and sections of the screen. */
-  const closedOpeners = () => page.actions.filter((a) => !a.disabled && !a.commit && !a.popup && ((a.role === "tab" && a.expanded !== true) || (a.role === "button" && a.expanded === false))).slice(0, 5);
+  const closedOpeners = () => page.actions.filter((a) => !a.disabled && !a.commit && !a.popup && ((a.role === "tab" && a.expanded !== true) || (a.role === "button" && a.expanded === false)) && !holdsJudgment(a)).slice(0, 5);
 
   /** Brings a field that was seen before back on the screen: another tab or a closed section may cover it. */
   const reach = async (m: MetField, step: WorkflowStep): Promise<SemanticElement | undefined> => {
@@ -652,12 +867,16 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   const enterAnswer = async (m: MetField, answer: string, step: WorkflowStep): Promise<void> => {
     const live = await reach(m, step);
     if (!live) return leave(m, step, "it is no longer on this screen");
+    if (live.disabled) return leave(m, step, FIXED);
     const value = usableAnswer(answer, live);
     if (value === null) return leave(m, step, "the field cannot take the value given");
     m.shownBefore = page.definitions;
-    const choice = live.role === "combobox" || live.role === "radio";
+    const member = choicesOn(page).find((c) => c.field.key === live.key)?.members.find((x) => x.name === value);
+    const pick = live.role === "combobox" || live.role === "radio";
     const box = live.role === "checkbox" || live.role === "switch";
-    const action: Action = { kind: choice ? "select" : box ? "check" : "type", target: live.key, targetName: live.name, targetRole: live.role, targetRegion: live.region, value, label: `${live.name} ← ${m.requirements.length ? `requirement ${m.requirements.map((r) => requirementNumber(r.id)).join(", ")}, ` : ""}a person's decision` };
+    const target = member ?? live;
+    const label = `${live.name} ← ${m.requirements.length ? `requirement ${m.requirements.map((r) => requirementNumber(r.id)).join(", ")}, ` : ""}a person's decision`;
+    const action: Action = { kind: member ? "click" : pick ? "select" : box ? "check" : "type", target: target.key, targetName: target.name, targetRole: target.role, targetRegion: target.region, ...(member ? {} : { value }), label };
     const ctx: ClickContext = { planned: m.planned ?? action, commit: false, approvals: [], alertsBefore: page.alerts, decided: false, person: { field: m, value } };
     let r = await perform(action, step, ctx);
     if (!r.ok && !r.refused) {
@@ -666,9 +885,11 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     }
     page = r.page ?? driver.snapshot().page;
     const now = isOn(m, page);
-    if (!r.ok || (now && !holds(now, value))) return leave(m, step, "the field did not take the value given");
-    m.state = "answered";
-    m.answer = value;
+    if (!r.ok || (now && !holds(now, value))) {
+      for (const [id, c] of collected) if (c.met === m) collected.delete(id);
+      return leave(m, step, "the field did not take the value given");
+    }
+    Object.assign(m, { state: "answered", answer: value, readElsewhere: false });
   };
 
   /** What a person wrote in the work context for exactly this field, unless it already went into another one. */
@@ -678,7 +899,10 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       m.planned && requirementIdOfAction(m.planned) === r.id
         ? plannedJudgment.filter((p) => p.action.value === m.planned!.value).length === 1
         : !plannedJudgment.some((p) => p.requirements.includes(r)) && met.filter((x) => x.requirements.includes(r)).length === 1;
-    const entry = personEntryFor(written, m, m.requirements.filter(standsFor).map((requirement) => ({ requirement, date: /:date\}\}$/.test(m.planned?.value ?? "") })));
+    // Under its name it stands for a field only when no other one is called so, on the screen, met earlier or planned.
+    const called = (name: string | undefined) => wordsOf(name ?? "").join(" ") === wordsOf(m.name).join(" ");
+    const namesakes = fieldsOf(page).some((f) => called(f.name) && metField(f, page) !== m) || met.some((x) => x !== m && x.key && called(x.name)) || plannedJudgment.some((p) => called(p.action.targetName) && p.action.target !== (m.planned?.target ?? m.key));
+    const entry = personEntryFor(written, m, m.requirements.filter((r) => !m.unsure && standsFor(r)).map((requirement) => ({ requirement, date: /:date\}\}$/.test(m.planned?.value ?? "") })), !namesakes);
     if (!entry || (usedEntries.get(entry.key) ?? m) !== m) return null;
     values.add(m.name, entry.value);
     if (!m.live || usableAnswer(entry.value, m.live) === null) return null;
@@ -697,16 +921,27 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
 
   /**
    * Settles the judgment fields that are open: with what a person wrote for them, then in one question for all others on
-   * the screen; without somebody to ask they are left. Asked again only about fields that an answer brought up.
+   * the screen; without somebody to ask they are left. Asked again only about fields that an answer brought up. Returns the
+   * fields that were answered.
    */
-  const askJudgment = async (step: WorkflowStep): Promise<void> => {
-    if (simulated || policy.leave) return;
+  const askJudgment = async (step: WorkflowStep): Promise<MetField[]> => {
+    if (simulated || policy.leave) return [];
+    const before = met.filter((m) => m.state === "answered");
+    await settle(step);
+    return met.filter((m) => m.state === "answered" && !before.includes(m));
+  };
+
+  const settle = async (step: WorkflowStep): Promise<void> => {
     for (let round = 0; round < 6; round++) {
       lookAround(step);
-      const open = () => met.filter((m) => m.state === "open" && !m.over);
+      const open = () => met.filter((m) => m.state === "open");
       if (!open().length) return;
       if (routineOnly) return open().forEach((m) => leave(m, step));
       for (const m of open()) {
+        if (hasTwins(m.live!)) {
+          leave(m, step, TWINS);
+          continue;
+        }
         const entry = entryFor(m);
         if (entry) await enterAnswer(m, entry, step);
       }
@@ -715,7 +950,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       const askable = rest.filter((m) => offeredOptions(m.live!)?.length !== 0);
       if (!askable.length) return rest.forEach((m) => leave(m, step, "it offers no choice now"));
       if (!hooks.requestJudgment) return rest.forEach((m) => leave(m, step));
-      const order = (m: MetField) => page.fields.findIndex((f) => metField(f, page) === m);
+      const order = (m: MetField) => fieldsOf(page).findIndex((f) => metField(f, page) === m);
       askable.sort((a, b) => order(a) - order(b));
       const keyed = askable.map((m, i) => ({ m, key: askable.slice(0, i).some((x) => x.key === m.key) ? `${m.key}~${i + 1}` : m.key! }));
       hooks.onEvent("note", { judgmentAsked: askable.map((m) => m.name), requirementIds: Array.from(new Set(askable.flatMap((m) => m.requirements.map((r) => r.id)))) }, step.id, `Asked a person to decide: ${askable.map((m) => m.name).join(", ")}`);
@@ -736,6 +971,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
               ...(options ? { options } : {}),
               ...(f.checked !== undefined ? { current: String(f.checked) } : f.value && (!options || options.includes(f.value)) ? { current: f.value } : {}),
               requirements: m.requirements.map(({ id, text, expectation }) => ({ id, text, expectation })),
+              ...(m.unsure ? { unsure: true } : {}),
             };
           }),
         }),
@@ -751,50 +987,94 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     }
   };
 
-  /** The name of an answered field on the screen that holds something else by now. */
-  const changedAnswer = (): string | undefined => {
-    const on = driver.snapshot().page;
-    return met.find((m) => {
-      const f = m.state === "answered" && !m.over ? isOn(m, on) : undefined;
-      return f && !holds(f, m.answer!);
-    })?.name;
+  const answeredField = (m: MetField) => ({ name: m.name, role: m.live!.role, group: groupOf(m.live!), members: m.members });
+  const shownNow = (m: MetField, on: PageModel) => shownFor(answeredField(m), on.definitions, m.shownBefore);
+
+  /** Whether the screen shows that an answer stands: in the field, or repeated where the field is gone. One read elsewhere stands while the screen says nothing else. */
+  const stands = (m: MetField, on: PageModel): boolean => {
+    const f = isOn(m, on);
+    if (f) return holds(f, m.answer!);
+    return repeatsAnswer(answeredField(m), m.answer!, on.definitions, m.shownBefore) || (Boolean(m.readElsewhere) && !showsAnotherChoice(m.live!, m.answer!, shownNow(m, on)));
   };
 
   /**
    * The answers that do not stand, and why. An answer is read from the live field, or from the screen that repeats it when
-   * the field is gone; what the screen does not show is looked for behind its tabs and closed sections.
+   * the field is gone. What the screen does not show is looked for behind its tabs and closed sections, and then on the
+   * screens before it, by the form's own way back; the run returns to where it was.
    */
   const brokenAnswers = async (step: WorkflowStep): Promise<Map<MetField, string>> => {
-    const broken = new Map(met.filter((m) => m.state === "answered" && !m.over).map((m) => [m, UNCONFIRMED]));
-    const read = () => {
-      for (const [m, why] of broken) {
-        if (why === CHANGED) continue;
-        const field = isOn(m, page);
-        const group = m.live?.description?.split(" · ")[0];
-        if (field && !holds(field, m.answer!)) broken.set(m, CHANGED);
-        else if (field || repeatsAnswer({ name: m.name, role: m.live!.role, group }, m.answer!, page.definitions, m.shownBefore)) broken.delete(m);
-      }
-      return [...broken.values()].some((why) => why === UNCONFIRMED);
-    };
     page = driver.snapshot().page;
-    if (!read()) return broken;
-    const shown = page.actions.find((a) => a.role === "tab" && a.expanded === true);
-    for (const opener of closedOpeners()) if ((await open(opener, step)) && !read()) break;
-    if (shown && !page.actions.some((a) => a.key === shown.key && a.expanded === true)) await open(shown, step);
-    return broken;
+    const answered = met.filter((m) => m.state === "answered");
+    for (const m of answered) m.readElsewhere = false;
+    const unread = () => answered.filter((m) => !m.readElsewhere && !stands(m, page) && !isOn(m, page) && !showsAnotherChoice(m.live!, m.answer!, shownNow(m, page)));
+    let missing = unread();
+    const read = () => {
+      for (const m of missing) {
+        const f = isOn(m, page);
+        if (f && holds(f, m.answer!)) m.readElsewhere = true;
+        else if (f) changed.add(m);
+      }
+      missing = missing.filter((m) => !m.readElsewhere && !changed.has(m));
+      return missing.length > 0;
+    };
+    const changed = new Set<MetField>();
+    if (missing.length) {
+      const shown = shownTab();
+      for (const opener of closedOpeners()) if ((await open(opener, step)) && !read()) break;
+      await backTo(shown, step);
+      if (missing.length) await readBack(step, read);
+    }
+    return new Map(answered.filter((m) => changed.has(m) || !stands(m, page)).map((m) => [m, missing.includes(m) ? UNCONFIRMED : CHANGED]));
+  };
+
+  /** Steps back through the form while `read` misses something, and forward again by as many screens. */
+  const readBack = async (step: WorkflowStep, read: () => boolean): Promise<void> => {
+    const control = (re: RegExp) => page.actions.find((a) => a.role === "button" && re.test(a.name) && !a.commit && !a.disabled && a.expanded === undefined);
+    const through = async (c: SemanticElement): Promise<boolean> => {
+      const was = page.fingerprint + page.headings.join() + page.fields.map((f) => f.key).join();
+      const r = await perform({ kind: "click", target: c.key, targetName: c.name, targetRole: "button", targetCommit: false, label: `Read your answers back (${c.name})` }, step);
+      page = r.page ?? driver.snapshot().page;
+      return r.ok && was !== page.fingerprint + page.headings.join() + page.fields.map((f) => f.key).join();
+    };
+    let back = 0;
+    for (let c = control(/^(back|previous)$/i); c && back < 6 && (await through(c)); c = control(/^(back|previous)$/i)) {
+      back += 1;
+      lookAround(step);
+      if (!read()) break;
+    }
+    for (let c = control(WIZARD_NAV_RE); c && back > 0 && (await through(c)); c = control(WIZARD_NAV_RE)) back -= 1;
+  };
+
+  /** Looks behind the closed tabs and sections before the run says that a requirement has no field. */
+  const lookBehind = async (step: WorkflowStep): Promise<void> => {
+    const shown = shownTab();
+    for (const opener of closedOpeners()) await open(opener, step);
+    await backTo(shown, step);
   };
 
   /**
    * What keeps an agent from submitting on its own: every judgment field met so far, or planned in this step, that no
-   * person has answered for this run or that does not hold the answer now.
+   * person has answered for this run or that does not hold the answer now. A field the look itself turns up is asked about.
    */
   const openJudgment = async (step: WorkflowStep): Promise<LeftJudgment[]> => {
-    lookAround(step);
+    let broken = new Map<MetField, string>();
+    for (let round = 0; round < 4; round++) {
+      lookAround(step);
+      if (unansweredRequirements().length) await lookBehind(step);
+      broken = await brokenAnswers(step);
+      if (!met.some((m) => m.state === "open")) break;
+      await askJudgment(step);
+    }
     const open: LeftJudgment[] = [];
-    const broken = await brokenAnswers(step);
-    for (const m of met.filter((x) => !x.over)) {
-      const why = m.state === "answered" ? broken.get(m) : m.why;
+    const answered = (r: Requirement) => met.some((m) => m.state === "answered" && !m.unsure && m.requirements.includes(r));
+    for (const m of met) {
+      const why = m.state === "answered" ? broken.get(m) : m.state === "fixed" && m.requirements.every(answered) ? undefined : m.why;
       if (why) open.push({ ...leftJudgment(m), why });
+    }
+    // A record that was submitted, and is shown again before the next submission, still has to say what was decided for it.
+    for (const m of submittedAnswers) {
+      const shown = met.some((x) => plainName(x.name) === plainName(m.name)) ? [] : shownNow(m, page);
+      if (shown.length && !repeatsAnswer(answeredField(m), m.answer!, page.definitions, m.shownBefore)) open.push({ ...leftJudgment(m), why: CHANGED });
     }
     for (const action of queue) {
       const needed = judgmentOfAction(action);
@@ -804,8 +1084,23 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     return open;
   };
 
-  /** Judgment requirements that no action of the plan and no field seen so far answers. */
-  const unansweredRequirements = (): Requirement[] => (simulated ? [] : requirements.filter((r) => r.judgment && r.kind !== "outcome" && !plannedJudgment.some((p) => p.requirements.includes(r)) && !met.some((m) => m.requirements.includes(r))));
+  /** Judgment requirements that no action of the plan and no field of the form answers, in this run or in the one that left fields to the person. */
+  const unansweredRequirements = (): Requirement[] => {
+    if (simulated) return [];
+    const now = driver.snapshot().page;
+    const left = (policy.leave ?? []).map((name) => asField(name));
+    return requirements.filter(
+      (r) =>
+        r.judgment &&
+        !plannedJudgment.some((p) => p.requirements.includes(r)) &&
+        ![...met, ...submittedAnswers].some((m) => !m.unsure && m.requirements.includes(r)) &&
+        !left.some((f) => judgmentAnsweredBy([r], f).length) &&
+        !(policy.leave && now.fields.some((f) => judgmentOf(f, now)?.includes(r))),
+    );
+  };
+  /** Fields that may be about such a requirement: one that was asked about in doubt, a filter or a search that holds something. */
+  const maybeAbout = (r: Requirement): string[] =>
+    Array.from(new Set([...met.filter((m) => m.unsure && m.requirements.includes(r)).map((m) => m.name), ...[...passedBy].filter(([, rs]) => rs.includes(r)).map(([name]) => name), ...(policy.leave ?? []).filter((name) => !judgmentAnsweredBy(requirements, asField(name)).length)]));
   const requirementName = (r: Requirement) => `Requirement ${requirementNumber(r.id)} ("${r.text}")`;
 
   /** Ends the run where only a person can go on, and says what the run did until then. */
@@ -821,18 +1116,32 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   const refusedClick = (before: PageModel, after: PageModel, alertsBefore: string[]): boolean =>
     after.alerts.some((a) => !alertsBefore.includes(a)) || after.fields.some((f) => f.invalid && !before.fields.some((b) => b.key === f.key && b.invalid));
 
-  /** The judgment fields a refusal is about; no repair may fill them. */
-  const waitingForPerson = (on: PageModel, before: PageModel, alertsBefore: string[]): LeftJudgment[] => {
+  /** The judgment fields a refusal is about; no repair may fill them. One that was answered because of it gets another try first. */
+  const waitingForPerson = (on: PageModel, before: PageModel, alertsBefore: string[], justAnswered: MetField[] = []): LeftJudgment[] => {
     const complaint = on.alerts.some((a) => !alertsBefore.includes(a) && !saysDone(a));
-    const wanted = on.fields.filter((f) => ((f.invalid && !before.fields.some((b) => b.key === f.key && b.invalid)) || (complaint && f.required && isEmpty(f))) && judgmentOf(f, on));
+    const wanted = on.fields.filter((f) => ((f.invalid && !before.fields.some((b) => b.key === f.key && b.invalid)) || (complaint && f.required && isEmpty(f))) && judgmentOf(f, on) && !justAnswered.includes(metField(f, on)!));
     return wanted.map((f) => ({ name: f.name, why: metField(f, on)?.state === "answered" ? "the application did not accept your answer" : "the application does not go on without it", requirementIds: judgmentOf(f, on)!.map((r) => r.id) }));
   };
 
-  /** The work context for routine fields: nothing in it that answers a judgment field. */
-  const usableContext = () => (simulated ? context : routineContext(context, requirements, (key) => [...plannedJudgment.map((p) => p.action.targetName ?? ""), ...met.map((m) => m.name)].some((name) => namesField(key, name))));
+  /**
+   * The work context for one routine field: nothing in it that names or answers a judgment, and no entry of a person's that
+   * another field of the form is called by. An entry that fits loosely ("deliveryDate" for "Requested delivery date") is
+   * used when no field has its exact name; otherwise a date the person wrote would be replaced with a made-up one.
+   */
+  const contextFor = (f: SemanticElement | undefined): Record<string, string> => {
+    if (simulated) return context;
+    const judged = [...plannedJudgment.map((p) => p.action.targetName ?? ""), ...met.map((m) => m.name)];
+    const names = [...fieldsOf(page).map((x) => x.name), ...workflow.steps.flatMap((s) => s.actions.filter(isFill).map((a) => a.targetName ?? ""))];
+    const usable = routineContext(context, requirements, (key) => judged.some((name) => namesField(key, name)) || judgmentAnsweredBy(requirements, asField(wordsOf(key).join(" ")), formOf(page)).length > 0);
+    return Object.fromEntries(Object.entries(usable).filter(([key]) => !opts.personKeys?.includes(key) || (f && namesField(key, f.name)) || !names.some((name) => namesField(key, name))));
+  };
 
-  const repair = (step: WorkflowStep) => repairValidation(page, step, requirements, usableContext(), perform, (f) => judgmentOf(f, page) !== null);
-
+  /** Repairs what the application complains about; a field the repair may not fill is asked about. True when something was entered. */
+  const repair = async (step: WorkflowStep): Promise<boolean> => {
+    const fixed = await repairRoutine(step);
+    return (met.some((m) => m.state === "open") && (await askJudgment(step)).length > 0) || fixed;
+  };
+  const repairRoutine = (step: WorkflowStep) => repairValidation(page, step, requirements, { contextFor, personKeys: opts.personKeys, form: formOf(page) }, (action, source) => perform(action, step, { planned: { ...action, value: undefined }, commit: false, approvals: [], alertsBefore: page.alerts, decided: false, source }), (f) => judgmentOf(f, page) !== null);
 
   /**
    * The decision model's turn: the lexical rules found no field they recognise, so the screen's fields are put to the
@@ -930,10 +1239,16 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       hooks.onEvent("run_abandoned", { reason: "contract forbids autonomy", actionClass, control: name, why }, step.id, `Synforma did not activate "${name}" (${why}): the Autonomy Contract never lets it perform ${actionClass} actions`);
       return abandon("Autonomy Contract: never");
     }
-    const unanswered = unansweredRequirements();
-    if (wholeAgentRun) {
+    let unanswered = unansweredRequirements();
+    if (!wholeAgentRun) {
+      // Nobody may read "Decided by you" next to a value the form does not hold.
+      page = driver.snapshot().page;
+      const changed = met.filter((m) => { const f = m.state === "answered" && isOn(m, page); return f && !holds(f, m.answer!); });
+      if (changed.length) return stopForJudgment(changed.map((m) => ({ ...leftJudgment(m), why: CHANGED })), step, name);
+    } else {
       const open = await openJudgment(step);
       if (open.length) return stopForJudgment(open, step, name);
+      unanswered = unansweredRequirements();
       // Where nobody approves, nobody can state that they have judged it.
       if (!requireApproval && unanswered.length) return stopForJudgment(unanswered.map((r) => ({ name: requirementName(r), why: "no field was found for it", requirementIds: [r.id] })), step, name);
       // Looking for an answer behind a tab can have changed the screen.
@@ -942,18 +1257,23 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     }
     const now = live;
     const stated = unanswered.every((r) => ctx.stated?.includes(r.id));
-    if (!requireApproval || (ctx.approvals.some((a) => approvalCovers(a, now)) && (stated || !wholeAgentRun))) return null;
+    const fields = approvalFields();
+    // An approval counts for the values it showed: what a repair changed or added since is shown again.
+    const shown = fields.every((f) => ctx.shown?.get(f.id) === f.value);
+    if (!requireApproval || (ctx.approvals.some((a) => approvalCovers(a, now)) && shown && (stated || !wholeAgentRun))) {
+      ctx.passed = identityOf(now);
+      return null;
+    }
     if (routineOnly) {
       hooks.onEvent("run_abandoned", { reason: "needs approval", actionClass, control: name, why }, step.id, `Left "${name}" for you (${why})`);
       return abandon(`"${name}" is not routine: ${why}`);
     }
     const request = approvalText(live, action, ctx);
-    const summary = [request.summary, ...unanswered.map((r) => statementText(r.id, r.text))].join(" ");
-    const fields = approvalFields();
+    const summary = [request.summary, ...unanswered.map((r) => statementText(r.id, r.text, maybeAbout(r)))].join(" ");
     const decidedByPerson = fields.filter((f) => f.source === "person").map((f) => f.label);
     const others = fields.filter((f) => f.source !== "person");
     hooks.onEvent("approval_requested", { payload: Object.fromEntries(others.map((f) => [f.label, f.value])), sources: Object.fromEntries(fields.map((f) => [f.label, f.source])), ...(decidedByPerson.length ? { decidedByPerson } : {}), ...(unanswered.length ? { statements: unanswered.map((r) => r.id) } : {}), actionClass, control: live.name, why, ...(request.plannedName ? { plannedName: request.plannedName } : {}) }, step.id, `Approval requested: ${request.title}`);
-    const decision = await hooks.requestApproval({ stepId: step.id, ...request, summary, payload: Object.fromEntries(fields.map((f) => [f.label, f.value])), fields, ...(unanswered.length ? { statements: unanswered.map((r) => ({ requirementId: r.id, text: r.text })) } : {}) });
+    const decision = await hooks.requestApproval({ stepId: step.id, ...request, summary, payload: Object.fromEntries(fields.map((f) => [f.label, f.value])), fields: fields.map(withoutId), ...(unanswered.length ? { statements: unanswered.map((r) => ({ requirementId: r.id, text: r.text, ...(maybeAbout(r).length ? { maybe: maybeAbout(r) } : {}) })) } : {}) });
     if (decision === "denied") {
       hooks.onEvent("approval_denied", {}, step.id, "Approval denied");
       hooks.onEvent("run_abandoned", { reason: "approval denied" }, step.id);
@@ -961,6 +1281,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     }
     hooks.onEvent("approval_granted", {}, step.id, "Approval granted");
     ctx.approvals.push(identityOf(live));
+    ctx.passed = identityOf(live);
+    ctx.shown = new Map(fields.map((f) => [f.id, f.value]));
     ctx.stated = unanswered.map((r) => r.id);
     return null;
   };
@@ -991,11 +1313,11 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   const attempt = async (action: Action, step: WorkflowStep, ctx: ClickContext): Promise<{ r: ActionResult; stop: RunnerResult | null }> => {
     let r: ActionResult = { ok: false, action, error: "not performed", durationMs: 0 };
     for (let i = 0; i < MAX_GATE_ROUNDS; i++) {
-      const stop = isActivation(action) ? await gate(action, step, ctx) : null;
+      const stop = isActivation(action) || isKeyPress(action) ? await gate(action, step, ctx) : null;
       if (stop) return { r, stop };
       await openMenuFor(action, step, ctx);
       r = await perform(action, step, ctx);
-      if (!r.refused || ctx.guarded || !isActivation(action)) break;
+      if (!r.refused || ctx.guarded || isFill(action)) break;
     }
     return { r, stop: null };
   };
@@ -1030,7 +1352,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
 
     stepActions = [...carriedHere, ...step.actions];
     queue = [...stepActions];
-    known = new WeakMap();
+    known = new WeakMap(); // what the plan leads to differs from step to step
     while (queue.length) {
       const raw = queue.shift()!;
       let action: Action = { ...raw };
@@ -1099,7 +1421,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
           hooks.onEvent("note", { skipped: action.targetName, simulated: true }, step.id, `Skipped optional-looking field "${action.targetName}"`);
           continue;
         }
-        const { value, source } = resolveValueFrom(action, requirements, usableContext(), field ?? undefined, { simulatePerson: simulated, personKeys: opts.personKeys });
+        const { value, source } = resolveValueFrom(action, requirements, contextFor(field ?? undefined), field ?? undefined, { simulatePerson: simulated, personKeys: opts.personKeys, form: formOf(page) });
         ctx.source = source;
         action = { ...action, value, target: field?.key ?? action.target };
       }
@@ -1183,40 +1505,55 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
         if (refused && caps.fixValidation) {
           // An unticked acknowledgement, a field the review step still wants: repair once and commit again.
           hooks.onEvent("validation_error", { alerts: page.alerts, atCommit: true }, step.id, page.alerts.join(" / "));
-          await askJudgment(step);
-          const waiting = waitingForPerson(page, beforeAction, ctx.alertsBefore);
+          const answers = await askJudgment(step);
+          const waiting = waitingForPerson(page, beforeAction, ctx.alertsBefore, answers);
           if (waiting.length) return stopForJudgment(waiting, step);
-          let fixed = false;
+          let fixed = answers.length > 0;
           for (const cb of page.fields.filter((f) => f.role === "checkbox" && !f.checked && (f.invalid || CONSENT_RE.test(f.name)) && !judgmentOf(f, page))) {
             const c = await perform({ kind: "check", target: cb.key, targetName: cb.name, targetRole: "checkbox", value: "true", label: `Confirm "${cb.name}"` }, step);
             fixed = fixed || c.ok;
           }
           page = driver.snapshot().page;
           fixed = (await repair(step)) || fixed;
+          const unmet = fixed ? [] : waitingForPerson(driver.snapshot().page, beforeAction, ctx.alertsBefore);
+          if (unmet.length) return stopForJudgment(unmet, step);
           if (fixed) {
             const again = await attempt(action, step, ctx);
             if (again.stop) return again.stop;
             page = again.r.page ?? driver.snapshot().page;
             refused = !again.r.ok || (refusedClick(beforeAction, page, ctx.alertsBefore) && keptOpen());
+            const still = refused ? waitingForPerson(page, beforeAction, ctx.alertsBefore) : [];
+            if (still.length) return stopForJudgment(still, step);
           }
         }
         if (!refused) {
           submitted = true;
-          for (const m of met) m.over = true;
-          collected.clear();
+          // The next form is another record: its fields are nobody's decision yet. A message that does not say it was done,
+          // on the same address, can be about this one; then the answers stay under the gate.
+          const news = page.alerts.filter((a) => !ctx.alertsBefore.includes(a));
+          if (!news.length || news.some(saysDone) || generalizeRoute(page.url) !== generalizeRoute(beforeAction.url)) {
+            submittedAnswers.push(...met.filter((m) => m.state === "answered"));
+            met.length = 0;
+            known = new WeakMap();
+            collected.clear();
+          }
         }
       } else if (refused && !step.commit) {
         // Validation feedback after a click that did not move us on.
         hooks.onEvent("validation_error", { alerts: page.alerts }, step.id, page.alerts.join(" / "));
         if (caps.fixValidation) {
-          await askJudgment(step);
-          const waiting = waitingForPerson(page, beforeAction, ctx.alertsBefore);
+          const answers = await askJudgment(step);
+          const waiting = waitingForPerson(page, beforeAction, ctx.alertsBefore, answers);
           if (waiting.length) return stopForJudgment(waiting, step);
-          const fixed = await repair(step);
+          const fixed = (await repair(step)) || answers.length > 0;
+          const unmet = fixed ? [] : waitingForPerson(driver.snapshot().page, beforeAction, ctx.alertsBefore);
+          if (unmet.length) return stopForJudgment(unmet, step);
           if (fixed) {
             const again = await attempt(action, step, ctx);
             if (again.stop) return again.stop;
             page = again.r.page ?? driver.snapshot().page;
+            const still = refusedClick(beforeAction, page, ctx.alertsBefore) ? waitingForPerson(page, beforeAction, ctx.alertsBefore) : [];
+            if (still.length) return stopForJudgment(still, step);
           }
         } else {
           hooks.onEvent("run_abandoned", { reason: "validation", alerts: page.alerts, simulated: true }, step.id);
@@ -1228,7 +1565,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     }
     // A step that ends with a fill has asked nothing about its last fields yet; one that moved on is on the next step's screen.
     const lastAction = stepActions[stepActions.length - 1];
-    if (!submitted && ((lastAction && isFill(lastAction)) || met.some((m) => m.state === "open" && !m.over))) await askJudgment(step);
+    if (!submitted && ((lastAction && isFill(lastAction)) || met.some((m) => m.state === "open"))) await askJudgment(step);
     // A form that jumped back to an earlier screen (a late validation) leaves the next step on the wrong screen: move forward until the step's own screen is back.
     // Only a screen that belongs to a known step before the target (a jump back, or a step the policy skipped) is moved through; a screen that matches no known step is a renamed heading and is left alone.
     if (!step.commit && step.anchor?.heading) {
@@ -1240,16 +1577,18 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
         // A known screen before the target (this step's own, an earlier one, or one the policy skipped) is moved through.
         const onKnownEarlierScreen = workflow.steps.some((s) => s.route === step.route && s.anchor?.heading && (!nextStep || s.index < nextStep.index) && anchorMatches({ heading: s.anchor.heading }, now.url, now.heading, now.headings, now.dialogs));
         if (!onKnownEarlierScreen) break;
+        // A screen the run only passes through can hold a judgment field as well.
+        await askJudgment(step);
         const fwd = now.actions.find((a) => a.role === "button" && WIZARD_NAV_RE.test(a.name) && !a.disabled && !a.commit);
         if (!fwd) break;
         const r = await perform({ kind: "click", target: fwd.key, targetName: fwd.name, targetRole: "button", targetCommit: false, label: `Move forward (${fwd.name})` }, step);
         if (!r.ok) break;
         page = r.page ?? driver.snapshot().page;
         if (refusedClick(now, page, now.alerts)) {
-          await askJudgment(step);
-          const waiting = waitingForPerson(page, now, now.alerts);
+          const answers = await askJudgment(step);
+          const waiting = waitingForPerson(page, now, now.alerts, answers);
           if (waiting.length) return stopForJudgment(waiting, step);
-          if (!(await repair(step))) break;
+          if (!(await repair(step)) && !answers.length) break;
         }
       }
     }
@@ -1359,19 +1698,22 @@ async function repairValidation(
   page: PageModel,
   step: WorkflowStep,
   requirements: Requirement[],
-  context: Record<string, string>,
-  perform: (a: Action, s: WorkflowStep) => Promise<ActionResult>,
+  work: { contextFor: (f: SemanticElement) => Record<string, string>; personKeys?: readonly string[]; form: SemanticElement[] },
+  perform: (a: Action, source: ValueSource) => Promise<ActionResult>,
   isJudgment: (f: SemanticElement) => boolean,
 ): Promise<boolean> {
   let fixedAny = false;
   const invalid = page.fields.filter((f) => f.invalid && !isJudgment(f));
   for (const f of invalid) {
     if (f.role === "checkbox" || f.role === "switch") {
-      const c = await perform({ kind: "check", target: f.key, targetName: f.name, targetRole: f.role, value: "true", label: `Confirm "${f.name}"` }, step);
+      const c = await perform({ kind: "check", target: f.key, targetName: f.name, targetRole: f.role, value: "true", label: `Confirm "${f.name}"` }, "rule");
       fixedAny = fixedAny || c.ok;
       continue;
     }
+    const context = work.contextFor(f);
+    const resolved = () => resolveValueFrom({ kind: "type", value: `{{field:${f.key}}}`, label: "" }, requirements, context, f, { personKeys: work.personKeys, form: work.form });
     let value = "";
+    let source: ValueSource = "rule";
     const alertText = page.alerts.join(" ");
     if (/already exists|already taken|already in use|must be unique|is taken|duplicate name/i.test(alertText) && f.value) {
       // A name the application already has: keep the person's wording, add a counter in the name's own style
@@ -1387,10 +1729,15 @@ async function repairValidation(
       value = d.toISOString().slice(0, 10);
     } else if (f.options?.length) {
       value = f.options.find((o) => !/^(select|choose|--|unknown)/i.test(o) && !f.disabledOptions?.includes(o)) ?? "";
-    } else if (f.inputType === "number") value = context.amount ?? "48000";
-    else value = resolveValueFrom({ kind: "type", value: `{{field:${f.key}}}`, label: "" }, requirements, context, f).value;
+    } else if (f.inputType === "number") {
+      // An amount a person wrote is the amount, not any number a field may ask for.
+      const fits = contextValueFor(context, [f.name]);
+      const suggested = work.personKeys?.includes("amount") ? undefined : context.amount;
+      if (fits) ({ value, source } = { value: fits, source: resolved().source });
+      else value = suggested ?? "48000";
+    } else ({ value, source } = resolved());
     if (!value) continue;
-    const r = await perform({ kind: f.role === "combobox" ? "select" : "type", target: f.key, targetName: f.name, targetRole: f.role, value, label: `Repair ${f.name}` }, step);
+    const r = await perform({ kind: f.role === "combobox" ? "select" : "type", target: f.key, targetName: f.name, targetRole: f.role, value, label: `Repair ${f.name}` }, source);
     fixedAny = fixedAny || r.ok;
   }
   return fixedAny;

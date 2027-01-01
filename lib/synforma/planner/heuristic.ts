@@ -1,7 +1,7 @@
 import type { DiscoveredState } from "../engine/explorer";
 import { personEntries, personEntryFor, usableAnswer } from "../engine/judgment";
 import { ground, keywordsOf } from "../interaction/grounding";
-import { similarity, tokenize } from "../interaction/text";
+import { acronymsIn, collapseAcronyms, similarity, tokenize } from "../interaction/text";
 import { generalizeRoute } from "../interaction/snapshot";
 import { nodeId, upsertEdge, upsertNode } from "../graph/work-graph";
 import type {
@@ -162,6 +162,11 @@ function wordTokens(text: string): string[] {
  * explains more of the name. `entryUrl` never fills a field.
  */
 export function contextValueFor(context: Record<string, string>, hints: (string | undefined)[]): string | undefined {
+  const key = contextKeyFor(context, hints);
+  return key === undefined ? undefined : context[key];
+}
+
+function contextKeyFor(context: Record<string, string>, hints: (string | undefined)[]): string | undefined {
   const nameTokens = new Set(hints.filter((h): h is string => Boolean(h)).flatMap(wordTokens));
   if (!nameTokens.size) return undefined;
   let best: { key: string; matched: number; score: number } | null = null;
@@ -174,7 +179,7 @@ export function contextValueFor(context: Record<string, string>, hints: (string 
     if (score < 0.6) continue;
     if (!best || score > best.score || (score === best.score && matched > best.matched)) best = { key, matched, score };
   }
-  return best ? context[best.key] : undefined;
+  return best?.key;
 }
 
 export class HeuristicPlanner implements Planner {
@@ -183,7 +188,8 @@ export class HeuristicPlanner implements Planner {
   async parseObjective({ objectiveText, appName }: ParseObjectiveInput): Promise<ParsedObjective> {
     const text = objectiveText.trim();
     const sents = sentences(text);
-    const requirements = parseRequirements(text).filter((r) => r.kind !== "outcome");
+    // An outcome is measured after the runs, not entered in one; a judgment in it is a person's all the same.
+    const requirements = parseRequirements(text).filter((r) => r.kind !== "outcome" || r.judgment);
     const popMatch = POPULATION_RE.exec(text);
     const population = popMatch ? capitalize(popMatch[1].toLowerCase()) : "Employees";
     const objMatch = OBJECT_RE.exec(text);
@@ -217,6 +223,8 @@ export class HeuristicPlanner implements Planner {
   async inferWorkflow({ parsed, states, graph, startUrl }: InferWorkflowInput): Promise<Workflow> {
     const requirements = parsed.requirements.filter((r) => r.kind === "field");
     const objectHint = parsed.objectHints[0] ?? "";
+    /** Of every kind: a field that asks for one of these is bound to it. */
+    const judgments = parsed.requirements.filter((r) => r.judgment);
 
     // 1. Candidate form chains: states sharing a route, ordered by depth via parent links.
     const byRoute = new Map<string, DiscoveredState[]>();
@@ -258,6 +266,7 @@ export class HeuristicPlanner implements Planner {
     const chain = best.chain;
     const formStates = chain.filter((s) => !s.page.dialogs.length);
     const first = formStates[0];
+    const formFields = formStates.flatMap((s) => s.page.fields);
     const steps: WorkflowStep[] = [];
     let index = 0;
     const mkId = () => `s${++index}`;
@@ -345,7 +354,7 @@ export class HeuristicPlanner implements Planner {
           actions.push(revealAction(s, rev));
         }
         // Every field that answers a judgment requirement is bound to it, not only the one the requirement is mapped to.
-        const judged = judgmentAnsweredBy(requirements, f)[0];
+        const judged = judgmentAnsweredBy(judgments, f, formFields)[0];
         if (judged) judgedHere.add(judged);
         actions.push(judged ? fillAction(f, `{{req:${judged.id}}}`, `${f.name} ← requirement ${judged.id.replace("r", "")}`) : fillAction(f, `{{field:${f.key}}}`, `Fill ${f.name}`));
       }
@@ -380,7 +389,7 @@ export class HeuristicPlanner implements Planner {
       for (const f of s.page.fields) {
         if ((f.role !== "combobox" && f.role !== "radio") || !f.options?.length) continue;
         if (actions.some((a) => a.target === f.key)) continue;
-        for (const r of requirements) {
+        for (const r of [...requirements, ...judgments.filter((j) => !requirements.includes(j))]) {
           const opt = f.options.find((o) => o.length >= 4 && !/^(select|choose|--)/i.test(o) && new RegExp(`\\b${o.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(r.text));
           if (opt) {
             const rev = revealedByName(f.key);
@@ -405,7 +414,7 @@ export class HeuristicPlanner implements Planner {
       if (nextBtn && !isLast) actions.push({ kind: "click", target: nextBtn.key, targetName: nextBtn.name, targetRole: "button", targetCommit: false, targetRegion: nextBtn.region, label: `Click ${nextBtn.name}` });
 
       const judgment = judgedHere.size > 0;
-      const judgedIds = requirements.filter((r) => judgedHere.has(r)).map((r) => r.id.replace("r", ""));
+      const judgedIds = parsed.requirements.filter((r) => judgedHere.has(r)).map((r) => r.id.replace("r", ""));
       const mode: ExecutionMode = judgment ? "guide" : reqsHere.length || requiredFields.length ? "assist" : "act";
       const modeRationale = judgment
         ? `Requirement${judgedIds.length > 1 ? "s" : ""} ${judgedIds.join(", ")} need${judgedIds.length > 1 ? "" : "s"} human knowledge (who decides, what is funded). Synforma guides and never guesses.`
@@ -436,7 +445,7 @@ export class HeuristicPlanner implements Planner {
         const finalActions: Action[] = [...actions];
         // Consent gates: unchecked acknowledgement boxes on the commit screen are part of the workflow.
         for (const cb of s.page.fields.filter((f) => f.role === "checkbox" && !f.checked && CONSENT_RE.test(f.name))) {
-          const judged = judgmentAnsweredBy(requirements, cb)[0];
+          const judged = judgmentAnsweredBy(judgments, cb, formFields)[0];
           if (finalActions.some((a) => a.target === cb.key)) continue;
           finalActions.push({ kind: "check", target: cb.key, targetName: cb.name, targetRole: "checkbox", value: judged ? `{{req:${judged.id}}}` : "true", label: judged ? `${cb.name} ← requirement ${judged.id.replace("r", "")}` : `Confirm "${cb.name}"` });
         }
@@ -680,19 +689,124 @@ function scoreField(r: Requirement, f: SemanticElement, weight: number): number 
 
 /** From here on a field asks for what a judgment requirement asks for: one of two words in common is enough. */
 const ANSWERS = 0.5;
+/** The same for a field whose name has the word that makes the requirement a judgment. */
+const WITH_JUDGMENT_WORD = 0.45;
+/** Without a judgment word to go by, a field is clearly the one from here on, if it also has half of the subject's words. */
+const CLEAR = 0.6;
+
+const PREPOSITION_RE = /\s(of|to|for|from|in|on|with|by|at|about|under|per|within)\s/i;
+/** What belongs to a person or a decision without being it. */
+const SIDE_RE = /\b(role|e-?mail|phone|date|code|id|notes?|comments?|address|title|department|number|language|preference)$/i;
+/** A name with one of these in front of a preposition states a decision ("Agreed with the sponsor"), not a setting. */
+const STATES_DECISION_RE = /\b(agree|sign|decid|decision|confirm|accept|authori[sz]|approv|review|verif|assess|consent)/i;
+const PERSON_RE = /\b(decision[- ]?maker|economic buyer|buyer|stakeholder|champion|sponsor|approver|reviewer|contact|signatory|manager|director|owner)\b/i;
+const TIME_RE = /\b(date|days?|weeks?|months?|when|deadline|timeline|time ?frame|schedule)/i;
+const FIRST_PERSON_RE = /^(i|we)\b/i;
+
+/** The words in front of the first preposition: what a name is about, without what qualifies it. */
+const leadOf = (name: string) => name.split(PREPOSITION_RE)[0].trim();
+
+/** What a requirement is about ("A description recorded for the table" → "description"). */
+function subjectOf(r: Requirement): string {
+  const text = leadOf(` ${r.text.replace(/\([^)]*\)/g, " ").replace(/^\s*(at least one|an?|the)\s+/i, "")} `);
+  const words = text.split(/\s+/).filter(Boolean);
+  // "recorded", "confirmed", "explaining" end the subject, unless they open it ("connected knowledge source").
+  const end = words.findIndex((w, i) => i > 0 && /(ed|ing|,)$|^(not|that|which|who|or)$/i.test(w));
+  return (end < 0 ? words : words.slice(0, end)).join(" ");
+}
+
+/** The words of the subject, with an abbreviation where the name spells it ("RLS protection" is about "Row level security"). */
+const subjectWords = (r: Requirement, name: string) => collapseAcronyms(tokenize(subjectOf(r)), acronymsIn(name));
+
+/** The words of a requirement that make it a judgment: those of its subject, else those of its whole text. */
+function judgmentWords(r: Requirement): Set<string> {
+  const from = (text: string) => tokenize(text.split(/[\s,;]+/).filter(needsJudgment).join(" "));
+  const own = from(subjectOf(r));
+  return new Set(own.length ? own : from(r.text.replace(/\([^)]*\)/g, " ")));
+}
+
+const isBox = (f: SemanticElement) => f.role === "checkbox" || f.role === "switch";
+/** A box is called by its group as well: "Contoso" under "Competitors". */
+const withGroup = (f: SemanticElement) => (f.role === "checkbox" && f.description ? `${f.name} ${f.description.split(" · ")[0]}` : f.name);
+
+/** A name that says nothing without its section: "Name" under "Decision-maker", "Status" under "Budget". */
+const GENERIC_RE = /^(full |first |last )?(name|person|contact|value|status|answer|decision|selection|choice)$/i;
+const called = (f: SemanticElement): SemanticElement => (f.region && GENERIC_RE.test(f.name.trim()) ? { ...f, name: `${f.region} ${f.name}` } : f);
+
+/** How far a field asks for what a requirement asks for, by its name alone or with its help text: the text can add evidence, never remove it. */
+function answerScore(r: Requirement, field: SemanticElement): number {
+  const f = called(field);
+  // The lexicon has the word "name" for "contact", and nearly every form has a field called so.
+  const name = /\bname\b/i.test(r.expectation?.fieldHint ?? r.text) ? f.name : f.name.replace(/\bname\b/gi, " ").trim();
+  const score = Math.max(scoreField(r, { ...f, name }, 1), scoreField(r, { ...f, name, description: undefined }, 1));
+  // "Funding stage" as a text field has no choices to speak for it, but it has the word that makes the requirement a judgment.
+  const says = score >= WITH_JUDGMENT_WORD && !SIDE_RE.test(f.name) && tokenize(f.name).some((t) => judgmentWords(r).has(t));
+  return says ? Math.max(score, ANSWERS) : score;
+}
 
 /**
- * The judgment requirements a field answers, by what the field asks. It does not matter whether another requirement
- * fits better, and a statement in the first person ("I confirm the budget is approved") counts in full: asking a person
- * once too often is the cheap mistake, choosing for one is the expensive mistake. Only the word "name" is not a reason:
- * the lexicon has it for "contact", and nearly every form has a field called so.
+ * Whether a field is, without doubt, the one a judgment requirement asks for: it carries the word that makes it a
+ * judgment ("Economic buyer", "Funding stage"), or where there is none most of its subject. "Contact" and "Status" share a
+ * word with a requirement and may be something else. While no field is clear, no other value may be made up (see the runner).
  */
-export function judgmentAnsweredBy(requirements: Requirement[], f: SemanticElement): Requirement[] {
+export function clearlyAnswers(r: Requirement, field: SemanticElement): boolean {
+  const f = called(field);
+  const score = answerScore(r, f);
+  // "Budget holder" names somebody, and the requirement asks for something.
+  if (!PERSON_RE.test(r.text) && /\b(holder|owner|manager|approver|by)$/i.test(f.name)) return false;
+  const subject = new Set(subjectWords(r, f.name));
+  const side = SIDE_RE.exec(f.name)?.[0];
+  if (score < ANSWERS || (side && !tokenize(side).some((t) => subject.has(t)))) return false;
+  // A box is no person, and a statement in the first person is no data.
+  if (isBox(f) && (PERSON_RE.test(subjectOf(r)) || FIRST_PERSON_RE.test(f.name))) return false;
+  if (isBox(f) && r.expectation?.acceptedValues?.some((v) => v.toLowerCase() === f.name.toLowerCase())) return true;
+  const judgment = judgmentWords(r);
+  if (judgment.size) return tokenize(f.name).some((t) => judgment.has(t));
+  return score >= CLEAR && tokenize(leadOf(f.name)).filter((t) => subject.has(t)).length * 2 >= subject.size;
+}
+
+/** Whether a field that shares words with a requirement is about its subject, and not only about what qualifies it. */
+function aboutTheSubject(r: Requirement, field: SemanticElement, clear: SemanticElement): boolean {
+  const f = called(field);
+  const subject = new Set([...subjectWords(r, f.name), ...judgmentWords(r)]);
+  const name = tokenize(f.name);
+  // "I confirm this refund follows the policy" is a statement of its own; "I confirm the budget is approved" states the judgment.
+  if (isBox(f) && FIRST_PERSON_RE.test(f.name)) return name.some((t) => judgmentWords(r).has(t)) || subjectWords(r, f.name).every((t) => name.includes(t));
+  const lead = tokenize(leadOf(f.name));
+  const last = lead[lead.length - 1];
+  const shared = new Set(tokenize(called(clear).name).filter((t) => subject.has(t)));
+  return (
+    subject.has(last) ||
+    lead.some((t) => shared.has(t)) ||
+    (STATES_DECISION_RE.test(leadOf(f.name)) && name.some((t) => subject.has(t))) ||
+    tokenize(withGroup({ ...f, name: "" })).some((t) => subject.has(t))
+  );
+}
+
+/**
+ * The judgment requirements a field answers, by what the field asks. It does not matter whether another requirement fits
+ * better, nor what kind of requirement it is: asking a person once too often is the cheap mistake, choosing for one is
+ * the expensive mistake. `form` holds the other fields known of the form. Where one of them is clearly the field of a
+ * requirement, another one counts only when it is about the requirement's subject: beside "Description", "Table name"
+ * does not answer "A description recorded for the table".
+ */
+export function judgmentAnsweredBy(requirements: Requirement[], f: SemanticElement, form: SemanticElement[] = []): Requirement[] {
   return requirements.filter((r) => {
-    if (!r.judgment || r.kind === "outcome") return false;
-    const asksForName = /\bname\b/i.test(r.expectation?.fieldHint ?? r.text);
-    return scoreField(r, asksForName ? f : { ...f, name: f.name.replace(/\bname\b/gi, " ").trim() }, 1) >= ANSWERS;
+    if (!r.judgment || answerScore(r, f) < ANSWERS) return false;
+    if (clearlyAnswers(r, f)) return true;
+    const clear = form.filter((g) => !(g.key === f.key && g.name === f.name) && clearlyAnswers(r, g));
+    return !clear.length || clear.some((g) => aboutTheSubject(r, f, g));
   });
+}
+
+/**
+ * Whether a field whose name says nothing could still be the one a judgment requirement asks for, by what it can hold: a
+ * number, a date, an address or a box is no person, and a date answers only what speaks of time.
+ */
+export function couldAnswer(r: Requirement, f: SemanticElement): boolean {
+  const date = f.inputType === "date" || /\bdate\b/i.test(f.name);
+  if (date) return TIME_RE.test(r.text);
+  return !(PERSON_RE.test(r.text) && (isBox(f) || SIDE_RE.test(f.name) || /^(number|email|tel|url)$/.test(f.inputType ?? "") || /\b(amount|value|quantity|price|total)\b/i.test(f.name)));
 }
 
 function orderChain(list: DiscoveredState[]): DiscoveredState[] {
@@ -744,6 +858,8 @@ export interface ResolveOptions {
   simulatePerson?: boolean;
   /** The keys of the context a person wrote. Without them nobody wrote anything. */
   personKeys?: readonly string[];
+  /** The other fields known of the form, for telling whether the field answers a judgment requirement. */
+  form?: SemanticElement[];
 }
 
 /** The value of a templated action; see `resolveValueFrom`. */
@@ -759,13 +875,14 @@ export function resolveValue(action: Action, requirements: Requirement[], contex
 export function resolveValueFrom(action: Action, requirements: Requirement[], context: Record<string, string>, field?: SemanticElement, options: ResolveOptions = {}): { value: string; source: ValueSource } {
   const v = action.value ?? "";
   const byRules = (value: string) => ({ value, source: "rule" as const });
-  const byContext = (value: string) => ({ value, source: "context" as const });
+  // What nobody wrote is Synforma's own suggestion, whatever it is stored next to.
+  const byContext = (key: string) => ({ value: context[key], source: options.personKeys?.includes(key) ? ("context" as const) : ("suggested" as const) });
   const dateMatch = /^\{\{req:(\w+):date\}\}$/.exec(v);
   const reqMatch = /^\{\{req:(\w+)\}\}$/.exec(v);
   const fieldMatch = /^\{\{field:(.+)\}\}$/.exec(v);
   if (!options.simulatePerson && (dateMatch || reqMatch || fieldMatch)) {
     const own = requirements.find((r) => r.id === (dateMatch ?? reqMatch)?.[1] && r.judgment);
-    const judged = own ? [own] : field ? judgmentAnsweredBy(requirements, field) : [];
+    const judged = own ? [own] : field ? judgmentAnsweredBy(requirements, field, options.form) : [];
     if (judged.length) {
       const given = personEntryFor(personEntries(context, options.personKeys), { name: field?.name ?? action.targetName ?? "" }, judged.map((requirement) => ({ requirement, date: Boolean(dateMatch) })));
       const usable = given && (field ? usableAnswer(given.value, field) : given.value);
@@ -774,15 +891,15 @@ export function resolveValueFrom(action: Action, requirements: Requirement[], co
   }
   if (dateMatch) {
     const r = requirements.find((x) => x.id === dateMatch[1]);
-    const fromContext = context[`${dateMatch[1]}:date`] ?? context.nextStepDate;
+    const fromContext = [`${dateMatch[1]}:date`, "nextStepDate"].find((key) => context[key]);
     if (fromContext) return byContext(fromContext);
     const within = r?.expectation?.withinDays ?? 14;
     return byRules(isoDate(Math.max(1, Math.min(7, within - 7))));
   }
   if (reqMatch) {
     const r = requirements.find((x) => x.id === reqMatch[1]);
-    const fromContext = context[reqMatch[1]] ?? (r ? context[r.expectation?.fieldHint ?? ""] : undefined) ?? contextValueFor(context, [field?.name, r?.expectation?.fieldHint]);
-    if (fromContext && isUsableValue(fromContext, field)) return byContext(fromContext);
+    const fromContext = [reqMatch[1], r?.expectation?.fieldHint ?? ""].find((key) => context[key] !== undefined) ?? contextKeyFor(context, [field?.name, r?.expectation?.fieldHint]);
+    if (fromContext && context[fromContext] && isUsableValue(context[fromContext], field)) return byContext(fromContext);
     if (!r) return byRules("");
     const accepted = r.expectation?.acceptedValues ?? [];
     const rejected = (r.expectation?.rejectedValues ?? []).map((x) => x.toLowerCase());
@@ -811,15 +928,15 @@ export function resolveValueFrom(action: Action, requirements: Requirement[], co
     if (dateLike && r.expectation?.atLeastDays) return byRules(isoDate(r.expectation.atLeastDays + 4));
     if (dateLike && r.expectation?.withinDays) return byRules(isoDate(Math.max(1, Math.min(7, r.expectation.withinDays - 7))));
     if (dateLike) return byRules(isoDate(7));
-    if (/next step|next action|follow/i.test(field?.name ?? "") || /next step/i.test(r.text)) return context.nextStep ? byContext(context.nextStep) : byRules("Discovery call with the decision-maker");
+    if (/next step|next action|follow/i.test(field?.name ?? "") || /next step/i.test(r.text)) return context.nextStep ? byContext("nextStep") : byRules("Discovery call with the decision-maker");
     return byRules(accepted[0] ?? "Confirmed");
   }
   if (fieldMatch) {
     const key = fieldMatch[1];
-    if (context[key]) return byContext(context[key]);
+    if (context[key]) return byContext(key);
     const name = (field?.name ?? key).toLowerCase();
-    const fromContext = contextValueFor(context, [field?.name ?? key]);
-    if (fromContext && isUsableValue(fromContext, field)) return byContext(fromContext);
+    const fromContext = contextKeyFor(context, [field?.name ?? key]);
+    if (fromContext && isUsableValue(context[fromContext], field)) return byContext(fromContext);
     if (field?.value && field.role !== "combobox") return { value: field.value, source: "application" }; // keep what the application prefilled
     if (field?.inputType === "date" || /date/.test(name)) return byRules(isoDate(30));
     if (field?.inputType === "number" || /amount|value|quantity|price/.test(name)) return byRules("100");

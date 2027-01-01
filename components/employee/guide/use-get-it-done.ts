@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
 import { endText, finished } from "@/lib/synforma/engine/judgment";
 import { performedControls } from "@/lib/synforma/engine/ledger";
-import { liveCommit, runWorkflow } from "@/lib/synforma/engine/runner";
+import { asHeldNow, liveCommit, runWorkflow } from "@/lib/synforma/engine/runner";
 import { sameControlName } from "@/lib/synforma/engine/trust";
 import { useSynforma } from "@/lib/synforma/store";
 import type { Action, ApprovalField, AssistancePreference, ControlIdentity, Program, Requirement, Workflow } from "@/lib/synforma/types";
@@ -123,6 +123,7 @@ export function useGetItDone({
         // What was left is the person's: nothing is entered there, not even to repair the form.
         policy: { commits: "ask", scope: "all", steps: [step.id], approved, leave: g.left.map((l) => l.fieldName) },
         decider: decider ?? undefined,
+        values: useSynforma.getState().valuesOf({ programId: program.id }),
         ledger: { runId: id, programId: program.id },
         hooks: {
           onLedger: (entry) => ledgerRef.current.push(entry),
@@ -160,9 +161,10 @@ export function useGetItDone({
     const leftNames = g.left.map((l) => l.fieldName);
     // The request names the control that is on the screen now; without one the runner asks once it finds it.
     const control = liveCommit(driver, g.actions[0]) ?? undefined;
+    const entered = asHeldNow(driver.snapshot().page, g.entered);
     const name = control?.name ?? g.targetName;
     const plannedName = sameControlName(name, g.targetName) ? undefined : g.targetName;
-    record("approval_requested", { via: "get_it_done", payload: payloadOf(g.entered), leftForYou: leftNames, control: name, ...(plannedName ? { plannedName } : {}) }, g.commitStepId, `Approval requested: ${name}`);
+    record("approval_requested", { via: "get_it_done", payload: payloadOf(entered), leftForYou: leftNames, control: name, ...(plannedName ? { plannedName } : {}) }, g.commitStepId, `Approval requested: ${name}`);
     void requestApproval(
       {
         stepId: g.commitStepId,
@@ -171,8 +173,8 @@ export function useGetItDone({
         plannedName,
         commit: true,
         summary: `Synforma prepared the routine fields and stopped before "${name}". ${leftNames.length ? `Left for you: ${leftNames.join(", ")}.` : "Nothing was left for you."} Approving commits the record in ${program.application.name}.`,
-        payload: payloadOf(g.entered),
-        fields: g.entered,
+        payload: payloadOf(entered),
+        fields: entered,
       },
       {
         leftForYou: leftNames,
@@ -221,6 +223,7 @@ export function useGetItDone({
         actor: "human",
         policy: { commits: "ask", scope: "routine", steps: remaining.map((s) => s.id) },
         decider: decider ?? undefined,
+        values: useSynforma.getState().valuesOf({ programId: program.id }),
         ledger: { runId: id, programId: program.id },
         hooks: {
           onLedger: (entry) => ledgerRef.current.push(entry),

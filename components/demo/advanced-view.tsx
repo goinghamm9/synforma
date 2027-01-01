@@ -42,7 +42,7 @@ export function AdvancedView() {
   if (phase === "objective")
     return (
       <ObjectivePanel
-        key={program?.id ?? "new"}
+        key={program?.id ?? s.target.id}
         objective={program?.objectiveText ?? s.target.objective}
         context={s.context}
         personKeys={s.personKeys}
