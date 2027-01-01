@@ -145,9 +145,10 @@ async function identityCases() {
     ["lists of one name, the second in a section", people("Budget approver"), people("Budget approver", { region: "Delivery", key: "combobox:budget-approver@delivery", value: TOM }), TOM],
   ] as [string, SemanticElement, SemanticElement, string][]) {
     const r = await run(pair(one, two), plan, { requirements: [], ask: everyone(value) });
-    check(`two fields are two: ${what} [R3-C5]`, r.questions.length === 2 && r.approvals[0]?.fields?.length === 2 && r.app.saved.length === 1, r.shown);
+    const last = two.role === "checkbox" ? r.questions.length === 1 && r.approvals[0]?.boxes?.[0].name === two.name : r.questions.length === 2 && r.approvals[0]?.fields?.length === 2;
+    check(`two fields are two: ${what} [R3-C5]`, last && r.app.saved.length === 1, r.shown);
     const leftSecond = await run(pair(one, two), plan, { requirements: [], ask: (q, a, n) => (n === 1 ? everyone(value)!(q, a, n) : null) });
-    check(`and one that was never answered is not said to have lost an answer: ${what}`, !leftSecond.app.saved.length && !/no longer holds/.test(leftSecond.error ?? "") && leftSecond.questions.length === 2, leftSecond.shown);
+    check(`and one that was never answered is not said to have lost an answer: ${what}`, (two.role === "checkbox" ? leftSecond.approvals[0].boxes?.length === 1 : !leftSecond.app.saved.length && leftSecond.questions.length === 2) && !/no longer holds/.test(leftSecond.error ?? ""), leftSecond.shown);
   }
 }
 
@@ -168,17 +169,22 @@ async function recordCases() {
   const inOneStep = flow(step("s1", [fill(DM, "{{req:r1}}"), TITLE.fill, click("Save and add another"), fill(text("Title"), "{{req:n3}}"), commit]));
   for (const [what, alert, keeps] of [["keeps the answer", "Opportunity created", true], ["is empty", "Opportunity created", false], ["says it in a word of its own", "Opportunity O-1 added", true], ["says that it is stored", "Record 1 stored", true], ["thanks for the order", "Order 1 placed. Thank you.", true], ["says something unclear", "Opportunity O-1 is on its way", true]] as [string, string, boolean][]) {
     const r = await run(again(alert, keeps), inOneStep, { requirements: [R1, TITLE.need], ask: answers({ "Decision-maker": TOM }) });
-    check(`after "Save and add another" the form of the next record, which ${what}, is asked about again [R3-C7]`, asked(r) === "Decision-maker | Decision-maker" && r.app.saved.length === 2 && !/no longer holds/.test(r.error ?? ""), r.shown);
+    check(`after "Save and add another" the form of the next record, which ${what}: the answer stands while the form holds it, and the next approval shows it; otherwise the run stops and says so [R3-C7, V6]`, keeps ? asked(r) === "Decision-maker" && r.app.saved.length === 2 && rows(r, 1).includes(`Decision-maker=${TOM} (person)`) : r.app.saved.length === 1 && /Decision-maker \(it no longer holds your answer\)/.test(r.error ?? ""), r.shown);
   }
-  const byEntry = await run(again("Opportunity created", false), inOneStep, { requirements: [R1, TITLE.need], context: { decisionMaker: TOM }, personKeys: ["decisionMaker"], ask: answers({ "Decision-maker": HELEN }) });
+  const twice = flow(step("s1", [fill(DM, "{{req:r1}}"), TITLE.fill, click("Save and add another"), fill(DM, "{{req:r1}}"), commit]));
+  for (const keeps of [true, false]) {
+    const r = await run(again("Opportunity created", keeps), twice, { requirements: [R1, TITLE.need], ask: answers({ "Decision-maker": TOM }) });
+    check(`a field the plan fills once more is asked about once more, also when the form ${keeps ? "keeps the answer" : "is empty"} [R3-C7]`, asked(r) === "Decision-maker | Decision-maker" && r.app.saved.length === 2, r.shown);
+  }
+  const byEntry = await run(again("Opportunity created", false), twice, { requirements: [R1, TITLE.need], context: { decisionMaker: TOM }, personKeys: ["decisionMaker"], ask: answers({ "Decision-maker": HELEN }) });
   check("an entry of the work context stands for the first record only [INV3-11]", asked(byEntry) === "Decision-maker" && byEntry.app.saved.map((x) => x["Decision-maker"]).join() === `${TOM},${HELEN}`, byEntry.shown);
   // The next form has no field for the requirement.
   const thenTitle = (extra: Partial<PageModel>) => savingApp([DM, text("Amount"), button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([text("Title"), CREATE], { ...FORM, alerts: ["Deal D-1 is on its way"], ...extra }); });
   const plan = (route: string) => flow(step("s1", [fill(DM, "{{req:r1}}"), AMOUNT.fill, click("Save deal", { targetCommit: true })]), step("s2", [TITLE.fill, commit], { route }));
   const needs = { requirements: [R1, AMOUNT.need, TITLE.need], ask: answers({ "Decision-maker": TOM }) };
   const [unclear, moved] = [await run(thenTitle({}), plan(FORM.url), needs), await run(thenTitle({ url: "/app/titles/new" }), plan("/app/titles/new"), needs)];
-  check("where the application does not say that the record was taken, the requirement is stated again for the next click that submits [R3-C7]", unclear.approvals.length === 2 && unclear.approvals[1].statements?.[0].requirementId === "r1", unclear.shown + JSON.stringify(unclear.approvals[1]?.statements));
-  check("another address says it: nothing of the first record is in the next approval [R3-C7]", moved.approvals.length === 2 && !moved.approvals[1].statements && rows(moved, 1) === "Title=Confirmed (rule)", rows(moved, 1) + moved.shown);
+  check("what a saved screen held goes into the next approval, as entered earlier and not visible [R3-C7, V6]", unclear.approvals.length === 2 && !unclear.approvals[1].statements && unclear.approvals[1].fields!.map((x) => `${x.name}:${Boolean(x.unread)}`).join() === "Amount:true,Decision-maker:true,Title:false" && unclear.approvals[1].fields![0].on === FORM.heading, unclear.shown + JSON.stringify(unclear.approvals[1]?.fields));
+  check("also at another address: nobody can tell whether it is the next screen of the form [INV4-2]", moved.approvals.length === 2 && !moved.approvals[1].statements && moved.approvals[1].fields!.map((x) => `${x.name}:${Boolean(x.unread)}`).join() === "Amount:true,Decision-maker:true,Title:false", rows(moved, 1) + moved.shown);
 }
 
 // ─────────────── clauses no spec held [R3-C13] ───────────────
@@ -193,7 +199,7 @@ async function clauseCases() {
   check("3: the person is asked before a key is pressed", press.questions[0]?.stepId === "s1" && press.ledger.findIndex((e) => e.decidedBy === "person") === 0, press.shown);
   const moved = savingApp([DM, button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([{ ...DM, value: TOM }, CREATE], { ...FORM, url: "/app/contract/new", alerts: ["See the next page"] }); });
   const elsewhere = await run(moved, flow(step("s1", [fill(DM, "{{req:r1}}"), click("Save deal", { targetCommit: true })]), step("s2", [commit], { route: "/app/contract/new" })), TOM_SAYS);
-  check("4: a commit that leads to another address ends the record, whatever its message says", asked(elsewhere) === "Decision-maker | Decision-maker", elsewhere.shown);
+  check("4: a field at another address is another one once the first was saved, whatever it holds", asked(elsewhere) === "Decision-maker | Decision-maker", elsewhere.shown);
   const wants = { ...DM, required: true, invalid: true };
   const terms = box("I accept the terms", { invalid: true });
   const late = savingApp([text("Amount"), button("Save deal")], {}, (_n, a) => a.show([...a.page.elements.filter((x) => x.name !== "Decision-maker"), wants, terms], { ...FORM, alerts: ["Choose a decision-maker"] }));
