@@ -2,7 +2,7 @@
 import * as React from "react";
 import { ShieldCheck } from "lucide-react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui";
-import { ApprovalControl, SOURCE_ORDER, SOURCE_TEXT } from "@/components/trust";
+import { ApprovalControl, SOURCE_ORDER, sourceText } from "@/components/trust";
 import { requirementNumber, statementReason, statementText, undecidedText } from "@/lib/synforma/engine/judgment";
 import { CANNOT_BE_UNDONE } from "@/lib/synforma/engine/ledger";
 import type { ApprovalRequest, ValueSource, WorkflowStep } from "@/lib/synforma/types";
@@ -19,6 +19,7 @@ interface Row {
   label: string;
   value: string;
   source?: ValueSource;
+  requirementIds?: string[];
 }
 
 /** What approving submits and states: the person's own decisions first, then what approving says in their name. */
@@ -26,7 +27,7 @@ function rowsOf(request: ApprovalRequest): Row[] {
   if (!request.fields) return Object.entries(request.payload).map(([label, value]) => ({ key: label, label, value }));
   const inWords = (value: string) => (value === "true" ? "yes" : value === "false" ? "no" : value);
   const rows: Row[] = [
-    ...request.fields.map((f) => ({ key: f.label, label: f.label, value: f.source === "statement" ? "Ticked for you" : inWords(f.value), source: f.source })),
+    ...request.fields.map((f) => ({ key: f.label, label: f.label, value: f.source === "statement" ? "Ticked for you" : inWords(f.value), source: f.source, requirementIds: f.requirementIds })),
     ...(request.statements ?? []).map((s) => ({ key: `requirement ${s.requirementId}`, label: `Requirement ${requirementNumber(s.requirementId)}: ${s.text}`, value: `${statementReason(s)} Approving means you have judged it.`, source: "statement" as const })),
   ];
   return rows.sort((a, b) => SOURCE_ORDER.indexOf(a.source!) - SOURCE_ORDER.indexOf(b.source!));
@@ -87,7 +88,7 @@ export function ApprovalDialog({ request, step, onDecide }: Props) {
                         <div className="mono-data text-ink">{r.value || <span className="text-mist">—</span>}</div>
                         {r.source ? (
                           <div className={cn("text-xs", r.source === "person" || r.source === "statement" ? "font-medium text-ink" : "text-slate")} data-testid="approval-source">
-                            {SOURCE_TEXT[r.source]}
+                            {sourceText({ source: r.source, requirementIds: r.requirementIds })}
                           </div>
                         ) : null}
                       </td>

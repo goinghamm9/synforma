@@ -31,13 +31,15 @@ export const requirementNumber = (id: string) => id.replace(/^r/, "");
 
 type Statement = NonNullable<ApprovalRequest["statements"]>[number];
 
-/** What Synforma knows about the field of a judgment requirement that no field answers. It is not said to be missing where a rule chose a value. */
-export function statementReason({ maybe = [], chosen = [] }: Pick<Statement, "maybe" | "chosen">): string {
-  const found = maybe.length ? `Synforma cannot tell which field it is about; ${maybe.map((n) => `"${n}"`).join(", ")} may be.` : chosen.length ? "Synforma cannot tell which field it is about." : "Synforma found no field for it.";
-  return chosen.length ? `${found} A rule of Synforma's, not a person, chose ${chosen.map((c) => `"${c.value}" for "${c.name}"`).join(", ")}.` : found;
+/** What Synforma knows about the field of a judgment requirement that it could put no field under. */
+export function statementReason({ decided = [], left = [], maybe = [] }: Pick<Statement, "decided" | "left" | "maybe">): string {
+  const names = (list: string[]) => list.map((n) => `"${n}"`).join(", ");
+  const asked = [decided.length ? `you decided ${names(decided)}` : "", left.length ? `${names(left)} ${left.length === 1 ? "is" : "are"} left to you` : ""].filter(Boolean).join(", and ");
+  if (!asked && !maybe.length) return "Synforma found no field for it.";
+  return [`Synforma could not tell which field it is about${asked ? `: ${asked}` : ""}.`, maybe.length ? `${names(maybe)} may be about it, with what the application holds.` : ""].filter(Boolean).join(" ");
 }
 
-/** What a person states by approving when no field asks for a judgment requirement; `maybe` names fields that could be about it. */
+/** What a person states by approving when no field could be put under a judgment requirement. */
 export function statementText(s: Statement): string {
   return `Requirement ${requirementNumber(s.requirementId)} ("${s.text}") needs your judgment and ${statementReason(s)} Approving means you have judged it.`;
 }

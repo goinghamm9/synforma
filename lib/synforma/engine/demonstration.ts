@@ -192,7 +192,6 @@ export function reconstructWorkflow(trace: TraceEvent[], opts: { objective?: Par
   const plannedNames = new Set((opts.planned?.steps ?? []).flatMap((s) => s.actions.map((a) => a.targetName ?? "")));
 
   const fieldOf = (e: TraceEvent): SemanticElement => opts.states?.flatMap((s) => s.page.fields).find((f) => f.key === e.key) ?? { key: e.key!, name: e.name ?? "", role: e.role ?? "textbox", region: e.region, visible: true, path: [] };
-  const demonstrated = trace.filter((e) => e.kind === "change" && e.key).map(fieldOf);
 
   const entry = acted[0];
   if (entry?.url) {
@@ -229,7 +228,7 @@ export function reconstructWorkflow(trace: TraceEvent[], opts: { objective?: Par
         if (requirements.length) {
           // A field that answers a judgment requirement is bound to it, whichever other requirement fits as well.
           // One that does not is never bound to a judgment: "Opportunity name" would ask the person for the decision-maker.
-          const judged = judgmentAnsweredBy(requirements, field, demonstrated);
+          const judged = judgmentAnsweredBy(requirements, field);
           const best = (judged.length ? judged : requirements.filter((r) => !r.judgment)).map((r) => ({ r, s: requirementFieldScore(r, field) })).sort((a, b) => b.s - a.s)[0];
           if (judged.length || (best && best.s >= 0.3)) {
             req = best.r.id;
