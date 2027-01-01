@@ -17,7 +17,7 @@ const ASSISTANT_PERSON = {
   "Instruction template": "Approved: Support assistant",
   Instructions: "Draft replies to support tickets from the connected knowledge. Escalate what it does not cover.",
   Reviewer: "Daniel Okafor — Security lead",
-  "Project name": "Support triage helper, second",
+  "Project name": "Support triage helper B",
 };
 
 /** Answers for every field of the CRM form when a model flags all five requirements. The first name is the current release's, the second the update's. */

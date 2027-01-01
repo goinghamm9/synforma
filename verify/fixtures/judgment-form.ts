@@ -123,7 +123,9 @@ export function screensApp(screens: Screen[], go: (name: string, at: number) => 
       open(a, o.onEntry?.(name));
     },
   );
-  return Object.assign(app, { saved });
+  /** What the application changes on a screen that is not open. */
+  const change = (key: string, to: Partial<SemanticElement>) => void held.set(key, { ...held.get(key)!, ...to });
+  return Object.assign(app, { saved, change });
 }
 /** Next and Back between the screens of a wizard. */
 export const byWizard = (name: string, at: number) => (name === "Next" ? at + 1 : name === "Back" ? at - 1 : undefined);
