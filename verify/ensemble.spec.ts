@@ -1758,6 +1758,15 @@ async function judgmentRule() {
   const signOff = await mapped(parsedOf(reqOf("r1", "Main warehouse"), reqOf("r2", "zzz qqq")), { [idA]: given(["r2", "g", "sign"]), [idB]: given(["r2", "g", "item"]) }, { rulings: [byHand("r2", at("sign"), at("item"))] }, ended(signs));
   check("31: and it is no switch of the field that is filled after it", same(entered(signOff.rules, "sign"), ["true"]) && same(entered(signOff.wf, "sign"), ["{{req:r2}}"]) && same(signOff.report.rulingsApplied, ["mapping:r2"]), items(signOff));
 
+  // A judgment that is asked about on one screen takes the field that was left on another, which fits it better.
+  const three = [
+    stateOf("g", ORDER, "Goods", [text("item", "Item code"), text("ok", "Approval", REQ)], [NEXT]),
+    stateOf("m", ORDER, "Money", [text("boss", "Budget approval", REQ), text("notes", "Notes")], [NEXT], "g", { depth: 1 }),
+    stateOf("e", ORDER, "Finish", [text("memo", "Memo")], [CREATE], "m", { depth: 2 }),
+  ];
+  const besides = await mapped(parsedOf(reqOf("r1", "Budget approval"), judged("r2", "Budget approval", { kind: "policy" }), reqOf("r3", "Item code")), { [idA]: given(["r1", "m", "notes"]) }, { rulings: [byHand("r1", at("notes"), at("boss"))] }, three);
+  check("31: a judgment that is still asked about in its field has not moved, also when it takes a better one on another screen", same([places(besides.rules, "r2"), places(besides.wf, "r2"), places(besides.wf, "r1")], [["g,ok"], ["g,ok", "m,boss"], ["m,notes"]]) && same(besides.report.rulingsApplied, ["mapping:r1"]) && note(besides, "r1") === "Budget approval on Money is required and is now asked for requirement 2", items(besides));
+
   // 32: what the rules' own planner does not do today.
   const act = (target: string, value: string) => ({ kind: "type", target, targetName: target, label: `type ${target}`, value });
   const one = (...actions: unknown[]): Workflow => ({ steps: [{ id: "s0", index: 0, screenId: "screen:o2", route: ORDER, mode: "assist", commit: false, judgment: false, requirementIds: [], actions }] }) as unknown as Workflow;
@@ -1768,6 +1777,14 @@ async function judgmentRule() {
   check("32: made-up plans: the move alone is followed", (await madeUp(alone, moved)) === undefined);
   check("32: made-up plans: not when another judgment is asked about in a field nobody left", (await madeUp(alone, [moved[0], act("f:carrier", "{{req:r2}}"), moved[2]])) === `${ADDS}: Carrier on Delivery would be asked for requirement 2`);
   check("32: made-up plans: nor when it is no longer asked about in one of its fields", (await madeUp([alone[0], act("f:carrier", "{{req:r2}}")], [moved[0], moved[2]])) === `${DROPS}: Carrier on Delivery would no longer be asked for requirement 2`);
+
+  // Rule 3 for a requirement that no field is filled for: its question would go from one screen to another.
+  const two = (...[first, next]: unknown[][]): Workflow => ({ steps: [one(...first).steps[0], { ...one(...next).steps[0], id: "s1", index: 1, screenId: "screen:o3" }] }) as Workflow;
+  for (const kind of ["policy", "outcome", "field"] as const) {
+    const [was, is] = [two([act("f:warehouse", "{{req:r2}}")], []), two([act("f:notes", "{{req:r1}}")], [act("f:signature", "{{req:r2}}")])];
+    const { givenUp } = await follow([{ requirementId: "r1", position: at("f:notes"), by: "ruling" }], [reqOf("r1", "one"), judged("r2", "two", { kind })], was, new Positions(all), async () => is);
+    check(`32: made-up plans: a judgment of the kind ${kind} does not go to another screen`, givenUp.get("r1") === "given up: it would move a judgment requirement", givenUp.get("r1"));
+  }
 
   const ban = await mapped(parsedOf(reqOf("r1", "Crimson is never used", { kind: "policy" }), reqOf("r2", "Warehouse", { text: "Warehouse Crimson" }), reqOf("r3", "Item code")), { [idA]: given(["r2", "g", "paint"]) }, { rulings: [byHand("r2", at("paint"), at("main"))] }, ended([text("item", "Item code"), text("main", "Warehouse"), el("paint", "Paint", "combobox", SHADES)]));
   check("32: an option is held by the field requirement whose text names it, not by a policy that does", same([entered(ban.rules, "paint"), entered(ban.wf, "paint")], [["Crimson"], ["{{req:r2}}"]]) && same(ban.report.rulingsApplied, ["mapping:r2"]), items(ban));
@@ -1792,6 +1809,14 @@ async function judgmentRule() {
   const flagged = await mapped(late, { [idA]: given(["r2", "g", "notes"]) }, { decider: flagging("r1") }, shop());
   check("a flag of the decision model stops no hint for another requirement", same([entered(flagged.rules, "paint"), entered(flagged.wf, "paint"), entered(flagged.wf, "notes")], [["Crimson"], ["{{req:r1}}"], ["{{req:r2}}"]]) && note(flagged, "r2") === undefined, items(flagged));
   check("and the item of the flagged one says where it is asked about as well", note(flagged, "r1") === "also asked in Paint on Goods", note(flagged, "r1"));
+  const unasked = parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Crimson is never used", { kind: "policy" }), reqOf("r3", "Crimson goods leave", { kind: "outcome" }));
+  const shown = [el("public", "Public", "checkbox", { checked: false }), el("paint", "Paint", "combobox", SHADES)];
+  for (const id of ["r2", "r3"]) {
+    const beyond = await mapped(unasked, {}, { models: [], decider: flagging(id) }, [stateOf("g", ORDER, "Goods", [text("item", "Item code")], [NEXT]), stateOf("e", ORDER, "Finish", shown, [CREATE], "g", { depth: 1, revealed: { Public: ["paint"] } })]);
+    check(`a flag of the decision model for a requirement it is not asked about changes nothing: ${id}`, unchanged(beyond) && same(beyond.report.judgment, []) && !beyond.item(`judgment:${id}`), items(beyond));
+  }
+  const whole = await mapped(late, { [idA]: given(["r2", "g", "notes"]) }, {}, shop());
+  check("5: when a hint is followed the commit step stays as it is, its button and every word of it", same(entered(whole.wf, "notes"), ["{{req:r2}}"]) && same(whole.wf.steps.at(-1), whole.rules.steps.at(-1)) && whole.wf.steps.at(-1)!.actions.at(-1)?.targetCommit === true, items(whole));
   const mine = await mapped(late, { [idA]: given(["r1", "g", "notes"], ["r2", "g", "notes"]) }, { rulings: [byHand("r1", null, at("shade"), at("notes"))] }, shop());
   check("so does one that a person took on", same(mine.report.rulingsApplied, ["mapping:r1"]) && same(entered(mine.wf, "paint"), ["{{req:r1}}"]) && note(mine, "r1") === "left to the person; also asked in Paint on Goods" && same(entered(mine.wf, "notes"), ["{{req:r2}}"]), items(mine));
   const atEnd = await mapped(late, {}, { models: [], decider: flagging("r1") }, ended([text("item", "Item code"), text("shade", "Shade")], [el("paint", "Paint", "combobox", SHADES)]));
@@ -1821,7 +1846,7 @@ async function closed() {
   const WORDS = ["Cargo weight", "Carrier code", "Dock number", "Seal colour", "Site visit", "Main warehouse", "Manager approval", "Budget"];
   const TONES = ["Crimson", "Cobalt", "Amber"];
   const faults: string[] = [];
-  const seen = { followed: 0, refused: 0, opened: 0, switches: 0, dates: 0, defaults: 0, swaps: 0, asked: 0, notAsked: 0, askedInstead: 0, flagged: 0 };
+  const seen = { ignored: 0, followed: 0, refused: 0, opened: 0, switches: 0, dates: 0, defaults: 0, swaps: 0, asked: 0, notAsked: 0, askedInstead: 0, flagged: 0 };
   for (let seed = 1; seed <= 1_500; seed++) {
     const random = numbers(seed * 104_729);
     const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)];
@@ -1880,9 +1905,13 @@ async function closed() {
       const moved = new Set(ids.filter((id) => before(id) !== now(id)));
       const judged = new Set(m.report.judgment);
       const flagged = parsed.requirements.filter((r) => judged.has(r.id) && !r.judgment).map((r) => r.id);
+      // The decision model is asked about field requirements only.
+      const beyond = parsed.requirements.filter((r) => flags.includes(r.id) && r.kind !== "field" && !r.judgment).map((r) => r.id);
       /** Those whose entries may differ. */
       const free = new Set([...moved, ...flagged]);
       const fault = (name: string, line: string) => faults.push(`${seed}${m === hinted ? "" : " ruled"}: ${name}: ${line}`);
+      for (const id of beyond.filter((x) => judged.has(x))) fault("a flag nobody asked for", id);
+      seen.ignored += beyond.length;
       const [added, removed] = [without(is, was), without(was, is)];
       const read = (line: string) => JSON.parse(line) as [string, string, string, string, string];
       const idOf = (value: string) => /^\{\{req:(\w+?)(:date)?\}\}$/.exec(value)?.[1] ?? "";
@@ -1953,7 +1982,7 @@ async function closed() {
   }
   console.log(`MEASURED generated forms: ${JSON.stringify(seen)}`);
   check("18: in generated forms a plan differs from the rules' only in what the brief lists", faults.length === 0, `${faults.length}: ${faults.slice(0, 5).join("; ")}`);
-  check("18: and the forms had all of it: moves, refusals, switches, sections, dates, defaults, swaps, and questions that come, go and take a place", Object.values(seen).every((n) => n >= 5), JSON.stringify(seen));
+  check("18: and the forms had all of it: moves, refusals, switches, sections, dates, defaults, swaps, flags to ignore, and questions that come, go and take a place", Object.values(seen).every((n) => n >= 5), JSON.stringify(seen));
 }
 /** The fields themselves that a plan fills for a requirement: the screen and the key of each. */
 const placesIn = (wf: Workflow, id: string): string[] => wf.steps.flatMap((s) => s.actions.filter((a) => a.value === `{{req:${id}}}`).map((a) => `${s.screenId},${a.target}`));

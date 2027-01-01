@@ -1943,15 +1943,19 @@ async function overObjectives(seed: number, runs: number, checkOne: (d: DrawnObj
 const fillersOf = (wf: Workflow, id: string) => wf.steps.filter((s) => s.actions.some((a) => a.value === `{{req:${id}}}`));
 const enteredIn = (wf: Workflow) => wf.steps.flatMap((s) => s.actions.filter((a) => a.kind === "select" && !a.value?.startsWith("{{")).map((a) => `${s.route} ${a.target} ${a.value}`));
 /**
- * The commit steps use the same controls with the same values. But the rules ask about a judgment wherever it may be
- * answered, so a flag that one plan has and the other has not turns a default, or an option that its text names, into a
- * question: nothing else.
+ * The commit steps do the same, whole actions compared. But the rules ask about a judgment wherever it may be answered, so a
+ * flag that one plan has and the other has not turns a default, or an option that its text names, into a question: of such
+ * an action the value and the label differ, and nothing else.
  */
 const sameCommit = (is: Workflow, was: Workflow, judgment: string[]) => {
   const [are, were] = [is, was].map((wf) => commitOf(wf).flatMap((s) => s.actions));
   same("the requirements of the commit steps", commitOf(is).map((s) => s.requirementIds), commitOf(was).map((s) => s.requirementIds));
   same("the controls that the commit steps use", are.map((a) => [a.kind, a.target]), were.map((a) => [a.kind, a.target]));
-  are.forEach((a, n) => a.value === were[n].value || yes(`${were[n].value} in ${a.target}, or a question in its place`, judgment.some((id) => a.value === `{{req:${id}}}`) && !/^\{\{req:/.test(were[n].value ?? ""), a));
+  are.forEach((a, n) => {
+    const asks = a.value !== were[n].value;
+    if (asks) yes(`${were[n].value} in ${a.target}, or a question in its place`, judgment.some((id) => a.value === `{{req:${id}}}`) && !/^\{\{req:/.test(were[n].value ?? ""), a);
+    same(`what the commit step does with ${a.target}`, asks ? { ...a, value: were[n].value, label: were[n].label } : a, were[n]);
+  });
 };
 const nothingRises = ({ m }: Drawn) => {
   same("the route the plan ends on", m.wf.steps.at(-1)?.route, m.plain.steps.at(-1)?.route);

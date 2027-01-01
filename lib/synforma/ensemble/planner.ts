@@ -239,8 +239,10 @@ export class EnsemblePlanner implements Planner {
     const lean = leanFor(states);
     const reference = await dryRun({ ...input.parsed, requirements: lean(input.parsed.requirements) });
 
-    // Normalise. The decision model's flags count from here on: they can only make a requirement more careful.
-    const flags = new Map(decision.decisions.judgment.filter((j) => isProbability(j.probability) && j.probability >= JUDGMENT_PROBABILITY).map((j) => [j.requirementId, j.probability]));
+    // Normalise. The decision model's flags count from here on: they can only make a requirement more careful. It is asked
+    // about field requirements only, and what it says of another is no answer: a flag there would put a new question into the plan.
+    const askedAbout = new Set(input.parsed.requirements.filter((r) => r.kind === "field").map((r) => r.id));
+    const flags = new Map(decision.decisions.judgment.filter((j) => askedAbout.has(j.requirementId) && isProbability(j.probability) && j.probability >= JUDGMENT_PROBABILITY).map((j) => [j.requirementId, j.probability]));
     const requirements = input.parsed.requirements.map((r) => ({ ...r, judgment: r.judgment || flags.has(r.id) }));
     const fields = requirements.filter((r) => r.kind === "field");
     const rulesOwn = look(reference, requirements, positions);

@@ -60,9 +60,10 @@ function broken({ added, kept, requirements, positions, reference, before, after
   if (ending(after) !== ending(reference)) return { note: ENDS_ELSEWHERE };
   const ruled = new Set(all.filter((w) => w.by === "ruling").map((w) => w.requirementId));
   const screenOf = (p: Planned, id: string) => p.placed.get(id)?.step.screenId;
-  // One that is only asked about leaves when another requirement takes the field; that is told below.
-  const isTaken = (id: string) => after.deeds.some((d) => d.place === reference.placed.get(id)?.place && d.holder !== undefined && d.holder !== id);
-  if (requirements.some((r) => r.judgment && !ruled.has(r.id) && reference.placed.has(r.id) && screenOf(reference, r.id) !== screenOf(after, r.id) && !isTaken(r.id))) return { note: "given up: it would move a judgment requirement" };
+  // While its field still holds it, a judgment has not left: it is asked about in one more field, which may fit it better.
+  // And one that is only asked about leaves when another requirement takes the field. Both are told below.
+  const isHeld = (id: string) => after.deeds.some((d) => d.place === reference.placed.get(id)?.place && d.holder !== undefined && (d.holder !== id || d.means === "value"));
+  if (requirements.some((r) => r.judgment && !ruled.has(r.id) && reference.placed.has(r.id) && screenOf(reference, r.id) !== screenOf(after, r.id) && !isHeld(r.id))) return { note: "given up: it would move a judgment requirement" };
   const judged = new Set(requirements.filter((r) => r.judgment || all.some((w) => w.requirementId === r.id && w.by === "ruling" && isAPersons(w.position, positions))).map((r) => r.id));
   const refused = refusal(new Set(added.map((w) => w.requirementId)), judged, before, after, positions);
   if (refused) return refused;
