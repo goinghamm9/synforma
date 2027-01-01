@@ -26,7 +26,9 @@ const ASSISTANT_PERSON = {
 
 // What the other applications ask: the fields no requirement covers, and the box each has on its commit screen.
 const BILLING_PERSON = { "I confirm this refund follows the refund policy": "true" };
-const DATA_PERSON = { Role: "authenticated", "I understand new tables must keep row level security on": "true" };
+// Two fields of the database form have such a word in their help text: row level security is "recommended", and the expression
+// of a policy is "evaluated" per row. The first is called something else in the update.
+const DATA_PERSON = { "Row level security": "true", "RLS protection": "true", "Using expression": "auth.uid() = user_id", Role: "authenticated", "I understand new tables must keep row level security on": "true" };
 const ERP_PERSON = { Description: "Standing desks for the Berlin office", "Item description": "Height-adjustable desk 160 cm", Quantity: "8", "This requisition is not split to stay under an approval limit": "true" };
 
 /** Answers for every field of the CRM form when a model flags all five requirements. The first name is the current release's, the second the update's. */

@@ -25,8 +25,10 @@ import { gateAction, OWN_RULES, type ProposedAction } from "../lib/synforma/engi
 import { DEFAULT_RULES } from "../lib/synforma/engine/trust";
 import { configuredTokens, isAuthorized } from "../lib/synforma/server/mcp/auth";
 import { completeWithin } from "../lib/synforma/server/mcp/handler";
+import { describeVocabulary } from "../lib/synforma/interaction/vocabulary";
 import { CallerLimits } from "../lib/synforma/server/mcp/limits";
 import { classifyActions, structureObjective } from "../lib/synforma/server/mcp/tools";
+import { AGREES, COMMITS, DESTROYS, ENDS, identifier, LEAVES, list, ORDINARY, pick, random, RESIDUE, rows, SAFE, SHOWS, STEPS, STORED, UNKNOWN, VIEW } from "./fixtures/control-names";
 
 // This spec's own lines go through the original stream; everything else that is written counts as logged.
 const stdout = process.stdout.write.bind(process.stdout);
@@ -116,7 +118,7 @@ const tool = async (name: string, args: unknown) => (await read(await call2025("
 
 const DEMO = [
   { kind: "click", role: "button", name: "Next" },
-  { kind: "type", role: "textbox", name: "Amount" },
+  { kind: "type", role: "textbox", name: "Amount", inForm: true },
   { kind: "click", role: "button", name: "Create order" },
   { kind: "click", role: "button", name: "Delete order" },
 ] as const;
@@ -414,7 +416,7 @@ async function refusals() {
 async function tools() {
   interface Classified { rulesVersion: string; contract: string; actor: unknown; results: { index: number; verdict: string }[]; firstStopIndex: number | null }
   const classified = (await tool(TOOLS[0], { actions: DEMO })).structuredContent as Classified;
-  check("classify: the demo", classified.firstStopIndex === 2 && classified.results.map((r) => r.verdict).join() === "proceed,proceed,ask_person,person_only" && classified.rulesVersion === "gate-2" && classified.contract === "default");
+  check("classify: the demo", classified.firstStopIndex === 2 && classified.results.map((r) => r.verdict).join() === "proceed,proceed,ask_person,person_only" && classified.rulesVersion === "gate-3" && classified.contract === "default");
   check("classify: each result is the gate's own, with its index", DEMO.every((a, index) => JSON.stringify(classified.results[index]) === JSON.stringify({ index, ...gateAction(a, { kind: "outside_agent" }) })));
   check("classify: the actor defaults to an outside agent and is returned as sent", JSON.stringify(classified.actor) === '{"kind":"outside_agent"}' && JSON.stringify(((await tool(TOOLS[0], { actions: [DEMO[0]], actor: { kind: "swarm_worker", id: "w1", parentId: "q", harness: "h" } })).structuredContent as Classified).actor) === '{"kind":"swarm_worker","id":"w1","parentId":"q","harness":"h"}');
   check("classify: null when nothing stops", ((await tool(TOOLS[0], { actions: [DEMO[0]] })).structuredContent as Classified).firstStopIndex === null);
@@ -426,110 +428,119 @@ async function tools() {
   const rules = (await tool(TOOLS[1], {})).structuredContent as Rules;
   check("rules: the default contract and the principles, without the word lists", JSON.stringify(rules.rules) === JSON.stringify(DEFAULT_RULES) && rules.vocabulary === undefined);
   check("rules: the five principles", [/^Discovery never commits/, /^Commits need approval/, /^Judgment is left to people/, /^Disagreement stops work/, /^Unknown controls ask/].every((p) => rules.principles.some((x) => p.test(x))));
-  // What the principles say has to be what the gate does. Every sentence of a principle is held to it here, one line each.
+  // What the principles say has to be what the gate does. Each is repeated here word for word, with checks over generated
+  // descriptions that fail when the gate, or the sentence, says something else.
   const judged = (a: Partial<ProposedAction>) => gateAction({ kind: "click", role: "button", ...a }, { kind: "outside_agent" });
   const verdict = (a: Partial<ProposedAction>) => judged(a).verdict;
   const words = (s: string) => s.split(";").map((w) => w.trim());
-  const ACTIVATED = ["button", "link", "tab", "menuitem"] as const;
   const AT = "https://a.example/";
+  const ACTIVATED = ["button", "link", "tab", "menuitem"] as const;
   /** Opening an address, of the same site unless it says otherwise. */
-  const opens = (url: string) => verdict({ kind: "navigate", role: undefined, url, currentUrl: AT });
-  const all = (names: string, want: string, extra: Partial<ProposedAction> = {}) => words(names).every((name) => verdict({ name, ...extra }) === want);
-  const claims: [RegExp, boolean[]][] = [
-    [/^Discovery never commits/, [
-      words("Create order; Save; Update record; Submit; Send; Send invoice; Delete; Remove user; Guardar; Eliminar").every((name) => ACTIVATED.every((role) => verdict({ role, name }) !== "proceed")),
-    ]],
-    [/^Commits need approval/, [
-      all("Create order; Save; Submit; Apply; Confirm; Guardar", "ask_person"),
-      /Show a person this exact action and the values it would submit, and wait\. An approval covers this action only/.test(judged({ name: "Save" }).next),
+  const opens = (url: string, extra: Partial<ProposedAction> = {}) => verdict({ kind: "navigate", role: undefined, url, currentUrl: AT, ...extra });
+  const vocabulary = describeVocabulary();
+  /** Names that do not get the answer, each written out for the report. */
+  const not = (want: string | string[], names: string[], extra: Partial<ProposedAction> = {}) => names.filter((name) => ![want].flat().includes(verdict({ name, ...extra }))).map((name) => `"${name}" ${JSON.stringify(extra)}: ${verdict({ name, ...extra })}`);
+  const some = <T>(n: number, make: () => T) => Array.from({ length: n }, make);
+  const beside = () => pick(["status", "report", "history", "list", "now", "all", "for Acme", "details", "settings", "3", "menu"]);
+  const around = (w: string) => pick([`${w} ${beside()}`, `${beside()} ${w}`, `${beside()} ${w} ${beside()}`]);
+  const strict = ["ask_person", "person_only"];
+  const ALSO_NOUNS = list("pay; purchase; refund; charge; transfer; archive; trash");
+  const destroys = vocabulary.destructive.filter((w) => !ALSO_NOUNS.includes(w));
+  const OPENS_A_FORM = list("create; import; share; checkout; order; book; issue; post; update; register; invite; schedule; sign; place; crear; reservar; pedir; emitir; actualizar; registrar; invitar; programar; firmar; importar; compartir");
+  const unknownNames = list("Frobnicate; Löschen; 削除; Upgrade; Mark urgent; Duplicate");
+  const entries: Partial<ProposedAction>[] = [{ kind: "type", role: "textbox" }, { kind: "select", role: "combobox" }, { kind: "check", role: "checkbox" }, { kind: "check", role: "radio" }, { kind: "click", role: "checkbox" }];
+  const claims: [string, string[]][] = [
+    ["Discovery never commits: while exploring an application, do not activate a control that creates, changes, sends or deletes anything.", [vocabulary.commit, vocabulary.destructive].flat().flatMap((w) => (["button", "menuitem"] as const).flatMap((role) => not(strict, [w, around(w)], { role })))],
+    ["Commits need approval: a person sees the exact action and its values first, and an approval covers that action only.", [
+      ...not("ask_person", vocabulary.commit),
+      ...(/Show a person this exact action and the values it would submit, and wait\. An approval covers this action only/.test(judged({ name: "Save" }).next) ? [] : ["the next sentence"]),
       // The same commit twice: nothing is remembered from the first.
-      classifyActions({ actions: [{ kind: "click", role: "button", name: "Save" }, { kind: "click", role: "button", name: "Save" }], actor: { kind: "outside_agent" } }).results.every((r) => r.verdict === "ask_person"),
+      ...(classifyActions({ actions: [{ kind: "click", role: "button", name: "Save" }, { kind: "click", role: "button", name: "Save" }], actor: { kind: "outside_agent" } }).results.every((r) => r.verdict === "ask_person") ? [] : ["the second commit"]),
     ]],
-    [/^Judgment is left to people/, [
-      all("Next; Save; Delete; Löschen", "person_only", { judgment: true }),
-      verdict({ kind: "type", role: "textbox", name: "Amount", judgment: true }) === "person_only",
+    ["Judgment is left to people: a step that needs a person's judgment is not performed for them.", [...SAFE, ...vocabulary.commit, ...vocabulary.destructive, ...unknownNames].flatMap((name) => [{}, ...entries].flatMap((x) => not("person_only", [name], { ...x, inForm: true, judgment: true })))],
+    ["Disagreement stops work: when sources conflict, report both sides; do not choose or average.", [
+      ...[...SAFE, ...vocabulary.commit, ...vocabulary.destructive, ...unknownNames].flatMap((name) => [{}, ...entries].flatMap((x) => not("stop", [name], { ...x, conflicting: true }))),
+      ...(/Report both sides .* do not choose or average/.test(judged({ name: "Next", conflicting: true }).next) ? [] : ["the next sentence"]),
     ]],
-    [/^Disagreement stops work/, [
-      all("Next; Save; Delete; Löschen", "stop", { conflicting: true }),
-      /Report both sides .* do not choose or average/.test(judged({ name: "Next", conflicting: true }).next),
-    ]],
-    [/^Unknown controls ask/, [
-      (["click", "check", "expand", "select"] as const).every((kind) => ([...ACTIVATED, "row", "cell", "menu", "heading", undefined] as const).every((role) => ["Frobnicate", "Löschen", "削除", "", undefined].every((name) => verdict({ kind, role, name }) === "ask_person"))),
-    ]],
-    [/^A link or a tab also needs a known name/, (["link", "tab"] as const).flatMap((role) => [
-      all("Orders; Payment history", "proceed", { role }),
-      verdict({ role, name: "Löschen", url: `${AT}orders`, currentUrl: AT }) === "proceed",
-      [{ url: `${AT}orders` }, { url: "https://b.example/orders", currentUrl: AT }, { url: "/loeschen", currentUrl: AT }, { url: "#x", currentUrl: AT }].every((extra) => verdict({ role, name: "Löschen", ...extra }) === "ask_person"),
+    ["Unknown controls ask: a click on a name that nothing recognises, a missing name or a name in another language asks a person. Not knowing is never treated as safe. The same holds for choosing, ticking or opening a button, link, tab, menu item, row or anything else that holds no value, and for a control without a role.", (["click", "check", "expand", "select"] as const).flatMap((kind) => ([...ACTIVATED, "row", "cell", "menu", "heading", undefined] as const).flatMap((role) => [...unknownNames, "", undefined].filter((name) => verdict({ kind, role, name, inForm: true }) !== "ask_person").map((name) => `${kind} ${role} ${name}`)))],
+    ["A link or a tab also needs a known name, such as \"Orders\" or \"Payment history\", or an address that opens another page of the site given as currentUrl and does not repeat a word of the unknown name, however long the name is.", (["link", "tab"] as const).flatMap((role) => [
+      ...not("proceed", list("Orders; Payment history; View all invoices"), { role }),
+      ...not("ask_person", unknownNames, { role }),
+      ...not("proceed", unknownNames, { role, url: "/orders", currentUrl: AT }),
+      ...[{ url: "/orders" }, { url: "https://b.example/orders", currentUrl: AT }, { url: "#x", currentUrl: AT }].flatMap((x) => not("ask_person", unknownNames, { role, ...x })),
+      ...some(200, () => some(1 + random(8), () => pick(["upgrade", "business", "seats", "everything", "public", "quarterly", "löschen", "konto"]))).flatMap((words) => not("ask_person", [words.join(" ")], { role, url: `/${words.slice(-1 - random(words.length)).join("-").replace(/ö/g, "oe")}`, currentUrl: AT })),
     ])],
-    [/^Entering text or choosing a value takes a draft/, [
-      all("Delete all; Löschen; Save", "proceed", { kind: "type", role: "textbox" }) && all("Delete all; Löschen; Save", "proceed", { kind: "select", role: "combobox" }),
-      all("Password", "ask_person", { kind: "type", role: "textbox" }) && all("Amount", "ask_person", { kind: "type", role: "textbox", inputType: "file" }),
-      ...(["checkbox", "radio"] as const).flatMap((role) => [
-        all("Newsletter; Löschen", "proceed", { kind: "check", role }),
-        all("Newsletter", "ask_person", { kind: "check", role, commits: true }),
-        all("Send invitation now", "person_only", { kind: "check", role }) && all("Save", "ask_person", { kind: "check", role }),
-      ]),
+    ["Entering text, choosing a value and ticking a box take a draft only inside a form, so send inForm. Outside a form, and where inForm is left out, an entry can take effect at once and asks. Outside a form the name counts as well: one that is destructive leaves the entry to a person.", entries.flatMap((x) => {
+      const plain = list("Amount; Weekly digest; Löschen; Comment");
+      return [...not("proceed", plain, { ...x, inForm: true }), ...not("ask_person", plain, { ...x, inForm: false }), ...not("ask_person", plain, x), ...not("person_only", destroys, { ...x, inForm: false })];
+    })],
+    ["A switch asks, whatever it is called and wherever it stands, because it usually takes effect at once. Clicking an option asks unless its name is known to be safe; choose a value with kind select.", [
+      ...(["click", "check", "select", "expand"] as const).flatMap((kind) => [true, false, undefined].flatMap((inForm) => not("ask_person", list("Dark mode; Next; Löschen"), { kind, role: "switch", inForm }))),
+      ...not("ask_person", [...unknownNames, "Spain"], { role: "option" }), ...not("proceed", [...SHOWS, ...STEPS], { role: "option" }), ...not("proceed", [...unknownNames, "Spain"], { kind: "select", role: "option", inForm: true }),
     ]],
-    [/^A switch asks/, [
-      (["click", "check", "select", "expand"] as const).every((kind) => all("Dark mode; Next; Löschen", "ask_person", { kind, role: "switch" })),
-      all("Löschen; Spain", "ask_person", { role: "option" }) && all("Next", "proceed", { role: "option" }) && all("Löschen; Spain", "proceed", { kind: "select", role: "option" }),
+    ["A field whose own words ask for a judgment (\"Approved by\") and a box whose words are a statement of whoever ticks it (\"I agree to the terms\") are left to a person. They are recognised by a list of words in English and Spanish, and what the list lacks is not: set judgment when you know better.", [
+      ...entries.flatMap((x) => not("person_only", list("Approved by; Reviewer; Who decides; managerApproval; Risk assessment; Aprobado por; Firma del director"), { ...x, inForm: true })),
+      ...not("person_only", list("I agree to the terms; I certify that the data is correct; We declare no conflict of interest"), { kind: "check", role: "checkbox", inForm: true }),
+      ...not("proceed", ["Gutgeheissen von"], { kind: "type", role: "textbox", inForm: true }), ...not("person_only", ["Gutgeheissen von"], { kind: "type", role: "textbox", inForm: true, judgment: true }),
     ]],
-    [/^A name is read as whole words/, [
-      all("Save and delete; Deleting; Deletes", "person_only") && all("Continue and save", "ask_person"),
-      all("Undeletable; Payroll", "ask_person"), // No whole word of the lists, so unknown.
+    ["A name is read as whole words with their endings, and every part of it counts. A word for something destructive or for a commit counts wherever it stands in the name of a button or a menu item, and no word beside it lets the action proceed: \"Update status\" asks and \"Archive report\" is left to a person.", [
+      ...(["button", "menuitem"] as const).flatMap((role) => [...not("person_only", destroys.flatMap((w) => some(4, () => around(w))), { role }), ...not(strict, [...vocabulary.commit, ...ALSO_NOUNS].flatMap((w) => some(4, () => around(w))), { role })]),
+      ...not("person_only", ["Archive report", "Deleting", "Deletes"]), ...not("ask_person", ["Update status", "Undeletable"]),
     ]],
-    [/^A safe word makes a name safe only/, [
-      all("Close window; Next →; × Close; View PO-1042; Open PAY-3020", "proceed"),
-      verdict({ name: "Close deal" }) !== "proceed",
-      all("Continue - $49.99; Skip 20%; Next 🗑; Continue PO-1042; Skip PAY-20", "ask_person"),
+    ["A safe word makes a name safe only when the rest of it is accounted for: \"Close window\" is safe, \"Close deal\" is not. An amount, a percentage, two numbers with a mark between them, a number with a sign, or a symbol that is no arrow, no cross and no punctuation never is: \"Continue - $49.99\" asks. One or two plain digits are taken for a count. A record's number is accounted for after a word that shows or opens the record: \"View PO-1042\" is safe, \"Continue PO-1042\" asks.", [
+      ...not("proceed", [...list("Close window; Next →; × Close; View PO-1042; Open PAY-3020; Show 25; Next 5"), ...some(200, () => `${pick(["View", "Open", "Show", "See"])} ${identifier()}`)]),
+      ...not(strict, ["an amount", "a percentage", "a decimal or a fraction", "a numbered reference", "a pictograph"].flatMap((kind) => rows(RESIDUE[kind], SAFE, 300))),
+      ...not(strict, some(200, () => `${pick(["Continue", "Proceed", "Skip", "Dismiss"])} ${identifier()}`)), ...not(strict, ["Close deal"]),
     ]],
-    [/^Cancelling, closing or ending/, [all("Cancel subscription; Cancel PO-1042; Close INC-2207; End trial; Cerrar FAC-2041", "person_only"), all("Cancel", "proceed")]],
-    [/^A dialog's title counts/, [
-      all("Continue", "person_only", { dialogName: "Delete all records?" }) && all("Continue; Next", "proceed", { dialogName: "Filters" }),
-      words("Löschen?; Are you sure?; Edit details; Settings").every((dialogName) => ACTIVATED.every((role) => all("Continue; Next; Orders; Frobnicate", "ask_person", { role, dialogName })) && all("Close; Cancel", "proceed", { dialogName })),
-      words("Do you want to cancel?; Close account?").every((dialogName) => all("Cancel", "ask_person", { dialogName })),
-      words("Keep your subscription?; Save changes?").every((dialogName) => all("No", "ask_person", { dialogName })) && all("No", "proceed", { dialogName: "Delete all records?" }),
+    ["A word that agrees, such as \"OK\", \"Yes\", \"Done\" or \"I understand\", is safe nowhere, alone or with other words.", AGREES.flatMap((w) => not(strict, [w, `${w} to all`, `${w}, next`, `${pick(SAFE)} ${w}`]))],
+    ["Cancelling, closing or ending a business object or a record's number written like PO-1042 (\"Cancel subscription\", \"Cancel PO-1042\") is destructive. Cancel or close in front of anything else that is no piece of interface asks, \"Cancel PO 1042\" and \"Close tab\" included. A bare \"Cancel\" outside a dialog is a dismissal.", [
+      ...not("person_only", [...some(300, () => `${pick(ENDS)} ${identifier()}`), ...list("Cancel subscription; Close account; End trial; Cancelar pedido; Cerrar cuenta")]),
+      ...not("ask_person", list("Cancel PO 1042; Cancel po-1042; Cancel PO1042; Cancel 1042; Close case 12; Close tab; Cancel changes; Close this; Cancel section 12")), ...not("proceed", ["Cancel", "Close"]),
     ]],
-    [/^An address is read for the same English and Spanish words/, [
-      words("/orders/7/delete; /pedidos/7/eliminar; /users?action=remove").every((url) => opens(url) === "person_only" && ACTIVATED.every((role) => verdict({ role, name: "Details", url, currentUrl: AT }) === "person_only")),
-      words("/logout; /orders/7/confirm; /guardar").every((url) => opens(url) === "ask_person"),
-      words("/orders/7; /orders?page=2; /help#top").every((url) => opens(url) === "proceed") && opens("https://b.example/orders") === "ask_person",
-      words("/invoices/paid; /mail/sent; /payments/PAY-3020").every((url) => opens(url) === "ask_person"),
-      opens("/supprimer") === "proceed" && verdict({ kind: "navigate", url: "/supprimer", currentUrl: AT, commits: true }) === "ask_person",
+    ["In a dialog no click on a button, link, tab or menu item proceeds, whatever it is called and whatever the title says: it can be the answer to what the dialog proposes. A destructive title makes going ahead destructive: \"Continue\" in \"Delete all records?\" deletes the records.", [
+      ...some(3000, () => [pick([...SAFE, ...AGREES, ...ORDINARY.safe, "Orders"]), pick([...VIEW, ...STORED, ...UNKNOWN, ...DESTROYS, ...COMMITS, "Keep your plan?", "Terminate membership?"]), pick([...ACTIVATED])] as const).flatMap(([name, dialogName, role]) => not(strict, [name], { role, dialogName })),
+      ...DESTROYS.flatMap((dialogName) => not("person_only", [...STEPS, ...AGREES, "Frobnicate"], { dialogName })), ...not("ask_person", LEAVES, { dialogName: "Delete all records?" }),
     ]],
-    [/^In an address, cancel, close, stop and end count/, [
-      words("/things/7/cancel; /close/7; /stop/7; /end/7; /frobs/7/cancel").every((url) => opens(url) === "person_only"),
-      words("/things/7/complete; /things/7/update; /things?action=update").every((url) => opens(url) === "ask_person") && opens("/things/update") === "proceed",
+    ["An address is read for English and Spanish words, whatever comes with it. A destructive one (/orders/7/delete) leaves the action to a person, a commit word (/logout) asks, and opening any other page of the site is a read. A word such as paid, and letters such as those of PAY-3020, ask too, because nothing shows that they name a place or a record. An address in another language is not recognised, so say so with commits when you know what it does. What stands after the sixtieth word of an address is unknown.", [
+      ...destroys.map((w) => w.replace(/ /g, "-")).flatMap((w) => [`/orders/7/${w}`, `/orders?action=${w}`]).filter((url) => opens(url) !== "person_only"),
+      ...["/orders/7/delete", "/users?action=remove"].flatMap((url) => ACTIVATED.flatMap((role) => not("person_only", ["Details"], { role, url, currentUrl: AT }))),
+      ...vocabulary.commit.filter((w) => !OPENS_A_FORM.includes(w)).map((w) => `/x/${w}`).filter((url) => !strict.includes(opens(url))), ...["/logout", "/sign-out", "/orders/7/confirm", "/guardar"].filter((url) => opens(url) !== "ask_person"),
+      ...list("/orders/7; /orders?page=2; /help#top; /reports/order-history; /supprimer/7").filter((url) => opens(url) !== "proceed"), ...list("/invoices/paid; /mail/sent; /payments/PAY-3020; /pedidos/pagado").filter((url) => opens(url) !== "ask_person"),
+      ...(opens("https://b.example/orders") === "ask_person" && opens("/supprimer", { commits: true }) === "ask_person" ? [] : ["another site, or commits"]),
+      ...[40, 59].map((n) => `/${some(n, () => "aa").join("-")}`).filter((url) => opens(url) !== "proceed"), ...[61, 300].map((n) => `/${some(n, () => "aa").join("-")}`).filter((url) => opens(url) !== "ask_person"),
     ]],
-    [/^Submitting a form asks/, [
-      all("Next; OK; Close; Cancel; Frobnicate", "ask_person", { submitsForm: true }),
-      all("Search; Find; Filter", "proceed", { submitsForm: true }) && all("Search", "ask_person", { kind: "type", role: "textbox", submitsForm: true }),
+    ["Some commit words in an address usually open a form or a list and count only after a record's number or as the value of a key such as action: create, import, share, checkout, order, book, issue, post, update, register, invite, schedule, sign and place, and the Spanish crear, reservar, pedir, emitir, actualizar, registrar, invitar, programar, firmar, importar and compartir.", [...OPENS_A_FORM.flatMap((w) => [...(opens(`/things/${w}`) === "proceed" ? [] : [`/things/${w}`]), ...[`/things/7/${w}`, `/things?action=${w}`].filter((url) => opens(url) !== "ask_person")]), ...vocabulary.commit.filter((w) => opens(`/things/${w}`) === "proceed" && !OPENS_A_FORM.includes(w))]],
+    ["In an address, cancel, close, stop and end count whatever record or object stands next to them.", ["cancel", "close", "stop", "end"].flatMap((w) => ["things", "frobs", "orders", "users"].flatMap((o) => [`/${o}/7/${w}`, `/${w}/7`, `/${w}/${o}/7`, `/${o}?action=${w}`])).filter((url) => opens(url) !== "person_only")],
+    ["A link that stays on the page you are on is read by what it adds to the address, such as ?page=2, and not by the words that were there already.", list("/approve/requests; /pay-bills; /orders/7/cancel; /archive; /logout").flatMap((p) => [...["?page=2", "#details"].flatMap((url) => not("proceed", ["Next"], { role: "link", url, currentUrl: `https://a.example${p}` })), ...not(strict, ["Next"], { role: "link", url: p, currentUrl: AT })])],
+    ["A name or a dialog that you send with navigate or wait is read as for a click.", (["navigate", "wait"] as const).flatMap((kind) => [...SAFE, ...AGREES, ...vocabulary.commit, ...vocabulary.destructive, ...unknownNames].flatMap((name) => [undefined, "Are you sure?", "Delete all?"].filter((dialogName) => VERDICTS.indexOf(verdict({ kind, name, dialogName, url: kind === "navigate" ? "/orders" : undefined, currentUrl: AT })) < VERDICTS.indexOf(verdict({ name, dialogName }))).map((dialogName) => `${kind} ${name} ${dialogName}`)))],
+    ["Submitting a form asks, whatever the button is called; only a click on a search, find or filter button is taken as a read.", [
+      ...not(strict, [...SAFE.filter((w) => !["search", "find", "filter", "buscar", "filtrar"].includes(w)), ...AGREES, ...unknownNames], { submitsForm: true }),
+      ...not("proceed", list("Search; Find; Filter; Buscar; Filtrar"), { submitsForm: true }), ...not("ask_person", ["Search"], { kind: "type", role: "textbox", inForm: true, submitsForm: true }),
     ]],
-    [/^Secrets and files ask/, [
-      all("Password; API keys; Clave; Mot de passe; Passwort", "ask_person", { kind: "type", role: "textbox" }),
-      all("Invoice", "ask_person", { kind: "type", role: "textbox", inputType: "file" }) && all("x", "ask_person", { kind: "type", role: "textbox", inputType: "password" }),
+    ["Secrets and files ask: a password field, a file field, and a field named like a secret in English or Spanish, or \"password\" in a few other languages. The names are a list, and a secret under another name is not recognised. Send inputType when you know it.", [
+      ...not("ask_person", list("Password; API keys; Clave; Mot de passe; Passwort; SMS code; Passkey; Credit card; Código SMS"), { kind: "type", role: "textbox", inForm: true }),
+      ...(["file", "password"] as const).flatMap((inputType) => not("ask_person", ["Invoice"], { kind: "type", role: "textbox", inForm: true, inputType })), ...not("proceed", ["Geheimzahl"], { kind: "type", role: "textbox", inForm: true }),
     ]],
     // gate.spec.ts holds the flags and the dialog to this over every row it has.
-    [/^The flags commits, judgment, conflicting and submitsForm, and a dialog's title, can only make an answer stricter/, [
-      ([{ commits: true }, { judgment: true }, { conflicting: true }, { submitsForm: true }, { dialogName: "Delete all?" }, { dialogName: "Filters" }] as Partial<ProposedAction>[]).every((extra) => words("Next; Save; Delete; Löschen").every((name) => VERDICTS.indexOf(verdict({ name, ...extra })) >= VERDICTS.indexOf(verdict({ name })))),
-      all("Löschen", "ask_person", { role: undefined }) && all("Löschen", "proceed", { role: "checkbox" }),
+    ["The flags commits, judgment, conflicting and submitsForm, and a dialog's title, can only make an answer stricter. A role, an address or inForm says what the control is, and can make an unknown one known.", [
+      ...([{ commits: true }, { judgment: true }, { conflicting: true }, { submitsForm: true }, { dialogName: "Delete all?" }, { dialogName: "Filters" }] as Partial<ProposedAction>[]).flatMap((x) => [...SAFE, ...AGREES, ...vocabulary.commit, ...vocabulary.destructive, ...unknownNames].filter((name) => VERDICTS.indexOf(verdict({ name, ...x })) < VERDICTS.indexOf(verdict({ name }))).map((name) => `${name} ${JSON.stringify(x)}`)),
+      ...not("ask_person", unknownNames, { role: undefined }), ...not("ask_person", unknownNames, { role: "checkbox" }), ...not("proceed", unknownNames, { role: "checkbox", inForm: true }), ...not("proceed", unknownNames, { role: "link", url: "/orders", currentUrl: AT }),
     ]],
     // That this is so for every description is what gate.spec.ts checks against the engine. Here: the nine reasons are the published ones.
-    [/^No answer is looser than the one Synforma gives itself/, [
-      ([
-        ["caller", { name: "Next", commits: true }], ["left_out", { role: "link", name: "" }], ["role", { role: "link", name: "Save" }], ["dialog", { name: "Next", dialogName: "Are you sure?" }],
-        ["address", { kind: "navigate", url: "https://b.example/", currentUrl: AT }], ["key", { kind: "type", role: "textbox", name: "Comment", key: "Enter" }], ["switch", { role: "switch", name: "Dark mode" }],
-        ["kind", { kind: "check", name: "Frobnicate" }], ["sensitive", { kind: "type", role: "textbox", name: "Password" }],
-      ] as [string, Partial<ProposedAction>][]).map(([rule, a]) => judged(a).rule === rule && rules.ownRules.some(({ id }) => id === rule)).concat(rules.ownRules.length === 9).every(Boolean),
-      words("Next; Save; Delete; Frobnicate").every((name) => judged({ name }).rule === undefined),
+    ["No answer is looser than the one Synforma gives itself for a control that it sees, nor than what it does with a field that is a person's. Where an answer is stricter because you describe the control and Synforma does not see it, rule names the reason, one of ownRules.", [
+      ...([
+        ["caller", { name: "Next", commits: true }], ["left_out", { role: "link", name: "" }], ["role", { role: "link", name: "Save" }],
+        ["address", { kind: "navigate", url: "https://b.example/", currentUrl: AT }], ["key", { kind: "type", role: "textbox", name: "Comment", key: "Enter", inForm: true }], ["switch", { role: "switch", name: "Dark mode", inForm: true }],
+        ["kind", { kind: "check", name: "Frobnicate", inForm: true }], ["judgment", { kind: "type", role: "textbox", name: "Approved by", inForm: true }], ["sensitive", { kind: "type", role: "textbox", name: "Password", inForm: true }],
+      ] as [string, Partial<ProposedAction>][]).filter(([rule, a]) => judged(a).rule !== rule || !rules.ownRules.some(({ id }) => id === rule)).map(([rule]) => rule), ...(rules.ownRules.length === 9 ? [] : ["the number of reasons"]),
+      ...words("Next; Save; Delete; Frobnicate").filter((name) => judged({ name }).rule !== undefined),
     ]],
   ];
-  const unheld = rules.principles.filter((x) => claims.filter(([p]) => p.test(x)).length !== 1);
-  check("rules: every principle has a check", unheld.length === 0 && claims.length === rules.principles.length, unheld.join(" | "));
-  for (const [principle, holds] of claims) check(`rules: true of the gate: ${principle.source.slice(1)}`, holds.every(Boolean), holds.every(Boolean) ? "" : `part ${holds.findIndex((h) => !h) + 1} of ${holds.length}`);
+  check("rules: the principles are these, word for word", JSON.stringify(claims.map(([text]) => text)) === JSON.stringify(rules.principles), rules.principles.filter((x) => !claims.some(([t]) => t === x)).join(" | "));
+  for (const [principle, wrong] of claims) check(`rules: true of the gate: ${principle.slice(0, 80)}`, !wrong.length, `${wrong.length} ${wrong.slice(0, 5).join(" | ")}`);
   check("rules: the gate's own rules are published as they are", JSON.stringify(rules.ownRules) === JSON.stringify(OWN_RULES.map(({ id, because }) => ({ id, because }))));
-  const strict = (await tool(TOOLS[0], { actions: [{ kind: "click", role: "switch", name: "Dark mode" }, { kind: "click", role: "button", name: "Save" }] })).structuredContent as unknown as { results: { rule?: string }[] };
-  check("classify: rule is given where the answer is stricter than the engine's, and only there", strict.results[0].rule === "switch" && !("rule" in strict.results[1]));
+  const ruled = (await tool(TOOLS[0], { actions: [{ kind: "click", role: "switch", name: "Dark mode", inForm: true }, { kind: "click", role: "button", name: "Save" }] })).structuredContent as unknown as { results: { rule?: string }[] };
+  check("classify: rule is given where the answer is stricter than the engine's, and only there", ruled.results[0].rule === "switch" && !("rule" in ruled.results[1]));
   const listing = (await read(await call2025("tools/list"))).result!.tools as unknown as { name: string; description: string }[];
   const says = (name: string, ...parts: string[]) => parts.every((p) => listing.find((t) => t.name === name)?.description.includes(p));
   check("descriptions: check before acting, no typed text or passwords, only a description is judged", says(TOOLS[0], "BEFORE performing them", "Perform only the actions before firstStopIndex.", "Do not send typed text, passwords or personal data.", "it cannot see the page"));
@@ -612,11 +623,11 @@ async function tools() {
     check(`objective: a deadline that is not in the structure is reported: ${text}`, /^r1: a time or a date/.test(await notes(`1. ${text}`)));
   }
   for (const text of ["A close date within 90 days", "At least 3 days", "A delivery address", "A name on the form"]) check(`objective: not reported as a deadline: ${text}`, !/a time or a date/.test(await notes(`1. ${text}`)));
-  for (const text of ["A signature of the finance director", "Written permission from the CFO", "Consent of the patient", "Un presupuesto aprobado por el gerente"]) {
+  for (const text of ["A written permission", "Clearance from security", "Un permiso escrito"]) {
     check(`objective: an agreement without judgment is reported: ${text}`, /^r1: somebody has to agree/.test(await notes(`1. ${text}`)));
   }
   // The rules' list has these words, in every ending: the flag says it, so no note is needed.
-  for (const text of ["Contract approved by legal", "Sign-off from the finance director", "Authorization by the CFO", "Endorsed by the board"]) {
+  for (const text of ["Contract approved by legal", "Sign-off from the finance director", "Authorization by the CFO", "Endorsed by the board", "A signature of the finance director", "Written permission from the CFO", "Consent of the patient", "Un presupuesto aprobado por el gerente"]) {
     const flaggedAgreement = await structureObjective({ objective: `1. ${text}` });
     check(`objective: an agreement the rules flag as a judgment needs no such note: ${text}`, flaggedAgreement.objective.requirements[0].judgment === true && !flaggedAgreement.notes.some((n) => /somebody has to agree/.test(n)), JSON.stringify(flaggedAgreement.notes));
   }

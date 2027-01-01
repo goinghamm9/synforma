@@ -121,9 +121,10 @@ function engineSays(a: ProposedAction): Judged {
     targetInForm: a.inForm,
     targetCommit: read.class === "commit",
   });
+  // An entry that takes effect at once is read by its name, like a click.
+  if (ENTERS.has(a.kind) && cls !== B) return decides(asButton(a)) ? { ...fromName(asButton(a)), cls } : asks("role", classifyEntry(entryOf(a)).why);
   const pressed = cls === A ? "Escape closes what is open" : "a key does whatever the focused control does";
-  const entry = ENTERS.has(a.kind) && a.inForm === false ? classifyEntry(entryOf(a)).why : undefined;
-  const why = a.kind === "press" ? pressed : (entry ?? KIND_WHY[a.kind]);
+  const why = a.kind === "press" ? pressed : KIND_WHY[a.kind];
   if (why) return { cls, by: { from: "kind" }, why };
   if (cls === C && !read.word && !name.trim()) return NAMELESS;
   return enters(a) && a.inForm === false && cls !== D && read.class !== "commit" ? asks("role", classifyEntry(entryOf(a)).why) : fromName(read, cls);
@@ -131,6 +132,8 @@ function engineSays(a: ProposedAction): Judged {
 
 /** The control's words read as a button's, which is how the engine reads a control that it does not trust for its role. */
 const asButton = (a: ProposedAction) => classifyControl({ name: a.name ?? "", role: "button", dialogName: a.dialogName });
+/** The same, except that a link or a tab can be called like a place. */
+const asWords = (a: ProposedAction) => ((a.role === "link" || a.role === "tab") && !a.dialogName ? classifyPlaceName(a.name ?? "") : asButton(a));
 const decides = (read: NameVerdict) => read.class === "commit" || read.class === "destructive";
 
 // ── What follows from being told ──
@@ -211,8 +214,7 @@ const TRUSTED_ROLES = new Set<ElementRole>(["link", "tab", "menuitem", "option"]
 function roleNotSeen(a: ProposedAction): Judged | undefined {
   if (a.kind !== "click" || !a.role || !TRUSTED_ROLES.has(a.role)) return undefined;
   const leads = a.role === "link" || a.role === "tab";
-  // A link or a tab can be called like a place. Whether an instruction stands in its name is read as for one.
-  const read = leads && !a.dialogName ? classifyPlaceName(a.name ?? "") : asButton(a);
+  const read = asWords(a);
   if (read.class === "safe") return undefined;
   const judged = fromName(read);
   // The engine reads no name of a tab. An instruction counts as it does on a link, where "Sent" and "Archived" are places.
@@ -289,6 +291,8 @@ function comesTo(a: ProposedAction): "a click" | "a link" | "words" | "what it s
     case "select":
       return on(TEXT_ROLES) ? "what it says" : a.role === "option" ? "words" : "a click";
     case "expand":
+      // The list of a field is opened, and nothing chosen yet.
+      if (on(HOLDS)) return "words";
       // "Payment history" is a section that is opened, unless a dialog may mean something else by it.
       return namesAPlace(a.name ?? "") && !a.dialogName?.trim() ? "words" : "a click";
     case "check":
@@ -306,7 +310,7 @@ function kindNotSeen(a: ProposedAction): (Judged & { rule?: GateRule }) | undefi
   const meant = comesTo(a);
   if (meant === "a link" || (meant === "a click" && a.kind === "navigate")) return judge({ ...a, kind: "click", role: a.role ?? "link" });
   if (meant === "a click") return judge({ ...a, kind: "click" });
-  const read = meant === "words" ? asButton(a) : undefined;
+  const read = meant === "words" ? asWords(a) : undefined;
   return read && decides(read) ? fromName(read) : undefined;
 }
 
@@ -323,28 +327,38 @@ function personsOwn(a: ProposedAction): { by: Judged["by"]; why: string; theirs:
 
 // sensitive
 
-/** English and Spanish, and "password" in other common languages; a plural "s" is allowed. */
+/**
+ * English and Spanish, and "password" in other common languages; a plural "s" is allowed. These are lists and no more: a
+ * secret under a name they lack is not recognised.
+ */
 const SECRETS = new Set(wordsOf(`
-  password passphrase passcode pwd passwd pin otp totp mfa cvv cvc csc ssn secret token credential contraseña clave bearer
-  passwort kennwort motdepasse senha wachtwoord hasło пароль 密码 密碼 パスワード 비밀번호
+  password passphrase passcode passkey pwd passwd pin otp totp mfa cvv cvc csc ssn secret token credential mnemonic contraseña clave bearer
+  passwort passwörter kennwort kennwörter motdepasse senha wachtwoord wachtwoorden hasło пароль пароли 密码 密碼 パスワード 비밀번호
 `));
 const SECRET_PHRASES = new RegExp(`\\b(${[
-  "pass (?:word|phrase|code)",
-  "(?:api|private|access|secret|signing|encryption|ssh|recovery) key",
-  "(?:security|verification|recovery|backup|authentication|authenticator|login|access|one time) code",
-  "(?:seed|recovery) phrase",
-  "security answer",
+  "pass (?:word|phrase|code|key)",
+  "(?:api|private|access|secret|signing|encryption|ssh|pgp|gpg|recovery|security|wallet|master) key",
+  "(?:sms|auth|security|verification|confirmation|activation|unlock|reset|recovery|backup|authentication|authenticator|login|access|one time|single use|step|digit) (?:app )?code",
+  "code (?:we|you|that was|just) \\w+",
+  "(?:seed|recovery|mnemonic) (?:phrase|word)",
+  "memorable (?:word|information|date)",
+  "security (?:question|answer)",
   "answer to (?:the|your) security question",
-  "(?:credit |debit )?card (?:number|no)",
+  "(?:credit|debit) card",
+  "card (?:number|no|details|data)",
   "social security",
-  "mot de passe",
+  "mots? de passe",
   "code pin",
-  "codigo de (?:seguridad|verificacion|acceso|recuperacion|autenticacion)",
+  "codigo (?:sms|pin)",
+  "codigo de (?:seguridad|verificacion|acceso|recuperacion|autenticacion|confirmacion|activacion|un solo uso)",
+  "pregunta de seguridad",
   "respuesta de seguridad",
+  "seguridad social",
   "numero de (?:la )?tarjeta",
+  "tarjeta de (?:credito|debito)",
 ].join("|")})s?\\b`);
-/** "2FA" and "2-factor" begin with a digit, which the words of a name leave out. */
-const SECOND_FACTOR = /(?:^|\P{L})(2[\s-]?fa|(?:2|two)[\s-]?factor (?:code|token))(?!\p{L})/iu;
+/** "2FA", "2-factor" and "Card #" hold what the words of a name leave out. */
+const SECOND_FACTOR = /(?:^|\P{L})(2[\s-]?fa|(?:2|two)[\s-]?factor (?:code|token)|card\s*#)(?!\p{L})/iu;
 
 function secretIn(name: string): string | undefined {
   const words = [...wordsOf(name), ...wordsOf(name.toLowerCase())]; // "PINs" would come apart
