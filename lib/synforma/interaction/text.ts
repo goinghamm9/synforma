@@ -58,11 +58,14 @@ export function normalizeText(s: string): string {
     .trim();
 }
 
+/** Where a slug is cut, and with it the key of a control. */
+export const SLUG_LENGTH = 48;
+
 export function slug(s: string): string {
   return normalizeText(s)
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 48);
+    .slice(0, SLUG_LENGTH);
 }
 
 /**

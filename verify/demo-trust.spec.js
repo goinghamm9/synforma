@@ -3,6 +3,7 @@
 /* Playwright verification of Mission Control (/demo) with the trust layer mounted: evidence, contract, trust decisions, ledger + undo, contested claims, superseded naming claims, teach by doing. */
 const path = require("path");
 const { chromium } = require("playwright");
+const { answerQuestion, approveAll, decideNext } = require("./fixtures/judgment");
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
 const OUT = path.join(__dirname, "..", ".verify");
@@ -20,19 +21,6 @@ const bump = (v) => {
   const [a, b] = v.split(".").map(Number);
   return `${a}.${b + 1}`;
 };
-/** Approves every request of a run and returns their texts: a control whose name now says it commits asks too, not only the step's commit. */
-async function approveAll(page, done) {
-  const dialog = page.getByRole("dialog", { name: /Approval required/ });
-  const asked = [];
-  await dialog.waitFor({ timeout: 120000 });
-  for (;;) {
-    asked.push((await dialog.innerText()).replace(/\s+/g, " "));
-    await dialog.getByRole("button", { name: "Approve", exact: true }).click();
-    await dialog.waitFor({ state: "hidden", timeout: 10000 });
-    await dialog.or(done).first().waitFor({ timeout: 120000 });
-    if (await done.count()) return asked;
-  }
-}
 async function approveAndRun(page) {
   await page.getByTestId("run-workflow").waitFor({ timeout: 10000 });
   await page.getByTestId("run-workflow").click();
@@ -130,8 +118,7 @@ async function replan(page, from, to) {
     // (b) Act with contract/claims: deny → ledger → undo; then approve → 5/5
     await page.getByTestId("run-workflow").waitFor({ timeout: 10000 });
     await page.getByTestId("run-workflow").click();
-    await page.getByRole("dialog", { name: /Approval required/ }).waitFor({ timeout: 120000 });
-    await page.getByRole("dialog").getByRole("button", { name: "Deny", exact: true }).click();
+    await decideNext(page, "Deny"); // after the person has answered the question about the judgment fields
     await page.getByTestId("act-result").waitFor({ timeout: 30000 });
     const denied = await page.getByTestId("act-result").innerText();
     const log1 = await page.locator(".act-log").innerText();
@@ -143,6 +130,8 @@ async function replan(page, from, to) {
     await page.getByTestId("ledger-undo").waitFor({ timeout: 5000 });
     const restorable1 = await page.getByTestId("ledger-row").filter({ hasText: "restore value" }).count();
     record("ledger lists the denied run's actions (≥ 12 rows, ≥ 9 restore value)", rows1 >= 12 && restorable1 >= 9, `${rows1} rows · ${restorable1} restore value`);
+    const personRows = await page.locator('[data-testid="ledger-row"][data-decided-by="person"]').allInnerTexts();
+    record("ledger marks the five values the person decided, and no other", personRows.length === 5 && ["Opportunity name", "Amount", "Expected close date", "Decision-maker", "Funding stage"].every((n, i) => personRows[i].includes(n)) && personRows.every((t) => /decided by a person/.test(t)) && /5 decided by a person/.test(await page.getByTestId("ledger").innerText()) && (await page.getByTestId("ledger").getByText("decided by a person", { exact: true }).count()) === 5, personRows.map((t) => t.replace(/\s+/g, " ")).join(" || "));
     await shot(page, "03-ledger");
     await page.getByTestId("ledger-undo").click();
     const toast = page.getByText(/Restored \d+ values?; \d+ could not be restored/).first();
@@ -188,6 +177,7 @@ async function replan(page, from, to) {
     await page.getByTestId("program-status").filter({ hasText: "active" }).waitFor({ timeout: 10000 });
     await page.getByTestId("run-workflow").waitFor({ timeout: 10000 });
     await page.getByTestId("run-workflow").click();
+    await answerQuestion(page); // the first screen; the next step is the contested one
     await page.getByTestId("act-result").waitFor({ timeout: 120000 });
     const stopped = await page.getByTestId("act-result").innerText();
     const trustStop = (await page.getByTestId("trust-stop").count()) ? await page.getByTestId("trust-stop").innerText() : "";

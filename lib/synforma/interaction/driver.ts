@@ -1,6 +1,7 @@
 import type { Action, ActionResult, ElementRect, PageModel, SemanticElement } from "../types";
 import { ground } from "./grounding";
-import { snapshotDocument, type Snapshot } from "./snapshot";
+import { accessibleName } from "./accessible-name";
+import { customRadios, notChangeable, optionDisabled, snapshotDocument, type Snapshot } from "./snapshot";
 
 /**
  * Universal Interaction Layer — browser driver for a same-origin <iframe>.
@@ -33,7 +34,7 @@ export interface Located {
   url?: string;
 }
 
-/** Called with the live target in the moment before a click; a returned reason means the click is not made. */
+/** Called with the live target in the moment before a click or an entry; a returned reason means it is not made. */
 export type ClickCheck = (live: Located) => string | null;
 
 export class IframeDriver {
@@ -277,8 +278,8 @@ export class IframeDriver {
     this.events.onCursor?.({ x: rect.left, y: rect.top, w: rect.width, h: rect.height }, action.label);
     if (this.paceMs > 0) await sleep(this.paceMs);
 
-    if (check && (action.kind === "click" || action.kind === "expand")) {
-      // The page may have changed while the cursor travelled: look again, and click only what the caller accepts now.
+    if (check) {
+      // The page may have changed while the cursor travelled: look again, and touch only what the caller accepts now.
       const { page } = this.snapshot();
       resolved = this.resolve(action);
       if (!resolved) return fail(`Could not find an element for "${action.targetName ?? action.target ?? action.label}"`);
@@ -286,6 +287,8 @@ export class IframeDriver {
       if (refusal) return { ...fail(refusal), refused: true };
       ({ el, model, regrounded } = resolved);
     }
+
+    if ((action.kind === "type" || action.kind === "select" || action.kind === "check") && model.role !== "radio" && notChangeable(el)) return fail(`"${model.name}" cannot be changed on this form`);
 
     try {
       switch (action.kind) {
@@ -390,7 +393,7 @@ export class IframeDriver {
         options.find((o) => o.value.toLowerCase() === target) ??
         options.find((o) => o.text.trim().toLowerCase().includes(target)) ??
         options.find((o) => target.includes(o.text.trim().toLowerCase()) && o.text.trim().length > 2);
-      if (!match) return false;
+      if (!match || optionDisabled(match)) return false;
       const setter = Object.getOwnPropertyDescriptor(win.HTMLSelectElement.prototype, "value")?.set;
       (el as HTMLElement).focus();
       setter?.call(select, match.value);
@@ -407,7 +410,13 @@ export class IframeDriver {
       const labelOf = (r: HTMLInputElement) =>
         (r.id ? doc.querySelector(`label[for="${CSS.escape(r.id)}"]`)?.textContent : r.closest("label")?.textContent)?.trim().toLowerCase() ?? r.value.toLowerCase();
       const match = group.find((r) => labelOf(r) === target) ?? group.find((r) => labelOf(r).includes(target));
-      if (!match) return false;
+      if (!match || match.disabled || notChangeable(match)) return false;
+      this.click(match);
+      return true;
+    }
+    if (el.getAttribute("role") === "radio") {
+      const match = customRadios(el).find((r) => accessibleName(r, el.ownerDocument).trim().toLowerCase() === target);
+      if (!match || notChangeable(match)) return false;
       this.click(match);
       return true;
     }

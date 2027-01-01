@@ -10,6 +10,7 @@ import { useMissionSession, type DemoView } from "./session/use-mission-session"
 import { PhaseRail } from "./phase-rail";
 import { TargetFrame } from "./target-frame";
 import { ApprovalDialog } from "./approval-dialog";
+import { JudgmentDialog } from "./judgment-dialog";
 import { RunEventsDrawer } from "./run-events-drawer";
 import { AdvancedView } from "./advanced-view";
 import { SimpleView } from "./simple-view";
@@ -34,8 +35,8 @@ export function MissionControl() {
   const session = useMissionSession();
   const { ready, program, settings, plannerLabel, busyLabel, connection, phase, setPhase, demoView, setDemoView } = session;
   const advanced = demoView === "advanced";
-  const approval = session.act.approval;
-  const approvalStep = approval && program?.workflow ? program.workflow.steps.find((s) => s.id === approval.stepId) : undefined;
+  const { approval, question } = session.act;
+  const stepOf = (request: { stepId: string } | null) => (request ? program?.workflow?.steps.find((s) => s.id === request.stepId) : undefined);
 
   return (
     <MissionSessionProvider session={session}>
@@ -137,7 +138,8 @@ export function MissionControl() {
           )}
         </div>
 
-        <ApprovalDialog request={approval} step={approvalStep} onDecide={session.act.decideApproval} />
+        <ApprovalDialog request={approval} step={stepOf(approval)} onDecide={session.act.decideApproval} />
+        <JudgmentDialog request={question} step={stepOf(question)} onAnswer={session.act.answerQuestion} />
         <RunEventsDrawer run={session.drawerRun} events={session.drawerEvents} workflow={program?.workflow} open={Boolean(session.drawerRun)} onOpenChange={(o) => !o && session.setDrawerRun(null)} />
 
         <Dialog open={session.confirmReset} onOpenChange={session.setConfirmReset}>

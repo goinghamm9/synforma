@@ -78,6 +78,8 @@ export interface GetItDoneState {
   /** Name of the commit control Synforma stopped before. */
   stoppedBefore: string | null;
   error: string | null;
+  /** Consequential controls Synforma had activated in this run when the state last changed. */
+  submitted: { name: string; keptFormOpen: boolean }[];
 }
 
 export interface FadedStep {
@@ -120,6 +122,8 @@ export interface GuideRunState {
   lastKeyboard: KeyboardWindow | null;
   sensing: SensingStatus;
   getItDone: GetItDoneState;
+  /** Consequential controls Synforma activated for the person in the run that ended. */
+  submitted: { name: string; keptFormOpen: boolean }[];
   /** Steps whose assistance level faded at the end of the last run. */
   fadedSteps: FadedStep[];
 }
