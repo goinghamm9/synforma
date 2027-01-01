@@ -420,13 +420,14 @@ export function shownValues(page: PageModel, fields: ApprovalField[]): ShownValu
 }
 
 /** What the person reads: the control as it is called now, the name the plan knows when that differs, and why it asks. */
-function approvalText(live: Verdict, action: Action, ctx: ClickContext, valuesChanged: boolean): Pick<ApprovalRequest, "title" | "summary" | "control" | "plannedName" | "commit"> {
+function approvalText(live: Verdict, action: Action, ctx: ClickContext, covered: "values" | "boxes" | undefined): Pick<ApprovalRequest, "title" | "summary" | "control" | "plannedName" | "commit"> {
   const known = ctx.planned.targetName;
   const plannedName = known && !sameControlName(known, live.name) ? known : undefined;
   const where = live.dialog ? ` in the dialog "${live.dialog}"` : "";
   const values = ctx.commit ? " with the values shown" : "";
   const parts: string[] = [];
-  if (valuesChanged) parts.push("You approved this a moment ago, but the form holds other values now.");
+  if (covered === "values") parts.push("You approved this a moment ago, but the form holds other values now.");
+  else if (covered === "boxes") parts.push("You approved this a moment ago. The form also has something for you to tick.");
   else if (ctx.approvals.length) parts.push(`You approved "${ctx.approvals[ctx.approvals.length - 1].name}" a moment ago, but the screen has changed since and that approval does not cover this control.`);
   if (plannedName) parts.push(`Synforma is about to activate "${live.name}"${where}${values}. When Synforma observed this step, the control was called "${plannedName}". Why it asks: ${live.why}.`);
   else if (ctx.commit) parts.push(`Synforma is about to ${action.label.toLowerCase()}${where}${values}.`);
@@ -1823,7 +1824,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       hooks.onEvent("run_abandoned", { reason: "needs approval", actionClass, control: name, why }, step.id, `Left "${name}" for you (${why})`);
       return abandon(`"${name}" is not routine: ${why}`);
     }
-    const request = approvalText(live, action, ctx, ctx.approvals.some((a) => approvalCovers(a, now)) && !shown);
+    const request = approvalText(live, action, ctx, !ctx.approvals.some((a) => approvalCovers(a, now)) ? undefined : !shown ? "values" : boxes.length ? "boxes" : undefined);
     // What was shown outside the run is shown again with what changed in it.
     const again = outside.length ? policy.approvedValues!.fields.filter((f) => !fields.some((x) => x.key === f.key && x.name === f.name)).map((f) => outside.find((o) => o.label === f.label) ?? f) : [];
     const rows = [...again, ...fields.map(withoutId)];
