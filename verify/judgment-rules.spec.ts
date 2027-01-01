@@ -9,7 +9,7 @@ import type { useApprovals as UseApprovals } from "../components/employee/guide/
 import type { Decider } from "../lib/synforma/decisions/types";
 import { reconstructWorkflow, type TraceEvent } from "../lib/synforma/engine/demonstration";
 import type { DiscoveredState } from "../lib/synforma/engine/explorer";
-import { JUDGMENT_STOP, PersonValues, repeatsAnswer, showsAnotherChoice, offeredOptions, usableAnswer, hasTwins, storedApproval } from "../lib/synforma/engine/judgment";
+import { JUDGMENT_STOP, PersonValues, repeatsAnswer, reviewSays, offeredOptions, usableAnswer, hasTwins, storedApproval } from "../lib/synforma/engine/judgment";
 import { HumanObserver } from "../lib/synforma/engine/observer";
 import { asHeldNow, liveCommit } from "../lib/synforma/engine/runner";
 import { createGraph } from "../lib/synforma/graph/work-graph";
@@ -457,7 +457,7 @@ async function gateCases() {
   check("a review screen that shortens the answer is checked that way, too", shortened.outcome === "completed", shortened.shown);
   const turned = await during(withBack("", [{ label: "Decision-maker", value: "Tom Reyes" }]), two, (a) => a.show([button("Back"), CREATE], { ...FORM, definitions: [{ label: "Decision-maker", value: "Helen Marsh" }] }));
   check("nor does it stand once that screen shows another choice", !turned.app.saved.length, turned.shown);
-  check("a review screen that shows another choice is not", showsAnotherChoice(DM, TOM, ["Helen Marsh"]) && showsAnotherChoice(DM, TOM, [HELEN]) && !showsAnotherChoice(DM, TOM, ["Tom Reyes"]) && !showsAnotherChoice(DM, TOM, ["T. Reyes"]));
+  check("a review screen that shows another choice is not", ["Helen Marsh", HELEN, "T. Reyes", "—"].every((v) => reviewSays(DM, TOM, [{ label: DM.name, value: v }], []) === "contradicts") && reviewSays(DM, TOM, [{ label: DM.name, value: "Tom Reyes" }], []) === "silent" && reviewSays(DM, TOM, [{ label: DM.name, value: "" }], []) === "silent" && reviewSays(DM, TOM, [{ label: DM.name, value: TOM }], []) === "repeats");
 
   // What the gate says and when it asks again
   const nowhere: Requirement = { ...reqs("1. Reviewed by legal", "r1")[0], id: "r3" };

@@ -1,4 +1,4 @@
-import type { ApprovalRequest, LedgerEntry, Program, Requirement, SemanticElement } from "../types";
+import type { ApprovalField, ApprovalRequest, LedgerEntry, Program, Requirement, SemanticElement } from "../types";
 import { slug, SLUG_LENGTH } from "../interaction/text";
 
 /**
@@ -15,6 +15,12 @@ export function wordsOf(text: string): string[] {
 
 /** Why a judgment field is open when nothing went wrong with it: nobody has decided it for this run. */
 export const LEFT = "left for you";
+
+/** Why a control that is called like a value a requirement accepts is not clicked. No question can answer it. */
+export const CHOOSE = "choose it yourself in the application";
+
+/** Whether the form lets anyone change a field. */
+export const locked = (f: Pick<SemanticElement, "disabled" | "readOnly">) => Boolean(f.disabled || f.readOnly);
 
 /** The reason a run gives when it ends where only a person can go on. */
 export const JUDGMENT_STOP = "judgment left to a person";
@@ -35,15 +41,19 @@ export function statementText(s: Statement): string {
   return `Requirement ${requirementNumber(s.requirementId)} ("${s.text}") needs your judgment and ${statementReason(s)} Approving means you have judged it.`;
 }
 
+/** What goes along with an approval although nobody decided it in this run, field by field. */
+export const undecidedText = (fields: NonNullable<ApprovalRequest["undecided"]>): string =>
+  fields.length ? `Nobody decided in this run: ${fields.map((u) => `"${u.name}" (${u.value ? `"${u.value}", ` : ""}${u.why})`).join("; ")}. Approving sends ${fields.length === 1 ? "it" : "them"} as ${fields.length === 1 ? "it is" : "they are"}.` : "";
+
 /** What a run did that cannot be taken back, in words, from the list in its result. */
 export function submittedText(done: { name: string; keptFormOpen: boolean }[]): string {
   if (!done.length) return "Synforma submitted nothing.";
   return done.map((c) => (c.keptFormOpen ? `"${c.name}" was clicked and the application kept the form open.` : `"${c.name}" was already performed in this run.`)).join(" ");
 }
 
-/** How a run ended, in why, and what `done`, the ledger of everything before, says it did. */
-export function endText(result: { outcome: string; error?: string; consequential: { name: string; keptFormOpen: boolean }[] }, done = result.consequential): string {
-  const why = (result.error ?? (result.outcome === "completed" ? "" : `Run ${result.outcome}`)).replace(submittedText(result.consequential), "").trim();
+/** How a run ended, in why (without what it had done by then, when the result says that apart), and what `done`, the ledger of everything before, says it did. */
+export function endText(result: { outcome: string; error?: string; reason?: string; consequential: { name: string; keptFormOpen: boolean }[] }, done = result.consequential): string {
+  const why = (result.reason ?? result.error ?? (result.outcome === "completed" ? "" : `Run ${result.outcome}`)).trim();
   return `${why && !/[.!?]$/.test(why) ? `${why}.` : why} ${submittedText(done)}`.trim();
 }
 
@@ -64,17 +74,29 @@ const MIN_SECRET = 3;
 const isBox = (f: Pick<SemanticElement, "role">) => f.role === "checkbox" || f.role === "switch";
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** An instruction instead of a choice, as a whole: "Select", "Select one", "Choose a contact", "Pick your plan…", "Select contact". */
-const INSTRUCTION_RE = /^(please\s+)?(select|choose|pick)(\s+(one|an?|the|your|some\w*|from)\b.*|(\s+\p{Ll}[\p{Ll}-]*){0,3}\s*(\.\.\.|…)?|\s.*(\.\.\.|…))$/u;
+/** An instruction and nothing else: "Select", "Select one", "Choose a contact", "Pick your plan", "Select contact…". */
+const INSTRUCTION_RE = /^(please\s+)?(select|choose|pick)(\s+(one|an?|the|your|some\w*|from)\b.*|\s*(\.\.\.|…)|\s.*(\.\.\.|…))?$/iu;
+const ASKS_RE = /^(please\s+)?(select|choose|pick)\b/i;
 const LINE_RE = /^[-—–.…\s]*$/;
 
-/** Whether an option only asks for a choice. Only the first one of a list can; "Pick-up by customer" and "Select Comfort Ltd" are choices. */
-const isPlaceholder = (option: string, index: number) => LINE_RE.test(option) || (index === 0 && INSTRUCTION_RE.test(option.replace(/^[-—–\s]+|[-—–\s]+$/g, "").replace(/^\p{Lu}/u, (c) => c.toLowerCase())));
+/**
+ * Whether an option only asks for a choice. The application's own sign decides where there is one: an option without a
+ * value of its own that reads like an instruction ("Select contact"). Otherwise only the first option can be one, and
+ * only as an unmistakable sentence: "Pick up", "Choose later" and "Select plus" are choices. One offered too many is the
+ * cheap mistake.
+ */
+const isPlaceholder = (option: string, index: number, blank: readonly string[] = []) => {
+  const text = option.replace(/^[-—–\s]+|[-—–\s]+$/g, "");
+  return LINE_RE.test(option) || (blank.includes(option) && ASKS_RE.test(text)) || (index === 0 && INSTRUCTION_RE.test(text) && !/^(select|choose|pick)\s+the\s*$/i.test(text));
+};
 
 /** The choices a person can make in a field right now: no placeholder, nothing the application has disabled. Undefined for a field without choices. */
-export function offeredOptions(f: Pick<SemanticElement, "options" | "disabledOptions">): string[] | undefined {
-  return f.options?.filter((o, i) => !isPlaceholder(o, i) && !f.disabledOptions?.includes(o));
+export function offeredOptions(f: Pick<SemanticElement, "options" | "disabledOptions" | "blankOptions">): string[] | undefined {
+  return f.options?.filter((o, i) => !isPlaceholder(o, i, f.blankOptions) && !f.disabledOptions?.includes(o));
 }
+
+/** Whether a list holds a choice: one of those it offers, or several at once. */
+export const holdsChoice = (f: SemanticElement, offered = offeredOptions(f) ?? []): boolean => (f.multiple ? Boolean(f.value) : offered.includes(f.value ?? ""));
 
 /** Two choices under one name cannot be told apart in an answer. */
 export const hasTwins = (f: SemanticElement) => new Set(offeredOptions(f)?.map((o) => o.trim().toLowerCase())).size < (offeredOptions(f)?.length ?? 0);
@@ -89,18 +111,27 @@ export function usableAnswer(answer: string, f: SemanticElement): string | null 
     const found = options.filter((o) => same(o, value));
     return found.length === 1 ? found[0] : null;
   }
-  if (f.inputType === "date") return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : null;
+  if (f.inputType === "date") return isDay(value) ? value : null;
   if (f.inputType === "number") return Number.isFinite(Number(value)) ? value : null;
   return value;
 }
 
-/** Whether a live field holds exactly this answer. */
+/** A day that exists, as a date field takes it: "2027-02-31" is none. */
+function isDay(value: string): boolean {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : null;
+  return Boolean(day && !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value);
+}
+
+/** Whether a live field holds exactly this answer. A box that does not say whether it is ticked holds neither. */
 export function holds(f: SemanticElement, answer: string): boolean {
-  if (isBox(f)) return Boolean(f.checked) === (answer === "true");
+  if (isBox(f)) return f.checked !== undefined && f.checked === (answer === "true");
   return same(f.value ?? "", answer) || (!f.options && repeats(f.value ?? "", answer));
 }
 
 const NUMBER_RE = /^-?\d+(\.\d+)?$/;
+/** "3 March 2027", "Mar 3, 2027", "Wed, 3 Mar 2027": a day with its month in words and nothing else. Figures alone ("03/05/2027") can be two days. */
+const MONTH = "(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)\\.?";
+const DAY_IN_WORDS_RE = new RegExp(`^((mon|tues?|wed(nes)?|thu(rs)?|fri|sat(ur)?|sun)(day)?,?\\s+)?(\\d{1,2}(st|nd|rd|th)?\\.?[\\s-]+${MONTH}[\\s,-]+\\d{4}|${MONTH}\\s+\\d{1,2}(st|nd|rd|th)?,?\\s+\\d{4})$`, "i");
 const YES_RE = /^(yes|true|on|enabled|checked)$/i;
 const NO_RE = /^(no|false|off|disabled|unchecked|not enabled)$/i;
 
@@ -124,8 +155,8 @@ function repeats(shown: string, answer: string): boolean {
     const bare = shown.trim().replace(/−/g, "-").replace(/^([€$£¥]|[A-Z]{3}\b)\s*|\s*([€$£¥]|\b[A-Z]{3})$/g, "").replace(/,(?=\d{3}(\D|$))/g, "");
     return NUMBER_RE.test(bare) && Number(bare) === Number(answer);
   }
-  if (/^\d{4}-\d{2}-\d{2}$/.test(answer) && /[a-z]{3}/i.test(shown)) {
-    const day = new Date(shown);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(answer) && DAY_IN_WORDS_RE.test(shown.trim())) {
+    const day = new Date(shown.trim().replace(/(\d)(st|nd|rd|th)\b/i, "$1"));
     return !Number.isNaN(day.getTime()) && [day.getFullYear(), String(day.getMonth() + 1).padStart(2, "0"), String(day.getDate()).padStart(2, "0")].join("-") === answer;
   }
   return plain(answer) !== "" && plain(shown) === plain(answer);
@@ -159,14 +190,24 @@ export function repeatsAnswer(f: Answered, answer: string, shown: Definitions, b
 
 /** What a screen without the field shows under its name; empty when nothing of this record is there. */
 export const shownFor = (f: Answered, shown: Definitions, before: Definitions): string[] =>
-  [f.name, ...(isBox(f) && f.group ? [f.group] : [])].flatMap((label) => shownUnder(label, shown, before) ?? []).map((d) => d.value);
+  [f.name, ...(isBox(f) && f.group ? [f.group] : [])].flatMap((label) => shownUnder(label, shown, before) ?? []).map((d) => d.value).filter((v) => v.trim());
 
-/** Whether a text shown for the field is another one of its choices, in full or by a part ("Helen Marsh" for "Helen Marsh — VP Operations"). */
-export const showsAnotherChoice = (f: SemanticElement, answer: string, shown: string[]): boolean =>
-  shown.some((v) => offeredOptions(f)?.some((o) => !same(o, answer) && !partsOf(answer).some((p) => same(p, v)) && (repeats(v, o) || partsOf(o).some((p) => same(p, v)))));
+/**
+ * What a screen without the field says about its answer. "repeats": every value under its name is the answer. "silent":
+ * nothing is there, or only a part of the answer ("Tom Reyes" for "Tom Reyes — Procurement Analyst"), or a list of boxes
+ * that names none it is known by. "contradicts": anything else, also another writing of the same value: that costs a stop,
+ * and a wrong submission costs more.
+ */
+export function reviewSays(f: Answered, answer: string, shown: Definitions, before: Definitions): "repeats" | "silent" | "contradicts" {
+  if (repeatsAnswer(f, answer, shown, before)) return "repeats";
+  const own = shownFor({ ...f, group: undefined }, shown, before);
+  if (own.some((v) => !repeats(v, answer) && !(!isBox(f) && partsOf(answer).some((p) => same(p, v))))) return "contradicts";
+  // The list of a group says that a box is or is not ticked when it can be read at all.
+  return isBox(f) && !own.length && repeatsAnswer(f, answer === "true" ? "false" : "true", shown, before) ? "contradicts" : "silent";
+}
 
 /** Keys of the work context that name a requirement: its id, or its field hint as written. */
-const namesRequirement = (key: string, r: Requirement) => key === r.id || key === `${r.id}:date` || key === fieldHintOf(r);
+export const namesRequirement = (key: string, r: Requirement) => key === r.id || key === `${r.id}:date` || key === fieldHintOf(r);
 
 /** Whether a context key names a field: exactly the words of its name, capitals and separators aside. */
 export function namesField(key: string, name: string): boolean {
@@ -207,9 +248,11 @@ interface Secret {
   value: string;
   name: string;
   pattern: RegExp;
-  /** For a value of one word: it is searched as written. In a key or an address, where case is lost, `pattern` applies. */
+  /** For a value of one word: Synforma's own sentences are searched for it as written. In the application's text, in a key and in an address, `pattern` applies. */
   word?: RegExp;
   slug: string;
+  /** Read while the person was at it, not given as an answer. */
+  typed?: boolean;
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -241,6 +284,8 @@ const partsOf = (value: string) => value.split(/\s+[—–|·-]\s+|\s*[;()]\s*|,
 const CODES = new Set(["kind", "type", "actionClass", "class", "risk", "mode", "decision", "outcome", "question", "trigger", "by", "decidedBy", "source", "role", "targetRole", "state", "frictionState", "ruleVersion", "preference", "cohort", "uiVariant", "planner", "requirementId", "requirementIds", "requirementsMet", "stepId", "affectedStep", "runId", "programId", "id"]);
 /** Reasons the run gives in fixed words; any other reason can quote the application. */
 const REASONS = new Set([JUDGMENT_STOP, "approval denied", "validation", "conflicting sources", "contract forbids autonomy", "needs approval", "outcome screen not reached", "not on this screen", "not found", "not visible", "commit control already on screen", "stopped by operator", "abandoned by the person", "left the page", "assist", "get_it_done"]);
+/** A key or an address. */
+const CODED_RE = /^\S*[:/?=&%]\S*$/;
 /** Maps from the name of a field, where the key is the application's word and not a property. */
 const BY_FIELD = new Set(["payload", "sources"]);
 /** Sentences Synforma composes, with names of the application in them. */
@@ -256,17 +301,33 @@ const OWN_WORDS = new Set("a about action activate activated after again already
  */
 export class PersonValues {
   private secrets: Secret[] = [];
+  /** Texts of the program that were there before any answer: step titles, requirements. */
+  private known: string[] = [];
 
   get size(): number {
     return this.secrets.length;
   }
 
-  add(name: string, value: string): void {
+  add(name: string, value: string, typed = false): void {
     for (const v of [value, ...partsOf(value)]) {
       const secret = secretOf(name, v);
-      if (secret && !this.secrets.some((s) => s.value === secret.value && s.name === name)) this.secrets.push(secret);
+      if (secret && !this.secrets.some((s) => s.value === secret.value && s.name === name)) this.secrets.push({ ...secret, typed });
     }
     this.secrets.sort((a, b) => b.value.length - a.value.length);
+  }
+
+  /**
+   * What a person has in a field of the application right now. While they type, a longer value takes the place of its
+   * beginning, so that half a word is not looked for.
+   */
+  typed(name: string, value: string): void {
+    this.secrets = this.secrets.filter((s) => !(s.typed && s.name === name && s.value !== value && (value.startsWith(s.value) || s.value.startsWith(value))));
+    this.add(name, value, true);
+  }
+
+  /** Texts a sentence of Synforma's may quote whole, although a word in them is an answer as well. */
+  keep(texts: (string | undefined)[]): void {
+    for (const t of texts) if (t && !this.known.includes(t)) this.known.push(t);
   }
 
   /** In a text of the application. */
@@ -283,17 +344,26 @@ export class PersonValues {
     if (!this.secrets.length || !s) return s;
     // Marks first, names last: a field's name is not searched for the values of other fields, nor when a text passes twice.
     const names: string[] = [];
-    const mark = (name: string) => `\u0001${names.push(name) - 1}\u0002`;
+    const mark = (name: string, whole = false) => `\u0001${names.push(whole ? name : `[${name}]`) - 1}\u0002`;
     let out = s;
     for (const name of new Set(this.secrets.map((x) => x.name))) if (/[^\s]/.test(name)) out = out.split(`[${name}]`).join(mark(name));
-    const caseless = /^\S*[:/?=&%]\S*$/.test(s);
+    if (own) {
+      if (this.known.includes(s)) return s;
+      // A text of the program that is longer than the answer in it: a requirement in quotation marks.
+      for (const t of this.known) if (/\s/.test(t) && !this.secrets.some((x) => x.value.includes(t))) out = out.split(t).join(mark(t, true));
+    }
+    const caseless = CODED_RE.test(s);
     for (const { pattern, word, name, value } of this.secrets) {
-      if (!word || caseless) out = out.replace(pattern, () => mark(name));
-      else if (own && OWN_WORDS.has(value.toLowerCase())) out = out.replace(/"[^"]*"|“[^”]*”/g, (quoted) => quoted.replace(word, () => mark(name)));
-      else out = out.replace(word, () => mark(name));
+      if (!word || !own || caseless) out = out.replace(pattern, () => mark(name));
+      else {
+        // A key or an address inside a sentence has lost its capitals.
+        out = out.replace(/\S*[:/?=&%]\S*/g, (token) => (CODED_RE.test(token) && /[/?=&%]|:\S/.test(token) ? token.replace(pattern, () => mark(name)) : token));
+        if (OWN_WORDS.has(value.toLowerCase())) out = out.replace(/"[^"]*"|“[^”]*”/g, (quoted) => quoted.replace(word, () => mark(name)));
+        else out = out.replace(word, () => mark(name));
+      }
     }
     if (caseless) out = this.cutKey(out, mark);
-    return out.replace(/\u0001(\d+)\u0002/g, (_m, i: string) => `[${names[Number(i)]}]`);
+    return out.replace(/\u0001(\d+)\u0002/g, (_m, i: string) => names[Number(i)]);
   }
 
   /** A key is cut at a fixed length, and a value at its end with it. */
@@ -316,7 +386,7 @@ export class PersonValues {
   /** In the data of an event or a record, at any depth. `property` is the one the data stands under. */
   in<T>(data: T, property = ""): T {
     if (!this.secrets.length || data === undefined || data === null || CODES.has(property)) return data;
-    if (typeof data === "string") return (REASONS.has(data) ? data : SENTENCES.has(property) ? this.sentence(data) : this.text(data)) as T;
+    if (typeof data === "string") return (REASONS.has(data) || (property !== "alerts" && this.known.includes(data)) ? data : SENTENCES.has(property) ? this.sentence(data) : this.text(data)) as T;
     if (Array.isArray(data)) return data.map((x) => this.in(x, property)) as T;
     if (typeof data !== "object") return data;
     const own = (k: string) => !BY_FIELD.has(property) && /^[a-z][a-zA-Z]*$/.test(k);
@@ -339,11 +409,17 @@ export function storedApproval<T extends Omit<ApprovalRequest, "id" | "runId" | 
   for (const f of decided) values.add(f.label, f.value);
   const { payload, fields, ...rest } = request;
   const names = new Set(decided.map((f) => f.label));
+  const changed = new Set((request.fields ?? []).filter((f) => f.source === "changed").map((f) => f.label));
   return {
     ...(values.in(rest) as unknown as T),
-    payload: Object.fromEntries(Object.entries(payload).map(([k, v]) => [names.has(k) ? k : values.text(k), names.has(k) ? DECIDED_BY_PERSON : values.text(v)])),
-    ...(fields ? { fields: fields.map((f) => ({ ...f, ...(f.source === "person" ? {} : { key: values.text(f.key), name: values.text(f.name), label: values.text(f.label) }), value: f.source === "person" ? DECIDED_BY_PERSON : values.text(f.value) })) } : {}),
+    payload: Object.fromEntries(Object.entries(payload).map(([k, v]) => [names.has(k) ? k : values.text(k), names.has(k) ? DECIDED_BY_PERSON : changed.has(k) ? CHANGED_SINCE : values.text(v)])),
+    ...(fields ? { fields: fields.map((f) => ({ ...f, ...(f.source === "person" ? {} : { key: values.text(f.key), name: values.text(f.name), label: values.text(f.label) }), value: f.source === "person" ? DECIDED_BY_PERSON : f.source === "changed" ? CHANGED_SINCE : values.text(f.value) })) } : {}),
   };
 }
 
 export const DECIDED_BY_PERSON = "Decided by a person (value not stored)";
+/** Kept in the place of a value that is not the one Synforma entered: a person may have typed it. */
+export const CHANGED_SINCE = "Changed since Synforma filled it (value not stored)";
+
+/** The values of an approval as an event may hold them. */
+export const storedPayload = (fields: ApprovalField[]): Record<string, string> => Object.fromEntries(fields.filter((f) => f.source !== "person").map((f) => [f.label, f.source === "changed" ? CHANGED_SINCE : f.value]));
