@@ -252,9 +252,9 @@ an id: an address, its own host, its key or a file path (some servers report the
 record then names only the model that was asked for.
 
 **What the browser learns of a model's name.** A name is shown only when it has the form of one, whichever variable or list it comes from: letters, digits and `. - _ : /`, at most 100
-characters, no address. Besides, it may not be, contain or be part of the value of any other variable of the server's environment that is eight characters or longer, the variables that name models aside
+characters, no address. An `@` belongs to a name only where a model id has one: in front (`@cf/meta/name`), or once before a version that begins with a digit, or a digest (`name@20240620`). Besides, it may not be, contain or be part of the value of any other variable of the server's environment that is eight characters or longer, the variables that name models aside
 (a name shorter than eight characters is not looked for inside other values). A model whose name fails is used all the same: the status gives it as configured without `model`, a request names it by its provider, and one line in the log
-says whose name it is and not what. So a name such as `@cf/meta/llama` is withheld. What is plainly a key or a token, one of this server's or one with a known vendor's beginning, is not called at all, because the
+says whose name it is and not what. So a name such as `meta(llama)` or `team@models.example` is withheld. What is plainly a key or a token, one of this server's or one with a known vendor's beginning, is not called at all, because the
 name would carry it to a vendor: the provider, or the entry of the route or of `PLANNER_ENSEMBLE`, is then left out.
 
 **What goes to an endpoint** is what goes to a vendor for the jobs routed to it: the objective text, and the names,

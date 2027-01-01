@@ -8,8 +8,12 @@ import { isModelId } from "./model-id";
 
 /** Shorter values are placeholders ("none", "ollama") and say nothing. */
 const REAL_VALUE = 8;
-/** Letters, digits and . - _ : / and nothing else; an address needs "://", "@" or a query, and a pasted value often its quotes. */
-const NAME_FORM = /^(?!.*:\/\/)[A-Za-z0-9._:/-]{1,100}$/;
+/**
+ * Letters, digits and . - _ : / and nothing else, with an "@" only where a model id has one: in front (@cf/meta/name), or
+ * once before a version that begins with a digit, or a digest (name@20240620, name@sha256:…). An address needs "://", a
+ * user before its "@", or a query, and a pasted value often its quotes.
+ */
+const NAME_FORM = /^(?!.*:\/\/)(?=.{1,100}$)@?[A-Za-z0-9._:/-]+(?:@(?:\d[A-Za-z0-9._-]*|sha256:[a-f0-9]{8,64}))?$/;
 /** The variables whose purpose is to name models or who serves them. Two of them can hold the same name. */
 const NAMES_MODELS = /(?:^|_)MODEL$|^MODEL_ENDPOINTS$|^PLANNER_(?:ENSEMBLE|PROVIDER|ROUTE_\w+)$|^DECISION_PROVIDER$/;
 
