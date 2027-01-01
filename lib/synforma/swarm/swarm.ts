@@ -5,10 +5,10 @@
  * the state it finds, and changes the state. Code that is not ours (abort listeners, the frame provider, onEvent,
  * onRecord) is only called once the change is complete, so whatever it calls back finds a consistent swarm.
  *
- * The clock decides, not the timers. `act` reads it once and first does everything that had fallen due by then, in
- * the order of time: agents past their deadline are stopped, those past their grace period abandoned. Timers only
- * see to it that somebody looks, so every timer and every call goes through `act`: those of a task, questions
- * included, and those of the swarm's owner.
+ * The clock decides, not the timers. `act` reads it once and first does everything that had fallen due by then: all
+ * agents past their deadline are stopped, then those past their grace period abandoned. Timers only see to it that
+ * somebody looks, so every timer and every call goes through `act`: those of a task, questions included, and those
+ * of the swarm's owner. A timer that fires too early is set again.
  *
  * What is decided and what follows from it is one change. Between two changes other code may run and the clock move,
  * so nothing that was found out in one of them still holds in the next.
@@ -37,6 +37,11 @@ const LISTED = 200;
 const MOST = { concurrency: 64, maxAgents: 256, maxDepth: 16 };
 /** The longest delay setTimeout keeps; a longer one would fire at once. */
 const LONGEST_TIMER = 2 ** 31 - 1;
+/**
+ * How many milliseconds a timer that fired before its time on the clock may be set again for, all in all. A clock that
+ * is further behind was set back, and then the timers are what is left to go by.
+ */
+const EARLY_TIMER = 50;
 
 const NO_END = "no end in time";
 const PARENT_ENDED = "parent ended";
@@ -119,9 +124,14 @@ function swallow(fn: () => unknown): void {
   }
 }
 
+/** The first `max` code units, without half a character at the end: such a text cannot be encoded. */
+function cut(value: string, max: number): string {
+  return value.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+}
+
 /** A short text for a person. Only plain values become text: an object could carry anything. */
 function text(value: unknown, max: number): string {
-  if (typeof value === "string") return value.slice(0, max);
+  if (typeof value === "string") return cut(value, max);
   return typeof value === "number" || typeof value === "boolean" ? String(value) : "";
 }
 
@@ -129,22 +139,20 @@ function text(value: unknown, max: number): string {
  * One property of a value a task passed in, which may be anything. One that throws when read gives null: unlike
  * undefined that is never "not given", so it is refused wherever a number or a role is needed.
  */
-function read(from: unknown, name: string): unknown {
+function read(from: unknown, name: PropertyKey): unknown {
   try {
-    return (from as Record<string, unknown> | null | undefined)?.[name];
+    return (from as Record<PropertyKey, unknown> | null | undefined)?.[name];
   } catch {
     return null;
   }
 }
 
+/** The message of what a task threw, or the plain value itself. Of anything else only that it was thrown. */
 function messageOf(error: unknown): string {
-  const message = typeof error === "object" ? read(error, "message") : undefined;
-  if (typeof message === "string") return message;
-  try {
-    return String(error);
-  } catch {
-    return "unknown error";
-  }
+  if (typeof error === "function" || typeof error === "symbol") return "unknown error";
+  if (typeof error !== "object" || error === null) return String(error);
+  const message = read(error, "message");
+  return typeof message === "string" ? message : "[object Object]";
 }
 
 function profileOf(role: unknown) {
@@ -213,9 +221,14 @@ export class Swarm<F = unknown> {
   private readonly refusals: SwarmRecord["refusals"] = [];
   private refusalsNotListed = 0;
 
+  /** Whether a timer of 0 ms was seen to come at once. A browser's may take some milliseconds. */
+  private promptTimers = false;
+
   private seq = 0;
   private depth = 0;
   private reporting = false;
+  /** How many calls into code that is not ours were made so far. */
+  private called = 0;
   /** Calls into code that is not ours, made as soon as the change under way is complete. */
   private readonly calls: (() => void)[] = [];
   /** Copies of the record that the change under way owes to onRecord. */
@@ -348,19 +361,30 @@ export class Swarm<F = unknown> {
 
   /**
    * A question changes nothing and leaves no trace of its own. What had fallen due happens first, as with any call:
-   * the answer is the one the next call will find, and a loop of questions cannot hold the run.
+   * the answer is the one the next call will find, and a loop of questions cannot hold the run. Code that a look calls
+   * may take time, so it looks again until a look called nobody; each that did has stopped or ended an agent.
    */
   private ask<T>(answer: () => T): T {
-    this.act(noop);
+    let before: number;
+    do {
+      before = this.called;
+      this.act(noop);
+    } while (this.called !== before);
     return answer();
   }
 
   private callOut(): void {
-    for (let call = this.calls.shift(); call; call = this.calls.shift()) swallow(call);
+    for (let call = this.calls.shift(); call; call = this.calls.shift()) {
+      this.called += 1;
+      swallow(call);
+    }
     // A callback that changes the swarm gets here again; its events wait until the ones before them were given out.
     if (this.reporting) return;
     this.reporting = true;
-    for (let report = this.reports.shift(); report; report = this.reports.shift()) swallow(report);
+    for (let report = this.reports.shift(); report; report = this.reports.shift()) {
+      this.called += 1;
+      swallow(report);
+    }
     this.reporting = false;
   }
 
@@ -382,24 +406,38 @@ export class Swarm<F = unknown> {
 
   /**
    * A timer in parts: the host's timers can be too short for it. Each part looks at the clock when it fires, and the
-   * next one covers what is left by then, so that lateness does not add up. Returns what stops it.
+   * next one covers what is left by then, so that lateness does not add up. When the last one fires before its time on
+   * the clock, as Node's do by a millisecond, what is missing is waited for. `first` is the longest the first part may
+   * be. Returns what stops it.
    */
-  private after(ms: number, fn: () => void, longest = LONGEST_TIMER): () => void {
+  private after(ms: number, fn: () => void, first = LONGEST_TIMER): () => void {
     const end = this.at + ms;
     let rest = ms;
+    let patience = EARLY_TIMER;
+    /** By how much a timer set again was early itself. The first may also seem early because the clock was set back. */
+    let early = 0;
     let handle: unknown;
     let stopped = false;
-    const arm = () => {
-      const part = Math.min(rest, longest, LONGEST_TIMER);
+    const arm = (longest = LONGEST_TIMER) => {
+      const from = this.at;
+      const part = Math.min(rest, longest);
       rest -= part;
       handle = this.timers.set(() => this.act(() => {
+        if (part === 0 && this.at === from) this.promptTimers = true;
         if (stopped) return;
-        if (rest <= 0) return fn();
-        rest = Math.max(0, Math.min(rest, end - this.at));
+        const missing = end - this.at;
+        if (rest > 0) rest = Math.max(0, Math.min(rest, missing));
+        else {
+          if (patience < EARLY_TIMER) early = Math.max(early, part - (this.at - from));
+          if (missing <= 0 || missing + early > patience) return fn();
+          rest = missing + early;
+          // At least 1 each time, so that a clock that stands still does not go on for ever.
+          patience -= Math.max(1, rest);
+        }
         arm();
       }), part);
     };
-    arm();
+    arm(first);
     return () => {
       stopped = true;
       this.timers.clear(handle);
@@ -483,10 +521,13 @@ export class Swarm<F = unknown> {
       if (a.phase === "stopping") {
         // From the deadline when that was noticed late, so that lateness does not add up.
         a.graceEndAt = Math.min(this.at, a.deadlineAt) + graceOf(a.depth, this.limits);
-        // In two parts: what settles at the very end is in time, and a timer that the task sets for that moment when
-        // it is told now must fire before this one.
-        const wait = Math.max(0, a.graceEndAt - this.at);
-        a.stopGrace = this.after(wait, () => this.abandon(a), Math.ceil(wait / 2));
+        // What settles at the very end is in time. A last timer, set only then, comes after all that the task has set
+        // for that moment. Where even a timer of 0 ms takes time it would come too late; there the one for the end is at
+        // least set after the task was told.
+        a.stopGrace = this.after(Math.max(0, a.graceEndAt - this.at), () => {
+          if (this.promptTimers) a.stopGrace = this.after(0, () => this.abandon(a));
+          else this.abandon(a);
+        }, 0);
       }
       this.calls.push(() => a.controller.abort(reason));
     }
@@ -500,7 +541,7 @@ export class Swarm<F = unknown> {
     agent.verdict = how === "error" && agent.phase === "open" ? "failure" : how;
     agent.phase = next;
     if (how === "value") agent.value = result;
-    else agent.reason ??= `failed: ${result}`.slice(0, PERSON_TEXT);
+    else agent.reason ??= cut(`failed: ${result}`, PERSON_TEXT);
     this.taskOver(agent);
   }
 
@@ -603,20 +644,25 @@ export class Swarm<F = unknown> {
   }
 
   private charge(agent: Agent, cost: { modelCalls?: number; tokens?: number }): boolean {
-    const readable = typeof cost === "object" && cost !== null && !this.asksForMore(cost);
+    const readable = typeof cost === "object" && cost !== null && this.isCost(cost);
     const asked = { modelCalls: read(cost, "modelCalls"), tokens: read(cost, "tokens") } as Partial<Carved>;
     // Nothing is free for everybody, also for a role without models.
     const permitted = ROLE_PROFILES[agent.role].models || CARVED.every((d) => asked[d] === undefined || asked[d] === 0);
     return this.act(() => this.allowed(agent, "charge") && readable && this.spend(agent, asked, permitted));
   }
 
-  /** Whether a cost names an amount that charge does not know. True for it would say that it was charged. */
-  private asksForMore(cost: object): boolean {
+  /**
+   * Whether a cost is a plain object that names no amount but the two charge knows. True for any other would say that
+   * it was charged. An amount can also hide in a name that is not listed, or in a prototype.
+   */
+  private isCost(cost: object): boolean {
     try {
-      const others = Object.keys(cost).filter((name) => name !== "modelCalls" && name !== "tokens");
-      return others.map((name) => read(cost, name)).some((amount) => amount !== undefined && amount !== 0);
+      const prototype: unknown = Object.getPrototypeOf(cost);
+      if (prototype !== Object.prototype && prototype !== null) return false;
+      const others = Reflect.ownKeys(cost).filter((name) => name !== "modelCalls" && name !== "tokens");
+      return others.map((name) => read(cost, name)).every((amount) => amount === undefined || amount === 0);
     } catch {
-      return true;
+      return false;
     }
   }
 

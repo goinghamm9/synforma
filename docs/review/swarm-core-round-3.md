@@ -92,3 +92,42 @@ finding below was demonstrated by running it. None is critical or major.
 - About 21,000 trees with a journal kept by each task: status, reason and spending agree with it. The same tree twice gives
   the same record. What is left running after a task is refused with `"ended"`.
 - 30 of 31 rules broken on purpose by the accounting reviewer failed a spec; the last one changes no result.
+
+## What was done
+
+Grouped by cause; each cause was fixed once, with checks in `verify/swarm.spec.ts` that fail on the reviewed commit.
+
+- **A timer that fired was taken as proof that the time was over** (accounting-r3-2, truth-r3-1). A timer that fires before
+  its time on the clock is set again for what is missing, for up to 50 ms all in all. A clock that is further behind was set
+  back, and then the timers decide as before, so it cannot hold the run. On Node's own clock and timers, 800 runs: none
+  stopped or given up early.
+- **The timer for the end of a grace period could fire before a timer that the task had set for the same moment**
+  (accounting-r3-3, liveness-r3-2). At the end the swarm sets one last timer of 0 ms, which comes after all of them. Where
+  even a timer of 0 ms takes some milliseconds, as a browser's nested ones do, that would make `run` late; the examination
+  has a case for it. So each grace timer begins with a part of 0 ms, and the last one is used only when such a part was seen
+  to come at once. On a host where it does not, a task that settles at the very end by a timer set late can still lose.
+- **A question was answered for the moment before its look's own callbacks** (truth-r3-3). It looks again until a look
+  called nobody.
+- **A thrown value was turned into a text by its own code** (truth-r3-2). Only a message that is a text, or a plain value, is
+  stored. Anything else gives a fixed text.
+- **Texts were cut in two places, between code units** (truth-r3-4). One helper cuts, and drops half a character.
+- **`charge` looked for unknown amounts only among the listed names** (truth-r3-5, truth-r2-6). A cost is a plain object, and
+  all its own names are looked at; anything else is refused whole.
+
+No change, because the brief asks for what was found:
+
+- **accounting-r3-1.** "Settling exactly at it is in time", so a call made at that very moment ends nobody, and the next
+  reading of the clock does. Earlier checks say the same. A check now pins it to the first reading after the end.
+- **liveness-r3-1.** "Frames are made when first needed", and "a provider limits its own time". One creation is under way for
+  each agent that waits; starting another brings back the surplus frame of liveness-11 in round 1, for which there is a
+  check. The next in the queue is tried as soon as the provider gives up; that is checked now.
+- **liveness-r3-3.** "Whenever the swarm next looks." A check now shows that no parent is lost when its share is as long as
+  the timers are coarse: 4,000 ms of grace for depth 3 and timers on whole seconds.
+
+Each rule that no spec held has a check in `verify/swarm.spec.ts` now; for each but the hung creation, the rule was broken in
+a private copy and a check failed. The seeded schedules also run with timers that are 1 to 5 ms early, and check that nobody is
+stopped for time before the deadline on the clock.
+
+Changed check: the one that counts the parts of the grace timers on a ticking clock expects a first part of 0 ms and then one
+for the rest, and not two halves. What it says about the order and the reasons is the same. No case of the examination
+changed.
