@@ -754,11 +754,11 @@ async function reviewed() {
   // `follow` with plans made up here, for what the rules' own planner never does: it has no way to move what no hint names.
   const invented = (at1: string, at2: string): Workflow => ({ steps: ["f:item", "f:carrier"].map((_, i) => ({ id: `s${i}`, index: i, screenId: `screen:o${i + 1}`, route: ORDER, mode: "assist", commit: false, judgment: false, requirementIds: [], actions: [["r1", at1], ["r2", at2]].filter(([, key]) => appStates()[i + 1].page.fields.some((f) => f.key === key)).map(([id, key]) => ({ kind: "type", target: key, value: `{{req:${id}}}` })) })) }) as unknown as Workflow;
   const two = (judgment: boolean) => [reqOf("r1", "one", { judgment }), reqOf("r2", "two")];
-  const wants = (requirementId: string, key: string) => ({ wanted: { requirementId, position: at(key), by: "members" as const } });
+  const wants = (requirementId: string, key: string) => ({ requirementId, position: at(key), by: "members" as const });
   const shoved = await follow([wants("r2", "f:notes")], two(true), invented("f:item", "f:carrier"), new Positions(appStates()), async () => invented("f:warehouse", "f:notes"));
-  check("judgment stays: a hint that moves a judgment requirement off its screen is given up", shoved.fates.get("r2")?.note === "given up: it would move a judgment requirement" && shoved.hints.size === 0);
+  check("judgment stays: a hint that moves a judgment requirement off its screen is given up", shoved.givenUp.get("r2") === "given up: it would move a judgment requirement" && shoved.hints.size === 0);
   const pushed = await follow([wants("r1", "f:quantity"), wants("r2", "f:notes")], two(false), invented("f:item", "f:carrier"), new Positions(appStates()), async (hints) => (hints.size === 1 ? invented("f:quantity", "f:carrier") : invented("f:item", "f:notes")));
-  check("placed: a hint that pushes out what was kept before it is given up", pushed.fates.get("r2")?.note === "the plan could not place it there" && same([...pushed.hints], [["r1", at("f:quantity")]]));
+  check("placed: a hint that pushes out what was kept before it is given up", pushed.givenUp.get("r2") === "the plan could not place it there" && same([...pushed.hints], [["r1", at("f:quantity")]]));
 
   // One requirement a field.
   const held = await mapped(usual(), { [idA]: mapping([map("r3", "o2", "f:warehouse", 0.5)]) });

@@ -1,9 +1,9 @@
 import type { DiscoveredState } from "../engine/explorer";
 import type { ExecutionMode, Requirement, Workflow, WorkflowStep } from "../types";
-import { NEEDS_A_PERSON, type Fate, type MappingDecision, type Wanted } from "./decide";
+import { NEEDS_A_PERSON, type Wanted } from "./decide";
 import type { Positions } from "./positions";
 import { holdersIn, isOption, placementsIn, type FieldMapping, type Placements } from "./readers";
-import type { EnsembleItem, ItemAnswer, Ruling } from "./types";
+import type { EnsembleItem, ItemAnswer } from "./types";
 
 /** Putting decisions into a plan: one wanted position at a time, the rules each must keep to, and step modes. */
 
@@ -85,76 +85,45 @@ function broken(wanted: Wanted, kept: readonly Wanted[], requirements: Requireme
   return undefined;
 }
 
-/** Plans made for one mapping job besides the plan of reference. A reply can name a position for every requirement, and each plan reads the whole form again. */
+/** Positions tried in one mapping job, each with a plan of its own. A reply can name a position for every requirement, and each plan reads the whole form again. */
 const MAX_PLANS = 30;
 const NOT_TRIED = "not tried: the job's planning limit was reached";
 
 /**
- * Tries each wanted position on top of those kept before it: first what a person ruled on, then what the members say, so
- * that no ruling is lost to a hint. `planWith` lets the rules plan with some hints, held to the modes of the plan of
- * reference. What breaks a rule is given up alone, and the plan without it stands.
- *
- * Whether a hint needs a person shows only when it is tried, so the ruling on such a hint is read here: it answers the
- * question if the question is still there, and counts for nothing if the members may do it by themselves.
+ * Tries each wanted position on top of those kept before it, rulings first, so that none is lost to what the members
+ * say. `planWith` lets the rules plan with some hints, held to the modes of the plan of reference. What breaks a rule is
+ * given up alone, and the plan without it stands.
  */
 export async function follow(
-  decisions: Pick<MappingDecision, "wanted" | "question">[],
+  wanted: Wanted[],
   requirements: Requirement[],
   reference: Workflow,
   positions: Positions,
-  planWith: (hints: Hints, personal: ReadonlySet<string>) => Promise<Workflow>,
-): Promise<{ hints: Hints; personal: ReadonlySet<string>; fates: Map<string, Fate> }> {
+  planWith: (hints: Hints) => Promise<Workflow>,
+): Promise<{ hints: Hints; givenUp: Map<string, string> }> {
   const look = (plan: Workflow): Planned => ({ plan, placed: placementsIn(plan, requirements, positions), holders: holdersIn(plan, requirements, positions) });
   const hintsOf = (list: Wanted[]): Hints => new Map(list.map((w) => [w.requirementId, w.position]));
   const first = look(reference);
-  const fates = new Map<string, Fate>();
-  const personal = new Set<string>();
+  // A plan that exists only because members placed its requirements would end on a form nobody chose.
+  if (!first.placed.size) return { hints: new Map(), givenUp: new Map(wanted.map((w) => [w.requirementId, ENDS_ELSEWHERE])) };
+  const givenUp = new Map<string, string>();
   const kept: Wanted[] = [];
-  const plans = new Map<string, Planned>();
   let current = first;
-
-  /** The plan with these hints, or undefined when the job has planned often enough. */
-  const planned = async (list: Wanted[]): Promise<Planned | undefined> => {
-    const key = JSON.stringify([...hintsOf(list), [...personal]]);
-    if (!plans.has(key)) {
-      if (plans.size >= MAX_PLANS) return undefined;
-      plans.set(key, look(await planWith(hintsOf(list), personal)));
+  for (const [i, w] of [...wanted.filter((x) => x.by === "ruling"), ...wanted.filter((x) => x.by === "members")].entries()) {
+    if (i >= MAX_PLANS) {
+      givenUp.set(w.requirementId, NOT_TRIED);
+      continue;
     }
-    return plans.get(key);
-  };
-  const keep = (w: Wanted, plan: Planned) => {
+    const next = look(await planWith(hintsOf([...kept, w])));
+    const note = broken(w, kept, requirements, first, current, next);
+    if (note !== undefined) {
+      givenUp.set(w.requirementId, note);
+      continue;
+    }
     kept.push(w);
-    current = plan;
-  };
-  const attempt = async (wanted: Wanted, ruling: Ruling | undefined, last: boolean): Promise<void> => {
-    const id = wanted.requirementId;
-    const next = await planned([...kept, wanted]);
-    const check = (w: Wanted) => (next ? broken(w, kept, careful(), first, current, next) : NOT_TRIED);
-    const note = check(wanted);
-    // With no plan left to try it with, a person's answer stands for the question it was given to.
-    if (ruling && (!next || note?.startsWith(NEEDS_A_PERSON))) {
-      if (ruling.answer === null) personal.add(id);
-      if (ruling.answer !== wanted.position) return void fates.set(id, { ruling });
-      const byRuling: Wanted = { ...wanted, by: "ruling" };
-      const reason = check(byRuling);
-      if (reason === undefined) keep(byRuling, next!);
-      return void fates.set(id, { ruling, note: reason });
-    }
-    if (!last) return;
-    if (note === undefined) keep(wanted, next!);
-    else fates.set(id, { note });
-  };
-  const careful = () => requirements.map((r) => (personal.has(r.id) ? { ...r, judgment: true } : r));
-
-  const open = decisions.flatMap(({ wanted, question }) => (wanted ? [{ wanted, ruling: question?.ruling }] : []));
-  if (!first.placed.size) {
-    // A plan that exists only because members placed its requirements would end on a form nobody chose.
-    for (const { wanted } of open) fates.set(wanted.requirementId, { note: ENDS_ELSEWHERE });
-    return { hints: new Map(), personal, fates };
+    current = next;
   }
-  for (const { wanted, ruling } of open) if (wanted.by === "ruling" || ruling) await attempt(wanted, ruling, wanted.by === "ruling");
-  for (const { wanted, ruling } of open) if (wanted.by === "members" && !fates.has(wanted.requirementId)) await attempt(wanted, ruling, true);
-  return { hints: hintsOf(kept), personal, fates };
+  return { hints: hintsOf(kept), givenUp };
 }
 
 /** Longest rationale shown with a step; a reply can be of any size. */

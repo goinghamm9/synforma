@@ -9,7 +9,7 @@ import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, Diagnose
 import type { ParsedObjective, PlannerCallRecord, PlannerKind, Workflow } from "../types";
 import { capModes, endOf, follow, setModes, withHints, type Hints } from "./apply";
 import { budgetWith, callRoll, jobDeadline, modelMembers, type ModelMember, type Roll, type Usage } from "./budget";
-import { concluded, decideMapping, sortRulings, type MappingDecision } from "./decide";
+import { decideMapping, givenUp, sortRulings, type MappingDecision } from "./decide";
 import { gather, type Settled } from "./gather";
 import { readObjective, rulesFlag, wordedAsJudgment } from "./objective";
 import { Positions } from "./positions";
@@ -257,20 +257,20 @@ export class EnsemblePlanner implements Planner {
 
     // Apply. The rules plan again for each position that is not theirs, and keep what breaks no rule.
     const personal = new Set(decided.filter((d) => d.personal).map((d) => d.item.subject));
-    const carefulWith = (more: ReadonlySet<string>) => requirements.map((r) => ({ ...r, judgment: r.judgment || personal.has(r.id) || more.has(r.id) }));
-    const planned = (hints: Hints, more: ReadonlySet<string>): ParsedObjective => ({ ...input.parsed, requirements: withHints(carefulWith(more), hints, positions) });
-    const tryOut = async (hints: Hints, more: ReadonlySet<string>) => {
-      const plan = await dryRun(planned(hints, more));
+    const careful = requirements.map((r) => ({ ...r, judgment: r.judgment || personal.has(r.id) }));
+    const planned = (hints: Hints): ParsedObjective => ({ ...input.parsed, requirements: withHints(careful, hints, positions) });
+    const tryOut = async (hints: Hints) => {
+      const plan = await dryRun(planned(hints));
       capModes(plan.steps, reference.steps);
       return plan;
     };
-    const result = await follow(decided, carefulWith(new Set()).filter((r) => r.kind === "field"), reference, positions, tryOut);
-    const wf = await this.rules.inferWorkflow({ ...input, parsed: planned(result.hints, result.personal) });
+    const result = await follow(decided.flatMap((d) => d.wanted ?? []), careful.filter((r) => r.kind === "field"), reference, positions, tryOut);
+    const wf = await this.rules.inferWorkflow({ ...input, parsed: planned(result.hints) });
     capModes(wf.steps, reference.steps);
     const modeItems = setModes(wf.steps, reference.steps, answers.map((a) => ({ member: a.member.id, stepModes: a.answer?.stepModes ?? [] })), states);
     // The graph was written while the workflow was built; it must show what holds now.
     for (const step of wf.steps) annotateNode(input.graph, nodeId("step", wf.id, step.id), { description: step.modeRationale, data: { mode: step.mode, judgment: step.judgment } });
-    const judgment = carefulWith(result.personal).filter((r) => r.judgment).map((r) => r.id);
+    const judgment = careful.filter((r) => r.judgment).map((r) => r.id);
     for (const id of judgment) annotateNode(input.graph, nodeId("requirement", id), { data: { judgment: true } });
 
     // Report.
@@ -280,7 +280,7 @@ export class EnsemblePlanner implements Planner {
       const date = dates.get(d.item.subject);
       return d.item.applied === undefined || date === undefined || date === datesBefore.get(d.item.subject) ? d : { ...d, item: { ...d.item, note: `its date goes into ${positions.label(date)}` } };
     };
-    const decisions = decided.map((d) => withDate(concluded(d, result.fates.get(d.item.subject))));
+    const decisions = decided.map((d) => withDate(result.givenUp.has(d.item.subject) ? givenUp(d, result.givenUp.get(d.item.subject)!) : d));
     const mappingItems = decisions.map((d) => d.item);
     const final = placementsIn(wf, fields, positions);
     // Whose a flag is can only be told of a parse this planner made itself. Of any other, the rules answer for their own words.
