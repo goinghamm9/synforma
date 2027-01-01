@@ -294,8 +294,8 @@ field, says so, and does not submit.**
 - **Looking is not choosing.** Tabs and sections the run opens to look for a field are put back as they were unless
   something was entered there.
 - **Choices that are not fields.** Tabs or toggle buttons (`aria-pressed`) in one place, whose section asks for a judgment
-  (by the requirement or by its own name) or of which one is a value the requirement accepts, are read as one field with these choices: asked about, chosen and
-  read back like a list, and never opened to look for something. A single button or menu item called like an accepted
+  (by the requirement or by its own name) or of which one is a value the requirement accepts, are read as one field with
+  these choices: asked about, chosen and read back like a list, and never opened to look for something. A single button or menu item called like an accepted
   value, or in a menu called like the field, is not clicked; the run ends and names it.
 - **One write guard.** Every entry, and every click whose target holds a value (a box, a switch, a radio button, a list
   option, such a tab or button), is checked on the live control in the moment before it is made, in every scope and for
