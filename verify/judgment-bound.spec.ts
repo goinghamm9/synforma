@@ -92,6 +92,11 @@ async function boundCases() {
     const r = await one(el, value, need);
     check(`${goes ? "bound" : "not bound"}: ${what} [U2]`, entered(r, el.name) === goes && (goes ? r.outcome === "completed" && asked(r) === "Decision-maker" : asked(r).includes(el.name) && r.questions.flatMap((q) => q.fields).find((x) => x.name === el.name)!.current !== "x" && !r.app.saved.length), r.shown);
   }
+  let refusals = 0;
+  const desk = list("Desk", ["A", "B"]);
+  const picky = savingApp([DM, desk, CREATE], {}, undefined, (n) => (n === "Desk" && refusals++ < 2 ? "the option is gone" : undefined));
+  const notTaken = await run(picky, flow(step("s1", [fill(DM, "{{req:r1}}"), fill(desk, "{{req:n1}}"), commit])), { requirements: [R1, routine("n1", "A desk")], ask: answers({ "Decision-maker": TOM, Desk: "B" }) });
+  check("where the field did not take the plan's value, it is the person's [U2]", asked(notTaken).includes("Desk") && notTaken.app.saved[0]?.Desk === "B", notTaken.shown);
   const named = await one(text("Table name"), "{{req:n1}}", routine("n1", "A table name in snake_case"), { requirements: [...reqs("1. A description recorded for the table", "r1"), routine("n1", "A table name in snake_case")], ask: answers({}) });
   check("a bound entry is the plan's although a flagged requirement scores on the field as well [U2]", entered(named, "Table name") && !asked(named).includes("Table name"), named.shown);
 
@@ -113,10 +118,23 @@ async function boundCases() {
   const [loose, exact] = [await entry("owner"), await entry("processOwner")];
   check("a person's entry goes into the field it names, and into no other without a question [INV3-10]", asked(loose) === "Process owner" && !loose.app.saved.length && asked(exact) === "" && exact.app.saved[0]?.["Process owner"] === TOM && rows(exact) === `Process owner=${TOM} (context)`, loose.shown + exact.shown);
 
+  const optional = await run(savingApp([people("Process owner"), CREATE]), flow(step("s1", [byKey(people("Process owner")), commit])), { requirements: [R1], context: { owner: TOM }, personKeys: ["owner"], ask: nobody });
+  check("also where the form does not require the field [INV3-10]", asked(optional) === "Process owner" && !optional.app.saved.length, optional.shown);
+
+  // [INV3-11] A box that reads like a declaration and is no statement, after a refused commit
+  const waiver = box("Policy exception", { description: "Options" });
+  const boxed = savingApp([waiver, button("Submit")], {}, (_n, a) => a.show([{ ...waiver, invalid: true }, button("Submit")], { url: "/app/new", heading: "New", alerts: ["Tick the box"] }));
+  const refused = await run(boxed, flow(step("s1", [click("Submit", { targetCommit: true })])), { requirements: [R1], ask: nobody });
+  check("the repair after a refused commit ticks no box but a statement [INV3-11]", refused.value("Policy exception") === "false" && !refused.ledger.some((e) => e.action.kind === "check") && /Policy exception/.test(refused.error ?? ""), refused.shown);
+
   // What a decision model chooses is no source either
   const decider = { name: "M", lastError: null, chooseField: async (q: { candidates: SemanticElement[] }) => ({ key: q.candidates[0].key, name: q.candidates[0].name, probability: 0.99, confidence: 0.9 }), chooseControl: async () => null } as unknown as Options["decider"];
   const guessed = await run(savingApp([list("Box 7", PAIR), CREATE]), flow(step("s1", [fill(list("Region", PAIR), "{{field:combobox:region}}"), commit])), { requirements: [R1], ask: nobody, decider });
   check("a field the decision model found for a fill without a requirement is the person's [U2]", asked(guessed) === "Box 7" && guessed.value("Box 7") === "Select", guessed.shown);
+
+  const code = text("Box 7", { required: true });
+  const placed = await run(savingApp([code, text("Box 8", { required: true }), CREATE]), flow(step("s1", [fill(text("Cost code", { key: "textbox:gone" }), "{{req:n1}}"), commit])), { requirements: [R1, routine("n1", "A cost code")], ask: answers({ "Box 8": "x" }), decider });
+  check("one it found for a fill that is bound takes the plan's value, and is not asked about before the model has answered [U2]", asked(placed) === "Box 8" && placed.app.saved[0]?.["Box 7"] === "Confirmed", placed.shown);
 
   // The form needs a judgment by a field of its own
   const approver = text("Approver", { required: true });
@@ -135,6 +153,13 @@ async function boundCases() {
   check("left, nothing is submitted", !left.app.saved.length && /Cost code/.test(left.error ?? ""), left.shown);
   const oneWay = await run(screensApp([{ els: [text("Cost code", { required: true }), NEXT] }, { els: [approver, CREATE] }], byWizard), plan, { requirements: [], ask: answers({ Approver: "Kim", "Cost code": "CC-7" }) });
   check("without a way back the run ends and says so", !oneWay.app.saved.length && /Cost code \(the form moved on before Synforma could ask about it\)/.test(oneWay.error ?? ""), oneWay.shown);
+
+  const first = await run(screensApp([{ els: [approver, NEXT] }, { els: [text("Cost code", { required: true }), CREATE], extra: { definitions: [{ label: "Approver", value: "Kim" }] } }], byWizard), flow(step("s1", [click("Next", { targetCommit: false })]), step("s2", [byKey(text("Cost code")), commit])), { requirements: [], ask: answers({ Approver: "Kim" }) });
+  check("the form still needs a judgment on the screens after the one whose field showed it [U2]", asked(first) === "Approver | Cost code" && !first.app.saved.length, first.shown);
+  const insists = savingApp([approver, text("Zip"), CREATE]);
+  insists.driver.perform = ((perform) => async (a, c) => { const r = await perform(a, c); if (a.kind !== "click") return r; insists.show([approver, text("Zip", { invalid: true }), CREATE], { url: "/app/new", heading: "New", alerts: ["Zip is missing"] }); return { ...r, page: insists.page }; })(insists.driver.perform.bind(insists.driver));
+  const afterApproval = await run(insists, flow(step("s1", [commit])), { requirements: [], actor: "human", policy: { steps: ["s1"], leave: [] } });
+  check("also in the commit step after an approval, where nothing else has looked at the form: no repair makes a value up [U2]", !afterApproval.ledger.some((e) => e.action.targetName === "Zip") && !afterApproval.value("Zip"), afterApproval.shown);
 
   // The groups [INV3-3], as the planner and the runner see them
   for (const [what, el] of [["a fieldset", list("Outcome", ["Granted", "Refused"], { group: "Manager approval" })], ["a section", list("Level", ["Secured", "Unsecured"], { region: "Funding" })], ["a group of text fields", text("Name", { group: "Decision-maker", required: true })], ["a radio group in a section", f("Finding", "radio", { options: ["Good", "Bad"], value: "", required: true, region: "Legal review" })]] as [string, SemanticElement][]) {

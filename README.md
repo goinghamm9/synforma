@@ -184,8 +184,8 @@ demonstration panel. Three scenes worth showing there:
   without opening the disclosure: after a few seconds the state becomes VISUAL_SEARCH and one cue
   appears anchored to "Advanced qualification"; "Why this?" shows the score. On Review, hover "Create
   opportunity", move away, come back: Synforma does not highlight the button (you found it); it states
-  the consequence instead. **Get It Done** fills the routine fields, leaves the judgment fields to you
-  and stops at approval. After unassisted successes the proficiency panel shows the level and the next
+  the consequence instead. **Get It Done** fills what a requirement asks for, leaves the judgment fields
+  and what no requirement covers to you, and stops at approval. After unassisted successes the proficiency panel shows the level and the next
   run favours DO_NOTHING.
 - **Evidence and contract.** In Understand, every requirement is an organization-approved claim, every
   field a live observation, every mapping a model inference with its confidence. Edit the objective so
