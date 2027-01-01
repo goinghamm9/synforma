@@ -18,8 +18,17 @@ export interface Reading {
   parsed: ParsedObjective;
 }
 
+/** A model's word on what the objective is about, where it differs from the rules'. */
+export interface Lead {
+  member: string;
+  objectHints: string[];
+  entryHints: string[];
+}
+
 export interface ObjectiveResult {
   parsed: ParsedObjective;
+  /** In member order. Nothing of them is in `parsed`. */
+  leads: Lead[];
   /** The same requirements with nothing of a model in them but the list itself, when the rules found none: what the members of the mapping job are told. */
   neutral: ParsedObjective;
   items: EnsembleItem[];
@@ -219,13 +228,19 @@ function readWording(field: "title" | "population" | "successDefinition", base: 
   return { value, items: [{ id: `wording:${field}`, kind: "wording", job: "parseObjective", subject: field, answers, outcome, applied: shown(value) }] };
 }
 
+/** Hints that mean the same whatever their order and case. */
+const asSet = (hints: string[]): string => JSON.stringify([...new Set(hints.filter((t) => !isBlank(t)).map(normalizeText))].sort());
+
+/** As the rules write their own: small letters, and no longer than the table shows. */
+const asHints = (hints: string[]): string[] => hints.filter((t) => !isBlank(t)).map((t) => shown(t.trim().toLowerCase()));
+
 /**
  * What the rules plan with is theirs, always: it decides which form a plan ends on and which button may commit. An item
  * shows a model's reading of it that differs. An empty text says nothing; a list without hints says that there are none.
  */
 function readingItem(field: "targetBehavior" | "objectHints" | "entryHints", base: ParsedObjective, readings: Reading[]): EnsembleItem[] {
   const textsIn = (parsed: ParsedObjective): string[] => [parsed[field]].flat().filter((t) => !isBlank(t));
-  const meaning = (texts: string[]) => (field === "targetBehavior" ? texts[0] : JSON.stringify([...new Set(texts.map(normalizeText))].sort()));
+  const meaning = (texts: string[]) => (field === "targetBehavior" ? texts[0] : asSet(texts));
   const own = textsIn(base);
   const given = readings.map(({ member, parsed }) => ({ member, texts: textsIn(parsed) })).filter((g) => g.texts.length || field !== "targetBehavior");
   if (given.every((g) => meaning(g.texts) === meaning(own))) return [];
@@ -241,6 +256,7 @@ export function readObjective(base: ParsedObjective, readings: Reading[], object
   const ofReadings = (["targetBehavior", "objectHints", "entryHints"] as const).flatMap((field) => readingItem(field, base, readings));
   return {
     parsed: readings.length ? { ...base, title: title.value, population: population.value, successDefinition: successDefinition.value, requirements, policyConstraints: constraints } : base,
+    leads: readings.filter((r) => asSet(r.parsed.objectHints) !== asSet(base.objectHints)).map(({ member, parsed: p }) => ({ member, objectHints: asHints(p.objectHints), entryHints: asHints(p.entryHints) })),
     neutral: readings.length ? { ...base, requirements: unflagged } : base,
     items: [...ofRequirements, ...ofConstraints, ...title.items, ...population.items, ...successDefinition.items, ...ofReadings],
   };

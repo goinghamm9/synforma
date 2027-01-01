@@ -1,5 +1,6 @@
 import type { Decider } from "../decisions/types";
 import type { ModelStatus, PlannerJobs, PlannerRequest } from "../planner/protocol";
+import type { Planner } from "../planner/types";
 
 /** The public types of the planning ensemble. The words "member", "position", "item" and "dispute" are explained in ./index.ts. */
 
@@ -29,9 +30,9 @@ export interface EnsembleBudget {
 /** What a person decided earlier about a dispute. */
 export interface Ruling {
   itemId: string;
-  /** The position chosen, or null: none of these, I do this myself. */
+  /** The position chosen, or null: none of these, I do this myself. For the item "destination" one of the destinations; null does not answer that. */
   answer: string | null;
-  /** Every position that was on offer when the person ruled. */
+  /** Every position, or destination, that was on offer when the person ruled. */
   among: string[];
   by: string;
   at: number;
@@ -72,9 +73,9 @@ export interface ItemAnswer {
 
 export interface EnsembleItem {
   id: string;
-  kind: "judgment" | "constraint" | "mapping" | "mode" | "requirement" | "wording" | "reading";
+  kind: "judgment" | "constraint" | "mapping" | "mode" | "requirement" | "wording" | "reading" | "destination";
   job: EnsembleJob;
-  /** The requirement id, the step id, the constraint's text, or the name of the parse's field. */
+  /** The requirement id, the step id, the constraint's text, the name of the parse's field, or "destination". */
   subject: string;
   answers: ItemAnswer[];
   outcome: ItemOutcome;
@@ -85,13 +86,16 @@ export interface EnsembleItem {
 
 export interface Dispute {
   itemId: string;
+  /** `mapping`: where a requirement goes. `destination`: which form the objective is about, and there can be one. */
+  kind: "mapping" | "destination";
+  /** Empty for a destination. */
   requirementId: string;
   /**
-   * Every counted position, with words for a person and the members behind it. `elsewhere`: on another route than the
+   * Every counted position, or the place where each counted plan would end, with words for a person and the members behind it. `elsewhere`: on another route than the
    * plan of reference ends on. This plan cannot fill it, and a ruling for it is unmet.
    */
   options: { answer: string; label: string; members: string[]; elsewhere: boolean }[];
-  /** Where the rules' plan has the requirement now, if anywhere. */
+  /** Where the rules' plan has the requirement now, if anywhere; of a destination, where the rules' plan ends ("" when they have none). */
   inForce?: string;
 }
 
@@ -121,6 +125,8 @@ export interface EnsembleOptions {
   jobs?: PlannerJobs;
   decider?: Decider | null;
   rulings?: Ruling[];
+  /** Does the two other jobs, `diagnose` and `composeAssistance`. Without one the rules do. */
+  delegate?: Planner;
   budget?: Partial<EnsembleBudget>;
   callDeadlineMs?: number;
   now?: () => number;

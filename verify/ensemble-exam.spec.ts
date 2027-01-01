@@ -1181,6 +1181,7 @@ test("mapping-dispute-report", "A dispute has every counted position, with words
   same("the disputes", shown, [
     {
       itemId: "mapping:r3",
+      kind: "mapping",
       requirementId: "r3",
       options: [
         { answer: at("f:amount"), label: "Amount on Step 1 of 3 · Basics", members: ["rules", "rules:names"], elsewhere: false },
@@ -2057,7 +2058,7 @@ const nothingChosen = ({ m }: Drawn) => {
     if (i.outcome === "disputed") same(`the place of ${i.subject}, disputed`, m.where(i.subject) ?? null, m.before(i.subject) ?? null);
   }
   same("the disputes", sorted(m.report.disputes.map((d) => d.itemId)), sorted(m.report.items.filter((i) => i.outcome === "disputed").map((i) => i.id)));
-  for (const d of m.report.disputes) same(`where ${d.requirementId} is in force`, d.inForce ?? null, m.before(d.requirementId) ?? null);
+  for (const d of m.report.disputes.filter((x) => x.kind === "mapping")) same(`where ${d.requirementId} is in force`, d.inForce ?? null, m.before(d.requirementId) ?? null);
 };
 test("property-2", "Nothing is chosen in a dispute: a requirement whose item is disputed is where the rules' plan has it.", () => overMappings(21, 60, { decider: "maps" }, nothingChosen), LONG_LIMIT_MS);
 test("property-2-two-forms", "Nothing is chosen in a dispute, also when hints for other requirements could make another form win.", () => overMappings(22, 80, { second: true, decider: "maps" }, nothingChosen), LONG_LIMIT_MS);
@@ -2418,7 +2419,8 @@ test("compare-properties-ruled", "The same with a person's rulings on what was d
     const script = someScript(g, parsed, states, 0);
     try {
       const { report } = await mappingJob(script, { parsed, states }, { models: THREE });
-      const rulings = report.disputes.filter(() => g.chance(0.8)).map((d): Ruling => ({ itemId: d.itemId, answer: g.chance(0.2) ? null : g.pick(d.options).answer, among: d.options.map((o) => o.answer), by: "Ada", at: i }));
+      // A ruling on the form itself changes the plan that all of this is measured against; it has checks of its own.
+      const rulings = report.disputes.filter((d) => d.kind === "mapping" && g.chance(0.8)).map((d): Ruling => ({ itemId: d.itemId, answer: g.chance(0.2) ? null : g.pick(d.options).answer, among: d.options.map((o) => o.answer), by: "Ada", at: i }));
       ruled += rulings.length;
       const m = await mappingJob(script, { parsed, states }, { models: THREE, rulings });
       same("the rulings that did not fit", m.report.rulingsIgnored, []);

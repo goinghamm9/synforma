@@ -485,7 +485,7 @@ async function mappings() {
 
   const split = await mapped(parsed, { [idA]: mapping([map("r3", "o2", "f:carrier")]), [idB]: mapping([map("r3", "o2", "f:notes")]), [idC]: mapping([map("r3", "o2", "f:notes")]) });
   check("dispute: two against one is one, and nothing is chosen", split.item("mapping:r3")?.outcome === "disputed" && split.item("mapping:r3")?.applied === undefined && same(split.wf.steps, split.rules.steps) && split.p.kindFor("mapFields") === "ensemble");
-  check("dispute: it is reported with words and members", same(split.report.disputes, [{ itemId: "mapping:r3", requirementId: "r3", options: [{ answer: at("f:carrier"), label: "Carrier on Delivery", members: [idA], elsewhere: false }, { answer: at("f:notes"), label: "Notes on Delivery", members: [idB, idC], elsewhere: false }] }]), JSON.stringify(split.report.disputes));
+  check("dispute: it is reported with words and members", same(split.report.disputes, [{ itemId: "mapping:r3", kind: "mapping", requirementId: "r3", options: [{ answer: at("f:carrier"), label: "Carrier on Delivery", members: [idA], elsewhere: false }, { answer: at("f:notes"), label: "Notes on Delivery", members: [idB, idC], elsewhere: false }] }]), JSON.stringify(split.report.disputes));
   const against = await mapped(parsed, { [idA]: mapping([map("r2", "o2", "f:notes")]), [idB]: mapping([map("r2", "o2", "f:notes")]) });
   check("dispute: with the rules, their plan stays in force", against.report.disputes[0]?.inForce === at("f:warehouse") && fieldOf(against.wf, "r2") === "f:warehouse");
   const hidden = await mapped(parsed, { [idA]: mapping([map("r3", "o2", "f:carrier")]), [idB]: mapping([map("r3", "o2", "f:notes", 0.2)]) });
@@ -1133,7 +1133,7 @@ async function reviewedAgain() {
   const ask = (...rulings: Ruling[]) => mapped(parsedOf(reqOf("r1", "Unit price"), reqOf("r2", "zzz")), { [idA]: mapping([map("r2", "p", "b")]) }, { rulings }, onePage);
   const asked = await ask();
   const FILLS = "needs a person: it would change what the commit step fills";
-  check("a hint onto the commit step becomes a question", quiet(asked, "r2", FILLS) && asked.item("mapping:r2")?.outcome === "disputed" && same(asked.report.disputes, [{ itemId: "mapping:r2", requirementId: "r2", options: [{ answer: at("b"), label: "Memo on Order", members: [idA], elsewhere: false }] }]) && asked.p.kindFor("mapFields") === "ensemble", JSON.stringify(asked.report.disputes));
+  check("a hint onto the commit step becomes a question", quiet(asked, "r2", FILLS) && asked.item("mapping:r2")?.outcome === "disputed" && same(asked.report.disputes, [{ itemId: "mapping:r2", kind: "mapping", requirementId: "r2", options: [{ answer: at("b"), label: "Memo on Order", members: [idA], elsewhere: false }] }]) && asked.p.kindFor("mapFields") === "ensemble", JSON.stringify(asked.report.disputes));
   const allowed = await ask(byHand("mapping:r2", at("b"), at("b")));
   check("and a ruling for it is applied", fieldOf(allowed.wf, "r2") === "b" && allowed.item("mapping:r2")?.outcome === "ruled" && allowed.item("mapping:r2")?.applied === at("b") && allowed.report.disputes.length === 0 && same([allowed.report.rulingsApplied, allowed.report.rulingsIgnored, allowed.report.rulingsUnmet], [["mapping:r2"], [], []]));
   const refused = await ask(byHand("mapping:r2", null, at("b")));
@@ -1916,7 +1916,8 @@ async function closed() {
     const flags = ids.filter(() => random() < 0.1);
     const decider = flags.length ? deciderOf({ assessJudgment: async () => flags.map((id) => ({ id, judgment: 0.95 })) }) : null;
     const hinted = await mapped(parsed, replies, { decider }, states);
-    const rulings = hinted.report.disputes.map((d): Ruling => ({ itemId: d.itemId, answer: random() < 0.1 ? null : (d.options.find((o) => o.answer !== d.inForce) ?? d.options[0]).answer, among: d.options.map((o) => o.answer), by: "Ada", at: 1 }));
+    // A ruling on the form itself changes what all of this is compared with; it has checks of its own.
+    const rulings = hinted.report.disputes.filter((d) => d.kind === "mapping").map((d): Ruling => ({ itemId: d.itemId, answer: random() < 0.1 ? null : (d.options.find((o) => o.answer !== d.inForce) ?? d.options[0]).answer, among: d.options.map((o) => o.answer), by: "Ada", at: 1 }));
     for (const m of [hinted, await mapped(parsed, replies, { decider, rulings }, states)]) {
       const [was, is] = [listed(m.rules), listed(m.wf)];
       const without = (a: string[], b: string[]) => { const rest = [...b]; return a.filter((x) => { const i = rest.indexOf(x); if (i >= 0) rest.splice(i, 1); return i < 0; }); };
@@ -2266,7 +2267,7 @@ async function applications() {
       fault("a mode without an item", got.steps.some((s, i) => /language model/.test(s.modeRationale) && report.items.find((x) => x.id === `mode:${s.id}`)?.applied !== s.mode && s.mode !== own.steps[i].mode));
       fault("an item says what is not so", report.items.some((x) => x.kind === "mapping" && x.applied !== undefined && !x.applied.endsWith(`::${fieldOf(got, x.subject)}`)));
       // The same with a person's answer to most of what is open.
-      const rulings = report.disputes.filter(() => random() < 0.8).map((d): Ruling => ({ itemId: d.itemId, answer: random() < 0.2 ? null : pick(d.options).answer, among: d.options.map((o) => o.answer), by: "Ada", at: seed }));
+      const rulings = report.disputes.filter((d) => d.kind === "mapping" && random() < 0.8).map((d): Ruling => ({ itemId: d.itemId, answer: random() < 0.2 ? null : pick(d.options).answer, among: d.options.map((o) => o.answer), by: "Ada", at: seed }));
       const q = planner({ models: [A, B, C], call: answering(replies), rulings });
       const ruled = await plan(q, input);
       const lists = q.takeEnsemble();

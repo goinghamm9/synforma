@@ -19,7 +19,8 @@ const NOT_TRIED = "not tried: the job's planning limit was reached";
  * Tries each wanted position on top of those kept before it, rulings first, so that none is lost to what the members
  * say. `planWith` lets the rules plan with some hints, held to the modes of the plan of reference. What breaks a rule is
  * given up alone, and the plan without it stands. `requirements` are those of every kind, with the flags that hold before
- * anything is moved, and `start` is the plan of reference with these flags: what a flag changes, no move did. `confirmed` are positions a person ruled for that the rules have anyway.
+ * anything is moved, and `start` is the plan of reference with these flags: what a flag changes, no move did. `confirmed`
+ * are positions a person ruled for that the rules have anyway, and `given` the positions the plan of reference was made with.
  */
 export async function follow(
   wanted: Wanted[],
@@ -29,9 +30,10 @@ export async function follow(
   planWith: (hints: Hints) => Promise<Workflow>,
   confirmed: string[] = [],
   start: Workflow = reference,
+  given: Hints = new Map(),
 ): Promise<{ hints: Hints; givenUp: Map<string, string> }> {
   const hintsOf = (list: Wanted[]): Hints => new Map(list.map((w) => [w.requirementId, w.position]));
-  const first = look(reference, requirements, positions);
+  const first = look(reference, requirements, positions, given);
   // A plan that exists only because members placed its requirements would end on a form nobody chose.
   if (!first.placed.size) return { hints: new Map(), givenUp: new Map(wanted.map((w) => [w.requirementId, ENDS_ELSEWHERE])) };
   const rulings = wanted.filter((w) => w.by === "ruling");
@@ -39,7 +41,7 @@ export async function follow(
   const kept: Wanted[] = [];
   /** Requirement id → why what was wanted for it was given up when it was last tried, and how many were kept by then. */
   const stopped = new Map<string, Stop & { after: number }>();
-  let current = look(start, requirements, positions);
+  let current = look(start, requirements, positions, given);
   let plans = 0;
 
   /** Keeps all of them, or gives all of them up. */
@@ -51,7 +53,7 @@ export async function follow(
     }
     plans += 1;
     const hints = hintsOf([...kept, ...added]);
-    const after = look(await planWith(hints), requirements, positions, hints);
+    const after = look(await planWith(hints), requirements, positions, new Map([...given, ...hints]));
     const stop = brokenBy({ added: hintsOf(added), kept: hintsOf(kept), byPerson, requirements, positions, reference: first, before: current, after });
     if (!stop) {
       kept.push(...added);
