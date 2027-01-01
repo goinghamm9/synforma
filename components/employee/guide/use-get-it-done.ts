@@ -2,12 +2,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
-import { endText, finished } from "@/lib/synforma/engine/judgment";
+import { endText, finished, statementText, storedPayload } from "@/lib/synforma/engine/judgment";
 import { performedControls } from "@/lib/synforma/engine/ledger";
-import { asHeldNow, liveCommit, runWorkflow } from "@/lib/synforma/engine/runner";
+import { asHeldNow, liveCommit, runWorkflow, shownValues, type ShownValues } from "@/lib/synforma/engine/runner";
 import { sameControlName } from "@/lib/synforma/engine/trust";
 import { useSynforma } from "@/lib/synforma/store";
-import type { Action, ApprovalField, AssistancePreference, ControlIdentity, Program, Requirement, Workflow } from "@/lib/synforma/types";
+import type { Action, ApprovalField, ApprovalRequest, AssistancePreference, ControlIdentity, Program, Requirement, Workflow } from "@/lib/synforma/types";
 import type { CurrentRun, GuideRefs, RecordEvent } from "./shared";
 import type { GetItDoneState } from "./types";
 import type { ApprovalsApi } from "./use-approvals";
@@ -23,10 +23,10 @@ interface PreparedCommit {
   /** The routine values entered, with their sources. */
   entered: ApprovalField[];
   left: { requirementId: string | null; fieldName: string }[];
+  /** Judgment requirements no field answers: approving states that the person has judged them. */
+  statements: NonNullable<ApprovalRequest["statements"]>;
   targetName: string;
 }
-
-const payloadOf = (entered: ApprovalField[]): Record<string, string> => Object.fromEntries(entered.map((f) => [f.label, f.value]));
 
 function isGetItDoneShortcut(e: KeyboardEvent): boolean {
   return (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.key === "S" || e.key === "s" || e.code === "KeyS");
@@ -89,7 +89,7 @@ export function useGetItDone({
   const keyDocRef = useRef<Document | null>(null);
   const shortcutRef = useRef<() => void>(() => {});
 
-  const commitNow = useCallback(async (approved: ControlIdentity | undefined) => {
+  const commitNow = useCallback(async (approved: ControlIdentity | undefined, approvedValues: ShownValues) => {
     const driver = driverRef.current;
     const id = runIdRef.current;
     const g = gidRef.current;
@@ -121,10 +121,11 @@ export function useGetItDone({
         actor: "human",
         // The person approved one live control a moment ago. If another one is there by now, the runner asks about that one.
         // What was left is the person's: nothing is entered there, not even to repair the form.
-        policy: { commits: "ask", scope: "all", steps: [step.id], approved, leave: g.left.map((l) => l.fieldName) },
+        policy: { commits: "ask", scope: "all", steps: [step.id], approved, approvedValues, leave: g.left.map((l) => l.fieldName) },
         decider: decider ?? undefined,
         values: useSynforma.getState().valuesOf({ programId: program.id }),
         ledger: { runId: id, programId: program.id },
+        earlier: [...ledgerRef.current],
         hooks: {
           onLedger: (entry) => ledgerRef.current.push(entry),
           onEvent: (type, data, sid, message) => {
@@ -153,7 +154,8 @@ export function useGetItDone({
     }
   }, [assistingRef, context, currentRun, decider, driverRef, ledgerRef, observerRef, personKeys, phaseRef, program.id, record, requestApproval, requirements, runIdRef, setCursor, workflow]);
 
-  const openGetItDoneApproval = useCallback(() => {
+  /** `again`: the person has had the application to themselves since Synforma filled the form. */
+  const openGetItDoneApproval = useCallback((again = false) => {
     const g = gidRef.current;
     const id = runIdRef.current;
     const driver = driverRef.current;
@@ -161,10 +163,12 @@ export function useGetItDone({
     const leftNames = g.left.map((l) => l.fieldName);
     // The request names the control that is on the screen now; without one the runner asks once it finds it.
     const control = liveCommit(driver, g.actions[0]) ?? undefined;
-    const entered = asHeldNow(driver.snapshot().page, g.entered);
+    const { page } = driver.snapshot();
+    const entered = asHeldNow(page, g.entered, again);
+    const shown = shownValues(page, entered);
     const name = control?.name ?? g.targetName;
     const plannedName = sameControlName(name, g.targetName) ? undefined : g.targetName;
-    record("approval_requested", { via: "get_it_done", payload: payloadOf(entered), leftForYou: leftNames, control: name, ...(plannedName ? { plannedName } : {}) }, g.commitStepId, `Approval requested: ${name}`);
+    record("approval_requested", { via: "get_it_done", payload: storedPayload(entered), sources: Object.fromEntries(entered.map((f) => [f.label, f.source])), leftForYou: leftNames, ...(g.statements.length ? { statements: g.statements.map((s) => s.requirementId) } : {}), control: name, ...(plannedName ? { plannedName } : {}) }, g.commitStepId, `Approval requested: ${name}`);
     void requestApproval(
       {
         stepId: g.commitStepId,
@@ -172,9 +176,10 @@ export function useGetItDone({
         control,
         plannedName,
         commit: true,
-        summary: `Synforma prepared the routine fields and stopped before "${name}". ${leftNames.length ? `Left for you: ${leftNames.join(", ")}.` : "Nothing was left for you."} Approving commits the record in ${program.application.name}.`,
-        payload: payloadOf(entered),
+        summary: [`Synforma prepared the routine fields and stopped before "${name}".`, leftNames.length ? `Left for you: ${leftNames.join(", ")}.` : g.statements.length ? "" : "Nothing was left for you.", ...g.statements.map(statementText), `Approving commits the record in ${program.application.name}.`].filter(Boolean).join(" "),
+        payload: Object.fromEntries(entered.map((f) => [f.label, f.value])),
         fields: entered,
+        ...(g.statements.length ? { statements: g.statements } : {}),
       },
       {
         leftForYou: leftNames,
@@ -182,7 +187,7 @@ export function useGetItDone({
         onDecision: (decision) => {
           if (decision === "granted") {
             record("approval_granted", { via: "get_it_done" }, g.commitStepId, "Approval granted");
-            void commitNow(control);
+            void commitNow(control, shown);
           } else {
             record("approval_denied", { via: "get_it_done", deferred: true }, g.commitStepId, "Approval deferred: the person will finish first");
           }
@@ -225,6 +230,7 @@ export function useGetItDone({
         decider: decider ?? undefined,
         values: useSynforma.getState().valuesOf({ programId: program.id }),
         ledger: { runId: id, programId: program.id },
+        earlier: [...ledgerRef.current],
         hooks: {
           onLedger: (entry) => ledgerRef.current.push(entry),
           onEvent: (type, data, sid, message) => {
@@ -263,7 +269,7 @@ export function useGetItDone({
         const lastClick = commitStep.actions.map((a, i) => (a.kind === "click" ? i : -1)).filter((i) => i >= 0).pop() ?? commitStep.actions.length - 1;
         const actions = commitStep.actions.slice(idx >= 0 ? idx : lastClick);
         const targetName = actions[0]?.targetName ?? commitStep.anchor.elementName ?? commitStep.title;
-        gidRef.current = { commitStepId: commitStep.id, actions, entered: result.entered ?? [], left, targetName };
+        gidRef.current = { commitStepId: commitStep.id, actions, entered: result.entered ?? [], left, statements: result.statements ?? [], targetName };
         useSynforma.getState().addAudit({ actor: "synforma", action: "get it done stopped before commit", target: targetName, detail: left.length ? `left for the person: ${left.map((l) => l.fieldName).join(", ")}` : undefined, runId: id, programId: program.id });
         setGid((prev) => ({ ...prev, status: "ready", stoppedBefore: targetName }));
         assistingRef.current = null;
@@ -290,7 +296,7 @@ export function useGetItDone({
 
   const reopenApproval = useCallback(() => {
     if (!gidRef.current || phaseRef.current !== "running") return;
-    openGetItDoneApproval();
+    openGetItDoneApproval(true);
   }, [openGetItDoneApproval, phaseRef]);
 
   const chooseNextTime = useCallback(

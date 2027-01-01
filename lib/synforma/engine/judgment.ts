@@ -1,4 +1,5 @@
 import type { ApprovalField, ApprovalRequest, LedgerEntry, Program, Requirement, SemanticElement } from "../types";
+import { generalizeRoute } from "../interaction/snapshot";
 import { slug, SLUG_LENGTH } from "../interaction/text";
 
 /**
@@ -244,6 +245,16 @@ export function routineContext(context: Record<string, string>, requirements: Re
 
 // ─────────────── keeping a person's values out of what is stored ───────────────
 
+/** An address inside a text, without what its parameters hold: an application can put a chosen value there. */
+export const withoutParameters = (text: string): string => text.replace(/(^|[\s"'“(])((?:https?:\/)?\/[^\s"'”)?]*)\?([^\s"'”)]*)/g, (_all, lead: string, path: string, query: string) => `${lead}${path}${generalizeRoute(`x?${query}`).slice(1)}`);
+
+/** The data of an event with every address in it generalised: no identifiers and no parameters under a key that holds one, no parameters anywhere. */
+export function withoutAddresses<T>(data: T, key = ""): T {
+  if (typeof data === "string") return (/url$/i.test(key) ? generalizeRoute(data) : withoutParameters(data)) as T;
+  if (Array.isArray(data)) return data.map((x) => withoutAddresses(x)) as T;
+  return data && typeof data === "object" ? (Object.fromEntries(Object.entries(data).map(([k, v]) => [k, withoutAddresses(v, k)])) as T) : data;
+}
+
 interface Secret {
   value: string;
   name: string;
@@ -291,7 +302,7 @@ const BY_FIELD = new Set(["payload", "sources"]);
 /** Sentences Synforma composes, with names of the application in them. */
 const SENTENCES = new Set(["message", "label", "title", "summary", "detail", "error", "action", "commitFailed", "failed", "stoppedBeforeCommit"]);
 /** The words of those sentences. An answer that is one of them ("Person", "Open") is looked for there only inside quotation marks. */
-const OWN_WORDS = new Set("a about action activate activated after again already an and answer application approval approve approving asked asks assist at autonomy because become before behind by call called changed check class clicked close closed commit completed confirm contract control could decide decided decision denied did do does done entered expand failed field fields fill find for form found from get give granted it its kept left look menu more move moved name needed needs new next no none not nothing now observed of on only open opened or outcome page performed person policy read reached ready reason refused repair requested required requirement routine run save screen section see select step stop stopped submitted tab the their there this to trust turn unknown value values was when with you your".split(" "));
+const OWN_WORDS = new Set("a about act action activate activated after again already an and answer application approval approve approving asked asks assist at autonomy because become before behind by call called changed check class clicked close closed cohort commit completed confirm contract control could decide decided decision denied did do does done entered expand failed field fields fill find for form found from get give granted guide heuristic it its kept left look menu mode more move moved name needed needs new next no none not nothing now observed of on only open opened or outcome page performed person planner policy read reached ready reason refused repair requested required requirement routine run save screen section see select step stop stopped submitted tab the their there this to trust turn unknown value values was when with workflow you your".split(" "));
 
 /**
  * Replaces what a person decided with the field's name in square brackets. One instance serves everything that is stored

@@ -74,6 +74,7 @@ export function useAssist({
           decider: decider ?? undefined,
           values: st.valuesOf({ programId }),
           ledger: { runId: id, programId },
+          earlier: [...ledgerRef.current],
           hooks: {
             onLedger: (entry) => ledgerRef.current.push(entry),
             onEvent: (type, data, sid, message) => {
