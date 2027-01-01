@@ -900,7 +900,7 @@ export interface ApprovalRequest {
   /** The same fields with where each value comes from. `label` is the key in `payload`. */
   fields?: ApprovalField[];
   /** Judgment requirements no field answers: approving is the person's statement that they have judged them. */
-  statements?: { requirementId: string; text: string; /** Fields that may be about it, as the application calls them. */ maybe?: string[] }[];
+  statements?: { requirementId: string; text: string; /** Fields that may be about it, as the application calls them. */ maybe?: string[]; /** What the rules chose on the same form, where the field is not known. */ chosen?: { name: string; value: string }[] }[];
   /** The live control the decision is about; the approval counts for this one only. */
   control?: ControlIdentity;
   /** What the plan calls that control, when it has another name now. */
