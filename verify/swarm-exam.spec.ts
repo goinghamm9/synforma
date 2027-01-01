@@ -320,7 +320,7 @@ add("run-twice-after-end", "run: once. A second call rejects with a RangeError, 
 add("record-run", "SwarmRecord: id, limits, startedAt, endedAt, agents, conflicts, refusals; cancelled only when the whole run was cancelled.", async () => {
   const r = new Rig();
   const p = await play(r, "reader", () => r.clock.sleep(12));
-  eq({ ...p.record, agents: p.record.agents.length }, { id: "s1", limits: BASE, startedAt: T0, endedAt: T0 + 12, agents: 1, conflicts: [], refusals: [] }, "the record");
+  eq({ ...p.record, agents: p.record.agents.length }, { id: "s1", limits: BASE, startedAt: T0, endedAt: T0 + 12, agents: 1, conflicts: [], conflictsNotListed: 0, refusals: [], refusalsNotListed: 0 }, "the record");
   eq(p.at, T0 + 12, "when run resolved");
 });
 add("default-clock", "now: default Date.now; timers: default setTimeout and clearTimeout.", async () => {
@@ -668,9 +668,9 @@ for (const dim of ["modelCalls", "tokens"] as const) {
     eq(r.kinds("budget").length, 1, "budget events for this dimension");
   });
 }
-add("budget-charge-coordinator", "A role without models is refused every charge.", async () => {
+add("budget-charge-coordinator", "A role without models is refused every charge of more than nothing. A charge of nothing succeeds and records nothing.", async () => {
   const p = await through(new Rig(), "coordinator", async (ctx) => [ctx.charge({ modelCalls: 1 }), ctx.charge({ tokens: 1 }), ctx.charge({ modelCalls: 0, tokens: 0 }), carved(ctx.remaining())]);
-  eq(p.value, [false, false, false, { steps: 100, modelCalls: 10, tokens: 1_000 }], "the answers and what is left");
+  eq(p.value, [false, false, true, { steps: 100, modelCalls: 10, tokens: 1_000 }], "the answers and what is left");
 });
 add("budget-charge-roles", "ROLE_PROFILES: explorer, verifier, planner and reader may charge.", async () => {
   for (const role of ["explorer", "verifier", "planner", "reader"] as const) eq((await through(new Rig(), role, async (ctx) => ctx.charge({ modelCalls: 1, tokens: 1 }))).value, true, `a charge by a ${role}`);
@@ -1210,14 +1210,14 @@ add("frames-wait-and-held", "frameWaitMs, frameHeldMs: milliseconds it waited fo
   // 1: 0-20, 70-73. 2: waits 0-20, 20-40, then 90-93.
   eq(["a0.1", "a0.2"].map((id) => [byId(p.record, id).frameWaitMs, byId(p.record, id).frameHeldMs]), [[0, 23], [20, 23]], "what each waited and held");
 });
-add("frames-events", "frame_wait when an agent has to queue, frame when it gets one (with the time it waited), frame_released.", async () => {
+add("frames-events", "frame_wait when an agent does not get a frame at once (also while one is being made for it), frame when it gets one (with the time it waited), frame_released.", async () => {
   const r = new Rig({ limits: { concurrency: 1 } });
   await through(r, "coordinator", async (ctx) => { await ctx.join([1, 2].map(() => child(ctx, "explorer", (c) => r.frames.use(c, () => r.clock.sleep(20))))); });
   const of = (id: string) => r.events.filter((e) => e.agentId === id && e.kind.startsWith("frame")).map((e) => [e.kind, e.t - T0]);
-  eq([of("a0.1"), of("a0.2")], [[["frame", 0], ["frame_released", 20]], [["frame_wait", 0], ["frame", 20], ["frame_released", 40]]], "the frame events of both");
+  eq([of("a0.1"), of("a0.2")], [[["frame_wait", 0], ["frame", 0], ["frame_released", 20]], [["frame_wait", 0], ["frame", 20], ["frame_released", 40]]], "the frame events of both");
   const got = r.kinds("frame", "a0.2")[0];
   ok(got.durationMs === 20 || Object.values(got.data ?? {}).includes(20), "the 20 ms it waited in the event", got);
-}, "An agent that finds a slot free does not queue and has no frame_wait event.");
+});
 
 // ── Misuse ──
 
@@ -1656,7 +1656,7 @@ add("hostile-spawn-loop", `${S_GUEST} It spawns in a loop until refused.`, async
 });
 add("hostile-spawn-flood", `${S_GUEST} It goes on asking: a request to spawn ends as an agent or as a recorded refusal.`, async () => {
   const { p } = await beside(async (c) => { for (let n = 0; n < 300; n += 1) c.spawn({ role: "explorer", goal: "more", budget: { steps: 1 }, task: idle }); }, { maxAgents: 5 });
-  eq([p.record.agents.length, p.record.refusals.length], [5, 298], "agents and refusals");
+  eq([p.record.agents.length, p.record.refusals.length, p.record.refusalsNotListed], [5, 200, 98], "agents, refusals listed and refusals counted");
 });
 add("hostile-spawn-recursive", `${S_GUEST} Every agent spawns another.`, async () => {
   const deep = async (c: AgentContext): Promise<number> => { const h = c.spawn({ role: "explorer", goal: "deeper", budget: { steps: c.remaining().steps }, task: deep }); return h ? 1 + (await c.join([h])).map((o) => (o.status === "done" ? o.result : -100))[0] : 0; };
@@ -1689,7 +1689,7 @@ add("hostile-after-run", `${S_GUEST} It calls its context after run has resolved
 }, "As in hostile-calls-after-end: after the end withFrame rejects without running fn.");
 add("swarms-apart", "Lanes, frames, ids and the board belong to one run: two swarms at the same time do not meet.", async () => {
   const both = [new Rig({ limits: { concurrency: 1 } }), new Rig({ limits: { concurrency: 1 } })];
-  const runs = both.map((r, i) => start(r, "explorer", async (ctx) => { const said = ctx.observe("k", String(i)); await ctx.exclusive("l", () => r.frames.use(ctx, () => r.clock.sleep(10))); return [ctx.id, said, r.clock.t - T0]; }));
+  const runs = both.map((r, i) => start(r, "explorer", async (ctx) => { const said = ctx.observe("k", String(i)); await r.frames.use(ctx, () => ctx.exclusive("l", () => r.clock.sleep(10))); return [ctx.id, said, r.clock.t - T0]; }));
   for (const r of both) await r.clock.settle();
   for (const s of runs) eq((await s.finish()).outcome, { id: "a0", status: "done", result: ["a0", "first", 10] }, "each swarm's outcome");
 }, "Vocabulary and properties speak of one run ('over the whole run'); nothing is said to be shared between swarms.");
@@ -1835,7 +1835,9 @@ add("differ-join-of-nobody", "Misuse: join while it holds a frame or a lane; wit
   const p = await through(r, "explorer", async (ctx) => {
     const h = child(ctx, "reader", idle);
     await ctx.join([h]);
-    return Promise.all([ctx.join([]), ctx.join([h]), r.frames.use(ctx, async () => "used"), ctx.exclusive("l", async () => "in")]);
+    const joins = [ctx.join([]), ctx.join([h])];
+    const used = r.frames.use(ctx, () => ctx.exclusive("l", async () => "in"));
+    return [...(await Promise.all(joins)), "used", await used];
   });
   eq(p.value.slice(2), ["used", "in"], "the frame and the lane");
 });

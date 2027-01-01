@@ -46,15 +46,16 @@ export type Permission = "allowed" | "cancelled" | "ended";
 
 /**
  * A task that has settled can only act through something it left running, so "returned" answers like "ended".
- * join is always allowed: it reads how children ended, and every child ends.
+ * join is allowed longer than the rest: it only reads how children ended. It ends with the agent, so that a task
+ * that was abandoned is refused everything.
  */
 export const PERMISSIONS: Record<AgentPhase, Record<Operation, Permission>> = {
   open:      { step: "allowed",   charge: "allowed",   observe: "allowed",   spawn: "allowed",   withFrame: "allowed",   exclusive: "allowed",   join: "allowed" },
   stopping:  { step: "cancelled", charge: "cancelled", observe: "cancelled", spawn: "cancelled", withFrame: "cancelled", exclusive: "cancelled", join: "allowed" },
   returned:  { step: "ended",     charge: "ended",     observe: "ended",     spawn: "ended",     withFrame: "ended",     exclusive: "ended",     join: "allowed" },
   closing:   { step: "cancelled", charge: "cancelled", observe: "cancelled", spawn: "cancelled", withFrame: "cancelled", exclusive: "cancelled", join: "allowed" },
-  abandoned: { step: "cancelled", charge: "cancelled", observe: "cancelled", spawn: "cancelled", withFrame: "cancelled", exclusive: "cancelled", join: "allowed" },
-  ended:     { step: "ended",     charge: "ended",     observe: "ended",     spawn: "ended",     withFrame: "ended",     exclusive: "ended",     join: "allowed" },
+  abandoned: { step: "cancelled", charge: "cancelled", observe: "cancelled", spawn: "cancelled", withFrame: "cancelled", exclusive: "cancelled", join: "cancelled" },
+  ended:     { step: "ended",     charge: "ended",     observe: "ended",     spawn: "ended",     withFrame: "ended",     exclusive: "ended",     join: "ended" },
 };
 
 // ── Spawning ──
