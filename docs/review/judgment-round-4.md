@@ -620,3 +620,19 @@ Suggested fix: Add one case for each. Numbers 4, 6 and 11 matter most: they hold
 - (records) ENGINE.md says the approval names the requirement for every value an agent entered. It should either hold or list the exceptions: repairs, reveal switches, choices without a shared word.
 - (records) The repair document asks for every occurrence of a value of three characters or more to be replaced. The documents accept an exception for a one-word value with other capitals in Synforma's own sentences, which include the names of live controls in titles and summaries. The repair document does not decide whether that exception is allowed.
 - (records) OPERATIONS.md does not say that hover targets can be the choices of a judgment field.
+
+## The cost, measured
+
+Fields put to the person and boxes in the approval, per default objective, current interface | updated interface. Nothing
+was tuned.
+
+| application | fields before | fields after | boxes before | boxes after |
+|---|---|---|---|---|
+| CRM | 5 \| 5 | 4 \| 4 | 0 \| 0 | 0 \| 0 |
+| Billing | 0 \| 0 | 0 \| 1 | 0 \| 0 | 1 \| 1 |
+| Data console | 0 \| 0 | 1 \| 4 | 0 \| 0 | 1 \| 1 |
+| ERP | 0 \| 0 | 3 \| 4 | 0 \| 0 | 1 \| 1 |
+| Assistant | 3 \| 4 | 4 \| 5 | 0 \| 0 | 1 \| 1 |
+
+On the updated interfaces a field that has moved to the step called "Review" is asked about because of that heading, also
+where the plan binds it. In the run before, the assistant's fourth field was a project name that was already taken.
