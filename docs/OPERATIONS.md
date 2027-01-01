@@ -377,9 +377,14 @@ node scripts/ci/run-unit-specs.mjs decider   # one of them
 
 `remote-planner.spec.ts` mocks the planner API and verifies the client's deadline (a slow call falls back
 to the heuristic result at the deadline, with the reason in `lastError`) and its additive merging (the
-heuristic requirement list stays; the model adds title, constraints and judgment; a model mapping fills a
-gap but never overrides a confident heuristic mapping or moves a judgment requirement; neither a step mode nor
-a mapping raises a step's automation), and the record each call leaves.
+heuristic requirement list stays; the model adds title, constraints and judgment; the target behaviour and the
+hints that say which form an objective is about stay the rules' own unless the rules found no requirement list, so
+that no reading of a model changes the form a plan ends on or the button that commits; a model mapping fills a
+gap but never overrides a confident heuristic mapping or moves a judgment requirement; where the rules have a plan
+of their own a mapping moves its own requirement and nothing else, so it cannot move the plan to another form, add
+to or take from what the commit step fills, have a requirement filled with less care, or make the rules enter a
+value they did not enter; neither a step mode nor a mapping raises a step's automation; a model's own requirement
+list gets its ids from the client), and the record each call leaves.
 `planner-content.spec.ts` runs the content checks on two garbled answers recorded from the live route, on
 close variants of them, on the rule-based reading of every sandbox objective, on a table of ordinary texts that
 must pass, and on one failing example per rule; it also covers the expectations of the reliability script.

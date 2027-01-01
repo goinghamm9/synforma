@@ -6,7 +6,11 @@
  * list kept, titles and judgment taken, model requirements used only when the heuristic found none); a model
  * field mapping fills a gap but never overrides a confident heuristic mapping; a model step mode can lower a
  * step's automation but never raise it above the mode the rules give without the model, neither directly nor by moving
- * a judgment requirement to another step; every call leaves one record with its model,
+ * a judgment requirement to another step; what the rules plan with (target behaviour, object and entry hints) stays
+ * the rules' own unless they found no requirement list, and their constraints stay; where the rules have a plan, a
+ * mapping moves its own requirement and nothing else, so that neither a reading nor a mapping of a model changes the
+ * form a plan ends on, the button that commits, what the commit step fills, or how carefully a requirement is filled;
+ * a model's own list gets its ids here; every call leaves one record with its model,
  * tokens and latency, or the reason for the fallback, and never any text of the objective.
  */
 import type { DiscoveredState } from "../lib/synforma/engine/explorer";
@@ -15,7 +19,7 @@ import { HeuristicPlanner, requirementFieldScore } from "../lib/synforma/planner
 import type { PlannerRequest } from "../lib/synforma/planner/protocol";
 import { applyMappings, mergeParsed, RemotePlanner } from "../lib/synforma/planner/remote";
 import type { PlannerWait } from "../lib/synforma/planner/types";
-import type { PageModel, ParsedObjective, SemanticElement } from "../lib/synforma/types";
+import type { PageModel, ParsedObjective, SemanticElement, Workflow } from "../lib/synforma/types";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = "") {
@@ -99,13 +103,44 @@ function mockFetch(answer: (req: PlannerRequest) => { result: unknown; delayMs?:
   });
   const mismatch = mergeParsed(base, llmParsed({ requirements: base.requirements.slice(0, 2) }));
   check("a model list of a different length is ignored; the heuristic list stays", mismatch.requirements.length === 4 && mismatch.requirements[0].text === base.requirements[0].text);
-  check("title, population and constraints come from the model", mismatch.title === "Create a qualified opportunity" && mismatch.population === "Sales representatives" && mismatch.policyConstraints[0] === "Never skip qualification");
+  check("title and population come from the model, and its constraint is added", mismatch.title === "Create a qualified opportunity" && mismatch.population === "Sales representatives" && mismatch.policyConstraints.join() === [...base.policyConstraints, "Never skip qualification"].join());
   const sameCount = mergeParsed(base, llmParsed({ requirements: base.requirements.map((r, i) => ({ ...r, text: `model wording ${i}`, judgment: i === 2, expectation: { fieldHint: "model hint" } })) }));
   check("same-length list: wording and expectations stay the heuristic's", sameCount.requirements[2].text === base.requirements[2].text && sameCount.requirements[2].expectation?.fieldHint === base.requirements[2].expectation?.fieldHint);
   check("same-length list: the model can add a judgment flag, never remove one", sameCount.requirements[2].judgment === true && sameCount.requirements[0].judgment === base.requirements[0].judgment);
   const prose = await heuristic.parseObjective({ objectiveText: "I want reps to open a deal for every inbound lead.", appName: "Test CRM" });
   const fromModel = mergeParsed(prose, llmParsed({ requirements: [{ id: "r1", text: "A named decision-maker contact", kind: "field", keywords: [], judgment: true, expectation: { fieldHint: "Decision-maker" } }] }));
   check("when the heuristic found no requirements, the model's are used with recomputed keywords", prose.requirements.length === 0 && fromModel.requirements.length === 1 && fromModel.requirements[0].keywords.length > 0, JSON.stringify(fromModel.requirements[0]?.keywords));
+
+  // 2b. What the rules plan with stays the rules' own: the target behaviour, and the hints that say which form.
+  check("the target behaviour stays the rules' own, whatever the model writes", mismatch.targetBehavior === base.targetBehavior && fromModel.targetBehavior === prose.targetBehavior, `${mismatch.targetBehavior} | ${fromModel.targetBehavior}`);
+  const listed = await heuristic.parseObjective({ objectiveText: "I want clerks to finish the form.\n1. Budget owner", appName: "Test CRM" });
+  const hinted = mergeParsed(listed, llmParsed({ requirements: listed.requirements, objectHints: ["return"], entryHints: ["customer"] }));
+  check("with a list of their own the rules keep their hints, also when they have none", listed.requirements.length === 1 && listed.objectHints.length === 0 && hinted.objectHints.length === 0 && hinted.entryHints.length === 0, JSON.stringify([listed.objectHints, hinted.objectHints, hinted.entryHints]));
+  check("the rules' own hints are never replaced", mismatch.objectHints.join() === base.objectHints.join() && mismatch.entryHints.join() === base.entryHints.join() && base.objectHints.length > 0);
+  const bare = await heuristic.parseObjective({ objectiveText: "Make sure the team handles returned goods properly.", appName: "Test CRM" });
+  const shelf = { id: "r1", text: "Shelf", kind: "field" as const, keywords: [], judgment: false };
+  const read = mergeParsed(bare, llmParsed({ requirements: [shelf], objectHints: ["return"], entryHints: ["customer"] }));
+  check("a model's hints count only when the rules found no list at all", bare.requirements.length === 0 && bare.objectHints.length === 0 && read.objectHints.join() === "return" && read.entryHints.join() === "customer", JSON.stringify([bare.requirements.length, read.objectHints, read.entryHints]));
+  check("and a hint of the rules still comes first then", prose.objectHints.join() === "deal" && fromModel.objectHints.join() === "deal" && fromModel.entryHints.join() === "lead", JSON.stringify([fromModel.objectHints, fromModel.entryHints]));
+  const constrained = await heuristic.parseObjective({ objectiveText: "I want reps to log an order note. Never share prices with the customer.\n1. Order note", appName: "Test CRM" });
+  const more = mergeParsed(constrained, llmParsed({ policyConstraints: ["Be friendly", "never share prices  with the customer", " ", "Be friendly."] }));
+  check("the rules' constraints stay, and a model's are added once", constrained.policyConstraints.length === 1 && more.policyConstraints.join(" | ") === `${constrained.policyConstraints[0]} | Be friendly`, more.policyConstraints.join(" | "));
+  check("a model that lists no constraint takes none away", mergeParsed(constrained, llmParsed({ policyConstraints: [] })).policyConstraints.join() === constrained.policyConstraints.join());
+  const policied = await heuristic.parseObjective({ objectiveText: "I want reps to log an order note without sharing prices with the customer.\n1. Order note\n2. Never skip the review", appName: "Test CRM" });
+  const quoted = mergeParsed(policied, llmParsed({ policyConstraints: ["Never skip the review", `\u201c${policied.policyConstraints[0]}\u201d`, "Be friendly!!", "be friendly"] }));
+  check("a sentence the rules already hold, as a constraint or as a requirement, is not added again", policied.policyConstraints.length === 1 && policied.requirements[1]?.kind === "policy" && quoted.policyConstraints.join(" | ") === `${policied.policyConstraints[0]} | Be friendly!!`, quoted.policyConstraints.join(" | "));
+  const entered = await heuristic.parseObjective({ objectiveText: "I want reps to open a deal from a lead.", appName: "Test CRM" });
+  const otherEntry = mergeParsed(entered, llmParsed({ requirements: [shelf], objectHints: ["case"], entryHints: ["contact"] }));
+  check("hints the rules found stay theirs, also when they found no list", entered.requirements.length === 0 && entered.entryHints.join() === "lead" && otherEntry.entryHints.join() === "lead" && otherEntry.objectHints.join() === "deal", JSON.stringify([otherEntry.objectHints, otherEntry.entryHints]));
+
+  // 2c. Ids and flags of a model's list. The plan and the runner find a requirement by its id.
+  const sameId = mergeParsed(bare, llmParsed({ requirements: [shelf, { id: "r1", text: "Budget owner", kind: "field", keywords: [], judgment: false }, { id: "toString", text: "Reason", kind: "field", keywords: [], judgment: false }] }));
+  check("a model's own list is numbered here, whatever ids it gave", sameId.requirements.map((r) => r.id).join() === "r1,r2,r3" && sameId.requirements.map((r) => r.judgment).join() === "false,true,false", sameId.requirements.map((r) => `${r.id} ${r.judgment}`).join());
+  const pair = await heuristic.parseObjective({ objectiveText: "I want clerks to finish the form.\n1. Order note\n2. Shelf", appName: "Test CRM" });
+  const reversed = mergeParsed(pair, llmParsed({ requirements: [{ ...pair.requirements[1], judgment: true }, { ...pair.requirements[0], judgment: false }] }));
+  check("a model that kept the rules' ids is read by id, in whatever order it answers", pair.requirements.map((r) => r.judgment).join() === "false,false" && reversed.requirements.map((r) => `${r.id} ${r.judgment}`).join() === "r1 false,r2 true", reversed.requirements.map((r) => `${r.id} ${r.judgment}`).join());
+  const otherIds = mergeParsed(pair, llmParsed({ requirements: [{ ...pair.requirements[0], id: "a", judgment: false }, { ...pair.requirements[1], id: "a", judgment: true }] }));
+  check("and by position when it did not", otherIds.requirements.map((r) => `${r.id} ${r.judgment}`).join() === "r1 false,r2 true");
 
   // 3. Mappings: the model fills gaps and never overrides a confident heuristic choice.
   const mapped = applyMappings(
@@ -190,6 +225,109 @@ function mockFetch(answer: (req: PlannerRequest) => { result: unknown; delayMs?:
   check("one that fills a gap is", (await credited([{ requirementId: "r2", fieldKey: "f:remarks", stateId: "s2" }], [list, owner, notes, review])) === "claude");
   const unflagged = mergeParsed(prose, llmParsed({ requirements: [{ id: "r1", text: "Decision maker identified", kind: "field", keywords: [], judgment: false }, { id: "r2", text: "Amount recorded", kind: "field", keywords: [], judgment: false }] }));
   check("a requirement only the model found is a judgment when the rules say so", unflagged.requirements.map((r) => r.judgment).join() === "true,false");
+
+  // 4d. End to end over both jobs: a model's reading of the objective does not change where the plan ends.
+  const onePage = (id: string, route: string, heading: string, fields: SemanticElement[], actions: SemanticElement[]): DiscoveredState => {
+    const s = stateOf(id, route, heading, fields, actions, 1);
+    return { ...s, route, page: { ...s.page, heading, headings: [heading] } };
+  };
+  const endOf = (w: Workflow) => {
+    const commit = w.steps.find((x) => x.commit);
+    return commit ? `${commit.route} » ${commit.actions.at(-1)?.targetName}` : "no commit";
+  };
+  /** The rules alone, and the planner with a model whose reading is the rules' own except for `over`. The mapping answer is empty. */
+  async function readBy(objectiveText: string, app: DiscoveredState[], over: (rules: ParsedObjective) => Partial<ParsedObjective>) {
+    const rulesParse = await heuristic.parseObjective({ objectiveText, appName: "Test CRM" });
+    const rulesPlan = await heuristic.inferWorkflow({ parsed: rulesParse, states: app, graph: createGraph("rules"), startUrl: "/app" });
+    mockFetch((req) => ({ result: req.task === "parseObjective" ? { ...rulesParse, ...over(rulesParse) } : { mappings: [], stepModes: [] } }));
+    const planner = new RemotePlanner("claude", "/api/planner", 2_000);
+    const parsed = await planner.parseObjective({ objectiveText, appName: "Test CRM" });
+    const plan = await planner.inferWorkflow({ parsed, states: app, graph: createGraph("model"), startUrl: "/app" });
+    return { rulesPlan, plan, parsed, answered: planner.lastError === null, same: JSON.stringify(plan.steps) === JSON.stringify(rulesPlan.steps) };
+  }
+  const invoiceForm = onePage("i1", "/app/invoices/new", "New invoice", [el("f:bo", "Budget owner", "textbox")], [el("a:ci", "Create invoice", "button", { commit: true } as Partial<SemanticElement>)]);
+  const returnForm = onePage("t1", "/app/returns/new", "New return", [el("f:bo2", "Budget owner", "textbox"), el("f:shelf", "Shelf", "textbox")], [el("a:sr", "Submit return", "button", { commit: true } as Partial<SemanticElement>)]);
+  const otherForm = await readBy("I want clerks to finish the form.\n1. Budget owner", [invoiceForm, returnForm], () => ({ objectHints: ["return"], entryHints: ["return"] }));
+  check("a model's object hint does not move the plan to another form", otherForm.answered && endOf(otherForm.rulesPlan) === "/app/invoices/new » Create invoice" && endOf(otherForm.plan) === endOf(otherForm.rulesPlan) && otherForm.same, `${endOf(otherForm.rulesPlan)} | ${endOf(otherForm.plan)}`);
+  check("nor a judgment requirement with it", otherForm.parsed.requirements[0].judgment && otherForm.plan.steps.find((x) => x.requirementIds.includes("r1"))?.route === "/app/invoices/new");
+  const orderPage = onePage("o1", "/app/orders/7", "Order 7", [el("f:note", "Order note", "textbox")], [el("a:del", "Delete order", "button", { commit: true } as Partial<SemanticElement>), el("a:back", "Back", "button")]);
+  const noteObjective = "I want reps to log an order note.\n1. Order note";
+  const reworded = await readBy(noteObjective, [orderPage], () => ({ targetBehavior: "Log an order note without having to cancel anything" }));
+  check("a model's wording of the target behaviour does not make a destructive button the commit", reworded.answered && endOf(reworded.rulesPlan) === "no commit" && endOf(reworded.plan) === "no commit" && reworded.same, `${endOf(reworded.plan)} | ${reworded.plan.steps.map((x) => x.mode).join()}`);
+  const retitled = await readBy(noteObjective, [orderPage], () => ({ title: "Delete the order", successDefinition: "The order is removed" }));
+  check("nor does its title", retitled.answered && endOf(retitled.plan) === "no commit" && retitled.same && retitled.parsed.title === "Delete the order");
+  const asked = await readBy("I want reps to delete the order.\n1. Order note", [orderPage], () => ({}));
+  check("the person's own words still can", endOf(asked.rulesPlan) === "/app/orders/7 » Delete order" && asked.same, endOf(asked.rulesPlan));
+  // The rules' own reading with one field changed at a time: the steps are the rules' steps.
+  const oneAtATime: [string, Partial<ParsedObjective>][] = [
+    ["title", { title: "Cancel and remove everything" }],
+    ["population", { population: "Archivists" }],
+    ["targetBehavior", { targetBehavior: "Delete, remove, archive or cancel the record" }],
+    ["successDefinition", { successDefinition: "Every record is deleted" }],
+    ["objectHints", { objectHints: ["case", "return"] }],
+    ["entryHints", { entryHints: ["case"] }],
+    ["policyConstraints", { policyConstraints: ["Never skip qualification"] }],
+    ["confidence", { confidence: 1 }],
+  ];
+  const caseForm = onePage("c1", "/app/cases/new", "New case", [el("f:cn", "Name", "textbox"), el("f:ca", "Amount", "textbox"), el("f:cd", "Decision-maker", "textbox"), el("f:cf", "Funding stage", "textbox")], [el("a:delete", "Delete case", "button", { commit: true } as Partial<SemanticElement>)]);
+  const moved1: string[] = [];
+  for (const [field, over] of oneAtATime) {
+    const r = await readBy(objective, [...states, caseForm], () => over);
+    if (!r.answered || !r.same || endOf(r.plan) !== "/app/opportunities/new » Create opportunity") moved1.push(`${field}: ${endOf(r.plan)}`);
+  }
+  check("no single field of a model's reading changes the steps when the rules have a list", moved1.length === 0, moved1.join(" | "));
+  const modelRead = await readBy("Make sure the team handles returned goods properly.", [invoiceForm, returnForm], () => ({ requirements: [{ id: "r1", text: "Budget owner", kind: "field", keywords: [], judgment: false }], objectHints: ["return"] }));
+  check("when the rules found nothing to plan, the model's list and hint make the plan", modelRead.answered && modelRead.rulesPlan.steps.length === 0 && endOf(modelRead.plan) === "/app/returns/new » Submit return", endOf(modelRead.plan));
+  check("and what the rules call a judgment is one there too", modelRead.parsed.requirements[0].judgment === true);
+
+  // 4e. Nor do its mappings, where the rules have a plan: a hint moves its own requirement and nothing else.
+  /** The rules alone, and the planner with a model that reads the objective as the rules do and gives these mappings: [requirement, state, field]. */
+  async function mapBy(objectiveText: string, app: DiscoveredState[], mappings: [string, string, string][]) {
+    const rulesParse = await heuristic.parseObjective({ objectiveText, appName: "Test CRM" });
+    const rulesPlan = await heuristic.inferWorkflow({ parsed: rulesParse, states: app, graph: createGraph("rules"), startUrl: "/app" });
+    mockFetch((req) => ({ result: req.task === "parseObjective" ? rulesParse : { mappings: mappings.map(([requirementId, stateId, fieldKey]) => ({ requirementId, stateId, fieldKey, confidence: 0.5, rationale: "the label says so" })), stepModes: [] } }));
+    const planner = new RemotePlanner("claude", "/api/planner", 2_000);
+    const parsed = await planner.parseObjective({ objectiveText, appName: "Test CRM" });
+    const plan = await planner.inferWorkflow({ parsed, states: app, graph: createGraph("model"), startUrl: "/app" });
+    const where = (id: string, w: Workflow = plan) => {
+      const step = w.steps.find((x) => x.requirementIds.includes(id));
+      return step ? `${step.commit ? "commit" : step.mode} ${step.actions.find((a) => a.value === `{{req:${id}}}`)?.targetName}` : "nowhere";
+    };
+    return { rulesPlan, plan, where, answered: planner.lastError === null, same: JSON.stringify(plan.steps) === JSON.stringify(rulesPlan.steps) };
+  }
+  const commit = { commit: true } as Partial<SemanticElement>;
+  const three = "I want clerks to finish the form.\n1. Order note\n2. Zebra\n3. Territory";
+  const noteForm = onePage("n1", "/app/invoices/new", "New invoice", [el("f:note", "Order note", "textbox")], [el("a:ci", "Create invoice", "button", commit)]);
+  const shelfForm = onePage("h1", "/app/returns/new", "New return", [el("f:shelf", "Shelf", "textbox"), el("f:reason", "Reason", "textbox")], [el("a:sr", "Submit return", "button", commit)]);
+  const flipped = await mapBy(three, [noteForm, shelfForm], [["r2", "h1", "f:shelf"], ["r3", "h1", "f:reason"]]);
+  check("two mappings do not move the plan, and a requirement the rules placed, to another form", flipped.answered && endOf(flipped.rulesPlan) === "/app/invoices/new » Create invoice" && flipped.same && flipped.where("r1") === "commit Order note", `${endOf(flipped.plan)} | ${flipped.where("r1")}`);
+  const weakForm = onePage("w1", "/app/invoices/new", "New invoice", [el("f:comment", "Comment note", "textbox")], [el("a:ci", "Create invoice", "button", commit)]);
+  const oneWeak = await mapBy("I want clerks to finish the form.\n1. Note for the order clerk", [weakForm, shelfForm], [["r1", "h1", "f:shelf"]]);
+  check("nor does one mapping of a requirement the rules placed without confidence", oneWeak.answered && oneWeak.where("r1", oneWeak.rulesPlan) === "commit Comment note" && oneWeak.same, `${endOf(oneWeak.plan)} | ${oneWeak.where("r1")}`);
+  const noCommitForm = onePage("d1", "/app/orders/new", "Order", [el("f:note", "Order note", "textbox")], [el("a:del", "Delete order", "button", commit)]);
+  const created = await mapBy(three, [noCommitForm, shelfForm], [["r2", "h1", "f:shelf"], ["r3", "h1", "f:reason"]]);
+  check("mappings do not give a plan a commit step it did not have", created.answered && endOf(created.rulesPlan) === "no commit" && created.rulesPlan.steps.length > 0 && created.same, endOf(created.plan));
+  // One form of two screens: the first is filled under review, the second is the commit step.
+  const first = { ...stateOf("p1", "/app/orders/new", "Step 1 of 2 · Basics", [el("f:comment", "Comment note", "textbox"), el("f:memo", "Memo", "textbox")], [el("a:next", "Next", "button")], 1), route: "/app/orders/new" };
+  const second = { ...stateOf("p2", "/app/orders/new?step=2", "Step 2 of 2 · Finish", [el("f:remarks", "Remarks", "textbox")], [el("a:create", "Create order", "button", commit)], 2, "p1"), route: "/app/orders/new" };
+  const ontoCommit = await mapBy("I want clerks to finish the form.\n1. Note for the order clerk", [first, second], [["r1", "p2", "f:remarks"]]);
+  check("a mapping does not move a filling from a reviewed step into the commit step", ontoCommit.answered && ontoCommit.where("r1", ontoCommit.rulesPlan) === "assist Comment note" && ontoCommit.same, ontoCommit.where("r1"));
+  const unplacedOntoCommit = await mapBy(three.replace("Order note", "Note for the order clerk"), [first, second], [["r2", "p2", "f:remarks"]]);
+  check("nor put a requirement the rules left out into the commit step", unplacedOntoCommit.answered && unplacedOntoCommit.where("r2") === "nowhere" && unplacedOntoCommit.same, unplacedOntoCommit.where("r2"));
+  const gapAndStray = await mapBy(three.replace("Order note", "Note for the order clerk"), [first, second, shelfForm], [["r2", "p1", "f:memo"], ["r3", "h1", "f:shelf"]]);
+  check("a mapping that fills a gap on a reviewed step is kept while another that would move the plan is not", gapAndStray.answered && gapAndStray.where("r2") === "assist Memo" && gapAndStray.where("r3") === "nowhere" && gapAndStray.where("r1") === "assist Comment note" && endOf(gapAndStray.plan) === endOf(gapAndStray.rulesPlan), `${gapAndStray.where("r1")} | ${gapAndStray.where("r2")} | ${gapAndStray.where("r3")} | ${endOf(gapAndStray.plan)}`);
+  const shared = await mapBy(three.replace("Order note", "Note for the order clerk"), [first, second], [["r2", "p1", "f:comment"]]);
+  check("a mapping does not put a second requirement into a field that holds one", shared.answered && shared.where("r1") === "assist Comment note" && shared.where("r2") === "nowhere", `${shared.where("r1")} | ${shared.where("r2")}`);
+  // A mapping that frees a choice field must not make the rules enter there an option named in another requirement's text.
+  const band = { ...stateOf("b1", "/app/freight/new", "Step 1 of 3 · Freight", [el("f:band", "Money band", "combobox", { options: ["Unknown", "Approved"] }), el("f:ledger", "Ledger", "textbox")], [el("a:next", "Next", "button")], 1), route: "/app/freight/new" };
+  const status = { ...stateOf("b2", "/app/freight/new?step=2", "Step 2 of 3 · Budget", [el("f:status", "Budget status confirmed", "textbox")], [el("a:next2", "Next", "button")], 2, "b1"), route: "/app/freight/new" };
+  const done = { ...stateOf("b3", "/app/freight/new?step=3", "Step 3 of 3 · Review", [], [el("a:book", "Create booking", "button", commit)], 3, "b2"), route: "/app/freight/new" };
+  const freed = await mapBy("I want clerks to book the freight.\n1. Budget status confirmed (Approved)\n2. Quantity and band size of freight", [band, status, done], [["r2", "b1", "f:ledger"]]);
+  const literals = (w: Workflow) => w.steps.flatMap((x) => x.actions.filter((a) => a.kind === "select" && a.value && !a.value.startsWith("{{")).map((a) => `${a.targetName}=${a.value}`)).join();
+  check("a mapping does not make the rules enter a value named in a judgment requirement's text", freed.answered && freed.where("r2", freed.rulesPlan) === "assist Money band" && literals(freed.rulesPlan) === "" && literals(freed.plan) === "" && freed.same, `${freed.where("r2")} | ${literals(freed.plan)}`);
+  // Where the rules have no plan at all there is nothing of theirs to move: the model's mappings make the plan.
+  const onlyModel = await mapBy("I want clerks to finish the form.\n1. Zebra", [shelfForm], [["r1", "h1", "f:shelf"]]);
+  check("where the rules have no plan, a model's mappings make one", onlyModel.answered && onlyModel.rulesPlan.steps.length === 0 && endOf(onlyModel.plan) === "/app/returns/new » Submit return" && onlyModel.where("r1") === "commit Shelf", `${endOf(onlyModel.plan)} | ${onlyModel.where("r1")}`);
 
   // 5. A 503 (no provider) is a clean fallback.
   mockFetch(() => null);

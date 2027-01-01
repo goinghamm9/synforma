@@ -72,7 +72,8 @@ the known marks of garbled text, invented identifiers and missing requirements; 
 any call that has not answered in time (20 seconds on the server by default, 28 in the browser; `docs/OPERATIONS.md`,
 "Time limits of a planner call"). The model's answer is additive: the heuristic's
 requirement list stays the executable contract, the model adds titles, constraints, judgment flags and
-fills mapping gaps. It can improve understanding but cannot invent techniques, citations or statistics. Settings → Planner
+fills mapping gaps. Where the rules have a plan of their own, which form it ends on, which button commits and what
+the commit step fills are theirs: no wording and no mapping of a model changes them. It can improve understanding but cannot invent techniques, citations or statistics. Settings → Planner
 chooses Automatic, Heuristic only or Language model.
 
 ### Optional: System One decisions (Jev)
