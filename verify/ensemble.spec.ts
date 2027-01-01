@@ -796,9 +796,9 @@ async function reviewed() {
   // Values.
   const freed = parsedOf(weak("r1", "tone"), reqOf("r2", "Manager approval (Blue)", { judgment: true, expectation: { fieldHint: "Manager approval" } }), reqOf("r3", "Main warehouse"));
   const value = await mapped(freed, { [idA]: mapping([map("r1", "o1", "f:quantity")]) }, {}, renamed());
-  check("safety-6: a hint does not free a choice for a value the rules did not enter", fieldOf(value.rules, "r1") === "f:color" && quiet(value, "r1", `${VALUE}: Paint tone on Goods would be set to Blue`), JSON.stringify(value.report.items));
+  check("safety-6: a hint does not free a choice for a value the rules did not enter", fieldOf(value.rules, "r1") === "f:color" && quiet(value, "r1", `${VALUE}: Paint tone on Goods would be asked for requirement 2`), JSON.stringify(value.report.items));
   const valued = await mapped(freed, { [idA]: mapping([map("r1", "o1", "f:quantity")]), [idB]: mapping([map("r1", "o2", "f:notes")]) }, { rulings: [byHand("mapping:r1", at("f:quantity"), at("f:quantity"), at("f:notes"))] }, renamed());
-  check("safety-6: nor does a ruling", note(valued, "r1") === "ruled, but it would add a value the rules did not enter: Paint tone on Goods would be set to Blue" && same(valued.wf.steps, valued.rules.steps));
+  check("safety-6: nor does a ruling", note(valued, "r1") === "ruled, but it would add a value the rules did not enter: Paint tone on Goods would be asked for requirement 2" && same(valued.wf.steps, valued.rules.steps));
 
   // "I do this myself", and flags, on the commit step.
   const COMMIT_NOTE = "the commit step fills it, the flag is in the report";
