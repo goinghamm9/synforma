@@ -2,6 +2,7 @@ import { ZodError } from "zod";
 import type { DiscoveredState } from "../engine/explorer";
 import { annotateNode, createGraph, nodeId } from "../graph/work-graph";
 import { keywordsOf } from "../interaction/grounding";
+import { similarity } from "../interaction/text";
 import type { PlannerTask } from "../models/jobs";
 import type { ParsedObjective, PlannerCallRecord, PlannerKind, Requirement, Workflow } from "../types";
 import { HeuristicPlanner, needsJudgment, requirementFieldScore } from "./heuristic";
@@ -61,6 +62,28 @@ type Mapping = { requirementId: string; fieldKey: string; stateId: string; confi
 /** The same sentence, whatever its case, spacing, quotation marks or punctuation. */
 const constraintKey = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
+/** From this similarity on, two requirement texts say the same thing. */
+const SAME_REQUIREMENT = 0.6;
+
+/**
+ * Which of the model's requirements says the same as each of the rules', by text alone: best pair first, one to one, of
+ * equal pairs the earlier in both lists. A model numbers its own list and never sees the rules' ids, so neither an id
+ * nor a position says which is which: one line more at the top would move every flag. `left` holds the model's
+ * requirements that matched none.
+ */
+function sameByText(base: Requirement[], llm: Requirement[]): { same: Map<number, Requirement>; left: Requirement[] } {
+  const pairs = base.flatMap((r, i) => llm.map((m, j) => ({ i, j, s: similarity(r.text, m.text) }))).filter((x) => x.s >= SAME_REQUIREMENT);
+  pairs.sort((a, b) => b.s - a.s || a.i - b.i || a.j - b.j);
+  const same = new Map<number, Requirement>();
+  const taken = new Set<number>();
+  for (const { i, j } of pairs) {
+    if (same.has(i) || taken.has(j)) continue;
+    same.set(i, llm[j]);
+    taken.add(j);
+  }
+  return { same, left: llm.filter((_, j) => !taken.has(j)) };
+}
+
 /**
  * Merge the model's reading of an objective over the heuristic's without changing the executable requirement list, nor
  * what the rules plan with: the target behaviour decides whether a destructive button may end a run, and an object hint
@@ -73,14 +96,14 @@ export function mergeParsed(base: ParsedObjective, llm: ParsedObjective): Parsed
     // the rules would call a judgment is one, whatever the model says. Ids are numbered here: the plan and the runner
     // find a requirement by its id, so two with one id, or an id of another shape, would hide one behind the other.
     requirements = llm.requirements.map((r, i) => ({ ...r, id: `r${i + 1}`, keywords: keywordsOf(r.text), judgment: r.judgment || needsJudgment(`${r.text} ${r.expectation?.fieldHint ?? ""}`) }));
-  } else if (llm.requirements.length === base.requirements.length) {
-    // Same list: the model may add caution (judgment), never remove it; wording and expectations stay the heuristic's.
-    // A model that kept the rules' ids is read by id, in whatever order it answers; any other by position.
-    const byId = new Map(llm.requirements.map((r) => [r.id, r]));
-    const sameIds = byId.size === base.requirements.length && base.requirements.every((r) => byId.has(r.id));
-    requirements = base.requirements.map((r, i) => ({ ...r, judgment: r.judgment || (sameIds ? byId.get(r.id)! : llm.requirements[i]).judgment }));
   } else {
-    requirements = base.requirements;
+    // The rules' list stays, with its wording and expectations, however long the model's is. The model may add caution
+    // (judgment), never remove it, and its flag goes to the requirement whose text it stands beside. A flag on a line
+    // that matches none is not dropped: it may belong to any requirement the model's list matched no line to, so each
+    // of those is treated as a judgment. Asking a person once too often is the cheap mistake.
+    const { same, left } = sameByText(base.requirements, llm.requirements);
+    const unplaced = left.some((m) => m.judgment);
+    requirements = base.requirements.map((r, i) => ({ ...r, judgment: r.judgment || Boolean(same.get(i)?.judgment) || (unplaced && !same.has(i)) }));
   }
   // The rules found nothing to plan: the list is the model's, and so are the hints that say which form it is about.
   // With a list of their own the rules have a plan of their own, and a model's hint does not move it to another form.
@@ -154,11 +177,13 @@ interface Write {
   mode: number;
 }
 
-/** What a hint must leave as it is: where the plan ends and every value it enters. */
+/** What a hint must leave as it is: where the plan ends, every value it enters and everything else it does. */
 interface PlanShape {
   /** The form the plan fills and every commit: the route and the control of each. */
   end: string;
   writes: Write[];
+  /** Every action that enters no value (opening a record, Next, expanding, the commit): its screen, its kind and its control. */
+  others: { what: string; opens?: string }[];
 }
 
 function shapeOf(wf: Workflow): PlanShape {
@@ -171,8 +196,21 @@ function shapeOf(wf: Workflow): PlanShape {
         return { field: `${step.screenId} ${a.target}`, source: templated ? templated[1] : `=${value}`, commit: step.commit, mode: AUTOMATION[step.mode] };
       }),
   );
+  const isWrite = (a: Workflow["steps"][number]["actions"][number]) => (a.kind === "type" || a.kind === "select" || a.kind === "check") && a.value !== undefined;
+  const others = wf.steps.flatMap((step) =>
+    step.actions.filter((a) => !isWrite(a)).map((a) => ({ what: `${step.screenId} ${a.kind} ${a.target ?? a.url ?? ""}`, ...(a.kind === "expand" && a.target !== undefined ? { opens: a.target } : {}) })),
+  );
   const end = JSON.stringify([wf.steps.find((s) => s.requirementIds.length)?.route, wf.steps.filter((s) => s.commit).map((s) => [s.route, s.actions.at(-1)?.target])]);
-  return { end, writes };
+  return { end, writes, others };
+}
+
+/**
+ * The controls that open something and hold no value: a tab, and a button that says whether it is expanded. Expanding
+ * one to reach a field is no entry. A switch, a box or any other control is not among them: turning it is a value.
+ */
+function openingsIn(states: DiscoveredState[]): Set<string> {
+  const all = states.flatMap((s) => [...s.page.actions, ...s.page.fields, ...s.page.elements]);
+  return new Set(all.filter((e) => e.role === "tab" || (e.role === "button" && e.expanded !== undefined && e.checked === undefined)).map((e) => e.key));
 }
 
 /** The requirement a value comes from, for its own value and for the date that goes with it. */
@@ -180,13 +218,17 @@ const ownerOf = (source: string) => /^req:([^:]+)/.exec(source)?.[1];
 
 /**
  * Why the hint for requirement `id` is not used, if it is not. Compared with the plan without it, the plan with it may
- * differ in what is entered for this requirement and in nothing else: it ends where it ended; every value of another
+ * differ in what is entered for this requirement, in an opening that holds no value, and in nothing else: it ends where
+ * it ended and does nothing besides; every value of another
  * requirement and every value the rules took from a requirement's text is entered in the same field, by the same step,
  * no less carefully; this requirement does not enter or leave the commit step and is not filled with less care; and
  * neither its value nor the date that goes with it lands in a field that holds something else.
  */
-function objection(before: PlanShape, after: PlanShape, id: string): string | null {
+function objection(before: PlanShape, after: PlanShape, id: string, openings: ReadonlySet<string>): string | null {
   if (after.end !== before.end) return "the plan would end elsewhere";
+  // Everything else the plan does stays as it is. Only an opening that holds no value may come or go with the field.
+  const rest = (shape: PlanShape) => shape.others.filter((o) => !(o.opens !== undefined && openings.has(o.opens))).map((o) => o.what).sort().join("\n");
+  if (rest(after) !== rest(before)) return "the plan would do something besides";
   const own = (w: Write) => ownerOf(w.source) === id;
   const touched = new Set([...before.writes, ...after.writes].filter(own).map((w) => w.field));
   // A field's own default comes and goes with the requirement that takes or leaves the field; anywhere else it stays.
@@ -330,11 +372,12 @@ export class RemotePlanner implements Planner {
       // The rules have a plan. A hint moves its own requirement and nothing else: one hint at a time, each on top of
       // those kept before it, and a hint the plan cannot take without one of the changes `objection` names is not used.
       let shape = shapeOf(rules);
+      const openings = openingsIn(input.states);
       for (const [i, r] of hinted.requirements.entries()) {
         if (r === input.parsed.requirements[i]) continue;
         const trial = { ...parsed, requirements: parsed.requirements.map((x, j) => (j === i ? r : x)) };
         const trialShape = shapeOf(await dryRun(trial));
-        if (objection(shape, trialShape, r.id)) continue;
+        if (objection(shape, trialShape, r.id, openings)) continue;
         parsed = trial;
         shape = trialShape;
       }
