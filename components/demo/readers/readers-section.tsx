@@ -4,7 +4,7 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/compon
 import { readerName, storedReport, type StoredReport } from "@/lib/synforma/engine/disputes";
 import type { DiscoveredState } from "@/lib/synforma/engine/explorer";
 import type { Program } from "@/lib/synforma/types";
-import { budgetLine, capital, countsLine, itemGroups, jobWords, type JobWords } from "./words";
+import { budgetLine, countsLine, heading, itemGroups, jobWords, type JobWords } from "./words";
 
 const NO_STATES: DiscoveredState[] = [];
 const SCROLLS = "overflow-x-auto rounded-lg border border-line bg-surface scrollbar-thin focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/30";
@@ -45,8 +45,7 @@ const Job = ({ words }: { words: JobWords }) => (
 function MembersTable({ report }: { report: StoredReport }) {
   return (
     <div role="region" aria-label="What each reader did" tabIndex={0} className={SCROLLS}>
-      <table className="w-full text-[12px]" data-testid="readers-table">
-        <caption className="sr-only">What each reader did</caption>
+      <table className="w-full text-[12px]" aria-label="What each reader did" data-testid="readers-table">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead scope="col">Reader</TableHead>
@@ -58,7 +57,7 @@ function MembersTable({ report }: { report: StoredReport }) {
           {report.members.map((m) => (
             <TableRow key={m.id} className="hover:bg-transparent [&>td]:align-top" data-testid="reader-row" data-reader={m.id}>
               <th scope="row" className="min-w-32 px-3 py-2.5 text-left align-top font-medium text-ink [overflow-wrap:anywhere]">
-                {capital(readerName(m.id, report.members))}
+                {heading(readerName(m.id, report.members))}
               </th>
               <TableCell className="min-w-32">
                 <Job words={jobWords(m, "parseObjective")} />
@@ -79,8 +78,7 @@ function ItemsTable({ program, report, states }: { program: Program; report: Sto
   if (!groups.length) return null;
   return (
     <div role="region" aria-label="What each reader said" tabIndex={0} className={SCROLLS}>
-      <table className="w-full text-[12px]" data-testid="items-table">
-        <caption className="sr-only">What each reader said, item by item</caption>
+      <table className="w-full text-[12px]" aria-label="What each reader said, item by item" data-testid="items-table">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead scope="col">Item</TableHead>

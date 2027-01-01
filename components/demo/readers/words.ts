@@ -10,6 +10,8 @@ import { MODE_LABEL } from "../types";
 
 export const some = (n: number, one: string, more = `${one}s`): string => `${n} ${n === 1 ? one : more}`;
 export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+/** A reader's name at the start of a cell. A model's name stays as it is written. */
+export const heading = (name: string): string => (name.startsWith("the ") ? capital(name) : name);
 const number = new Intl.NumberFormat("en-US");
 
 // ─────────────── one line ───────────────
@@ -175,7 +177,7 @@ export function itemGroups(program: Program, report: StoredReport, states: Disco
   return (Object.keys(TITLES) as EnsembleItem["kind"][]).flatMap((kind) => {
     const rows = report.items
       .filter((x) => x.kind === kind)
-      .map((x): ItemRow => ({ id: x.id, about: about(x), answers: x.answers.map((a) => ({ reader: capital(readerName(a.member, report.members)), text: said(x, a.answer), counted: a.counted })), outcome: OUTCOMES[x.outcome], inForce: inForce(x), ...(x.note && { note: x.note }) }));
+      .map((x): ItemRow => ({ id: x.id, about: about(x), answers: x.answers.map((a) => ({ reader: heading(readerName(a.member, report.members)), text: said(x, a.answer), counted: a.counted })), outcome: OUTCOMES[x.outcome], inForce: inForce(x), ...(x.note && { note: x.note }) }));
     return rows.length ? [{ kind, title: TITLES[kind], rows }] : [];
   });
 }
