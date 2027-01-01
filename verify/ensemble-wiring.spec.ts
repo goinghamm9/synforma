@@ -640,12 +640,12 @@ async function settings() {
   // Whoever ruled in an exported program is not the person who imports it.
   const ruling = { itemId: "mapping:r1", answer: null, among: [], by: "you", at: 5, about: "x" };
   const store = () => useSynforma.getState();
-  store().upsertProgram({ id: "p", title: "t", objectiveText: "o", rulings: [ruling, 7] } as unknown as Program);
+  store().upsertProgram({ id: "p", title: "t", objectiveText: "o", rulings: [ruling, 7], accepted: { reader: "local · a", requirements: [], by: "you", at: 5, about: "o" } } as unknown as Program);
   store().upsertProgram({ id: "q", title: "t", objectiveText: "o" } as unknown as Program);
   const file = store().exportJSON();
   check("7 in this browser a ruling stays the person's", !/imported/.test(file));
   store().importJSON(file);
-  check("7 after an import every ruling is marked as the file's, and one that cannot be read stays there", same(store().programs.p.rulings, [{ ...ruling, imported: true }, 7]) && store().programs.q.rulings === undefined, JSON.stringify(store().programs.p.rulings));
+  check("7 after an import every ruling is marked as the file's, and one that cannot be read stays there", same(store().programs.p.rulings, [{ ...ruling, imported: true }, 7]) && store().programs.q.rulings === undefined && store().programs.p.accepted?.imported === true && !("accepted" in store().programs.q), JSON.stringify(store().programs.p.rulings));
   store().resetAll();
 }
 
