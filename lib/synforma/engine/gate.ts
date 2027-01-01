@@ -68,13 +68,15 @@ const NAMELESS = asks("name", "the control has no name, so nothing says what it 
 
 const CLASS_OF: Record<NameClass, ActionClass> = { safe: A, unknown: C, commit: C, destructive: D };
 
+const DRAFT = "a control that holds a value takes a draft input, as long as it is in a form that is not sent yet";
+
 /** The word that decided, without a word of the caller's own: in "Cancel ana.martinez?" the verb alone; "cancel order" stays. */
 const ownWord = (word: string | undefined) =>
   word?.includes(" ") && classifyName(word).class !== "destructive" ? word.split(" ")[0] : word;
 
 function fromName(read: NameVerdict, cls = CLASS_OF[read.class]): Judged {
   const word = ownWord(read.word);
-  if (cls === B) return { cls, by: { from: "role" }, why: "a control that holds a value takes a draft input, as long as it is in a form that is not sent yet" };
+  if (cls === B) return { cls, by: { from: "role" }, why: DRAFT };
   const why = cls !== A ? explainVerdict({ ...read, word })
     : read.from === "role" ? "a control of this role moves to another view"
     : `navigation or disclosure: "${word}" in its name`;
@@ -102,11 +104,17 @@ function engineSays(a: ProposedAction): Judged {
   const href = a.role === "link" ? a.url : undefined;
   const read = classifyControl({ name, role: a.role, dialogName: a.dialogName, href, submit: a.submitsForm === true });
   const cls = classifyAction({
-    kind: a.kind, label: name, value: a.key,
-    targetName: name, targetRole: a.role, targetDialog: a.dialogName, targetHref: href, targetCommit: read.class === "commit",
+    kind: a.kind,
+    label: name,
+    value: a.key,
+    targetName: name,
+    targetRole: a.role,
+    targetDialog: a.dialogName,
+    targetHref: href,
+    targetCommit: read.class === "commit",
   });
-  if (a.kind === "press") return { cls, by: { from: "kind" }, why: cls === A ? "Escape closes what is open" : "a key does whatever the focused control does" };
-  const why = KIND_WHY[a.kind];
+  const pressed = cls === A ? "Escape closes what is open" : "a key does whatever the focused control does";
+  const why = a.kind === "press" ? pressed : KIND_WHY[a.kind];
   if (why) return { cls, by: { from: "kind" }, why };
   return cls === C && !read.word && !name.trim() ? NAMELESS : fromName(read, cls);
 }
@@ -162,8 +170,9 @@ const SEARCHING = new Set(["search", "find", "filter", "buscar", "filtrar"]);
 function whatTheCallerSays(a: ProposedAction): Judged | undefined {
   const type = inputTypeOf(a);
   const read = classifyName(a.name ?? "");
+  const submits = a.submitsForm === true || type === "submit" || type === "image";
   const searches = a.kind === "click" && read.class === "safe" && SEARCHING.has(read.word ?? "");
-  if ((a.submitsForm === true || type === "submit" || type === "image") && !searches) return asks("submit", "it submits a form");
+  if (submits && !searches) return asks("submit", "it submits a form");
   if (type === "reset") return asks("input_type", "a reset button clears the form");
   if (a.commits === true) return asks("caller", "the caller says that it commits something");
   return undefined;

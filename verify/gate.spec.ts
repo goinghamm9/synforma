@@ -553,6 +553,8 @@ function wording() {
     && gateAction({ kind: "wait", conflicting: true }, agent).next === "Stop. Report both sides of the disagreement to a person; do not choose or average.");
   const nameless = (extra: Partial<ProposedAction>) => gateAction({ kind: "click", role: "button", ...extra }, agent).reason;
   check("a missing name is given as the reason, unless a word says more", /has no name/.test(nameless({})) && /has no name/.test(nameless({ name: " " })) && /"delete" in the dialog/.test(nameless({ dialogName: "Delete all records?" })) && /submits a form/.test(nameless({ submitsForm: true })), nameless({}));
+  const agrees = (["link", "tab", "menuitem"] as const).map((role) => gateAction({ kind: "click", role, name: "OK", dialogName: "Are you sure?" }, agent));
+  check("whoever goes ahead in an unknown dialog is told so, in whatever role", agrees.every((r) => r.decidedBy.from === "dialog" && /what going ahead does/.test(r.reason)), agrees.map((r) => r.reason).join(" "));
   const secret = gateAction(nav("https://a.example/reset/tok_9f8e7d6c5b4a/delete?email=ana@b.example"), agent);
   check("a submitted address is not repeated", !/tok_|ana@|a\.example/.test(JSON.stringify(secret)), secret.reason);
   const elsewhere = [nav("https://a.example/tok_9f8e", "https://c.example/private"), nav("https://tok_9f8e:x y/", "https://c.example/private"), nav("tok_9f8e"), nav("tok-9f8e:private"), nav("javascript:tok_9f8e"), nav(`https://a.example/tok_9f8e%25${"25".repeat(12)}41`)].map((a) => gateAction(a, agent));
