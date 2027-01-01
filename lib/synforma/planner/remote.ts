@@ -49,8 +49,8 @@ const AUTOMATION = { guide: 0, assist: 1, act: 2 } as const;
 
 type Mapping = { requirementId: string; fieldKey: string; stateId: string; confidence: number };
 
-/** The same constraint, whatever its case, spacing or closing full stop. */
-const constraintKey = (text: string) => text.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.!]+$/, "");
+/** The same sentence, whatever its case, spacing, quotation marks or punctuation. */
+const constraintKey = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /**
  * Merge the model's reading of an objective over the heuristic's without changing the executable requirement list, nor
@@ -61,19 +61,24 @@ export function mergeParsed(base: ParsedObjective, llm: ParsedObjective): Parsed
   let requirements: Requirement[];
   if (!base.requirements.length && llm.requirements.length) {
     // The heuristic found no list: the model's requirements are all there is. Keywords are always recomputed, and what
-    // the rules would call a judgment is one, whatever the model says.
-    requirements = llm.requirements.map((r) => ({ ...r, keywords: keywordsOf(r.text), judgment: r.judgment || needsJudgment(`${r.text} ${r.expectation?.fieldHint ?? ""}`) }));
+    // the rules would call a judgment is one, whatever the model says. Ids are numbered here: the plan and the runner
+    // find a requirement by its id, so two with one id, or an id of another shape, would hide one behind the other.
+    requirements = llm.requirements.map((r, i) => ({ ...r, id: `r${i + 1}`, keywords: keywordsOf(r.text), judgment: r.judgment || needsJudgment(`${r.text} ${r.expectation?.fieldHint ?? ""}`) }));
   } else if (llm.requirements.length === base.requirements.length) {
     // Same list: the model may add caution (judgment), never remove it; wording and expectations stay the heuristic's.
-    requirements = base.requirements.map((r, i) => ({ ...r, judgment: r.judgment || llm.requirements[i].judgment }));
+    // A model that kept the rules' ids is read by id, in whatever order it answers; any other by position.
+    const byId = new Map(llm.requirements.map((r) => [r.id, r]));
+    const sameIds = byId.size === base.requirements.length && base.requirements.every((r) => byId.has(r.id));
+    requirements = base.requirements.map((r, i) => ({ ...r, judgment: r.judgment || (sameIds ? byId.get(r.id)! : llm.requirements[i]).judgment }));
   } else {
     requirements = base.requirements;
   }
   // The rules found nothing to plan: the list is the model's, and so are the hints that say which form it is about.
   // With a list of their own the rules have a plan of their own, and a model's hint does not move it to another form.
   const modelReads = !base.requirements.length;
-  // The rules' constraints stay; a model adds to them and never takes one away.
-  const known = new Set(base.policyConstraints.map(constraintKey));
+  // The rules' constraints stay; a model adds to them and never takes one away. A sentence the rules already hold, as a
+  // constraint or as a requirement that is not a field, is not added a second time.
+  const known = new Set([...base.policyConstraints, ...base.requirements.filter((r) => r.kind !== "field").map((r) => r.text)].map(constraintKey));
   const added = llm.policyConstraints.filter((text) => {
     const key = constraintKey(text);
     if (!key || known.has(key)) return false;
@@ -128,6 +133,50 @@ export function applyMappings(parsed: ParsedObjective, mappings: Mapping[], stat
 /** requirement id → the screen of the step the workflow fulfills it on. */
 function placements(wf: Workflow): Map<string, string | undefined> {
   return new Map(wf.steps.flatMap((s) => s.requirementIds.map((id) => [id, s.screenId] as const)));
+}
+
+/** What a hint must leave as it is: where the plan ends, where each requirement is filled and how carefully, and the values the rules enter by themselves. */
+interface PlanShape {
+  /** The form the plan fills and every commit: the route and the control of each. */
+  end: string;
+  /** requirement id → the field it goes into and the step that fills it. */
+  fills: Map<string, { target?: string; screen?: string; commit: boolean; mode: number }>;
+  /** Values the rules enter that come from no requirement's value and no field's own: an option named in a requirement's text. */
+  literals: Set<string>;
+}
+
+function shapeOf(wf: Workflow): PlanShape {
+  const fills: PlanShape["fills"] = new Map();
+  const literals = new Set<string>();
+  for (const step of wf.steps) {
+    for (const id of step.requirementIds) fills.set(id, { target: step.actions.find((a) => a.value === `{{req:${id}}}`)?.target, screen: step.screenId, commit: step.commit, mode: AUTOMATION[step.mode] });
+    for (const a of step.actions) if ((a.kind === "type" || a.kind === "select") && a.value !== undefined && !/^\{\{(req|field):[^}]*\}\}$/.test(a.value)) literals.add(`${step.screenId} ${a.target}=${a.value}`);
+  }
+  const end = JSON.stringify([wf.steps.find((s) => s.requirementIds.length)?.route, wf.steps.filter((s) => s.commit).map((s) => [s.route, s.actions.at(-1)?.target])]);
+  return { end, fills, literals };
+}
+
+/**
+ * Why the hint for requirement `id` is not used, if it is not: compared with the plan without it, the plan with it
+ * ends elsewhere, changes another requirement's place, puts this one into the commit step or takes it out, has it
+ * filled with less care, puts two requirements into one field, or makes the rules enter a value they did not enter.
+ */
+function objection(before: PlanShape, after: PlanShape, id: string): string | null {
+  if (after.end !== before.end) return "the plan would end elsewhere";
+  for (const [other, was] of before.fills) {
+    if (other === id) continue;
+    const is = after.fills.get(other);
+    if (!is || is.target !== was.target || is.screen !== was.screen || is.commit !== was.commit || is.mode > was.mode) return "another requirement would move";
+  }
+  for (const other of after.fills.keys()) if (other !== id && !before.fills.has(other)) return "another requirement would move";
+  const was = before.fills.get(id);
+  const is = after.fills.get(id);
+  if (!is) return was ? "the requirement would lose its place" : null;
+  if (is.commit !== (was?.commit ?? false)) return "the commit step would fill something else";
+  if (was && is.mode > was.mode) return "the requirement would be filled with less care";
+  if (is.target !== undefined && [...after.fills].some(([other, f]) => other !== id && f.target === is.target && f.screen === is.screen)) return "the field already holds another requirement";
+  for (const literal of after.literals) if (!before.literals.has(literal)) return "the rules would enter a value they did not enter";
+  return null;
 }
 
 export class RemotePlanner implements Planner {
@@ -218,11 +267,24 @@ export class RemotePlanner implements Planner {
     // What the rules make of the same input without the model, on a graph of its own: the ceiling for every step.
     const dryRun = (parsed: ParsedObjective) => this.heuristic.inferWorkflow({ ...input, parsed, graph: createGraph("planner-dry-run") });
     const rules = await dryRun(input.parsed);
-    const placed = placements(rules);
-    let parsed = applyMappings(input.parsed, llm.mappings, input.states, new Set(placed.keys()));
-    // Hints can also make another form win as a whole. If that would take a judgment requirement off its screen, no hint is used.
-    const hinted = placements(await dryRun(parsed));
-    if (input.parsed.requirements.some((r) => r.judgment && placed.has(r.id) && hinted.get(r.id) !== placed.get(r.id))) parsed = input.parsed;
+    const hinted = applyMappings(input.parsed, llm.mappings, input.states, new Set(placements(rules).keys()));
+    let parsed = input.parsed;
+    if (!rules.steps.length) {
+      // The rules have no plan, so nothing of theirs can move: the model's mappings make the plan.
+      parsed = hinted;
+    } else {
+      // The rules have a plan. A hint moves its own requirement and nothing else: one hint at a time, each on top of
+      // those kept before it, and a hint the plan cannot take without one of the changes `objection` names is not used.
+      let shape = shapeOf(rules);
+      for (const [i, r] of hinted.requirements.entries()) {
+        if (r === input.parsed.requirements[i]) continue;
+        const trial = { ...parsed, requirements: parsed.requirements.map((x, j) => (j === i ? r : x)) };
+        const trialShape = shapeOf(await dryRun(trial));
+        if (objection(shape, trialShape, r.id)) continue;
+        parsed = trial;
+        shape = trialShape;
+      }
+    }
     const wf = await this.heuristic.inferWorkflow({ ...input, parsed });
     for (const step of wf.steps) {
       const rule = rules.steps.find((x) => x.screenId === step.screenId && x.index === step.index && !x.commit);
