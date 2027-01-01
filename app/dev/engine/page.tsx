@@ -75,7 +75,9 @@ export default function EngineHarness() {
     /** The program as Mission Control would have stored it. */
     const programNow = (objective?: ParsedObjective): Program => {
       const { planned, parsed, workflow, report, rulings } = api as unknown as { planned?: PlannedProgram; parsed: ParsedObjective; workflow: Workflow; report?: PlannedProgram["report"]; rulings: StoredRuling[] };
-      return { id: "p_test", title: "t", objectiveText: planned?.objectiveText ?? "", application: { name: T.name, baseUrl: T.baseUrl }, parsed: objective ?? parsed, workflow, proposals: planned?.proposals, accepted: planned?.accepted, flagged: planned?.flagged, graphId: "g", status: "active", planner: report ? "ensemble" : "heuristic", ensemble: report, rulings, createdAt: Date.now(), updatedAt: Date.now() };
+      // A list that a spec wrote by hand is its objective's own.
+      const objectiveText = planned?.parsed === parsed ? planned.objectiveText : (parsed?.requirements ?? []).map((r, i) => `${i + 1}. ${r.text}`).join("\n");
+      return { id: "p_test", title: "t", objectiveText, application: { name: T.name, baseUrl: T.baseUrl }, parsed: objective ?? parsed, workflow, proposals: planned?.proposals, accepted: planned?.accepted, flagged: planned?.flagged, graphId: "g", status: "active", planner: report ? "ensemble" : "heuristic", ensemble: report, rulings, createdAt: Date.now(), updatedAt: Date.now() };
     };
     const api = {
       driver,
