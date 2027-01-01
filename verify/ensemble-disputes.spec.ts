@@ -14,7 +14,7 @@ import { claimsForRun, disputesOf, DISPUTE_REASON, readerName, rulingOn, rulings
 import { claimsFromProgram, validateClaim } from "../lib/synforma/engine/evidence";
 import type { DiscoveredState } from "../lib/synforma/engine/explorer";
 import { mappingCall, mappingCalls, readerCounts, readingSummary } from "../lib/synforma/engine/model-activity";
-import { planAgain, planProgram, type PlannedProgram } from "../lib/synforma/engine/plan-program";
+import { decisionsIn, planAgain, planProgram, type PlannedProgram } from "../lib/synforma/engine/plan-program";
 import { runWorkflow, type RunPolicy } from "../lib/synforma/engine/runner";
 import { defaultContract, stepTrust } from "../lib/synforma/engine/trust";
 import { PERSONAS } from "../lib/synforma/engine/synthetic";
@@ -142,6 +142,13 @@ async function planning() {
   check("1 the decision model is asked once, as a reader, and not beside the ensemble", same(calls, ["map r2", "judge"]) && decided.plan.report?.members.at(-1)?.id === "decision", calls.join());
   check("1 what it flagged and placed is in the requirements, with its name and probability", flag(decided) === true && same(decided.plan.parsed.requirements[0].decided, { by: "Jev", judgmentProbability: 0.95, judgmentApplied: true }) && same(decided.plan.parsed.requirements[1].decided, { by: "Jev", fieldKey: "textbox:lane", fieldName: "Lane", probability: 0.9 }), JSON.stringify(decided.plan.parsed.requirements));
   check("1 and in the decisions the graph is marked with", decided.plan.decisions.mappings.length === 1 && decided.plan.decisions.judgment.length === 1 && decided.plan.decisions.judgment[0].applied);
+  const ofDecider = (items: unknown[], disputes: unknown[] = []) => decisionsIn({ ...decided.plan.report!, items, disputes } as EnsembleReport, decided.states);
+  const said = (answer: string, over: object = {}, counted = true) => ({ id: "mapping:r2", kind: "mapping", subject: "r2", outcome: "disputed", answers: [{ member: "decision", answer, confidence: 0.9, counted }], ...over });
+  const inPlan = [{ itemId: "mapping:r2", inForce: LANE }];
+  check("1 in a dispute it marks the plan only where the plan is what it said", ofDecider([said(LANE)], inPlan).mappings.length === 1 && ofDecider([said(NOTE)], inPlan).mappings.length === 0 && ofDecider([said(LANE)]).mappings.length === 0);
+  check("1 and not with an answer that did not count", ofDecider([said(LANE, { applied: LANE }, false)]).mappings.length === 0);
+  const judged = (...members: string[]) => ofDecider([{ id: "judgment:r1", kind: "judgment", subject: "r1", outcome: "single", applied: "judgment", answers: members.map((member) => ({ member, answer: "judgment", confidence: 0.9, counted: true })) }]).judgment[0].applied;
+  check("1 it flagged a requirement only when nobody else had", judged("decision") && !judged("rules", "decision"));
   await ruled({ ...decided, program: { ...decided.program, rulings: [] } }, "x", undefined);
   check("1 planning again does not ask it either", calls.length === 2);
   calls.length = 0;
@@ -181,6 +188,7 @@ async function storing() {
   const elsewhere = await planned({}, { states: crm.states, text: crm.objective });
   const [view] = disputesOf(elsewhere.program);
   check("2 an option on another form is listed and cannot be ruled", view.options.length === 2 && view.options.some((o) => o.elsewhere && o.label === "Status on Leads" && rulingOn(elsewhere.program, view.itemId, o.answer, "you") === null), JSON.stringify(view));
+  check("2 and its claim says that it is on another form", /"Status on Leads", on another form \(the rules by field names\)/.test(readers(claimsOf(elsewhere))[0].statement));
   const second = withRuling(withRuling([{ ...good, itemId: "mapping:r2" }], good), { ...good, answer: null, at: 2 });
   check("2 one ruling an item", same(second.map((r) => [r.itemId, r.answer]), [["mapping:r2", LANE], ["mapping:r1", null]]));
 }
@@ -194,8 +202,8 @@ async function claims() {
   check("3 it names every option with the readers behind it", claim.statement === 'Readers disagree about where requirement 1 (Goods note) goes: "Goods note on Goods" (the rules, local · b); "Lane on Goods" (local · a).', claim.statement);
   const [view] = disputesOf(open.program);
   check("3 options come by label, whoever is behind them, with what the plan does now", same(view.options.map((o) => [o.label, o.readers.length, o.asPlanned]), [["Goods note on Goods", 2, true], ["Lane on Goods", 1, false]]) && view.status === "open" && view.requirement?.number === "1");
-  const crowd = await planned({ a: { maps: [map("r2", "textbox:lane")] }, b: { maps: [map("r2", "textbox:lane")] }, c: { maps: [map("r2", "textbox:lane")] } });
-  check("3 also when more readers are behind a later one", same(disputesOf(crowd.program)[0].options.map((o) => o.label), ["Lane on Goods", "Number of pieces on Goods"]));
+  const crowd = await planned({ a: { maps: [map("r1", "textbox:lane")] }, b: { maps: [map("r1", "textbox:lane")] }, c: { maps: [map("r1", "textbox:lane")] } });
+  check("3 also when more readers are behind a later one", same(disputesOf(crowd.program)[0].options.map((o) => [o.label, o.readers.length]), [["Goods note on Goods", 1], ["Lane on Goods", 3]]));
   check("3 a model's own words are in no claim", !JSON.stringify(claimsOf(open)).includes("my own words"));
 
   const lane = await ruled(open, "mapping:r1", LANE, 77);
@@ -206,6 +214,11 @@ async function claims() {
   check("3 a ruling that was taken back opens the question before the plan is made again", readers(claimsOf(lane, { ...lane.program, rulings: [] }))[0].status === "contested" && disputesOf({ ...lane.program, rulings: [] })[0].status === "unfounded");
   check("3 and so does one that says something else than the plan", disputesOf({ ...lane.program, rulings: [{ ...lane.program.rulings![0], answer: NOTE }] })[0].status === "unfounded" && disputesOf({ ...lane.program, rulings: [{ ...lane.program.rulings![0], about: "Other words" }] })[0].status === "unfounded");
   check("3 a ruling given and not planned yet leaves it open, and is not called unfit", ((p) => disputesOf(p)[0].status === "open" && disputesOf(p)[0].ruling?.answer === LANE && rulingsThatNoLongerFit(p).length === 0)({ ...open.program, rulings: lane.program.rulings }));
+
+  const again = { ...lane.program.rulings![0], answer: NOTE, label: "Goods note on Goods", at: 900 };
+  check("3 of two rulings on record the newer one counts, in whatever order", [[again, lane.program.rulings![0]], [lane.program.rulings![0], again]].every((rulings) => disputesOf({ ...open.program, rulings })[0].ruling?.at === 900));
+  const others1 = { ...open.program, rulings: [{ ...again, among: [NOTE, LANE, PIECES] }] };
+  check("3 one among other options answers nothing, and is named as unfit", disputesOf(others1)[0].ruling === undefined && rulingsThatNoLongerFit(others1).length === 1);
 
   // A ruling the plan could not follow: the field already holds another requirement.
   const taken = await planned({ a: { maps: [map("r1", "textbox:number-of-pieces")] } });
@@ -222,7 +235,7 @@ async function claims() {
   check("3 the form comes before the requirements", disputesOf((await planned({ a: { reads: { objectHints: ["return"] }, maps: [map("r1", "textbox:lane")] } })).program).map((d) => d.kind).join() === "destination,mapping");
 
   // Only a ruling decides.
-  check("3 confirming or rejecting such a claim changes nothing", [true, false].every((ok) => same(validateClaim(claim, "you", ok), claim)) && validateClaim({ ...claim, predicate: "unmapped" }, "you", true).status === "validated");
+  check("3 confirming or rejecting such a claim changes nothing", [claim, settled].every((c) => [true, false].every((ok) => same(validateClaim(c, "somebody", ok), c))) && validateClaim({ ...claim, predicate: "unmapped" }, "you", true).status === "validated");
   const merged = mergeClaimValidation([{ ...claim, status: "validated", validatedBy: "you" }], claimsOf(open));
   check("3 nor does a validated copy of it in storage", merged.find((c) => c.predicate === "placement_disputed")?.status === "contested");
   const run = claimsForRun(open.program, [{ ...claim, status: "retired" }, { ...claim, predicate: "unmapped", id: "u" }]);
