@@ -62,9 +62,10 @@ export function callRoll(members: readonly ModelMember[], limit: EnsembleBudget,
     const drop = (reason: MemberReason) => roll.refused.push({ member, status: "dropped", reason });
     if (leftToRules) roll.refused.push({ member, status: "not_asked", reason: "job left to the rules" });
     else if (i >= limit.maxMembers) drop("budget: members");
+    // By its place in the roll, so that the reason is the same whether or not another limit keeps those before it out.
+    else if (used.calls + i >= limit.maxCalls) drop("budget: calls");
     else if (used.tokens >= limit.maxTokens) drop("budget: tokens");
     else if (used.waitedMs >= limit.maxWallClockMs) drop("budget: time");
-    else if (used.calls + roll.asked.length >= limit.maxCalls) drop("budget: calls");
     else roll.asked.push(member);
   });
   return roll;

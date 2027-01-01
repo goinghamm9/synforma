@@ -65,8 +65,27 @@ export function slug(s: string): string {
     .slice(0, 48);
 }
 
+/**
+ * What short texts were split into, so that planning the same form again does not split every field name again: the
+ * ensemble plans once for each position it tries. Emptied when full; a long text is not kept.
+ */
+const SPLIT = new Map<string, readonly string[]>();
+const MAX_SPLIT = 4_000;
+const MAX_KEPT_LENGTH = 200;
+
 /** Tokenize with synonym canonicalization (multi-word synonyms are matched first). */
 export function tokenize(s: string): string[] {
+  const known = SPLIT.get(s);
+  if (known) return [...known];
+  const tokens = split(s);
+  if (s.length <= MAX_KEPT_LENGTH) {
+    if (SPLIT.size >= MAX_SPLIT) SPLIT.clear();
+    SPLIT.set(s, [...tokens]);
+  }
+  return tokens;
+}
+
+function split(s: string): string[] {
   let text = normalizeText(s);
   // Replace multi-word synonyms with their canonical form joined by underscore.
   for (const { pattern, canon } of MULTIWORD) text = text.replace(pattern, canon);

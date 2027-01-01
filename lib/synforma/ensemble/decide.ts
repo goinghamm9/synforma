@@ -21,7 +21,7 @@ export interface MappingDecision {
   personal?: boolean;
 }
 
-/** What the plan of reference says about the requirement, and where that plan ends. */
+/** What the plan of reference says about the requirement, and where that plan ends. With no plan every position is elsewhere. */
 export interface Standing {
   inForce?: string;
   endsOn?: string;
@@ -57,7 +57,7 @@ export function decideMapping(r: Requirement, answers: ItemAnswer[], { inForce, 
     answer,
     label: positions.label(answer),
     members: counted.filter((a) => a.answer === answer).map((a) => a.member),
-    elsewhere: endsOn !== undefined && positions.get(answer)?.state.route !== endsOn,
+    elsewhere: positions.get(answer)?.state.route !== endsOn,
   }));
   const dispute: Dispute = { itemId: id, requirementId: r.id, options, ...(inForce !== undefined && { inForce }) };
   const ruling = rulingFor(rulings, id, offered);

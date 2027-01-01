@@ -15,7 +15,7 @@ import { align } from "../lib/synforma/ensemble/align";
 import { capModes, follow } from "../lib/synforma/ensemble/apply";
 import { gather } from "../lib/synforma/ensemble/gather";
 import { Positions } from "../lib/synforma/ensemble/positions";
-import { createGraph } from "../lib/synforma/graph/work-graph";
+import { createGraph, nodeId, upsertNode } from "../lib/synforma/graph/work-graph";
 import { similarity } from "../lib/synforma/interaction/text";
 import { plannerLabel } from "../lib/synforma/planner";
 import { REMOTE_DEADLINE_MS } from "../lib/synforma/planner/deadlines";
@@ -203,6 +203,11 @@ async function budget() {
   const spent = await both({ models: [A], budget: { maxTokens: 100 } }, usage(60, 40));
   check("budget: at maxTokens the next job starts no model call", spent.asked.length === 1 && same(spent.job(idA, "mapFields"), { status: "dropped", reason: "budget: tokens" }) && spent.used.tokens === 100);
   check("budget: one token below it does", (await both({ models: [A], budget: { maxTokens: 100 } }, usage(60, 39))).asked.length === 2);
+  const reasons = async (limit: Partial<EnsembleOptions["budget"]>) => {
+    const m = await both({ budget: limit }, usage(60, 40));
+    return [idA, idB, idC].map((id) => m.job(id, "mapFields")?.reason);
+  };
+  check("budget: of several limits the reason is the first of members, calls, tokens, time", same(await reasons({ maxMembers: 2, maxCalls: 3, maxTokens: 200 }), ["budget: tokens", "budget: calls", "budget: members"]) && same(await reasons({ maxCalls: 4, maxTokens: 300 }), ["budget: tokens", "budget: calls", "budget: calls"]) && same(await reasons({ maxCalls: 9, maxTokens: 0, maxWallClockMs: 0 }), ["budget: tokens", "budget: tokens", "budget: tokens"]));
   const estimated = async (meta: unknown) => {
     const p = planner({ call: async () => ({ ...mapping([], [mode("nowhere", "act", "w".repeat(1000))]), meta }) as MemberReply });
     let request: PlannerRequest | undefined;
@@ -797,6 +802,13 @@ async function reviewed() {
   const elsewhere = await mapped(usual(), {}, { models: [], decider: flagging(0.99) });
   check("a flag on another step is in the plan and in the report, without such a note", same(elsewhere.report.judgment, ["r1"]) && stepOn(elsewhere.wf, "o1")?.mode === "guide" && note(elsewhere, "r1") === undefined);
 
+  const noted = inputOf(usual());
+  upsertNode(noted.graph, { id: nodeId("requirement", "r3"), type: "requirement", label: "zzz", data: { judgment: false } });
+  await planner({ models: [A, B], call: answering(split), rulings: [byHand("mapping:r3", null, at("f:signature"), at("f:notes"))] }).inferWorkflow(noted);
+  check("graph: a requirement the plan fills nowhere shows the flag too", noted.graph.nodes.find((n) => n.id === nodeId("requirement", "r3"))?.data?.judgment === true);
+  const planless = await mapped(parsedOf(reqOf("r1", "zzz")), { [idA]: mapping([map("r1", "r1", "f:shelf")]), [idB]: mapping([map("r1", "r1", "f:damage")]) });
+  check("dispute: where the rules have no plan, every option is elsewhere", planless.rules.steps.length === 0 && same(planless.report.disputes[0]?.options.map((o) => o.elsewhere), [true, true]));
+
   // The same field names under two headings: both options have words of their own, and a ruling the plan cannot follow stays open.
   const cities = appStates();
   cities[2].page.fields.push(el("cb", "City", "textbox", { region: "Billing" }), el("cs", "City", "textbox", { region: "Shipping" }));
@@ -937,6 +949,8 @@ async function reviewedReadings() {
   check("safety-5: 2000 entries are read, 2001 are not, in either list", (await sized({ mappings: Array.from({ length: 2_000 }, () => map("r1", "o1", "x")), stepModes: [] })).reason === undefined && (await sized({ mappings: Array.from({ length: 2_001 }, () => map("r1", "o1", "x")), stepModes: [] })).reason === "answer too large" && (await sized({ mappings: [], stepModes: Array.from({ length: 2_001 }, () => mode("o1", "act")) })).reason === "answer too large");
   const inner = await read(bare, { [idA]: { requirements: [{ ...reqOf("z", "Shelf"), keywords: Array.from({ length: 1_000_000 }, () => 7) as unknown as string[] }] } });
   check("safety-5: nor is a million inside one requirement", inner.reason(idA) === "answer too large");
+  const wordy = (length: number) => read(bare, { [idA]: { policyConstraints: Array.from({ length }, (_, i) => `word${i} `.padEnd(64, "x")) } });
+  check("size: the texts of one list have a limit together", (await wordy(1_000)).reason(idA) === undefined && (await wordy(1_001)).reason(idA) === "answer too large");
   const lines = Array.from({ length: 1_900 }, (_, i) => `- x${i % 10}`).join("\n");
   const many = Array.from({ length: 5 }, (_, i): ModelStatus => ({ configured: true, provider: "local", model: `m${i}` }));
   const heavy = (i: number): Partial<ParsedObjective> => ({
@@ -981,6 +995,14 @@ async function reviewedReadings() {
   await claims.inferWorkflow(inputOf(usual()));
   const [record] = claims.takeCalls();
   check("honesty-10: a record names the member that was asked, and repeats no address, key or time", record.provider === "claude" && record.model === "a" && record.modelReported === undefined && record.latencyMs === 0 && claims.takeEnsemble().members[3].jobs.mapFields?.latencyMs === 0);
+
+  const local = planner({ models: [{ configured: true, provider: "local", model: "/srv/x.gguf" }], call: async () => ({ ...mapping(), meta: { modelReported: "/srv/x.gguf" } }) });
+  await local.inferWorkflow(inputOf(usual()));
+  check("calls: the id that was asked for may be reported, whatever it looks like", local.takeCalls()[0].modelReported === "/srv/x.gguf");
+  const told: string[] = [];
+  const overheard = planner({ call: async (_m, q) => (q.task === "mapFields" ? mapping() : { ok: true, result: reading({ requirements: [true, true, true].map((judgment, i) => reqOf(`z${i}`, "x", { judgment })) }) }), decider: deciderOf({ assessJudgment: async (q) => (told.push(...q.requirements.map((x) => `${x.id} ${x.judgment}`)), []) }) });
+  await overheard.inferWorkflow(inputOf(await overheard.parseObjective({ objectiveText: TEXT, appName: "App" })));
+  check("request: the decision model does not see the models' flags either", same(told, ["r1 false", "r2 false", "r3 true"]) && same(overheard.takeEnsemble().judgment, ["r1", "r2", "r3"]), told.join());
 
   // The decision model that answers in part; both kinds of members waiting.
   const decided = async (over: Partial<Decider>) => (await mapped(usual(), {}, { models: [], decider: deciderOf(over) })).report.members.at(-1)?.jobs.mapFields;
