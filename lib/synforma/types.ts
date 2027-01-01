@@ -372,7 +372,7 @@ export interface ParsedObjective {
   confidence: number;
 }
 
-/** Which reasoning engine produced a plan or a piece of assistance. "claude", "openai", "gemini" and "grok" are the server-side language models behind /api/planner; "open" is an open-weight or other model behind a named endpoint; "heuristic" is the deterministic planner. */
+/** Which reasoning engine produced a plan or a piece of assistance. "claude", "openai", "gemini" and "grok" are the server-side language models behind /api/planner; "open" is an open-weight or other model behind a named endpoint; "heuristic" is the deterministic planner; "ensemble" is several readers side by side (lib/synforma/ensemble). */
 export type PlannerKind = "heuristic" | "claude" | "openai" | "gemini" | "grok" | "open" | "ensemble";
 
 /**
@@ -999,8 +999,8 @@ export interface ProgramMetrics {
 // ───────────────────────────── Settings ─────────────────────────────
 
 export interface SynformaSettings {
-  /** "auto": the language model when the server has a key, else heuristic. "llm": same, but the UI warns when no key is set. */
-  plannerPreference: "auto" | "heuristic" | "llm";
+  /** "auto": the language model when the server has a key, else heuristic. "llm": same, but the UI warns when no key is set. "ensemble": several readers plan side by side, the server's participants among them when it names any; "auto" does so only then. */
+  plannerPreference: "auto" | "heuristic" | "llm" | "ensemble";
   /** Default assistance preference for new runs. */
   assistancePreference: AssistancePreference;
   /** Pointer / keyboard-metadata sensing on (never raw text; never on password fields). */

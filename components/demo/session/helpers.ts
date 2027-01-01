@@ -58,6 +58,8 @@ export function plannerLabelFor(kind: PlannerKind | null, status: PlannerStatus 
   if (!kind) return "Resolving planner…";
   const call = program?.workflow ? mappingCall(program) : undefined;
   const answered = call !== undefined && call.fallbackReason === undefined;
+  // How many readers a plan had is in its report and not in the status, which can have changed since.
+  if (kind === "ensemble") return plannerLabel(kind, program?.workflow ? null : status);
   if (kind !== "heuristic") {
     if (answered && plannerKindOf(call.provider) === kind) return plannerLabel(kind, { configured: true, provider: call.provider, model: call.model });
     if (program?.workflow && kind === "open") return plannerLabel(kind);

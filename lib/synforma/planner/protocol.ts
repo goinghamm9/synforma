@@ -114,6 +114,12 @@ export const PlannerRequestSchema = z.discriminatedUnion("task", [
 
 export type PlannerRequest = z.infer<typeof PlannerRequestSchema>;
 
+/**
+ * A participant of the planning ensemble as a request names it, in `member` beside the request's own fields. The route
+ * accepts only what the server lists itself; `PlannerRequest` has no such field, so that it reaches no prompt.
+ */
+export const memberText = ({ provider, model }: { provider: string; model?: string }): string => (model ? `${provider}/${model}` : provider);
+
 const labelText = z.string().max(120).optional().catch(undefined);
 const count = z.number().int().nonnegative().optional().catch(undefined);
 
@@ -133,10 +139,11 @@ export type ModelStatus = z.infer<typeof ModelStatusSchema>;
 
 const jobStatus = ModelStatusSchema.optional();
 
-/** `jobs` and `models` are absent from an older server: every task then uses the overall provider. */
+/** `jobs` and `models` are absent from an older server: every task then uses the overall provider. `ensemble` is absent when no model takes part in one. */
 export const PlannerStatusSchema = ModelStatusSchema.extend({
   jobs: z.object({ parseObjective: jobStatus, mapFields: jobStatus, diagnose: jobStatus, composeAssistance: jobStatus }).optional(),
   models: z.array(ModelStatusSchema).optional(),
+  ensemble: z.array(ModelStatusSchema).optional(),
 });
 export type PlannerStatus = z.infer<typeof PlannerStatusSchema>;
 export type PlannerJobs = NonNullable<PlannerStatus["jobs"]>;
