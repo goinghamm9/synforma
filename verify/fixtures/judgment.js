@@ -1,10 +1,13 @@
 // The person of the browser specs: what somebody who knows the deal answers for the judgment fields. Specs pass it openly
 // (`act(ctx, true, { answers })`); nothing in the product or in the engine knows these values.
 
-/** The two requirements of the CRM's default objective that the rules flag, on both interface versions. */
-const CRM_PERSON = { r1: "Helen Marsh — VP Operations", r2: "Approved" };
-
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+
+/** The fields of the CRM form that no requirement asks for. The form needs a judgment, so they are the person's as well. */
+const CRM_BASICS = { "Opportunity name": "Acme Industrial — Expansion", Amount: "48000", "Expected close date": inDays(30) };
+
+/** With the two requirements of the CRM's default objective that the rules flag, on both interface versions. */
+const CRM_PERSON = { ...CRM_BASICS, r1: "Helen Marsh — VP Operations", r2: "Approved" };
 
 /** Answers for every field of the CRM form when a model flags all five requirements. The first name is the current release's, the second the update's. */
 const crmPersonForAll = () => ({
@@ -93,4 +96,4 @@ async function decideNext(page, decision, answers = CRM_PERSON) {
   await dialog.getByRole("button", { name: decision, exact: true }).click();
 }
 
-module.exports = { CRM_PERSON, crmPersonForAll, inDays, readQuestion, answerQuestion, untilApproval, approveAll, decideNext };
+module.exports = { CRM_BASICS, CRM_PERSON, crmPersonForAll, inDays, readQuestion, answerQuestion, untilApproval, approveAll, decideNext };

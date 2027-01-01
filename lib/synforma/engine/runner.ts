@@ -839,6 +839,9 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     }
     see(m, f, on);
     m.planned ??= planned ?? unfound?.planned ?? plannedFor(f, on)[0]?.action;
+    // It was expected on a later screen, and here it is.
+    const expected = met.findIndex((x) => !x.key && x !== unfound && x.planned === m.planned);
+    if (m.planned && expected >= 0) met.splice(expected, 1);
     for (const r of answers) if (!m.requirements.includes(r)) m.requirements = [...m.requirements, r];
     return m;
   };
@@ -920,7 +923,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     hooks.onEvent("note", { skippedJudgment: plannedName(m), requirementId: m.requirements[0]?.id ?? null, ...(m.name !== plannedName(m) ? { liveName: m.name } : {}) }, step.id, `Left "${m.name}" for you (${why})`);
   };
 
-  const leftJudgment = (m: MetField): LeftJudgment => ({ name: m.name, why: m.why, requirementIds: m.requirements.map((r) => r.id) });
+  const leftJudgment = (m: MetField): LeftJudgment => ({ name: m.name, why: m.why, requirementIds: m.requirements.map((r) => r.id), ...(m.plain ? { plain: true } : {}) });
 
   /** The screen without its judgment fields: where a routine fill may look for its field. */
   const routinePart = (on: PageModel): PageModel => {
@@ -1224,7 +1227,12 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   };
 
   const answeredField = (m: MetField) => ({ name: m.name, role: m.live!.role, group: groupOf(m.live!), members: m.members });
-  const says = (m: MetField, on: PageModel) => reviewSays(answeredField(m), m.answer!, on.definitions, m.shownBefore);
+  const says = (m: MetField, on: PageModel) => {
+    const said = reviewSays(answeredField(m), m.answer!, on.definitions, m.shownBefore);
+    // Under the name of a ticked box a screen can show what the box is about ("Primary key: id"): the value of another field says nothing about the tick.
+    const isOther = (shown: string) => [...collected.values()].some((c) => c.met !== m && c.value.length > 1 && holds({ ...c.field, options: undefined, checked: undefined, role: "textbox", value: shown }, c.value));
+    return said === "contradicts" && m.answer === "true" && m.live?.checked !== undefined && shownFor(answeredField(m), on.definitions, m.shownBefore).every(isOther) ? "silent" : said;
+  };
 
   /** Whether the screen shows that an answer stands: in the field, or repeated where the field is gone. One read elsewhere stands while the screen says nothing about it. */
   const stands = (m: MetField, on: PageModel): boolean => {
@@ -1244,27 +1252,30 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     page = driver.snapshot().page;
     const answered = met.filter((m) => m.state === "answered");
     for (const m of answered) m.readElsewhere = false;
-    let missing = answered.filter((m) => !isOn(m, page) && says(m, page) === "silent");
     const changed = new Set<MetField>();
-    const read = () => {
-      for (const m of missing) {
+    const unread = () => answered.filter((m) => !m.readElsewhere && !changed.has(m));
+    /** Reads what is on the screen; true while an answer is missing. `repeated`: a screen that repeats an answer counts. */
+    const read = (repeated: boolean) => {
+      for (const m of unread()) {
         const f = isOn(m, page);
-        if (f && holds(f, m.answer!)) m.readElsewhere = true;
+        if (f ? holds(f, m.answer!) : repeated && says(m, page) === "repeats") m.readElsewhere = true;
         else if (f) changed.add(m);
       }
-      missing = missing.filter((m) => !m.readElsewhere && !changed.has(m));
-      return missing.length > 0;
+      return unread().length > 0;
     };
-    if (missing.length) {
+    const silent = () => unread().filter((m) => says(m, page) === "silent");
+    read(true);
+    if (silent().length) {
       const view = viewNow();
-      await openEach(step, () => !read());
+      await openEach(step, () => !read(true));
       await putBack(view, step);
-      if (missing.length)
+      if (silent().length)
         await stepBack(step, async () => {
           lookAround(step);
-          return read();
+          return read(false);
         });
     }
+    const missing = silent();
     const why = (m: MetField) => (missing.includes(m) ? UNCONFIRMED : changed.has(m) || isOn(m, page) ? CHANGED : OTHERWISE);
     return new Map(answered.filter((m) => changed.has(m) || !stands(m, page)).map((m) => [m, why(m)]));
   };

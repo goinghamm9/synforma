@@ -902,6 +902,8 @@ export interface LeftJudgment {
   name: string;
   why: string;
   requirementIds: string[];
+  /** It asks for no judgment itself; the form it is on needs one. */
+  plain?: boolean;
 }
 
 export interface ApprovalRequest {
