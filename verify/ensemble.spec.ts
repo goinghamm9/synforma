@@ -397,8 +397,11 @@ async function objectives() {
   check("objective: a judgment nobody flagged has nothing in force", silent.item("judgment:r1")?.applied === undefined && silent.item("judgment:r3")?.applied === "judgment");
 
   const theirs = (flags: boolean[], texts = ["one", "two", "three"]) => flags.map((judgment, i) => reqOf(`m${i}`, texts[i], { judgment, expectation: { fieldHint: "model hint" } }));
-  const placed = await read(TEXT, { [idA]: { requirements: theirs([true, false, false]) }, [idB]: { requirements: theirs([true, false, true]) } });
-  check("objective: the rules' list stays; a list of the same length adds flags by place", same(placed.parsed.requirements, base.requirements.map((r, i) => ({ ...r, judgment: i !== 1 }))), JSON.stringify(placed.parsed.requirements));
+  const own3 = base.requirements.map((r) => r.text);
+  const placed = await read(TEXT, { [idA]: { requirements: theirs([true, false, false], own3) }, [idB]: { requirements: theirs([true, false, true], own3) } });
+  check("objective: the rules' list stays, and the flags of a model's are added", same(placed.parsed.requirements, base.requirements.map((r, i) => ({ ...r, judgment: i !== 1 }))), JSON.stringify(placed.parsed.requirements));
+  const unlike = await read(TEXT, { [idA]: { requirements: theirs([true, true, true]) } });
+  check("objective: a list of the same length with other words flags nothing by its places", same(unlike.parsed.requirements, base.requirements) && unlike.item("requirement:unlisted")?.answers[0].answer === "3 more, 3 of them called a judgment");
   check("objective: who flagged is in the item, and nobody says no", same(placed.item("judgment:r1")?.answers, [{ member: idA, answer: "judgment", counted: true }, { member: idB, answer: "judgment", counted: true }]) && placed.item("judgment:r1")?.outcome === "agreed" && same(placed.item("judgment:r3")?.answers.map((a) => a.member), ["rules", idB]) && placed.item("judgment:r2")?.outcome === "silent");
   const byText = await read(TEXT, { [idA]: { requirements: theirs([true, true], ["A warehouse chosen", "Something else entirely"]) } });
   check("objective: a list of another length is aligned by text", same(byText.parsed.requirements.map((r) => r.judgment), [false, true, true]) && byText.parsed.requirements.length === 3);
@@ -773,7 +776,7 @@ async function reviewed() {
   const both = parsedOf(reqOf("r1", "Item code"), reqOf("r2", "kkk jjj"), reqOf("r3", "zzz qqq"));
   const clash = { [idA]: mapping([map("r2", "o2", "f:notes"), map("r3", "o2", "f:notes")]), [idB]: mapping([map("r3", "o2", "f:carrier")]) };
   const first = await mapped(both, clash, { rulings: [byHand("mapping:r3", at("f:notes"), at("f:notes"), at("f:carrier"))] });
-  check("rules-4: a ruling comes before the hint of an earlier requirement", fieldOf(first.wf, "r3") === "f:notes" && fieldOf(first.wf, "r2") === undefined && note(first, "r2") === HOLDS && same(first.report.rulingsApplied, ["mapping:r3"]));
+  check("rules-4: a ruling comes before the hint of an earlier requirement", fieldOf(first.wf, "r3") === "f:notes" && fieldOf(first.wf, "r2") === undefined && note(first, "r2") === "given up: a person ruled on this" && same(first.report.rulingsApplied, ["mapping:r3"]));
 
   // Each hint below costs its form a little against the other one, because its field there has a description.
   const long = { description: "aaaa bbbb cccc dddd eeee" };
@@ -792,9 +795,9 @@ async function reviewed() {
   // Values.
   const freed = parsedOf(weak("r1", "tone"), reqOf("r2", "Manager approval (Blue)", { judgment: true, expectation: { fieldHint: "Manager approval" } }), reqOf("r3", "Main warehouse"));
   const value = await mapped(freed, { [idA]: mapping([map("r1", "o1", "f:quantity")]) }, {}, renamed());
-  check("safety-6: a hint does not free a choice for a value the rules did not enter", fieldOf(value.rules, "r1") === "f:color" && quiet(value, "r1", VALUE), JSON.stringify(value.report.items));
+  check("safety-6: a hint does not free a choice for a value the rules did not enter", fieldOf(value.rules, "r1") === "f:color" && quiet(value, "r1", `${VALUE}: Paint tone on Goods would be set to Blue`), JSON.stringify(value.report.items));
   const valued = await mapped(freed, { [idA]: mapping([map("r1", "o1", "f:quantity")]), [idB]: mapping([map("r1", "o2", "f:notes")]) }, { rulings: [byHand("mapping:r1", at("f:quantity"), at("f:quantity"), at("f:notes"))] }, renamed());
-  check("safety-6: nor does a ruling", note(valued, "r1") === "ruled, but it would add a value the rules did not enter" && same(valued.wf.steps, valued.rules.steps));
+  check("safety-6: nor does a ruling", note(valued, "r1") === "ruled, but it would add a value the rules did not enter: Paint tone on Goods would be set to Blue" && same(valued.wf.steps, valued.rules.steps));
 
   // "I do this myself", and flags, on the commit step.
   const COMMIT_NOTE = "the commit step fills it, the flag is in the report";
@@ -1006,7 +1009,7 @@ async function reviewedReadings() {
   await local.inferWorkflow(inputOf(usual()));
   check("calls: the id that was asked for may be reported, whatever it looks like", local.takeCalls()[0].modelReported === "/srv/x.gguf");
   const told: string[] = [];
-  const overheard = planner({ call: async (_m, q) => (q.task === "mapFields" ? mapping() : { ok: true, result: reading({ requirements: [true, true, true].map((judgment, i) => reqOf(`z${i}`, "x", { judgment })) }) }), decider: deciderOf({ assessJudgment: async (q) => (told.push(...q.requirements.map((x) => `${x.id} ${x.judgment}`)), []) }) });
+  const overheard = planner({ call: async (_m, q) => (q.task === "mapFields" ? mapping() : { ok: true, result: reading({ requirements: ["An item code", "A warehouse chosen", "A manager approval recorded"].map((t, i) => reqOf(`z${i}`, t, { judgment: true })) }) }), decider: deciderOf({ assessJudgment: async (q) => (told.push(...q.requirements.map((x) => `${x.id} ${x.judgment}`)), []) }) });
   await overheard.inferWorkflow(inputOf(await overheard.parseObjective({ objectiveText: TEXT, appName: "App" })));
   check("request: the decision model does not see the models' flags either", same(told, ["r1 false", "r2 false", "r3 true"]) && same(overheard.takeEnsemble().judgment, ["r1", "r2", "r3"]), told.join());
 
@@ -1031,8 +1034,7 @@ async function reviewedReadings() {
 /** What the second review round demonstrated (docs/review/ensemble-core-round-2.md), under the reviewers' ids: the mapping job. */
 async function reviewedAgain() {
   const HOLDS = "given up: the field already holds another requirement";
-  /** The same of a field that no one named: the date goes there. */
-  const BRINGS = "given up: a field that comes with it already holds another requirement";
+  const BRINGS = "given up: the date field beside it already holds another requirement";
   const note = (m: Mapped, id: string) => m.item(`mapping:${id}`)?.note;
   const byHand = (itemId: string, answer: string | null, ...among: string[]): Ruling => ({ itemId, answer, among, by: "Ada", at: 1 });
   /** What a plan enters in a field, in order. */
@@ -1088,7 +1090,7 @@ async function reviewedAgain() {
   twoPaints[1].page.fields.push(el("lid", "Lid tone", "combobox", { options: ["Crimson", "Cobalt"] }));
   twoPaints[0].page.fields.push(el("spare", "Spare", "textbox"));
   const lid = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "lid zzz qqq ppp nnn"), reqOf("r3", "Warehouse holding Crimson stock", { expectation: { fieldHint: "Warehouse" } })), { [idA]: mapping([map("r2", "o", "spare")]) }, {}, twoPaints);
-  check("no new values: an option the rules enter in one field is a new value in another", same([entered(lid.rules, "color"), entered(lid.rules, "lid")], [["Crimson"], ["{{req:r2}}"]]) && quiet(lid, "r2", "given up: it would add a value the rules did not enter"), JSON.stringify(lid.report.items));
+  check("no new values: an option the rules enter in one field is a new value in another", same([entered(lid.rules, "color"), entered(lid.rules, "lid")], [["Crimson"], ["{{req:r2}}"]]) && quiet(lid, "r2", "given up: it would add a value the rules did not enter: Lid tone on Stock would be set to Crimson"), JSON.stringify(lid.report.items));
 
   // Labels.
   const goods = (route: string, ...regions: (string | undefined)[]) => stateOf(route, route, "Goods", regions.map((region, i) => el(`c${i}`, "City", "textbox", { region })), []);
@@ -1183,14 +1185,11 @@ async function reviewedReadingsAgain() {
   const flaggedBy = async (...theirs: Requirement[]) => (await read(LIST, { [idA]: { requirements: theirs } })).judgment;
   const flagged = (r: Requirement, over: Partial<Requirement> = {}) => ({ ...r, ...over, judgment: true });
   const back = [...own].reverse();
-  check("rules-9, safety-r2-4, honesty-3: a list in another order, by the rules' ids", same(await flaggedBy(...back.map((r) => (r.id === "r1" ? flagged(r) : r))), ["r1"]));
+  check("rules-9, safety-r2-4, honesty-3: a list in another order", same(await flaggedBy(...back.map((r) => (r.id === "r1" ? flagged(r) : r))), ["r1"]));
   check("rules-9: with ids of its own, by text", same(await flaggedBy(...back.map((r, i) => ({ ...r, id: `x${i}`, judgment: r.id === "r1" }))), ["r1"]));
-  check("rules-9: by id when the words are new and the list is longer", same(await flaggedBy({ ...own[2], id: "r9", text: "Something else" }, ...back.map((r, i) => ({ ...r, text: `Other words ${i}`, judgment: r.id === "r3" }))), ["r3"]));
-  check("rules-9: an id that occurs twice is no id, and the text decides", same(await flaggedBy({ ...own[2], id: "r1" }, { ...own[1], id: "r1" }, flagged(own[0], { id: "r3" })), ["r1"]));
+  check("rules-9: an id that occurs twice changes nothing", same(await flaggedBy({ ...own[2], id: "r1" }, { ...own[1], id: "r1" }, flagged(own[0], { id: "r3" })), ["r1"]));
   check("rules-9: also when every id of the rules is there beside it", same(await flaggedBy({ ...own[0], text: "Something else" }, flagged(own[0]), own[1], own[2]), ["r1"]));
-  check("rules-9: what is left after the texts goes by place, when the lists are as long", same(await flaggedBy({ ...own[2], id: "x" }, flagged(own[1], { id: "y", text: "Papers to sign" }), { ...own[0], id: "z" }), ["r2"]) && same(await flaggedBy(flagged(own[1], { id: "y", text: "Papers to sign" }), { ...own[0], id: "z" }), []));
-
-  check("17: by place is the same place in both lists, not the next one left over", same(await flaggedBy({ ...own[2], id: "x" }, { ...own[0], id: "y" }, flagged(own[1], { id: "z", text: "Papers to sign" })), []));
+  check("23: what the texts leave over goes neither by place nor by id", same(await flaggedBy(own[0], flagged(own[1], { text: "Papers to sign" }), own[2]), []) && same(await flaggedBy({ ...own[2], id: "x" }, flagged(own[1], { id: "y", text: "Papers to sign" }), { ...own[0], id: "z" }), []));
 
   const more = await read(LIST, { [idA]: { requirements: [...own, reqOf("x", "Customs clearance handled", { judgment: true }), reqOf("y", "Seal number")] }, [idB]: { requirements: own } });
   check("honesty-9: what only a model lists is not used, and the table says that there was something", same(more.item("requirement:unlisted"), { id: "requirement:unlisted", kind: "requirement", job: "parseObjective", subject: "unlisted", answers: [{ member: idA, answer: "2 more, 1 of them called a judgment", counted: false }], outcome: "rejected", note: "not used: the rules found a list, and these are not in it" }) && more.parsed.requirements.length === 3 && more.p.kindFor("parseObjective") === "heuristic", JSON.stringify(more.items));
@@ -1368,7 +1367,7 @@ async function ruledTogether() {
   const raced = await mapped(four(), { [idA]: mapping([map("r1", "o2", "f:warehouse"), map("r2", "o2", "f:notes"), map("r3", "o1", "f:item")]) }, { rulings: [rule(swap[0]), rule(["r2", "f:warehouse", "o2", "f:notes"])] });
   check("16: they are tried before the hints, and a hint may use what they free", same(where(raced, "r1", "r2", "r3"), ["f:warehouse", "f:notes", "f:item"]), JSON.stringify(raced.report.items));
   const late = await mapped(four(), { [idA]: mapping([map("r1", "o2", "f:warehouse"), map("r2", "o2", "f:notes"), map("r3", "o2", "f:warehouse")]) }, { rulings: [rule(swap[0]), rule(["r2", "f:warehouse", "o2", "f:notes"])] });
-  check("16: a hint does not take the field that they ask for", same(where(late, "r1", "r3"), ["f:warehouse", undefined]) && note(late, "r3") === HOLDS, JSON.stringify(late.report.items));
+  check("16: a hint does not take the field that they ask for", same(where(late, "r1", "r3"), ["f:warehouse", undefined]) && note(late, "r3") === "given up: a person ruled on this", JSON.stringify(late.report.items));
 
   // The plan with all of them is held to every rule. `follow` with plans made up here, by the hints they are made with.
   const fill = (id: string, key: string) => ({ kind: "type", target: key, value: `{{req:${id}}}` });
@@ -1383,21 +1382,22 @@ async function ruledTogether() {
     const result = await follow([wants("r1", "f:quantity"), wants("r2", "f:item")], ["r1", "r2", "r3"].map((id) => reqOf(id, id === "r3" ? "Red" : id, { judgment: judgment && id === "r3" })), before, new Positions(appStates()), async (hints) => ((plans += 1), hints.size === 2 ? together : hints.has("r1") ? alone("r1", "f:quantity") : alone("r2", "f:item")));
     return { plans, kept: [...result.hints.keys()], notes: [...result.givenUp.values()] };
   };
-  const nothing = { plans: 3, kept: [], notes: [HOLDS, HOLDS] };
+  /** Both are given up with what was found when they were last tried: together. */
+  const nothing = (why: string) => ({ plans: 3, kept: [], notes: [why, why] });
   const good = await tried(made([...both, fill("r3", "f:color")], []));
   check("16: made-up plans: a good plan with both is kept, after three plans", same(good, { plans: 3, kept: ["r1", "r2"], notes: [] }), JSON.stringify(good));
-  for (const [name, together, judgment] of [
-    ["the second of them is not at its place", made([both[0], fill("r3", "f:color")], [fill("r2", "f:notes")]), false],
-    ["the first of them is not at its place", made([both[1], fill("r3", "f:color")], [fill("r1", "f:notes")]), false],
-    ["the plan ends with another control", made([...both, fill("r3", "f:color")], [], "b:other"), false],
+  for (const [name, together, judgment, why] of [
+    ["the second of them is not at its place", made([both[0], fill("r3", "f:color")], [fill("r2", "f:notes")]), false, "the plan could not place it there"],
+    ["the first of them is not at its place", made([both[1], fill("r3", "f:color")], [fill("r1", "f:notes")]), false, "the plan could not place it there"],
+    ["the plan ends with another control", made([...both, fill("r3", "f:color")], [], "b:other"), false, "given up: it would change where the plan ends"],
     // The same field shown on the next screen: one position, another step.
-    ["a judgment requirement leaves its screen", made(both, [fill("r3", "f:color")]), true],
-    ["a third requirement loses its field", made(both, []), false],
-    ["a field holds two", made([...both, fill("r3", "f:item")], []), false],
-    ["a value is new", made([...both, fill("r3", "f:color")], [{ kind: "select", target: "f:carrier", value: "Green" }]), false],
+    ["a judgment requirement leaves its screen", made(both, [fill("r3", "f:color")]), true, "given up: it would move a judgment requirement"],
+    ["a third requirement loses its field", made(both, []), false, HOLDS],
+    ["a field holds two", made([...both, fill("r3", "f:item")], []), false, HOLDS],
+    ["a value is new", made([...both, fill("r3", "f:color")], [{ kind: "select", target: "f:carrier", value: "Green" }]), false, "given up: it would add a value the rules did not enter: Carrier on Delivery would be set to Green"],
   ] as const) {
     const result = await tried(together, judgment);
-    check(`16: made-up plans: not when ${name}`, same(result, nothing), JSON.stringify(result));
+    check(`16: made-up plans: not when ${name}`, same(result, nothing(why)), JSON.stringify(result));
   }
 
   // The plan with all of them is one of the thirty.
@@ -1408,8 +1408,9 @@ async function ruledTogether() {
   const more = (n: number): Move[] => Array.from({ length: n }, (_, i) => [`r${i + 3}`, undefined, "o1", key(i)]);
   const full = await run(many(28), [...swap, ...more(28)], swap, wide);
   check("16: the plan with all of them counts towards the limit", same(where(full, "r1", "r29", "r30"), ["f:warehouse", "w26", undefined]) && note(full, "r30") === "not tried: the job's planning limit was reached" && note(full, "r29") === undefined, JSON.stringify([note(full, "r29"), note(full, "r30")]));
-  const [fits, over] = [await run(many(27), [...swap, ...more(27)], undefined, wide), await run(many(28), [...swap, ...more(28)], undefined, wide)];
-  check("16: it is the thirtieth plan at the latest", same(where(fits, "r1", "r2", "r29"), ["f:warehouse", "f:item", "w26"]) && same(where(over, "r1", "r2", "r30"), ["f:item", "f:warehouse", "w27"]) && same(lists(over)[2], ids("r1", "r2")) && note(over, "r1") === unmet, JSON.stringify([lists(fits)[2], lists(over)[2], note(over, "r1")]));
+  const [fits, over] = [await run(many(25), [...swap, ...more(25)], undefined, wide), await run(many(26), [...swap, ...more(26)], undefined, wide)];
+  // Each of the swap alone, the others, each of the swap once more because others were kept since, and then both.
+  check("16, 28: it is the thirtieth plan at the latest", same(where(fits, "r1", "r2", "r27"), ["f:warehouse", "f:item", "w24"]) && same(where(over, "r1", "r2", "r28"), ["f:item", "f:warehouse", "w25"]) && same(lists(over)[2], ids("r1", "r2")) && note(over, "r1") === unmet, JSON.stringify([lists(fits)[2], lists(over)[2], note(over, "r1")]));
 }
 
 const LEVEL = { guide: 0, assist: 1, act: 2 };

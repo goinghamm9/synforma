@@ -1,5 +1,4 @@
 import type { DiscoveredState } from "../engine/explorer";
-import { normalizeText } from "../interaction/text";
 import type { SemanticElement } from "../types";
 
 /**
@@ -51,11 +50,17 @@ export class Positions {
   private readonly routes = new Map<string, Map<string, { position: string; shown: Shown[] }>>();
   private readonly byPosition = new Map<string, PlacedField>();
   private readonly fields = new Map<string, SemanticElement[]>();
+  /** Screen → key → the element, fields and all else, as each state of the screen shows it. */
+  private readonly onScreen = new Map<string, Map<string, SemanticElement[]>>();
   private labels?: Map<string, string>;
 
   constructor(states: DiscoveredState[]) {
     const fields = new Map<string, { state: DiscoveredState; field: SemanticElement }[]>();
     for (const state of states) {
+      const { page, screenNodeId } = state;
+      const elements = this.onScreen.get(screenNodeId) ?? new Map<string, SemanticElement[]>();
+      for (const e of new Set([...page.elements, ...page.actions, ...page.fields])) void (elements.get(e.key)?.push(e) ?? elements.set(e.key, [e]));
+      this.onScreen.set(screenNodeId, elements);
       const list = fields.get(state.route) ?? [];
       list.push(...state.page.fields.map((field) => ({ state, field })));
       fields.set(state.route, list);
@@ -91,21 +96,24 @@ export class Positions {
     return { position: hit.position, fields: (there.length ? there : hit.shown).map((x) => x.field) };
   }
 
+  /** A control of a screen, field or not, as each state there shows it. */
+  controls(screenId: string | undefined, key: string | undefined): SemanticElement[] {
+    return (screenId !== undefined && key !== undefined && this.onScreen.get(screenId)?.get(key)) || [];
+  }
+
   /** The state and the field that stand for a position. */
   get(position: string): PlacedField | undefined {
     return this.byPosition.get(position);
   }
 
+  /** All the fields of a position, as every state shows them. */
+  fieldsOf(position: string | undefined): SemanticElement[] {
+    return (position !== undefined && this.fields.get(position)) || [];
+  }
+
   /** Every position with its fields, rows and later states among them, in the order of the states. */
   all(): { position: string; fields: SemanticElement[] }[] {
     return [...this.fields].map(([position, fields]) => ({ position, fields }));
-  }
-
-  /** Is there another position on the route whose field has the same name? The rules plan by name, so they may take that one. */
-  hasNamesake(position: string): boolean {
-    const own = this.byPosition.get(position);
-    const nameOf = (x: PlacedField) => normalizeText(readName(x.field.name).base);
-    return own !== undefined && [...this.byPosition.values()].some((x) => x !== own && x.state.route === own.state.route && nameOf(x) === nameOf(own));
   }
 
   /** Words for a person. No two positions of these states have the same. */

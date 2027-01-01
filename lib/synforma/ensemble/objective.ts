@@ -2,7 +2,7 @@ import { keywordsOf } from "../interaction/grounding";
 import { normalizeText } from "../interaction/text";
 import { needsJudgment } from "../planner/heuristic";
 import type { ParsedObjective, Requirement } from "../types";
-import { align, withoutBetter } from "./align";
+import { align } from "./align";
 import type { EnsembleItem, EnsembleJob, ItemAnswer, ItemOutcome } from "./types";
 
 /** The objective job: what becomes of the members' readings of the objective text. Pure. */
@@ -71,33 +71,8 @@ const textsOf = (requirements: Requirement[]) => requirements.map((r) => r.text)
 const inverted = (aligned: Map<number, number>) => new Map([...aligned].map(([i, j]) => [j, i]));
 
 /**
- * Index in the rules' list → index in a model's. What the texts say comes first. A model is never shown the rules' ids and
- * is asked to number what it finds r1, r2, ... itself, so one line more at the top shifts every number: an id that only
- * counts the model's own lines says no more than the line's place. What the texts leave over goes by other ids, when no
- * text speaks against them, or else by place, when the lists are as long.
- */
-function alignedWithRules(list: Requirement[], theirs: Requirement[]): Map<number, number> {
-  const aligned = align(textsOf(list), textsOf(theirs));
-  const byText = [...aligned];
-  const taken = new Set(aligned.values());
-  const places = new Map<string, number[]>();
-  theirs.forEach((r, j) => places.set(r.id, [...(places.get(r.id) ?? []), j]));
-  const counted = theirs.every((r, j) => r.id === `r${j + 1}`);
-  const keptIds = !counted && list.every((r) => places.get(r.id)?.length === 1) && byText.every(([i, j]) => theirs[j].id === list[i].id);
-  const left = (to: (i: number) => number) => list.flatMap((_, i): [number, number][] => (aligned.has(i) || taken.has(to(i)) ? [] : [[i, to(i)]]));
-  let rest: [number, number][] = [];
-  if (keptIds) rest = left((i) => places.get(list[i].id)![0]);
-  else if (theirs.length === list.length) {
-    rest = left((i) => i);
-    // Lines in another order are not in their places. The one line left on both sides is, when its place is the same.
-    if (byText.some(([i, j]) => i !== j) && list.length - aligned.size > 1) rest = [];
-  }
-  for (const [i, j] of withoutBetter(rest, textsOf(list), textsOf(theirs), aligned)) aligned.set(i, j);
-  return aligned;
-}
-
-/**
- * The rules' list as it is. Only what a model's own list aligns with it counts. Of the rest the table says how much there
+ * The rules' list as it is. Only what a model's own list aligns with it counts, and that by its words alone: a model never
+ * sees the rules' ids and numbers its own list, so one line more at the top moves every id and every place. Of the rest the table says how much there
  * was, and in which members' lists, because a person may want to look at the objective again; the lines themselves are
  * no part of the plan and stay out of the report.
  */
@@ -105,7 +80,7 @@ function overRulesList(list: Requirement[], readings: Reading[]): { list: Listed
   const listed = list.map((requirement): Listed => ({ requirement, listedBy: [], flaggedBy: [] }));
   const unlisted: ItemAnswer[] = [];
   for (const { member, parsed } of readings) {
-    const aligned = alignedWithRules(list, parsed.requirements);
+    const aligned = align(textsOf(list), textsOf(parsed.requirements));
     for (const [i, j] of aligned) if (parsed.requirements[j].judgment) listed[i].flaggedBy.push(member);
     const taken = new Set(aligned.values());
     const rest = distinctLines(parsed.requirements.filter((_, j) => !taken.has(j)));

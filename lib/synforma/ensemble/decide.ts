@@ -41,14 +41,12 @@ function rulingFor(rulings: Ruling[], itemId: string, offered: string[]): Ruling
   return rulings.filter((r) => fits(r, itemId, offered)).reduce<Ruling | undefined>((newest, r) => (newest && newest.at > r.at ? newest : r), undefined);
 }
 
-const NAMESAKE = "another field here has the same name, and the plan may not be able to tell them apart";
-
 /** What is open about a requirement, with words for a person. `options` are positions and the members behind each. */
 function disputeOver(r: Requirement, options: { answer: string; members: string[] }[], { inForce, endsOn }: Standing, positions: Positions): Dispute {
   return {
     itemId: `mapping:${r.id}`,
     requirementId: r.id,
-    options: options.map(({ answer, members }) => ({ answer, label: positions.label(answer), members, elsewhere: positions.get(answer)?.state.route !== endsOn, ...(positions.hasNamesake(answer) && { note: NAMESAKE }) })),
+    options: options.map(({ answer, members }) => ({ answer, label: positions.label(answer), members, elsewhere: positions.get(answer)?.state.route !== endsOn })),
     ...(inForce !== undefined && { inForce }),
   };
 }

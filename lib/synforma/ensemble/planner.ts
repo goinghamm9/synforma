@@ -7,8 +7,9 @@ import { HeuristicPlanner } from "../planner/heuristic";
 import type { PlannerRequest } from "../planner/protocol";
 import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, DiagnoseOutput, InferWorkflowInput, ParseObjectiveInput, Planner, PlannerWait } from "../planner/types";
 import type { ParsedObjective, PlannerCallRecord, PlannerKind, Workflow } from "../types";
-import { alsoChanged, capModes, endOf, follow, look, plansFor, setModes, withHints, type Hints } from "./apply";
+import { capModes, endOf, follow, setModes, withHints, type Hints } from "./apply";
 import { budgetWith, callRoll, jobDeadline, modelMembers, type ModelMember, type Roll, type Usage } from "./budget";
+import { alsoChanged, asksAPerson, look } from "./changes";
 import { decideMapping, givenUp, sortRulings, type MappingDecision } from "./decide";
 import { gather, type Settled } from "./gather";
 import { leanFor } from "./lean";
@@ -255,32 +256,38 @@ export class EnsemblePlanner implements Planner {
     const endsOn = endOf(reference);
     const decided = fields.map((r) => decideMapping(r, said.flatMap((answers) => answers.get(r.id) ?? []), { inForce: rulesOwn.placed.get(r.id)?.position, endsOn }, rulings, positions));
 
-    // Apply. The rules plan again for each position that is not theirs, and keep what breaks no rule.
+    // Apply. The rules plan again for each position that is not theirs, and keep what breaks no rule. What a person took on
+    // is a judgment requirement, and so is what a person ruled into a field that asks for one.
     const personal = new Set(decided.filter((d) => d.personal).map((d) => d.item.subject));
-    const careful = requirements.map((r) => ({ ...r, judgment: r.judgment || personal.has(r.id) }));
-    const planned = (hints: Hints): ParsedObjective => ({ ...input.parsed, requirements: lean(withHints(careful, hints, positions)) });
+    const confirmed = new Map(decided.flatMap((d) => (d.item.outcome === "ruled" && d.item.applied && !d.wanted ? [[d.item.subject, d.item.applied] as const] : [])));
+    const ruled = new Set(decided.filter((d) => d.wanted?.by === "ruling").map((d) => d.item.subject));
+    const asksFor = (id: string, hints: Hints) => positions.fieldsOf(confirmed.get(id) ?? (ruled.has(id) ? hints.get(id) : undefined)).some(asksAPerson);
+    const careful = (hints: Hints) => requirements.map((r) => ({ ...r, judgment: r.judgment || personal.has(r.id) || asksFor(r.id, hints) }));
+    const short = lean(requirements);
+    const planned = (hints: Hints): ParsedObjective => {
+      const judged = new Set(careful(hints).filter((r) => r.judgment).map((r) => r.id));
+      return { ...input.parsed, requirements: withHints(short.map((r) => ({ ...r, judgment: judged.has(r.id) })), hints, positions) };
+    };
     const tryOut = async (hints: Hints) => {
       const plan = await dryRun(planned(hints));
       capModes(plan.steps, reference.steps);
       return plan;
     };
-    const result = await follow(decided.flatMap((d) => d.wanted ?? []), careful.filter((r) => r.kind === "field"), reference, positions, tryOut, plansFor(fields, states));
+    const result = await follow(decided.flatMap((d) => d.wanted ?? []), careful(new Map()).filter((r) => r.kind === "field"), reference, positions, tryOut, [...confirmed.values()]);
     const wf = await this.rules.inferWorkflow({ ...input, parsed: planned(result.hints) });
     capModes(wf.steps, reference.steps);
     const modeItems = setModes(wf.steps, reference.steps, answers.map((a) => ({ member: a.member.id, stepModes: a.answer?.stepModes ?? [] })), states);
     // The graph was written while the workflow was built; it must show what holds now.
     for (const step of wf.steps) annotateNode(input.graph, nodeId("step", wf.id, step.id), { description: step.modeRationale, data: { mode: step.mode, judgment: step.judgment } });
-    const judgment = withHints(careful, result.hints, positions).filter((r) => r.judgment).map((r) => r.id);
+    const judgment = careful(result.hints).filter((r) => r.judgment).map((r) => r.id);
     for (const id of judgment) annotateNode(input.graph, nodeId("requirement", id), { data: { judgment: true } });
 
     // Report.
     const final = look(wf, fields, positions);
-    const judged = new Set(careful.filter((r) => r.judgment).map((r) => r.id));
     /** What a move brings along, and what a person's ruling makes the person's own. */
     const withNotes = (d: MappingDecision): MappingDecision => {
       const id = d.item.subject;
-      if (!result.hints.has(id)) return d;
-      const notes = [...alsoChanged(id, rulesOwn, final, positions), ...(judgment.includes(id) && !judged.has(id) ? ["the field asks for a judgment, so the person fills it"] : [])];
+      const notes = [...(result.hints.has(id) ? alsoChanged(id, rulesOwn, final, positions) : []), ...(asksFor(id, result.hints) ? ["the field asks for a judgment"] : [])];
       return notes.length ? { ...d, item: { ...d.item, note: notes.join("; ") } } : d;
     };
     const decisions = decided.map((d) => withNotes(result.givenUp.has(d.item.subject) ? givenUp(d, result.givenUp.get(d.item.subject)!) : d));
