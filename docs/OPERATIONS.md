@@ -251,8 +251,9 @@ they reach the browser; to see what it said, read its own log. The model id it r
 an id: an address, its own host, its key or a file path (some servers report the file they loaded) is dropped, and the
 record then names only the model that was asked for.
 
-The model variables of the four vendors (`ANTHROPIC_MODEL`, `OPENAI_MODEL`, `GEMINI_MODEL`, `XAI_MODEL`) are not checked:
-what they hold is shown in the browser as set.
+The model variables of the four vendors (`ANTHROPIC_MODEL`, `OPENAI_MODEL`, `GEMINI_MODEL`, `XAI_MODEL`) are shown in the browser
+as set. For every provider, in these variables, in a route and in `PLANNER_ENSEMBLE`, a model that holds one of the server's API keys or the
+address of one of its endpoints is none: the provider or the entry is left out, with one line in the log that does not repeat it.
 
 **What goes to an endpoint** is what goes to a vendor for the jobs routed to it: the objective text, and the names,
 labels, roles, options and routes read from the application (`mapFields`); the step, its requirements and the observed
@@ -264,7 +265,8 @@ If data may not leave your own server, route every job to it or to `rules`, and 
 ## Several models for one plan
 
 `PLANNER_ENSEMBLE` names models that plan side by side. Each reads the objective and maps the requirements to fields on
-its own, next to the rules; none sees another's answer. Unset, empty or `off` means there are none, and that is the default.
+its own, next to the rules. Within a job none sees another's answer. Where the rules find no list in the objective, the list that the
+participants wrote is part of the second job's request to all of them, so what one provider's model wrote goes to the others. Unset, empty or `off` means there are none, and that is the default.
 
 ```bash
 PLANNER_ENSEMBLE=claude,openai/gpt-5-mini,local
@@ -278,14 +280,15 @@ are asked.
 **What is sent to whom.** Every participant gets what a model that does these two jobs gets: the objective text and the
 application's name (`parseObjective`), then the requirements read from it with the names, labels, roles, options and
 routes of the discovered screens (`mapFields`). So with three participants this goes to three places. List only providers that may have it.
-Nothing else goes to a participant: the signals and steps of the two other jobs stay with the model their route names,
+A decision model, when one is configured and not switched off in Settings, is a reader too: it gets the objective, its requirements and the names
+and options of the fields it is asked about, also when no participant is named. Nothing else goes to a participant: the signals and steps of the two other jobs stay with the model their route names,
 and the server refuses a participant for them. While the ensemble plans, the routes of its two jobs say only whether
 models may do them: the model a route names is asked only when it is in the list too. A job that has no model in the status, because its route
 says `rules` or is wrong, goes to no participant either.
 
 **When it plans.** In a browser whose planner preference is Automatic, as soon as the status names a participant that one of the two
 jobs may ask. Under "Several readers" always; without participants three readings by the rules plan, and
-nothing is sent, even when the server has a model. Under "Heuristic only" and "Language model" never for a new
+no planning model is asked, even when the server has one. A decision model, when configured, still gets the objective and the field names. Under "Heuristic only" and "Language model" never for a new
 program; one the ensemble has planned stays with it under "Language model" while the server names participants.
 
 **Where a person is told.** Settings lists the participants under "Readers of a plan", with what each is sent and what a plan may use, and marks them in the table of
@@ -294,8 +297,8 @@ says of each what it did in each job, its time and its tokens; the Work Graph pa
 what"). Before a ruling the block says whether a model is asked again, and which.
 
 **What it costs.** One call a participant and job: two participants make four calls a plan, five make ten. A call whose
-answer fails the checks is repeated once, as always, and counts twice in the day's budget. A plan
-starts no further job once its calls have used 60,000 tokens. The default `PLANNER_DAILY_CALL_LIMIT` of 600 is
+answer fails the checks is repeated once, as always, and counts twice in the day's budget. The 60,000 tokens
+of a plan are shared out evenly among the participants that are asked, and one that has used up its share is not asked for the second job. The default `PLANNER_DAILY_CALL_LIMIT` of 600 is
 used up after 60 plans with five participants. The participants of a job are asked at the same time, so a plan waits for the slowest
 and not for the sum: 28 s a job at most.
 
@@ -306,9 +309,10 @@ daily budget stand in front of it. A vendor that answers 429 is out for that cal
 every participant, so the browser sends none for that job after it has seen such an answer; calls that are already on
 their way are not taken back.
 
-**Where they disagree** the rules' plan stands, and a run of Mission Control or a simulation stops at that step until a person rules
-(`docs/ENGINE.md` §10). The guide does not stop there yet: "Do this step for me" and Get It Done still enter what the rules planned. A ruling asks no
-participant again while the page is open. After a reload it makes a whole new plan, with the calls of one.
+**Where they disagree** the rules' plan stands until a person rules (`docs/ENGINE.md` §10). While anything about the plan is open, no
+run submits the record, and none enters a requirement in question: Mission Control, a simulation, "Do this step for me" and Get It Done alike. A ruling asks no
+participant again while the page is open. After a reload it makes a whole new plan, with the calls of one, and it can be given only while every
+participant that answered is still named here: switching the ensemble off leaves the plan and its open questions as they are.
 
 **To turn it off**, empty the variable or set it to `off` and restart the server. Requests that still name a participant
 then get the 400, and the browser plans with the rules until it has read the status again.

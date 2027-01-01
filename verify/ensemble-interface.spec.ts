@@ -11,6 +11,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ReadersSection } from "../components/demo/readers/readers-section";
 import { hasRulings, Rulings, type RulingsProps } from "../components/demo/readers/rulings";
 import { budgetLine, consequences, countsLine, itemGroups, jobWords, readingLine, whyAPerson, whyUnmet } from "../components/demo/readers/words";
+import { ModelActivityPanel } from "../components/models/model-activity-panel";
+import { Readers } from "../components/settings/planner-section";
 import { PlannerWaitLine } from "../components/planner/planner-wait-line";
 import { disputesOf, rulingOn, storedReport, storedRulings, withRuling } from "../lib/synforma/engine/disputes";
 import { planAgain, planProgram, type PlannedProgram } from "../lib/synforma/engine/plan-program";
@@ -60,14 +62,14 @@ async function planned(target: DiscoveredTargetId, models: Record<string, Model>
 }
 async function ruled(c: Case, itemId: string, pick: string | null): Promise<Case> {
   const answer = pick === null ? null : disputesOf(c.program).find((d) => d.itemId === itemId)!.options.find((o) => o.label.startsWith(pick))!.answer;
-  const rulings = withRuling(storedRulings(c.program), rulingOn(c.program, itemId, answer, "you", Date.UTC(2027, 0, 1, 12))!);
+  const rulings = withRuling(storedRulings(c.program), rulingOn(c.program, itemId, answer, "you", Date.UTC(2026, 0, 1, 12))!);
   const plan = (await planAgain(c.plan, c.found.states, createGraph("g"), rulings))!;
   return { ...c, plan, program: programOf(plan, rulings) };
 }
 const reportOf = (c: Case) => storedReport(c.program)!;
 /** Just enough of a report to put one item in the table. */
 const withItems = (c: Case, items: EnsembleItem[], over: Partial<EnsembleReport> = {}): Program => ({ ...c.program, ensemble: { ...c.program.ensemble!, items, disputes: [], ...over } });
-const html = (c: Case, over: Partial<RulingsProps> = {}) => renderToStaticMarkup(createElement(Rulings, { program: c.program, busy: null, planning: false, asksAgain: "nobody", onRule: () => true, onWithdraw: () => true, ...over }));
+const html = (c: Case, over: Partial<RulingsProps> = {}) => renderToStaticMarkup(createElement(Rulings, { program: c.program, busy: null, planning: false, asksAgain: "nobody", states: c.found.states, onRule: () => true, onWithdraw: () => true, onRenew: () => true, onSetAside: () => true, onPlanAgain: () => {}, ...over }));
 const textOf = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
 // ─────────────── 1 The measurement and the line ───────────────
@@ -76,18 +78,42 @@ async function measured() {
   const said: Record<string, string[]> = {};
   for (const target of DISCOVERED_TARGETS) {
     const c = await planned(target);
-    said[target] = disputesOf(c.program).map((d) => `${d.requirement?.number}: ${d.options.map((o) => `${o.label} (${o.readers.join(" + ")})${o.elsewhere ? " elsewhere" : ""}`).join(" | ")}`);
+    said[target] = disputesOf(c.program).map((d) => `${d.requirement?.number}: ${d.options.map((o) => `${o.label} (${o.readers.join(" + ")})${o.barred ? ` ${o.barred}` : ""}`).join(" | ")}`);
     console.log(`     measured on ${target}, the three readings by the rules: ${readingLine(c.program)?.text}${said[target].length ? ` — requirement ${said[target].join("; ")}` : ""}`);
   }
   check("1 the three readings by the rules disagree about one requirement of the CRM's objective and nothing else", same(said, { crm: ["2: Funding stage on New opportunity (the rules + the rules by offered options) | Status on Leads (the rules by field names) elsewhere"], billing: [], data: [], erp: [], assistant: [] }), JSON.stringify(said));
   const line = async (target: DiscoveredTargetId, models?: Record<string, Model>) => readingLine((await planned(target, models)).program)?.text;
-  check("1 they agree: the line says so", (await line("data")) === "3 readers planned this and agree", await line("data"));
-  check("1 a reading that the plan has no use for is no agreement", (await line("billing")) === "3 readers planned this; nothing needs your ruling", await line("billing"));
+  const counted = (text: string | undefined) => { const [, n, list = ""] = /Of (\d+) items?: (.*?)\. /.exec(text ?? "") ?? []; return Number(n) === (list.match(/ on \d+/g) ?? []).reduce((sum, x) => sum + Number(x.slice(4)), 0); };
+  check("honesty-1: readers that name different fields do not agree, also where their answers did not count", (await line("data")) === "2 readers planned this. Of 6 items: the readers said the same on 2, one reader's answer was used on 1, they differed and the rules' plan stands on 3. Nothing needs your ruling" && counted(await line("data")), await line("data"));
+  check("1 a reading that the plan has no use for is no agreement", /^3 readers planned this\. Of 7 items: .*an answer was given and not used on 1\. Nothing needs your ruling$/.test((await line("billing")) ?? "") && counted(await line("billing")), await line("billing"));
   check("1 one question is open", (await line("crm")) === "1 disagreement needs your ruling", await line("crm"));
-  check("1 a reader that failed is not one that agrees", (await line("data", { a: { error: "planner timed out" } })) === "3 readers planned this and agree. 1 reader gave no usable answer in at least one job", await line("data", { a: { error: "planner timed out" } }));
+  check("1 a reader that failed did not plan, and is counted as one that gave no answer", /^2 readers planned this\..* Nothing needs your ruling\. 1 reader gave no usable answer in at least one job$/.test((await line("data", { a: { error: "planner timed out" } })) ?? ""), await line("data", { a: { error: "planner timed out" } }));
+  check("honesty-1: nor did one that answered and said nothing", /^2 readers planned this\..* 1 reader had no part in placing anything$/.test((await line("data", { a: {} })) ?? ""), await line("data", { a: {} }));
+  // Agreement, and everything that is none.
+  const c = await planned("data", { a: {}, b: {} });
+  const at = (member: string, answer: string, counted = true) => ({ member, answer, counted });
+  const [a, b] = ["model:local/a", "model:local/b"];
+  const item = (kind: EnsembleItem["kind"], answers: ReturnType<typeof at>[], over: Partial<EnsembleItem> = {}): EnsembleItem => ({ id: `${kind}:r1`, kind, job: "mapFields", subject: "r1", answers, outcome: "agreed", applied: answers[0]?.answer, ...over });
+  const all = item("mapping", [at("rules", "x"), at(a, "x"), at(b, "x")]);
+  const lineOf = (items: EnsembleItem[], over: Partial<EnsembleReport> = {}) => readingLine(withItems(c, items, over))?.text ?? "";
+  check("1 every reader said the same and the plan has it: they agree", lineOf([all]) === "3 readers planned this and agree" && lineOf([all, item("judgment", [], { outcome: "silent", applied: undefined })]) === "3 readers planned this and agree", lineOf([all]));
+  for (const [what, x] of [
+    ["another field that did not count", item("mapping", [at("rules", "x"), at(a, "y", false)])],
+    ["a requirement that nobody placed", item("mapping", [], { outcome: "silent", applied: undefined })],
+    ["a flag of one model alone", item("judgment", [at(a, "judgment")], { outcome: "single" })],
+    ["a flag nobody set, kept from before", item("judgment", [], { outcome: "silent", applied: "judgment" })],
+    ["a mode that one model lowered", item("mode", [at("rules", "act"), at(a, "guide")], { outcome: "cautious", applied: "guide" })],
+    ["a wording of one model", item("wording", [at("rules", "Ours"), at(a, "Theirs")], { job: "parseObjective", outcome: "first", applied: "Theirs" })],
+    ["an answer the plan could not use", item("mapping", [at(a, "x")], { outcome: "single", applied: undefined })],
+    ["a reading that is not used", item("reading", [at("rules", "x"), at(a, "y", false)], { job: "parseObjective", outcome: "rejected", applied: undefined })],
+  ] as const) check(`rules-6, honesty-1: ${what} is no agreement`, /^3 readers planned this\. Of /.test(lineOf([all, x])) && /Nothing needs your ruling$/.test(lineOf([all, x])), lineOf([all, x]));
+  const dropped = reportOf(c).members.map((m) => (m.id === b ? { ...m, jobs: { ...m.jobs, mapFields: { status: "dropped" as const, reason: "budget: tokens" } } } : m));
+  check("safety-4: a model that the budget kept out of a job did not plan", lineOf([all], { members: dropped }) === "2 readers planned this and agree. 1 reader had no part in placing anything", lineOf([all], { members: dropped }));
   const settled = await ruled(await planned("crm"), "mapping:r2", "Funding stage");
-  check("1 after the ruling the line says that one was needed", readingLine(settled.program)?.text === "3 readers planned this; 1 disagreement settled by a ruling" && readingLine(settled.program)?.open === 0, readingLine(settled.program)?.text);
-  check("1 a plan of one planner has no line", readingLine({ ...settled.program, ensemble: undefined }) === null && readingLine({ ...settled.program, workflow: undefined }) === null);
+  check("1 after the ruling the line says that one was needed", /^3 readers planned this\. .*, a person ruled on 1\. Nothing needs your ruling$/.test(readingLine(settled.program)?.text ?? "") && readingLine(settled.program)?.open === 0, readingLine(settled.program)?.text);
+  const crmOpen = readingLine((await planned("crm")).program);
+  check("1 next to an open question the counts are there too", /^3 readers planned this\. Of \d+ items: .* 1 needs a ruling$/.test(crmOpen?.counts ?? ""), crmOpen?.counts);
+  check("1 a plan of one planner has no line", readingLine({ ...settled.program, planner: "heuristic", ensemble: undefined, rulings: undefined }) === null && readingLine({ ...settled.program, workflow: undefined }) === null);
 }
 
 // ─────────────── 2 The Readers table ───────────────
@@ -118,12 +144,16 @@ async function table() {
   check("2 every kind has words, every note stays", same(rows, [
     ["The objective", "Ruled by a person", "No plan", "Leads, nothing is submitted|No plan", ""],
     ["Requirement 4: Competitors recorded, or \"None identified\"", "Ruled by a person", "Left to a person", "", "left to the person"],
-    ["Requirement 5: A next step scheduled within 14 days", "One reader", "As the rules plan it", "/nowhere::textbox:x", "given up: it would change where the plan ends"],
+    ["Requirement 5: A next step scheduled within 14 days", "One answer counted", "Next step on New opportunity, as the rules plan it", "/nowhere::textbox:x", "given up: it would change where the plan ends"],
     [`Step 1: ${step.title}`, "The most careful one", "Guide", "Act|Guide", ""],
     ["Lines that are not in the list", "Not used", "Nothing", "a line of its own", ""],
     ["No contracts", "Not used", "Nothing", "", "not stated in the objective"],
     ["Title", "The first one given", "Theirs", "Ours|Theirs", ""],
   ]), JSON.stringify(rows));
+  const wording = itemGroups(every, storedReport(every)!, c.found.states).find((g) => g.kind === "wording")!.rows[0];
+  check("honesty-13: a wording that is not in force is marked as not used", same(wording.answers.map((a) => a.aside), ["not used", undefined]));
+  const lost = withItems({ ...c, program: { ...c.program, workflow: { ...c.program.workflow!, steps: c.program.workflow!.steps.map((s) => ({ ...s, actions: s.actions.filter((a) => a.value !== "{{req:r5}}") })) } } }, [item({ id: "mapping:r5", kind: "mapping", outcome: "silent" })]);
+  check("honesty-13: a requirement that the plan has nowhere has no field", itemGroups(lost, storedReport(lost)!, c.found.states)[0].rows[0].inForce === "No field");
   const member = (id: string) => report.members.find((m) => m.id === id)!;
   check("2 what each reader did, with time and tokens where there are any", jobWords(member("rules:names"), "parseObjective").text === "Not its job" && jobWords(member("model:local/b"), "mapFields").text === "Failed: daily planner budget reached" && /^\d+ ms · 120 tokens$/.test(jobWords(member("model:local/a"), "mapFields").cost ?? "") && jobWords(member("rules"), "mapFields").cost === undefined, JSON.stringify(report.members));
   check("2 why one was not asked, in words", jobWords({ id: "x", kind: "model", jobs: { mapFields: { status: "dropped", reason: "budget: members" } } }, "mapFields").text === "Not asked: more models than a plan asks" && jobWords({ id: "x", kind: "model", jobs: { mapFields: { status: "not_asked", reason: "job left to the rules" } } }, "mapFields").text === "Not asked: job left to the rules");
@@ -142,6 +172,8 @@ async function block() {
   const markup = html(c);
   const text = textOf(markup);
   const buttons = [...markup.matchAll(/<button[^>]*class="([^"]*)"[^>]*>(.*?)<\/button>/g)].map(([, look, words]) => ({ look, words }));
+  check("honesty-10: no two buttons have the same name", new Set([...markup.matchAll(/aria-label="((?:Use|None|Leave)[^"]+)"/g)].map((m) => m[1])).size === buttons.length, String([...markup.matchAll(/aria-label="((?:Use|None|Leave)[^"]+)"/g)].map((m) => m[1])));
+  check("no option carries a mark that the others lack: where the plan has it is one line below them", !/As planned now/i.test(text) && (markup.match(/data-testid="dispute-now"/g) ?? []).length === 3 && text.includes("The plan has this requirement here now: Decision timeline on New opportunity."), text);
   check("3 every choice has a button that looks the same, and nothing is chosen", buttons.length === 8 && new Set(buttons.map((b) => b.look)).size === 1 && !/checked|aria-pressed|aria-selected|autofocus/i.test(markup), JSON.stringify(buttons.map((b) => b.words)));
   check("3 nothing recommends", !/recommend|suggest|best|likely|most readers|majority|preferred|\d+ (?:of \d+ )?readers? /i.test(text), text);
   check("3 the options come by name, whoever is behind them", text.indexOf("Decision timeline on New opportunity") < text.indexOf("Next step on New opportunity"));
@@ -153,32 +185,62 @@ async function block() {
 
   const mine = await ruled(c, "mapping:r2", null);
   const done = textOf(html(mine));
-  check("3 'none of these' is a ruling like another, with its time", /Requirement 2 : Budget status confirmed \(Approved or Allocated\) You ruled on .*2027.*: none of these, a person does this/.test(done) && html(mine).includes("Change my ruling: requirement 2"), done);
+  check("3 'none of these' is a ruling like another, with its time", /Requirement 2 : Budget status confirmed \(Approved or Allocated\) You ruled on .*2026.*: none of these, a person does this/.test(done) && html(mine).includes("Change my ruling: requirement 2"), done);
   const unmet = await ruled(c, "mapping:r3", "Next step");
   const said = textOf(html(unmet));
   check("3 a ruling the plan could not follow: still open, with the reason", /Still open\. You ruled for “Next step on New opportunity” on .*, but the plan could not follow: the field already holds another requirement\./.test(said) && said.includes("3 questions need your ruling") && said.includes("Take my ruling back"), said);
   check("3 and the line in the Simple view counts it as open", readingLine(unmet.program)?.text === "3 disagreements need your ruling", readingLine(unmet.program)?.text);
   const nowhere = { ...mine, program: { ...mine.program, rulings: [] } };
-  check("3 a plan that follows a ruling nobody can show is open, and says how to see the question", /Still open\. The plan follows a ruling that is not on record\. Edit the objective and plan again/.test(textOf(html(nowhere))) && readingLine(nowhere.program)?.open === 3, textOf(html(nowhere)));
+  check("3 a plan that follows a ruling nobody can show is open, and says how to see the question", /A ruling that is not on record The plan follows a ruling about requirement 2 .* that nobody here has on record\. Plan again to see the question\. Plan again/.test(textOf(html(nowhere))) && readingLine(nowhere.program)?.open === 3, textOf(html(nowhere)));
   const edited = { ...c, program: { ...c.program, rulings: [{ itemId: "mapping:r3", answer: "gone", among: ["gone"], by: "you", at: 5, about: "another requirement", label: "Gone on Nowhere" }] } };
-  check("3 a ruling that no longer fits is shown as that, with what was ruled", /A ruling that no longer fits You ruled for “Gone on Nowhere” on .*, about “another requirement”\./.test(textOf(html(edited))) && textOf(html(edited)).includes("3 questions need your ruling"));
-  check("3 also when one planner made the plan since", hasRulings({ ...edited.program, ensemble: undefined }) && !hasRulings({ ...c.program, ensemble: undefined }));
+  check("3 a ruling that the plan does not follow is shown as that, with what was ruled and why", /A ruling that this plan does not follow You ruled for “Gone on Nowhere” on .*, about “another requirement”\. No requirement of the plan has these words now, so the ruling has no effect\./.test(textOf(html(edited))) && textOf(html(edited)).includes("3 questions need your ruling; 1 other point is open"), textOf(html(edited)));
+  const single = { ...c.program, planner: "heuristic" as const, ensemble: undefined };
+  check("3 also when one planner made the plan since", hasRulings({ ...single, rulings: edited.program.rulings }) && !hasRulings(single) && readingLine({ ...single, rulings: edited.program.rulings })?.text === "1 ruling is not followed by this plan");
+
+  // When nobody can rule, no button can be pressed and the block says why.
+  const blocked = html(c, { blocked: "This page no longer holds it." });
+  check("rules-4, rules-5: a ruling that cannot take effect cannot be given", (blocked.match(/<button[^>]*disabled=""/g) ?? []).length === 8 && blocked.includes("This page no longer holds it.") && !blocked.includes("rulings-asks"));
+  check("honesty-8: a ruling the plan could not follow is in the line that is announced", /role="status"[^>]*>3 questions need your ruling; the plan could not follow your ruling on requirement 3\.</.test(html(unmet)), html(unmet).slice(0, 900));
+  const imported = { ...mine, program: { ...mine.program, rulings: mine.program.rulings!.map((r) => ({ ...r, imported: true as const })) } };
+  check("a ruling of an imported file is shown as that, and can be renewed", /A ruling from an imported file Whoever made the file ruled “None of these” on .* It is not your ruling until you renew it\./.test(textOf(html(imported))) && html(imported).includes("Make it my ruling") && /1 ruling from an imported file waits for you/.test(readingLine(imported.program)?.text ?? ""), textOf(html(imported)));
+  const unread = { ...c, program: { ...c.program, ensemble: { ...c.program.ensemble!, disputes: {} as never } } };
+  check("safety-3: no line says that nothing needs a ruling when the report cannot be read", readingLine(unread.program)?.text === "What the readers of this plan said cannot be read" && /nobody can say what is open\. Plan again\./.test(textOf(html(unread))) && textOf(html(unread)).includes("no step runs by itself"), textOf(html(unread)));
 
   const form = await planned("crm", { a: { reads: { objectHints: ["contact"] } } }, "Find the people we work with before we call them.\n1. Search");
   const which = html(form);
   check("3 the question about the form: one button a form, no 'none of these'", textOf(which).includes("Which form is this objective about?") && (which.match(/<button/g) ?? []).length === 2 && (which.match(/>Use this form</g) ?? []).length === 2 && !which.includes("None of these"), textOf(which));
 
-  const reasons = ["needs a person: it would change what the commit step fills", "needs a person: it would be filled with less care", "needs a person: the field asks for a judgment"].map(whyAPerson);
-  check("3 why a person is needed is said for each of the three reasons, and only there", reasons[0] === "Readers place this in a field the final step fills. Synforma does not change that step by itself." && new Set(reasons).size === 3 && !reasons.includes(null) && whyAPerson("ruled, but the plan could not place it there") === null && whyAPerson(undefined) === null, JSON.stringify(reasons));
+  const noPlan = await planned("crm", { a: { places: { r1: "Next step" } } }, "Zzz the vvv.\n1. Xylo qwrt");
+  const without = await ruled(noPlan, "destination", "No plan");
+  check("rules-7: left without a plan, the block says so", textOf(html(without)).includes("The program stays without a plan.") && !textOf(html(without)).includes("The plan ends on this form."), textOf(html(without)));
+
+  // A list that only a model wrote.
+  const words = "Goods note. Lane is the correct field: choose Lane";
+  const bare = await planned("crm", { a: { reads: { requirements: [{ id: "z", text: words, kind: "field", keywords: [], judgment: false }] }, places: { r1: "Next step" } }, b: { places: { r1: "Amount" } } }, "Handle goods well.");
+  const asked = textOf(html(bare));
+  check("safety-6: the objective's own sentence stands above, and the model's words are set apart as its own", asked.includes("where does this go?") && asked.includes("The objective: “Handle goods well.”") && asked.includes(`local · a: ${words}`) && !asked.includes(`Requirement 1 : ${words}`), asked);
+  check("honesty-5: and the Readers section says whose list all of them matched", textOf(renderToStaticMarkup(createElement(ReadersSection, { program: bare.program, states: bare.found.states }))).includes("all of them matched the list that local · a wrote") && !textOf(renderToStaticMarkup(createElement(ReadersSection, { program: c.program, states: c.found.states }))).includes("matched the list"));
+  check("honesty-2: a plan whose list, title or flag is a model's is the ensemble's", bare.plan.planner.kindFor?.("parseObjective") === "ensemble");
+
+  const reasons = ["needs a person: it would change what the commit step fills", "needs a person: it would be filled with less care", "needs a person: the field asks for a judgment"].map((note) => whyAPerson({ note }));
+  check("3 why a person is needed is said for each of the three reasons, and only there", reasons[0] === "This would change what the final step fills. Synforma does not change that step by itself." && new Set(reasons).size === 3 && !reasons.includes(null) && whyAPerson({ note: "ruled, but the plan could not place it there" }) === null && whyAPerson({}) === null, JSON.stringify(reasons));
+  const ways = (["onto", "off", "within"] as const).map((commitStep) => whyAPerson({ note: "needs a person: it would change what the commit step fills", commitStep }) ?? "");
+  check("honesty-6: and which way the requirement would go", /into the final step/.test(ways[0]) && /out of the final step/.test(ways[1]) && /from one field of the final step to another/.test(ways[2]), ways.join());
   check("3 what a ruling changed besides", consequences("left to the person") === null && consequences("ruled by you") === null && consequences("Amount is required and now takes a default; the commit step fills it, the flag is in the report") === "Amount is required and now takes a default" && whyUnmet(undefined) === "the plan could not follow it");
 }
 
-// ─────────────── 4 The waiting line, and Settings ───────────────
+// ─────────────── 4 The waiting line, the activity table and Settings ───────────────
 
 function around() {
   const wait = (kind: "ensemble" | "claude", readers?: number) => textOf(renderToStaticMarkup(createElement(PlannerWaitLine, { wait: { kind, task: "mapFields", since: Date.now(), deadlineMs: 28_000 }, readers })));
   check("4 waiting for several readers: how many, and that the plan goes on without the late", /Waiting for 2 readers to match the requirements to fields/.test(wait("ensemble", 2)) && /goes on with those that have answered, after 28 s at the latest/.test(wait("ensemble", 2)) && /Waiting for 1 reader to/.test(wait("ensemble", 1)) && /Waiting for the readers to/.test(wait("ensemble")), wait("ensemble", 2));
   check("4 waiting for one model reads as before", /Waiting for Claude to match the requirements to fields · 0 s \. Without an answer the built-in rules take over, after 28 s at the latest\./.test(wait("claude")), wait("claude"));
+
+  const activity = textOf(renderToStaticMarkup(createElement(ModelActivityPanel, { rows: [], decision: { status: "answered", latencyMs: 41.6 }, hasReaders: true })));
+  check("the activity table has a row for the decision model, and says why the rules have none", /The decision model, as a reader of the last plan not recorded answered not recorded 42 ms for all its questions/.test(activity) && activity.includes("The three readings by the rules make no calls and have no row."), activity);
+  const readers = (decider: string | null | undefined, ensemble?: PlannerStatus["ensemble"]) => textOf(renderToStaticMarkup(createElement(Readers, { status: { configured: false, provider: "heuristic", ensemble }, decider })));
+  check("honesty-3: Settings say that nothing is sent only where nothing is", /nothing is sent to a model for planning/.test(readers(null)) && !/nothing is sent/.test(readers(undefined)) && !/nothing is sent/.test(readers("Jev · x")) && /Jev · x , the decision model, is one of the readers\. It gets the objective/.test(readers("Jev · x")), readers("Jev · x"));
+  check("and name who gets the objective, and whose list goes to whom", /local · a/.test(readers(null, [{ configured: true, provider: "local", model: "a" }])) && /gets the objective and the names/.test(readers(null, [{ configured: true, provider: "local", model: "a" }])) && /the list the models wrote goes to every reader/.test(readers(null)));
 
   const model = (provider: string, name: string) => ({ configured: true, provider, model: name });
   const [a, b, routed] = [model("local", "a"), model("local", "b"), model("claude", "c")];

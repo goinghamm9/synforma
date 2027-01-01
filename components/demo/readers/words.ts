@@ -105,7 +105,9 @@ function countsOf(report: StoredReport): string {
   const who = `${some(planned.length, "reader")} planned this`;
   const isAgreement = planned.length > 1 && report.items.every(isAgreed);
   const open = report.items.filter((x) => x.outcome === "disputed").length;
-  const rest = isAgreement ? `${who} and agree` : `${who}. Of ${some(report.items.length, "item")}: ${each.join(", ")}. ${open ? `${some(open, "needs", "need")} a ruling` : "Nothing needs your ruling"}`;
+  // A requirement that nobody called a judgment is an item that says nothing.
+  const items = open + shares.filter((s) => s !== null).length;
+  const rest = isAgreement ? `${who} and agree` : `${who}. Of ${some(items, "item")}${each.length ? `: ${each.join(", ")}` : ""}. ${open ? `${some(open, "needs", "need")} a ruling` : "Nothing needs your ruling"}`;
   return [rest, ...(failed ? [`${some(failed, "reader")} gave no usable answer in at least one job`] : []), ...(quiet ? [`${some(quiet, "reader")} had no part in placing anything`] : [])].join(". ");
 }
 

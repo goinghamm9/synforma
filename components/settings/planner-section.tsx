@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Badge, Button, Skeleton } from "@/components/ui";
-import { plannerLabel, resolvePlannerKind } from "@/lib/synforma/planner";
+import { useDecider } from "@/components/decisions/use-decider";
+import { plannerLabel, readersNow, resolvePlannerKind } from "@/lib/synforma/planner";
 import { DEFAULT_ENSEMBLE_BUDGET as LIMIT } from "@/lib/synforma/ensemble";
 import { askedFor, modelName, participantsOf, READER_JOBS } from "@/lib/synforma/models/participants";
 import { PlannerStatusSchema, type PlannerStatus } from "@/lib/synforma/planner/protocol";
@@ -20,7 +21,7 @@ const OPTIONS: { value: Preference; label: string; hint: string }[] = [
   {
     value: "ensemble",
     label: "Several readers",
-    hint: "Several readers plan side by side, and where they disagree you rule. It costs one call for each model listed above and each of two jobs; with none listed only the rules read, and nothing is sent.",
+    hint: "Several readers plan side by side, and where they disagree you rule. It costs one call for each planning model that is asked and each of two jobs, ten at most. Readers of a plan, above, says who is asked and what each is sent.",
   },
 ];
 /** What Automatic does on a server that names models as readers. */
@@ -29,12 +30,12 @@ const AUTO_WITH_READERS = "Use several readers for planning, because the server 
 const number = new Intl.NumberFormat("en-US");
 const seconds = (ms: number) => Math.round(ms / 1000);
 
-/** The models that plan side by side, and how much one plan may use. */
-function Readers({ status }: { status: PlannerStatus }) {
+/** The models that plan side by side, what each is sent, and how much one plan may use. `decider` is the decision model's name when it can be asked, null when there is none, and undefined while that is not known. */
+export function Readers({ status, decider }: { status: PlannerStatus; decider: string | null | undefined }) {
   const named = participantsOf(status);
   const asked = new Set(READER_JOBS.flatMap((job) => askedFor(status, job).map((m) => m.id)));
   return (
-    <FieldRow label="Readers of a plan" hint="The models PLANNER_ENSEMBLE names on the server. Nothing here can change them.">
+    <FieldRow label="Readers of a plan" hint="The models PLANNER_ENSEMBLE names on the server, and the decision model when there is one. Nothing here can change the list.">
       <div data-testid="settings-readers">
         {named.length ? (
           <>
@@ -49,10 +50,15 @@ function Readers({ status }: { status: PlannerStatus }) {
             <p className="mt-2 text-[13px] leading-relaxed text-slate">When several readers plan, each model that is asked gets the objective and the names, labels, options and routes of the discovered screens.</p>
           </>
         ) : (
-          <p className="text-sm text-graphite">The server names none. Under Several readers the rules then read in three ways, and nothing is sent to a model for planning.</p>
+          <p className="text-sm text-graphite">The server names no planning model. Under Several readers the rules then read in three ways{decider ? ", and the decision model reads too." : decider === null ? ", and nothing is sent to a model for planning." : "."}</p>
         )}
+        {decider ? (
+          <p className="mt-2 text-[13px] leading-relaxed text-slate [overflow-wrap:anywhere]" data-testid="settings-reader-decision">
+            <span className="text-ink">{decider}</span>, the decision model, is one of the readers. It gets the objective, its requirements, and the names and options of the fields it is asked about. Under Decisions it can be switched off.
+          </p>
+        ) : null}
         <p className="mt-2 text-[13px] leading-relaxed text-slate" data-testid="settings-reader-budget">
-          A plan may use {LIMIT.maxMembers} models, {LIMIT.maxCalls} calls, {number.format(LIMIT.maxTokens)} tokens and {seconds(LIMIT.maxWallClockMs)} s of waiting. Each reads once and sees no other&rsquo;s answer.
+          A plan may use {LIMIT.maxMembers} models, {LIMIT.maxCalls} calls, {number.format(LIMIT.maxTokens)} tokens and {seconds(LIMIT.maxWallClockMs)} s of waiting. Each model that is asked does each of the two jobs once and alone. Where the rules find no list in the objective, the list the models wrote goes to every reader for the second job.
         </p>
       </div>
     </FieldRow>
@@ -89,6 +95,7 @@ export function PlannerSection() {
   /** Some job is done by something else than the overall model. */
   const ownRoutes = preference !== "heuristic" && Object.values(status?.jobs ?? {}).some((job) => job && (job.provider !== status?.provider || job.model !== status?.model));
   const effective = status ? resolvePlannerKind(preference, status) : null;
+  const { decider, label: deciderLabel, status: decisionStatus } = useDecider();
 
   return (
     <SettingsSection
@@ -148,7 +155,7 @@ export function PlannerSection() {
       </FieldRow>
 
       {status ? <ModelMatrix status={status} preference={preference} /> : null}
-      {status ? <Readers status={status} /> : null}
+      {status ? <Readers status={status} decider={decisionStatus ? (decider ? (deciderLabel ?? decider.name) : null) : undefined} /> : null}
 
       <FieldRow label="Preference" hint="Which planner Synforma should use for new programs and new interventions.">
         <fieldset>
@@ -177,7 +184,7 @@ export function PlannerSection() {
         </fieldset>
         {effective ? (
           <StatusLine tone={preference === "llm" && effective === "heuristic" ? "amber" : "muted"}>
-            Effective planner right now: <span className="font-medium text-ink [overflow-wrap:anywhere]">{plannerLabel(effective, status)}</span>
+            Effective planner right now: <span className="font-medium text-ink [overflow-wrap:anywhere]">{plannerLabel(effective, status, readersNow(status, decider !== null))}</span>
             {preference === "llm" && effective === "heuristic" ? " — a language model was requested but the server has none." : ownRoutes ? "; the table above shows the jobs that differ." : "."}
           </StatusLine>
         ) : null}
