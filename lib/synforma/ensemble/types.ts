@@ -1,6 +1,7 @@
 import type { Decider } from "../decisions/types";
 import type { ModelStatus, PlannerJobs, PlannerRequest } from "../planner/protocol";
 import type { Planner } from "../planner/types";
+import type { Lead, ProposedList } from "./objective";
 
 /** The public types of the planning ensemble. The words "member", "position", "item" and "dispute" are explained in ./index.ts. */
 
@@ -97,7 +98,8 @@ export interface Dispute {
   /**
    * Every counted position, or the place where each counted plan would end, with words for a person and the members behind it. `elsewhere`: on another route than the
    * plan of reference ends on. This plan cannot fill it, and a ruling for it is unmet. `destructive`: the plan would end with a
-   * control that destroys or sends something, so nobody can rule for it; never set where the rules' own plan ends.
+   * control that is not plainly a commit, because it destroys, sends or pays or its name does not say, so nobody can rule for
+   * it; never set where the rules' own plan ends.
    */
   options: { answer: string; label: string; members: string[]; elsewhere: boolean; destructive?: true }[];
   /** Where the rules' plan has the requirement now, if anywhere; of a destination, where the rules' plan ends ("" when they have none). */
@@ -122,6 +124,13 @@ export interface EnsembleReport {
    * requirements: the returned workflow cannot carry one on its commit step.
    */
   judgment: string[];
+  /**
+   * The lists that models made of an objective in which the rules read none, in member order. None of them is in the parse,
+   * and nothing is planned from one until a person accepts it.
+   */
+  proposals?: ProposedList[];
+  /** Of the objective job, for a later plan of the same objective: who read it, and what leads the rules to another form. */
+  objective?: { readBy: string[]; leads: Lead[] };
   budget: { limit: EnsembleBudget; calls: number; tokens: number; waitedMs: number };
 }
 

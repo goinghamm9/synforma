@@ -3,6 +3,8 @@
  * Where the brief was amended after the first review round, the case says what the amended text asks for.
  * The same holds for the additions of the stage after: a flag on a line that matches no requirement (two cases), the kind of
  * a dispute, and the dispute about the form, which is no dispute about a requirement (two cases).
+ * So does what the second review of the wiring changed: a list that only models wrote is a proposal (the objective-union,
+ * call-parsed-models-list and compare-union cases; points 21 to 25 of the amended wiring brief).
  * The cases called compare-* came later: the points on which three implementations, all of which passed the rest, differed.
  * Run: npx tsx verify/ensemble-exam.spec.ts [part of a case id]
  *
@@ -456,10 +458,14 @@ test("call-parsed-other", "Any other parse goes into the request as it is.", asy
   await plan(set.planner, parsed);
   for (const a of set.asked.filter((x) => x.task === "mapFields")) same("parsed", (a.request as { parsed?: ParsedObjective }).parsed, parsed);
 });
-test("call-parsed-models-list", "When the rules found no list, the list in force is the models'; their flags stay out of the request.", async () => {
-  const set = plannerWith({ [A]: reads({ requirements: [modelReq("Cargo weight noted", { judgment: true }), modelReq("Budget approved")] }) });
-  const parsed = await read(set.planner, PROSE);
+test("call-parsed-models-list", "When the rules found no list, the list in force is the one a person accepted; no member is told of another's flags or words.", async () => {
+  const set = plannerWith({ [A]: reads({ title: "SECRET-OF-ALPHA", requirements: [modelReq("Cargo weight noted", { judgment: true }), modelReq("Budget approved")] }) });
+  const prose = await read(set.planner, PROSE);
+  same("the list before anybody accepted one", prose.requirements, []);
+  const [{ requirements }] = set.planner.takeEnsemble().proposals!;
+  const parsed = await set.planner.resume({ objectiveText: PROSE, appName: "App" }, { ...(await rulesParse(PROSE)), requirements: requirements.map((r) => ({ ...r, judgment: r.text === "Budget approved" })) }, { items: [{ id: "judgment:r1", kind: "judgment", job: "parseObjective", subject: "r1", answers: [{ member: A, answer: "judgment", counted: true }], outcome: "single", applied: "judgment" }] });
   await plan(set.planner, parsed);
+  yes("nothing else of a model in the request", !text(set.asked.filter((a) => a.task === "mapFields").map((a) => a.request)).includes("SECRET-OF-ALPHA"));
   const sent = (set.asked.find((a) => a.task === "mapFields")?.request as { parsed: ParsedObjective }).parsed;
   same("the list and the flags", sent.requirements.map((r) => [r.id, r.text, r.judgment]), [["r1", "Cargo weight noted", false], ["r2", "Budget approved", true]]);
   same("the flags of the parse", parsed.requirements.map((r) => r.judgment), [true, true]);
@@ -865,36 +871,42 @@ test("objective-align-twice", "One to one: the same requirement twice in a model
   same("r4", judged(report, "r4"), `single: ${A}`);
   same("the number of requirements", parsed.requirements.length, 4);
 });
-test("objective-union-first", "The rules found none: the list is the first answering model's, renumbered r1…, with keywords computed again.", async () => {
+/** The lists that models made of an objective in which the rules found none: who, and each line with the model's flag. */
+const proposed = (report: EnsembleReport) => (report.proposals ?? []).map((p) => [p.member, p.requirements.map((r) => [r.id, r.text, r.judgment])]);
+test("objective-union-first", "The rules found none: nothing is listed, and a model's list is a proposal, renumbered r1…, with keywords computed again.", async () => {
   const theirs = [modelReq("Contact phone entered", { id: "r7", keywords: ["wrong"], expectation: { fieldHint: "Phone" } }), modelReq("Region set for deal", { id: "r7" })];
-  const { parsed } = await objectiveJob({ [A]: reads({ requirements: theirs }) }, PROSE);
-  same("the requirements", parsed.requirements, theirs.map((r, i) => ({ ...r, id: `r${i + 1}`, keywords: keywordsOf(r.text) })));
+  const { parsed, report } = await objectiveJob({ [A]: reads({ requirements: theirs }) }, PROSE);
+  same("the requirements", parsed.requirements, []);
+  same("the proposal", report.proposals, [{ member: A, requirements: theirs.map((r, i) => ({ ...r, id: `r${i + 1}`, keywords: keywordsOf(r.text) })) }]);
 });
-test("objective-union-order", "The first answering model is the first in member order, not the first to answer.", async () => {
+test("objective-union-order", "The proposals are in member order, not in the order of the answers.", async () => {
   const slow = held();
   const running = objectiveJob({ [A]: { parseObjective: slow.answer }, [B]: reads({ title: "Beta", requirements: [modelReq("Region set")] }) }, PROSE);
   await sleep(20);
   slow.release({ ok: true, result: reading({ title: "Alpha", requirements: [modelReq("Contact phone entered")] }) });
-  const { parsed } = await running;
-  same("title and requirements", [parsed.title, parsed.requirements.map((r) => r.text)], ["Alpha", ["Contact phone entered", "Region set"]]);
+  const { parsed, report } = await running;
+  same("title and proposals", [parsed.title, proposed(report)], ["Alpha", [[A, [["r1", "Contact phone entered", false]]], [B, [["r1", "Region set", false]]]]]);
 });
-test("objective-union-later", "Then each requirement of a later model that aligns with none already in the list; the wording is the first member's, and of two names for the field none is taken.", async () => {
+test("objective-union-later", "Nothing is joined: a later model's list is a proposal of its own, like the first or not, with its own words and its own name for the field.", async () => {
   const first = modelReq("Cargo weight noted", { expectation: { fieldHint: "Weight" } });
-  const { parsed } = await objectiveJob({ [A]: reads({ requirements: [first] }), [B]: reads({ requirements: [modelReq("Cargo weight", { expectation: { fieldHint: "Mass" } }), modelReq("Pallet count entered")] }) }, PROSE);
-  same("the requirements", parsed.requirements.map((r) => [r.id, r.text, r.expectation?.fieldHint ?? null]), [["r1", "Cargo weight noted", "Cargo weight noted"], ["r2", "Pallet count entered", null]]);
+  const { report } = await objectiveJob({ [A]: reads({ requirements: [first] }), [B]: reads({ requirements: [modelReq("Cargo weight", { expectation: { fieldHint: "Mass" } }), modelReq("Pallet count entered")] }) }, PROSE);
+  same("the proposals", report.proposals?.map((p) => p.requirements.map((r) => [r.id, r.text, r.expectation?.fieldHint ?? null])), [[["r1", "Cargo weight noted", "Weight"]], [["r1", "Cargo weight", "Mass"], ["r2", "Pallet count entered", null]]]);
 });
-test("objective-union-same-length", "In the union lists are compared by text, also when two models' lists have the same length.", async () => {
-  const { parsed } = await objectiveJob({ [A]: reads({ requirements: [modelReq("Cargo weight noted")] }), [B]: reads({ requirements: [flag("Pallet count entered")] }) }, PROSE);
-  same("the requirements", parsed.requirements.map((r) => [r.text, r.judgment]), [["Cargo weight noted", false], ["Pallet count entered", true]]);
+test("objective-union-same-length", "Nor when two models' lists have the same length.", async () => {
+  const { report } = await objectiveJob({ [A]: reads({ requirements: [modelReq("Cargo weight noted")] }), [B]: reads({ requirements: [flag("Pallet count entered")] }) }, PROSE);
+  same("the proposals", proposed(report), [[A, [["r1", "Cargo weight noted", false]]], [B, [["r1", "Pallet count entered", true]]]]);
 });
-test("objective-union-judgment", "In the union a requirement is a judgment when the rules' wording test or an aligned model says so.", async () => {
+test("objective-union-judgment", "A proposal says what its own model calls a judgment and nobody else's word; nothing of it is a flag of the plan.", async () => {
   const { parsed, report } = await objectiveJob({ [A]: reads({ requirements: [modelReq("Decision-maker identified"), modelReq("Cargo weight noted"), modelReq("Pallet count entered")] }), [B]: reads({ requirements: [flag("Cargo weight noted")] }) }, PROSE);
-  same("the flags", parsed.requirements.map((r) => r.judgment), [true, true, false]);
-  same("who flagged", ["r1", "r2", "r3"].map((id) => judged(report, id)), ["single: rules", `single: ${B}`, "silent: "]);
+  same("the flags", proposed(report).map(([, list]) => (list as unknown[][]).map((r) => r[2])), [[false, false, false], [true]]);
+  same("the plan's", [parsed.requirements, report.judgment, report.items.filter((i) => i.kind === "judgment")], [[], [], []]);
 });
-test("objective-union-hint", "needsJudgment is asked over the text and the field hint.", async () => {
-  const { report } = await objectiveJob({ [A]: reads({ requirements: [modelReq("Named in full", { expectation: { fieldHint: "Economic buyer" } })] }) }, PROSE);
-  same("r1", judged(report, "r1"), "single: rules");
+test("objective-union-hint", "needsJudgment is asked over the text and the field hint, also of a list that a person accepted.", async () => {
+  const { planner, report } = await objectiveJob({ [A]: reads({ requirements: [modelReq("Named in full", { expectation: { fieldHint: "Economic buyer" } })] }) }, PROSE);
+  yes("the rules' word on it", ensemble.wordedAsJudgment(report.proposals![0].requirements[0]), report.proposals);
+  const parsed = await planner.resume({ objectiveText: PROSE, appName: "App" }, { ...(await rulesParse(PROSE)), requirements: report.proposals![0].requirements.map((r) => ({ ...r, judgment: ensemble.wordedAsJudgment(r) })) }, report);
+  await plan(planner, parsed);
+  same("the plan's judgments", planner.takeEnsemble().judgment, ["r1"]);
 });
 test("objective-judgment-outcomes", "Judgment: agreed with two or more flags, single with one, silent with none.", async () => {
   const wordings = (await rulesParse(OBJECTIVE)).requirements.map((r) => r.text);
@@ -2327,17 +2339,18 @@ test("compare-new-objective", "The report is about the objective read last: anot
 });
 test("compare-union-flag-kept", "A judgment flag is never lost: the same line twice is one requirement with the flag of either, and a like line of the same model is a requirement of its own.", async () => {
   const twice = await objectiveJob({ [A]: reads({ requirements: [modelReq("Cargo weight noted"), flag("Cargo weight noted")] }) }, PROSE);
-  yes("every listed requirement of the first model flagged that it flagged", twice.parsed.requirements.at(-1)?.judgment, twice.parsed.requirements);
+  same("one line, flagged", proposed(twice.report), [[A, [["r1", "Cargo weight noted", true]]]]);
   const [near, nearer] = ["Cargo weight noted twice", "Cargo weight noted"];
   const later = await objectiveJob({ [A]: reads({ requirements: [modelReq("Cargo weight noted")] }), [B]: reads({ requirements: [modelReq(nearer), flag(near)] }) }, PROSE);
-  same("two requirements, the second flagged by beta", [later.parsed.requirements.map((r) => [r.text, r.judgment]), judged(later.report, "r1"), judged(later.report, "r2")], [[[nearer, false], [near, true]], "silent: ", `single: ${B}`]);
+  same("two lists, the second with two lines and its flag", proposed(later.report), [[A, [["r1", nearer, false]]], [B, [["r1", nearer, false], ["r2", near, true]]]]);
 });
-test("compare-union-own-list", "The list is the first answering model's that has one: requirements of one model that are like each other all stay.", async () => {
+test("compare-union-own-list", "Each list is a model's as it wrote it: requirements of one model that are like each other all stay, and a model without a list proposes none.", async () => {
   const pair = [modelReq("Cargo weight noted"), modelReq("Cargo weight noted twice")];
   premise("the two are alike", similarity(pair[0].text, pair[1].text) >= 0.6);
-  same("in the first list", (await objectiveJob({ [A]: reads({ requirements: pair }) }, PROSE)).parsed.requirements.map((r) => r.text), pair.map((r) => r.text));
-  same("after an empty one", (await objectiveJob({ [A]: reads(), [B]: reads({ requirements: pair }) }, PROSE)).parsed.requirements.map((r) => r.text), pair.map((r) => r.text));
-  same("added to another", (await objectiveJob({ [A]: reads({ requirements: [modelReq("Zebra")] }), [B]: reads({ requirements: pair }) }, PROSE)).parsed.requirements.map((r) => r.text), ["Zebra", ...pair.map((r) => r.text)]);
+  const lists = async (script: Script) => (await objectiveJob(script, PROSE)).report.proposals?.map((p) => [p.member, p.requirements.map((r) => r.text)]);
+  same("in the first list", await lists({ [A]: reads({ requirements: pair }) }), [[A, pair.map((r) => r.text)]]);
+  same("after an empty one", await lists({ [A]: reads(), [B]: reads({ requirements: pair }) }), [[B, pair.map((r) => r.text)]]);
+  same("beside another", await lists({ [A]: reads({ requirements: [modelReq("Zebra")] }), [B]: reads({ requirements: pair }) }), [[A, ["Zebra"]], [B, pair.map((r) => r.text)]]);
 });
 test("compare-constraint-embroidered", "A stated constraint is in the result, and only what is stated: another member's plain wording does not carry a first member's additions with it.", async () => {
   const [more, plain] = ["Inbound lead deal zebra quartz violet walnut", "Inbound lead deal"];

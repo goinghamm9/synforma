@@ -26,6 +26,8 @@
  */
 export { EnsemblePlanner } from "./planner";
 export { DEFAULT_ENSEMBLE_BUDGET } from "./budget";
+export { destinationOf, endingWords, endsPlainly } from "./end";
+export { acceptsOf, proposedList, wordedAsJudgment, type ProposedList } from "./objective";
 export { positionLabel, positionOf } from "./positions";
 export type {
   Dispute,

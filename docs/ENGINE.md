@@ -248,17 +248,17 @@ name two fields fit almost equally well):
 | item | what follows |
 |---|---|
 | where a requirement goes | all counted answers name one field: it is used as a hint, when the plan with it changes nothing else. They name several: a dispute |
-| which form the objective is about | a model whose reading of it leads the rules to another form opens a dispute; the rules' form stands. Where the rules find no list, each model's own list leads to a form: lists that lead to the same one make the plan, lists that lead to different ones are a dispute, and until it is ruled there is no plan, because the rules alone have none |
+| which form the objective is about | a model whose reading of it leads the rules to another form opens a dispute; the rules' form stands |
 | whether it needs a person's judgment | any reader's flag is enough, and none is ever taken away |
 | how much of a step Synforma does | the most careful mode said, never more than the rules give |
-| requirements, constraints, title and other words | the rules' list stands where they found one; else the lists of all models together, up to 60 requirements and 16,000 characters, and an item says how many lines were left out; a constraint the objective does not state is left out; words only a person reads come from the first model that gave any |
-| what a requirement accepts, when only models listed it | what the models gave and the objective says in the same words; what cannot hold together (a value one accepts and another does not, or that the objective has where it says "not", two that accept different values, two limits of days that exclude each other) is left out, and the requirement needs a person's judgment |
+| requirements, constraints, title and other words | the rules' list stands where they found one; a constraint the objective does not state is left out; words only a person reads come from the first model that gave any |
+| what a requirement accepts, when only models listed it | what the models gave and the objective says in the same words; what cannot hold together (a value one accepts and another does not, two that accept different values, two numbers of days) is left out, and the requirement needs a person's judgment |
 
 **What a reader cannot do.** There is no vote: two readers against one is a dispute and not a decision. No answer moves a
 requirement onto or off the last step, moves one that needs a judgment, puts one where Synforma would do more by itself, turns a switch or
 changes where the plan ends. What a person may allow of this becomes a dispute, with the reason; the rest is given up, and the
 item's note says why (`planner/plan-guard.ts` is the one list of what may change, for a single model too). A form whose last button
-destroys, closes, sends or pays is named as a place where the plan could end and cannot be ruled for, unless the rules' own plan ends there. A plan the rules make from a list that models wrote is not their own in this sense.
+destroys, closes, sends or pays is named as a place where the plan could end and cannot be ruled for, unless the rules' own plan ends there.
 
 **Budget.** At most 5 models, 10 calls, 60,000 tokens and 60 s of waiting a plan. Every model that is asked has an equal share of the tokens, and one
 that has used its share up is not asked again; the others are. What a model reports of itself counts up to what its request and its answer could hold. A reader that is late, fails or answers in
