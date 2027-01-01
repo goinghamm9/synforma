@@ -137,7 +137,7 @@ async function questionCases() {
   const off1 = select.call({}, el([option("Allocated", { disabled: true }), option("Allocated later")]), "Allocated");
   const off2 = select.call({}, el([option("Allocated", { parentElement: { tagName: "OPTGROUP", disabled: true } })]), "Allocated");
   check("the driver selects no disabled option, whoever asks, and no other one instead [question-2]", !off1 && !off2 && written.length === 0 && select.call({}, el([option("Allocated")]), "Allocated") && written.join() === "Allocated");
-  const radio = (label: string, disabled: boolean) => ({ tagName: "INPUT", type: "radio", id: "", name: "", value: label, disabled, closest: () => ({ textContent: label }), ownerDocument: { defaultView: win } });
+  const radio = (label: string, disabled: boolean) => ({ tagName: "INPUT", type: "radio", id: "", name: "", value: label, disabled, matches: () => disabled, getAttribute: () => null, closest: (by: string) => (by === "label" ? { textContent: label } : null), ownerDocument: { defaultView: win } });
   const pressed: string[] = [];
   const press = { click: (x: { value: string; disabled: boolean }) => pressed.push(`${x.value}, disabled: ${x.disabled}`) };
   check("nor a disabled radio button [question-2]", !select.call(press, radio("Approved", true), "Approved") && select.call(press, radio("Approved", false), "Approved") && pressed.join() === "Approved, disabled: false");
@@ -449,7 +449,7 @@ async function evidenceCases() {
 
   // [J1-6]
   const one = people("Contact", { region: "Sponsor" });
-  const other = f("Contact", "combobox", { region: "Billing", options: ["Ana Ruiz", "Bo Chen"], value: "", required: true });
+  const other = f("Contact", "textbox", { region: "Billing", value: "", required: true });
   const sponsor = reqs("1. The signatory", "r1");
   const twoContacts = savingApp([one, NEXT], {}, (n, a) => { if (n === "Next") a.show([other, CREATE], { ...FORM, definitions: [{ label: "Contact", value: TOM }] }); });
   const twins = await run(twoContacts, flow(step("s1", [fill(one, "{{req:r1}}", { targetRegion: "Sponsor" }), NEXT_CLICK]), step("s2", [fill(other, "Bo Chen", { targetRegion: "Billing" }), commit])), { requirements: sponsor, ask: answers({ Contact: TOM }), policy: { steps: ["s1", "s2"] } });

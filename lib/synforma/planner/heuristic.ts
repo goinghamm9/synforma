@@ -66,7 +66,7 @@ export function routeNoun(route: string): string | undefined {
 const NEXT_RE = /^(next|continue|proceed)\b/i;
 const DISMISS_RE = /^(i understand|got it|ok|okay|close|dismiss|acknowledge|continue|done)\b/i;
 /** In every ending: "Approver", "approved by" and "Reviewed" ask for what "approve" and "review" ask for. */
-const JUDGMENT_RE = /\b(?:(?:un|pre|re|dis)?(?:decision[- ]?makers?|buyers?|stakeholders?|champion(?:s|ed)?|sponsor\w*|budget\w*|fund(?:s|ed|ing)?|verif(?:y|ies|ied|ying|ication|ications|ier)|review\w*|judg\w*|assess\w*|approv\w*|accura\w*|appropriate\w*|confirm\w*))\b/i;
+const JUDGMENT_RE = /\b(?:decision[- ]?makers?|buyers?|stakeholders?|champion(?:s|ed)?|sponsor\w*|budget\w*|fund(?:s|ed|ing)?|review\w*|accura\w*|appropriate\w*|(?:un|pre|re|dis)?(?:verif(?:y|ies|ied|ying|ications?|iers?)|judg\w*|assess\w*|approv\w*|confirm\w*))\b/i;
 /** True when the wording names something only a person can know or decide. */
 export function needsJudgment(text: string): boolean {
   return JUDGMENT_RE.test(text);
@@ -791,6 +791,8 @@ export function clearParts(r: Requirement, field: SemanticElement): number[] {
   const side = SIDE_RE.exec(f.name)?.[0];
   if (isBox(f) && r.expectation?.acceptedValues?.some((v) => v.toLowerCase() === f.name.toLowerCase())) return [0];
   const judgment = judgmentWords(r);
+  // "Budget confirmation" adds to "Budget status confirmed" what the requirement says itself.
+  const said = new Set(termsOf(r.text));
   const words = termsOf(leadOf(f.name));
   const own = words.filter((w) => !NEUTRAL.has(w));
   const listed = [...(r.expectation?.acceptedValues ?? []), ...(r.expectation?.rejectedValues ?? [])].some((v) => f.options?.some((o) => o.toLowerCase() === v.toLowerCase()));
@@ -804,9 +806,9 @@ export function clearParts(r: Requirement, field: SemanticElement): number[] {
     if (listed && own.some((w) => part.includes(w))) return [i];
     const holdsAll = part.length > 0 && part.every((w) => own.includes(w));
     if (person) return holdsAll && part.includes(own[own.length - 1]) ? [i] : [];
-    const beyond = own.some((w) => !part.includes(w));
+    const beyond = own.some((w) => !part.includes(w) && !said.has(w));
     if (holdsAll && (!beyond || acronymsIn(f.name).some((a) => part.length === 1 && part[0] === a))) return [i];
-    return !judgment.size && !beyond && own.length * 2 >= part.length ? [i] : [];
+    return !judgment.size && !beyond && own.filter((w) => part.includes(w)).length * 2 >= part.length ? [i] : [];
   });
 }
 const PERSON_WORDS = new Set(["decision-maker", "approver", "reviewer", "signatory", "manager", "director", "owner"].flatMap(tokenize));
