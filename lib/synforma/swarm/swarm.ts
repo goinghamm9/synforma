@@ -339,38 +339,27 @@ export class Swarm<F = unknown> {
    * its parent waited for, and a parent that ends now ends after its own deadline too.
    */
   private catchUp(): void {
-    const late = () => this.first((a) => this.overdue(a), (a) => a.deadlineAt);
-    const over = () => this.first((a) => this.graceOver(a), (a) => a.graceEndAt);
-    for (let a = late(); a; a = late()) this.stop(a, "deadline", TIME_UP);
-    for (let a = over(); a; a = over()) this.abandon(a);
-  }
-
-  /** Of the agents something applies to, the one whose moment came first, and of two at once the deeper one. */
-  private first(applies: (agent: Agent) => boolean, moment: (agent: Agent) => number): Agent | undefined {
-    let first: Agent | undefined;
-    for (const agent of this.agents.values()) {
-      if (!applies(agent)) continue;
-      const sooner = first ? moment(agent) - moment(first) : -1;
-      if (sooner < 0 || (sooner === 0 && agent.depth > first!.depth)) first = agent;
-    }
-    return first;
+    // Agents are kept in the order they were spawned, so from the end every child comes before its parent.
+    const agents = [...this.agents.values()].reverse();
+    for (const a of agents) if (this.overdue(a)) this.stop(a, "deadline", TIME_UP);
+    for (const a of agents) if (this.graceOver(a)) this.abandon(a);
   }
 
   private graceOver(agent: Agent): boolean {
     if (agent.phase !== "stopping") return false;
     // By the clock a turn is over after another grace period: a loop that lets no timer run must not hold the run.
-    if (agent.turn !== "none" && this.at <= agent.turnSince + this.limits.graceMs) return false;
+    if (agent.turn === "owed" || (agent.turn === "running" && this.at <= agent.turnSince + this.limits.graceMs)) return false;
     if (!agent.graceUp && this.at <= agent.graceEndAt) return false;
     // Children are abandoned before their parents, and a parent may be waiting for just that.
-    return this.stoppingBelow(agent).length === 0;
+    return !this.stoppingBelow(agent);
   }
 
   private overdue(agent: Agent): boolean {
     return AGENT_LIFE[agent.phase].deadline !== null && this.at >= agent.deadlineAt;
   }
 
-  private stoppingBelow(agent: Agent): Agent[] {
-    return agent.children.flatMap((child) => [...this.stoppingBelow(child), ...(child.phase === "stopping" ? [child] : [])]);
+  private stoppingBelow(agent: Agent): boolean {
+    return agent.children.some((child) => child.phase === "stopping" || this.stoppingBelow(child));
   }
 
   /**
@@ -519,10 +508,9 @@ export class Swarm<F = unknown> {
     this.taskOver(agent);
   }
 
-  /** The grace period is over by the timer. A child was stopped no later than its parent: its time is up too. */
+  /** The grace period is over by the timer. What follows from that, `act` does next. */
   private graceTimer(agent: Agent): void {
-    if (agent.phase !== "stopping") return;
-    for (const a of [...this.stoppingBelow(agent), agent]) a.graceUp = true;
+    agent.graceUp = true;
     this.turnOver(agent);
   }
 
@@ -530,6 +518,7 @@ export class Swarm<F = unknown> {
   private answered(agent: Agent): void {
     if (agent.turn !== "owed") return;
     agent.turn = agent.phase === "stopping" ? "running" : "none";
+    agent.turnSince = this.at;
     // Where its own timer is still to come, that is the turn.
     if (agent.turn === "running" && (agent.graceUp || this.at > agent.graceEndAt)) agent.stopTurn = this.after(0, () => this.turnOver(agent));
   }
@@ -579,11 +568,11 @@ export class Swarm<F = unknown> {
     for (const join of [...parent.joins]) {
       join.waitingFor.delete(agent);
       if (join.waitingFor.size) continue;
-      // What the others found is not lost because one of them hung: the parent gets to use the answer.
+      // What the others found is not lost because one of them hung: the parent gets to use the answer. A child that
+      // was abandoned counts also when the parent's time seems not to be up: a timer can be a moment ahead of the clock.
       if (agent.reason === NO_END || (parent.phase === "stopping" && (parent.graceUp || this.at >= parent.graceEndAt))) {
         parent.stopTurn();
         parent.turn = "owed";
-        parent.turnSince = this.at;
       }
       join.finish();
     }
@@ -650,7 +639,7 @@ export class Swarm<F = unknown> {
     const readable = typeof cost === "object" && cost !== null;
     const asked = { modelCalls: read(cost, "modelCalls"), tokens: read(cost, "tokens") } as Partial<Carved>;
     // Nothing is free for everybody, also for a role without models.
-    const permitted = ROLE_PROFILES[agent.role].models || CARVED.every((d) => !asked[d] && asked[d] !== null && !Number.isNaN(asked[d]));
+    const permitted = ROLE_PROFILES[agent.role].models || CARVED.every((d) => asked[d] === undefined || asked[d] === 0);
     return this.act(() => this.allowed(agent, "charge") && readable && this.spend(agent, asked, permitted));
   }
 

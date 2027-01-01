@@ -108,3 +108,30 @@ finding below was demonstrated by running it. The brief was amended afterwards; 
 - Copies of records, events, observations and outcomes; the cuts of texts; `onRecord` once per spawn and end.
 - `onEvent` and `onRecord` that throw, cancel, spoil what they are given or call `run` again.
 - Scale: 1,000 agents with 10 steps each in about 0.1 s; chains up to depth 5,000 end in time.
+
+## What was done
+
+Grouped by cause; each cause was fixed once, with checks in `verify/swarm.spec.ts` that fail on the reviewed commit.
+
+- **Being in time was judged by timers, and only for the agent that acted** (accounting-1, 2, 7; liveness-1, 5; truth-3,
+  4, 7). Every change now reads the clock once and first does, for all agents, what had fallen due by then.
+- **A parent's last turn was a matter of which timer fired first** (liveness-9). A join answered at the end of the
+  grace period gives the parent one turn, which begins when the answer has reached it.
+- **An agent could wait for one thing while holding another in any order** (accounting-3, 4; liveness-2). A frame,
+  then one lane inside it, one wait at a time; anything else is misuse.
+- **Waits were not reported, or only some** (accounting-5; liveness-3, 12; truth-1). Every wait has an event when it
+  begins and when it ends, with or without what was waited for.
+- **Nothing bounded what a task can repeat, or what a caller can set** (accounting-6; liveness-4, 8; truth-2).
+- **Input was trusted or read too late** (accounting-8, 9; liveness-13; truth-5). Checked and read before anything is
+  decided.
+- **The pool did not know its own frames** (liveness-6, 11). A frame that comes twice is a failed creation; a creation
+  whose agent was served otherwise passes to the next agent without one.
+- **One signal's failure reached the others** (liveness-7). Each call into foreign code is guarded by itself.
+- **Not faults** under the amended brief: truth-6 (a result is the task's own value and is not copied) and liveness-10
+  (a listener on the signal must not throw). Both are said beside the types.
+
+Cases of the examination whose correct answer the amendment changed: `record-run` (two counters),
+`budget-charge-coordinator` (a charge of nothing succeeds), `frames-events` (a wait also while a frame is being made),
+`hostile-spawn-flood` (200 refusals listed, the rest counted), `swarms-apart` and `differ-join-of-nobody` (they took a
+frame inside a lane, and a lane while waiting for a frame). In `verify/swarm.spec.ts` the case of one agent asking twice
+for a lane is now one of misuse, and the count of timers on a ticking clock follows the two-part grace timer.
