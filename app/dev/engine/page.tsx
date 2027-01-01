@@ -7,10 +7,13 @@
 import { useEffect, useRef } from "react";
 import { IframeDriver } from "@/lib/synforma/interaction/driver";
 import { createDecider, fetchDecisionStatus } from "@/lib/synforma/decisions";
-import { annotatePlanDecisions, decidePlan, type PlanDecisions } from "@/lib/synforma/decisions/planning";
 import { explore, type DiscoveredState, type ExploreEvent } from "@/lib/synforma/engine/explorer";
 import { createGraph } from "@/lib/synforma/graph/work-graph";
+import { EnsemblePlanner, type EnsembleJob, type EnsembleReport, type MemberCall, type MemberReply } from "@/lib/synforma/ensemble";
 import { HeuristicPlanner } from "@/lib/synforma/planner/heuristic";
+import type { PlannerRequest } from "@/lib/synforma/planner/protocol";
+import { disputesOf, rulingOn, withRuling, type DisputeView } from "@/lib/synforma/engine/disputes";
+import { planAgain, planProgram, type PlannedProgram } from "@/lib/synforma/engine/plan-program";
 import { runWorkflow } from "@/lib/synforma/engine/runner";
 import { HumanObserver } from "@/lib/synforma/engine/observer";
 import { decide } from "@/lib/synforma/engine/adoption";
@@ -19,7 +22,7 @@ import { defaultContract, stepTrust } from "@/lib/synforma/engine/trust";
 import { rollbackEntries } from "@/lib/synforma/engine/ledger";
 import { DemonstrationRecorder, reconstructWorkflow } from "@/lib/synforma/engine/demonstration";
 import { composeRecap, skillStatus } from "@/lib/synforma/engine/proficiency";
-import type { ApprovalRequest, Claim, Hypothesis, Intervention, JudgmentField, JudgmentRequest, LedgerEntry, ParsedObjective, StruggleSignal } from "@/lib/synforma/types";
+import type { ApprovalRequest, Claim, Hypothesis, Intervention, JudgmentField, JudgmentRequest, LedgerEntry, ParsedObjective, Program, StoredRuling, StruggleSignal } from "@/lib/synforma/types";
 import { contextFor, targetById } from "@/lib/synforma/targets";
 import type { RunEvent, Workflow } from "@/lib/synforma/types";
 
@@ -32,6 +35,26 @@ type Answers = Record<string, string> | ((field: JudgmentField, request: Judgmen
 function answerOf(answers: Answers, field: JudgmentField, request: JudgmentRequest): string | null | undefined {
   if (typeof answers === "function") return answers(field, request);
   return answers[field.name] ?? answers[field.plannedName ?? ""] ?? field.requirements.map((r) => answers[r.id]).find((v) => v !== undefined);
+}
+
+/**
+ * A test that plays a model beside the rules. `reply` is what it answers per job, in the shape the planner route gives
+ * (ParsedObjective, field mapping), or a function of the request, which may also throw, never settle, or return
+ * `{ ok: false, error }` for a failed call. A job without an answer is a failed call. No request leaves the page.
+ */
+interface ScriptedReader {
+  provider: string;
+  model?: string;
+  reply: Partial<Record<EnsembleJob, unknown>> | ((request: PlannerRequest) => unknown);
+}
+
+/** What a plan in the harness gives back. `disputes` is what Mission Control shows of them. */
+type Kept = Pick<PlannedProgram, "parsed" | "workflow" | "decisions" | "report"> & { disputes?: DisputeView[] };
+
+async function scripted({ reply }: ScriptedReader, request: PlannerRequest): Promise<MemberReply> {
+  const said = typeof reply === "function" ? await reply(request) : reply[request.task as EnsembleJob];
+  if (said === undefined) return { ok: false, error: "no reply in the script" };
+  return said && typeof said === "object" && "ok" in said ? (said as MemberReply) : { ok: true, result: said };
 }
 
 declare global {
@@ -48,6 +71,11 @@ export default function EngineHarness() {
     const driver = new IframeDriver(iframe, { paceMs: 0, events: { onLog: (m) => logs.push(m) } });
     const T = targetById(new URLSearchParams(window.location.search).get("target"));
     const planner = new HeuristicPlanner();
+    /** The program as Mission Control would have stored it. */
+    const programNow = (objective?: ParsedObjective): Program => {
+      const { planned, parsed, workflow, report, rulings } = api as unknown as { planned?: PlannedProgram; parsed: ParsedObjective; workflow: Workflow; report?: EnsembleReport; rulings: StoredRuling[] };
+      return { id: "p_test", title: "t", objectiveText: planned?.objectiveText ?? "", application: { name: T.name, baseUrl: T.baseUrl }, parsed: objective ?? parsed, workflow, graphId: "g", status: "active", planner: report ? "ensemble" : "heuristic", ensemble: report, rulings, createdAt: Date.now(), updatedAt: Date.now() };
+    };
     const api = {
       driver,
       planner,
@@ -74,17 +102,42 @@ export default function EngineHarness() {
         (api as Record<string, unknown>).graph = graph;
         return { states: states.map((s) => ({ id: s.id, label: s.label, route: s.route, fields: s.page.fields.map((f) => f.name), actions: s.page.actions.map((a) => a.name), revealed: s.revealed, depth: s.depth })), stats, graphCounts: { nodes: graph.nodes.length, edges: graph.edges.length }, logs: events.filter((e) => e.type === "log").map((e) => (e as { message: string }).message) };
       },
-      async plan(objective = T.objective, extra: { noDecider?: boolean } = {}) {
+      /** Every question put to a scripted reader, in order. */
+      asked: [] as { member: string; task: string }[],
+      rulings: [] as StoredRuling[],
+      /**
+       * With `readers`, also an empty list, the ensemble plans: the three rule readers, the decision model when there is one,
+       * and a scripted model for each entry. `deadlineMs` is how long it waits for them. Without `readers` the rules plan alone.
+       */
+      async plan(objective = T.objective, extra: { noDecider?: boolean; readers?: ScriptedReader[]; deadlineMs?: number; rulings?: StoredRuling[] } = {}): Promise<Kept> {
         const states = (api as Record<string, unknown>).states as DiscoveredState[];
         const graph = (api as Record<string, unknown>).graph as ReturnType<typeof createGraph>;
-        const parsed0 = await planner.parseObjective({ objectiveText: objective, appName: T.name });
         const decider = extra.noDecider ? undefined : (createDecider(await fetchDecisionStatus(), "auto") ?? undefined);
-        const { parsed, decisions }: { parsed: ParsedObjective; decisions: PlanDecisions } = await decidePlan(decider, parsed0, states, { objective, appName: T.name });
-        const workflow = await planner.inferWorkflow({ parsed, states, graph, startUrl: T.baseUrl });
-        annotatePlanDecisions(graph, decisions, decider?.name);
-        (api as Record<string, unknown>).parsed = parsed;
-        (api as Record<string, unknown>).workflow = workflow;
-        return { parsed, workflow, decisions };
+        const { readers } = extra;
+        const idOf = (r: { provider: string; model?: string }) => [r.provider, r.model].filter(Boolean).join("/");
+        const call: MemberCall = (member, request) => {
+          api.asked.push({ member: idOf(member), task: request.task });
+          return scripted(readers!.find((r) => idOf(r) === idOf(member))!, request);
+        };
+        const ensemble = readers && new EnsemblePlanner({ models: readers.map(({ provider, model }) => ({ configured: true, provider, model })), call, decider, callDeadlineMs: extra.deadlineMs });
+        api.asked = [];
+        api.rulings = extra.rulings ?? [];
+        return api.keep(await planProgram({ planner: ensemble ?? planner, objectiveText: objective, appName: T.name, states, graph, startUrl: T.baseUrl, decider, rulings: api.rulings }));
+      },
+      keep(plan: PlannedProgram): Kept {
+        const { parsed, workflow, decisions, report } = plan;
+        Object.assign(api, { planned: plan, parsed, workflow, report });
+        return { parsed, workflow, decisions, ...(report && { report, disputes: disputesOf(programNow()) }) };
+      },
+      /** The person rules (`answer` null: none of these), or takes the ruling back (undefined). The plan is made again and nobody is asked. */
+      async rule(itemId: string, answer?: string | null): Promise<Kept> {
+        const { planned, states } = api as unknown as { planned: PlannedProgram; states: DiscoveredState[] };
+        const ruling = answer === undefined ? null : rulingOn(programNow(), itemId, answer, "you");
+        if (answer !== undefined && !ruling) throw new Error(`"${answer}" is not a choice for ${itemId}`);
+        api.rulings = ruling ? withRuling(api.rulings, ruling) : api.rulings.filter((r) => r.itemId !== itemId);
+        const again = await planAgain(planned, states, (api as Record<string, unknown>).graph as ReturnType<typeof createGraph>, api.rulings);
+        if (!again) throw new Error("the last plan was not made by several readers");
+        return api.keep(again);
       },
       ledger: [] as LedgerEntry[],
       async act(context: Record<string, string> = contextFor(T), approve = true, extra: { routineOnly?: boolean; useTrust?: boolean; onlySteps?: string[]; workflowOverride?: Workflow; noDecider?: boolean; answers?: Answers; personKeys?: string[] } = {}) {
@@ -137,9 +190,7 @@ export default function EngineHarness() {
       claims(objectiveOverride?: ParsedObjective) {
         const states = (api as Record<string, unknown>).states as DiscoveredState[];
         const graph = (api as Record<string, unknown>).graph as ReturnType<typeof createGraph>;
-        const workflow = (api as Record<string, unknown>).workflow as Workflow;
-        const parsed = objectiveOverride ?? ((api as Record<string, unknown>).parsed as ParsedObjective);
-        const program = { id: "p_test", title: "t", objectiveText: "", application: { name: T.name, baseUrl: T.baseUrl }, parsed, workflow, graphId: "g", status: "active", planner: "heuristic", createdAt: Date.now(), updatedAt: Date.now() } as unknown as Parameters<typeof claimsFromProgram>[0];
+        const program = programNow(objectiveOverride);
         const claims = claimsFromProgram(program, graph, states);
         (api as Record<string, unknown>).claimsData = claims;
         return { report: truthReport(claims), sample: claims.slice(0, 6).map((c) => `${c.authority} · ${c.statement}`), contested: claims.filter((c) => c.status === "contested").map((c) => c.statement + " — " + (c.reason ?? "")), belief: resolveBelief(claims, "requirement:r2") };
@@ -155,8 +206,7 @@ export default function EngineHarness() {
         const graph = (api as Record<string, unknown>).graph as ReturnType<typeof createGraph>;
         const parsed = await planner.parseObjective({ objectiveText, appName: T.name });
         const workflow = await planner.inferWorkflow({ parsed, states, graph, startUrl: T.baseUrl });
-        (api as Record<string, unknown>).parsed = parsed;
-        (api as Record<string, unknown>).workflow = workflow;
+        Object.assign(api, { parsed, workflow, planned: undefined, report: undefined });
         return { requirements: parsed.requirements.map((r) => r.text), steps: workflow.steps.map((s) => s.title) };
       },
       recorder: null as DemonstrationRecorder | null,

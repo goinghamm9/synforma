@@ -1,6 +1,7 @@
 import { useSynforma } from "@/lib/synforma/store";
 import { bumpVersion } from "@/lib/synforma/engine/demonstration";
-import { mappingCall } from "@/lib/synforma/engine/model-activity";
+import { storedReport } from "@/lib/synforma/engine/disputes";
+import { mappingCalls, readerCounts } from "@/lib/synforma/engine/model-activity";
 import { plannerKindOf, plannerLabel, plannerWord } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import type { PageModel, PlannerKind, Program, WorkGraph, Workflow } from "@/lib/synforma/types";
@@ -56,16 +57,18 @@ export function summarizePage(page: PageModel): ConnectionInfo {
  */
 export function plannerLabelFor(kind: PlannerKind | null, status: PlannerStatus | null, program: Program | null): string {
   if (!kind) return "Resolving planner…";
-  const call = program?.workflow ? mappingCall(program) : undefined;
-  const answered = call !== undefined && call.fallbackReason === undefined;
-  // How many readers a plan had is in its report and not in the status, which can have changed since.
-  if (kind === "ensemble") return plannerLabel(kind, program?.workflow ? null : status);
+  const report = program?.workflow ? storedReport(program) : undefined;
+  // How many read for a plan is in its report and not in the status, which can have changed since.
+  if (kind === "ensemble") return plannerLabel(kind, program?.workflow ? null : status, report && readerCounts(report).answered);
+  const calls = program?.workflow ? mappingCalls(program) : [];
   if (kind !== "heuristic") {
-    if (answered && plannerKindOf(call.provider) === kind) return plannerLabel(kind, { configured: true, provider: call.provider, model: call.model });
+    const call = calls.findLast((c) => c.fallbackReason === undefined && plannerKindOf(c.provider) === kind);
+    if (call) return plannerLabel(kind, { configured: true, provider: call.provider, model: call.model });
     if (program?.workflow && kind === "open") return plannerLabel(kind);
     return plannerLabel(kind, (program && status?.jobs?.mapFields) || status);
   }
-  if (call) return answered ? "Heuristic planner — the model's answer changed nothing" : "Heuristic planner — the model gave no answer to use";
+  if (report) return "Heuristic planner — the other readers changed nothing";
+  if (calls.length) return calls.some((c) => c.fallbackReason === undefined) ? "Heuristic planner — the model's answer changed nothing" : "Heuristic planner — the model gave no answer to use";
   if (status?.configured && status.jobs?.mapFields?.configured === false) return "Heuristic planner — no model maps the fields";
   return status?.configured ? "Heuristic planner — by preference" : "Heuristic planner — no API key configured";
 }
@@ -91,18 +94,27 @@ export function patchProgram(id: string, patch: Partial<Program>) {
   s.upsertProgram({ ...current, ...patch });
 }
 
+/** Why a program is planned another time. `ruling`: from what the readers had already said; `ruling-in-full`: after a reload, with everybody asked again. */
+export type Replanned = "rediscovered" | "replanned" | "ruling" | "ruling-in-full";
+const REASON: Record<Replanned, (by: string) => string> = {
+  rediscovered: (by) => `Re-discovered and re-planned by the ${by}`,
+  replanned: (by) => `Re-planned from the existing discovery by the ${by}`,
+  ruling: () => "Planned again after a person ruled; no reader was asked again",
+  "ruling-in-full": () => "Planned again after a person ruled; the readers were asked again",
+};
+
 /**
  * Workflow versioning: "1.0" with a changelog entry at first planning; bumped on every re-plan
  * (the previous changelog is carried over). Machine-discovered process knowledge starts as "discovered".
  */
-export function versionWorkflow(workflow: Workflow, previous: Workflow | undefined, planner: PlannerKind, replanned: boolean): Workflow {
+export function versionWorkflow(workflow: Workflow, previous: Workflow | undefined, planner: PlannerKind, how: Replanned): Workflow {
   const version = previous?.version ? bumpVersion(previous.version) : "1.0";
-  const reason = previous ? (replanned ? `Re-planned from the existing discovery by the ${plannerWord(planner)} planner` : `Re-discovered and re-planned by the ${plannerWord(planner)} planner`) : `Inferred from discovery by the ${plannerWord(planner)} planner`;
+  const reason = previous ? REASON[how](`${plannerWord(planner)} planner`) : `Inferred from discovery by the ${plannerWord(planner)} planner`;
   return {
     ...workflow,
     version,
     origin: "discovery",
-    changelog: [...(previous?.changelog ?? []), { version, at: Date.now(), reason, source: previous ? "re-plan" : "discovery" }],
+    changelog: [...(previous?.changelog ?? []), { version, at: Date.now(), reason, source: !previous ? "discovery" : how === "ruling" ? "ruling" : "re-plan" }],
     governance: { status: "discovered" },
   };
 }

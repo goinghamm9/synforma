@@ -2,6 +2,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { useSynforma } from "@/lib/synforma/store";
+import { trustWhereReadersDisagree } from "@/lib/synforma/engine/disputes";
 import { personKeysOf } from "@/lib/synforma/engine/judgment";
 import { runWorkflow } from "@/lib/synforma/engine/runner";
 import { decide } from "@/lib/synforma/engine/adoption";
@@ -108,6 +109,8 @@ export function useSyntheticRuns({ connection, programId, context }: Options): S
     driver.paceMs = 0;
     driverLogSinkRef.current = null;
     setSynth({ status: "running", currentPersonaId: null, completed: 0, error: null });
+    const trust = trustWhereReadersDisagree(prog);
+    let stoppedByReaders = 0;
     let completed = 0;
     let newInterventions = 0;
     let quiet = 0;
@@ -213,13 +216,19 @@ export function useSyntheticRuns({ connection, programId, context }: Options): S
           personKeys: personKeysOf(prog),
           actor: "synthetic",
           capabilities: persona.capabilities,
-          // No trust gate: a simulation is never blocked by a contested claim. No ledger either: simulation stays out of provenance and undo.
-          policy: { commits: "auto", scope: "all" },
+          // Of all contested claims only what readers disagree about stops a simulation: which field, or which form, is the question
+          // it would answer by itself. No ledger: simulation stays out of provenance and undo.
+          policy: { commits: "auto", scope: "all", trust },
           signal: ac.signal,
           hooks: {
             onEvent: (type, data, stepId, message) => {
               const store = useSynforma.getState();
               store.addEvent({ runId, type, data, stepId, message });
+              // Synforma stopped the run itself. That says nothing about how hard the step is for anybody.
+              if (type === "run_abandoned" && data?.reason === "conflicting sources") {
+                stoppedByReaders += 1;
+                return;
+              }
               const struggle = STRUGGLE_EVENTS[type];
               if (struggle && stepId) {
                 const friction = simulatedFriction(type, data, persona);
@@ -250,7 +259,7 @@ export function useSyntheticRuns({ connection, programId, context }: Options): S
           },
         });
         useSynforma.getState().updateRun(runId, { endedAt: Date.now(), outcome: result.outcome, requirementsMet: result.requirementsMet, regroundings: result.regroundings });
-        useSynforma.getState().addAudit({ actor: "synthetic", action: `Simulation ${result.outcome}: ${persona.name}`, runId, programId: prog.id, detail: `${result.requirementsMet.length} requirements verified` });
+        useSynforma.getState().addAudit({ actor: "synthetic", action: `Simulation ${result.outcome}: ${persona.name}`, runId, programId: prog.id, detail: `${result.requirementsMet.length} requirements verified${result.outcome !== "completed" && trust && result.error ? ` · ${result.error}` : ""}` });
       } catch (e) {
         const aborted = ac.signal.aborted;
         useSynforma.getState().addEvent({ runId, type: aborted ? "run_abandoned" : "run_failed", data: { reason: aborted ? "stopped by operator" : errorMessage(e), simulated: true } });
@@ -266,7 +275,7 @@ export function useSyntheticRuns({ connection, programId, context }: Options): S
     const stopped = ac.signal.aborted;
     setSynth({ status: stopped ? "stopped" : "done", currentPersonaId: null, completed, error: null });
     toast(stopped ? `Simulation stopped after ${completed} synthetic run${completed === 1 ? "" : "s"}` : `${completed} synthetic runs finished (simulation)`, {
-      description: `${newInterventions ? `${newInterventions} intervention${newInterventions === 1 ? "" : "s"} proposed from observed struggle` : "No new interventions proposed"} · Synforma stayed quiet ${quiet} time${quiet === 1 ? "" : "s"}`,
+      description: `${newInterventions ? `${newInterventions} intervention${newInterventions === 1 ? "" : "s"} proposed from observed struggle` : "No new interventions proposed"} · Synforma stayed quiet ${quiet} time${quiet === 1 ? "" : "s"}${stoppedByReaders ? ` · ${stoppedByReaders} run${stoppedByReaders === 1 ? "" : "s"} stopped where readers disagree: a person must rule first` : ""}`,
     });
   }, [abortRef, context, driverLogSinkRef, getDriver, hideOverlays, programId, syncUrl]);
 

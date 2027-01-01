@@ -5,6 +5,7 @@ import { CLASS_SHORT, DECISION_LABEL } from "@/components/trust";
 import { plannerWord } from "@/lib/synforma/planner";
 import { useSynforma } from "@/lib/synforma/store";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
+import { claimsForRun } from "@/lib/synforma/engine/disputes";
 import { JUDGMENT_STOP, personKeysOf } from "@/lib/synforma/engine/judgment";
 import { runWorkflow } from "@/lib/synforma/engine/runner";
 import type { ActionClass, ApprovalRequest, JudgmentAnswer, JudgmentRequest, Run, RunEvent, TrustDecision } from "@/lib/synforma/types";
@@ -117,7 +118,7 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
     let stoppedForJudgment = false;
     // Trust layer: the workflow's Autonomy Contract and the current evidence gate every step; every action goes to the ledger.
     const contract = s.contracts[workflow.id];
-    const claims = s.claims[prog.id] ?? [];
+    const claims = claimsForRun(prog, s.claims[prog.id] ?? []);
     try {
       const result = await runWorkflow({
         driver,

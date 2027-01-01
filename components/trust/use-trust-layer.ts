@@ -2,6 +2,7 @@
 import * as React from "react";
 import { DemonstrationRecorder, reconstructWorkflow, type Reconstruction, type TraceEvent } from "@/lib/synforma/engine/demonstration";
 import { claimsFromProgram, claimsFromRegrounding, validateClaim } from "@/lib/synforma/engine/evidence";
+import { isReadersClaim } from "@/lib/synforma/engine/disputes";
 import { rollbackEntries, type UndoScope } from "@/lib/synforma/engine/ledger";
 import { defaultContract } from "@/lib/synforma/engine/trust";
 import { cloneGraph, nodeId, upsertEdge, upsertNode } from "@/lib/synforma/graph/work-graph";
@@ -47,10 +48,11 @@ export interface TrustLayerApi {
   };
 }
 
-/** Keep validated / retired statuses when claims are recomputed (matched by statement). */
+/** Keep validated / retired statuses when claims are recomputed (matched by statement). What readers disagree about follows the program and its rulings alone. */
 export function mergeClaimValidation(previous: Claim[], next: Claim[]): Claim[] {
   const byStatement = new Map(previous.filter((c) => c.status === "validated" || (c.status === "retired" && c.validatedBy)).map((c) => [c.statement, c]));
   return next.map((c) => {
+    if (isReadersClaim(c)) return c;
     const prev = byStatement.get(c.statement);
     return prev ? { ...c, status: prev.status, validatedBy: prev.validatedBy, validatedAt: prev.validatedAt, reason: prev.reason ?? c.reason } : c;
   });
@@ -114,7 +116,8 @@ export function useTrustLayer(program: Program | null, getDriver: () => IframeDr
 
   const validate = React.useCallback(
     (claim: Claim, ok: boolean) => {
-      if (!program) return;
+      // Where readers disagree there is nothing to confirm or reject: the person rules.
+      if (!program || isReadersClaim(claim)) return;
       const s = useSynforma.getState();
       const next = (s.claims[program.id] ?? []).map((c) => (c.id === claim.id ? validateClaim(c, "you", ok) : c));
       s.setClaims(program.id, next);
