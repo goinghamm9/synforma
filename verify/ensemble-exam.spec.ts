@@ -1965,6 +1965,42 @@ test(
   LONG_LIMIT_MS,
 );
 
+test(
+  "property-1-both",
+  "End to end over both jobs: with a list of the rules, no reading of a model changes where the plan ends, what the commit step does, or what fills what.",
+  async () => {
+    const hints = ["record", "return", "case", "cases", "new", "app", "shipment"];
+    const aims = ["Delete the old records", "Remove a line", "Cancel nothing", "Archive cases", ""];
+    for (let i = 0; i < 100; i++) {
+      const g = generator(14_000 + i);
+      const states = someStates(g, true);
+      // A button that only a destructive aim would let end a form.
+      for (const s of states) if (g.chance(0.3)) s.page.actions.push(button("Remove line 1", true));
+      const objective = `I want clerks to ${g.pick(["finish the form", "create a record", "tidy up"])}.${g.some(WORDINGS, 2 + g.upTo(3)).map((w, n) => `\n${n + 1}. ${w}`).join("")}`;
+      const base = await rulesParse(objective);
+      const alone = await rulesPlan(base, states);
+      const model = (): Partial<Record<EnsembleJob, Answer>> => ({ parseObjective: ok({ ...someReading(g, base), objectHints: g.some(hints, g.upTo(3)), entryHints: g.some(hints, g.upTo(2)), targetBehavior: g.pick(aims) }), mapFields: ok(NOTHING) });
+      const ask = async (script: Script) => {
+        const set = plannerWith(script, { models: THREE });
+        const parsed = await read(set.planner, objective);
+        return { parsed, wf: await plan(set.planner, parsed, states), report: set.planner.takeEnsemble() };
+      };
+      try {
+        const [without, beside] = [await ask({}), await ask({ [A]: model(), [B]: model(), [C]: model() })];
+        for (const key of ["targetBehavior", "objectHints", "entryHints", "confidence"] as const) same(key, beside.parsed[key], base[key]);
+        same("the route the plan ends on", beside.wf.steps.at(-1)?.route, alone.steps.at(-1)?.route);
+        same("what the commit steps do", commitOf(beside.wf).map((s) => [s.requirementIds, s.actions]), commitOf(without.wf).map((s) => [s.requirementIds, s.actions]));
+        same("the controls that commit", commitOf(beside.wf).map((s) => s.actions.at(-1)?.target), commitOf(alone).map((s) => s.actions.at(-1)?.target));
+        for (const s of beside.wf.steps) yes(`step ${s.id} no more than without the models`, AUTOMATION[s.mode] <= AUTOMATION[without.wf.steps.find((x) => x.id === s.id)!.mode], s.mode);
+        same("the judgment requirements", beside.report.judgment, beside.parsed.requirements.filter((r) => r.judgment).map((r) => r.id));
+      } catch (e) {
+        throw inRun(14, i, e);
+      }
+    }
+  },
+  LONG_LIMIT_MS,
+);
+
 const nothingChosen = ({ m }: Drawn) => {
   for (const i of m.report.items.filter((x) => x.kind === "mapping")) {
     const counted = i.answers.filter((a) => a.counted);
