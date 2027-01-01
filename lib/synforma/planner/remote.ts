@@ -49,7 +49,14 @@ const AUTOMATION = { guide: 0, assist: 1, act: 2 } as const;
 
 type Mapping = { requirementId: string; fieldKey: string; stateId: string; confidence: number };
 
-/** Merge the model's reading of an objective over the heuristic's without changing the executable requirement list. */
+/** The same constraint, whatever its case, spacing or closing full stop. */
+const constraintKey = (text: string) => text.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.!]+$/, "");
+
+/**
+ * Merge the model's reading of an objective over the heuristic's without changing the executable requirement list, nor
+ * what the rules plan with: the target behaviour decides whether a destructive button may end a run, and an object hint
+ * decides which form wins. Both stay the rules' own, so that no reading of a model moves the ceiling the plan is held to.
+ */
 export function mergeParsed(base: ParsedObjective, llm: ParsedObjective): ParsedObjective {
   let requirements: Requirement[];
   if (!base.requirements.length && llm.requirements.length) {
@@ -62,15 +69,25 @@ export function mergeParsed(base: ParsedObjective, llm: ParsedObjective): Parsed
   } else {
     requirements = base.requirements;
   }
+  // The rules found nothing to plan: the list is the model's, and so are the hints that say which form it is about.
+  // With a list of their own the rules have a plan of their own, and a model's hint does not move it to another form.
+  const modelReads = !base.requirements.length;
+  // The rules' constraints stay; a model adds to them and never takes one away.
+  const known = new Set(base.policyConstraints.map(constraintKey));
+  const added = llm.policyConstraints.filter((text) => {
+    const key = constraintKey(text);
+    if (!key || known.has(key)) return false;
+    known.add(key);
+    return true;
+  });
   return {
     ...base,
     title: llm.title || base.title,
     population: llm.population || base.population,
-    targetBehavior: llm.targetBehavior || base.targetBehavior,
-    policyConstraints: llm.policyConstraints.length ? llm.policyConstraints : base.policyConstraints,
+    policyConstraints: [...base.policyConstraints, ...added],
     successDefinition: llm.successDefinition || base.successDefinition,
-    objectHints: base.objectHints.length ? base.objectHints : llm.objectHints,
-    entryHints: base.entryHints.length ? base.entryHints : llm.entryHints,
+    objectHints: modelReads && !base.objectHints.length ? llm.objectHints : base.objectHints,
+    entryHints: modelReads && !base.entryHints.length ? llm.entryHints : base.entryHints,
     confidence: Math.max(base.confidence, llm.confidence),
     requirements,
   };
