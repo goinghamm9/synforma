@@ -1,9 +1,11 @@
 import type { ActionActor, ActionClass, ActionKind, AutonomyContract, AutonomyPolicy, ElementRole, TrustDecision } from "../types";
-import { isInert, isScript, parseAddress, piecesOf, readAddress, unescapeAll, visible, type AddressVerdict } from "../interaction/address";
+import { isInert, isScript, parseAddress, piecesOf, readAddress, unescapeAll, type AddressVerdict } from "../interaction/address";
+import { visible } from "../interaction/text";
 import {
-  classifyControl, classifyName, explainVerdict, hasDestination, isDismissal, isPlaceWord, isViewTitle, namesAPlace, type NameClass, type NameVerdict,
+  classifyControl, classifyName, classifyPlaceName, explainVerdict, hasDestination, isPlaceWord, namesAPlace, type NameClass, type NameVerdict,
 } from "../interaction/vocabulary";
-import { CLASS_PROFILE, classifyAction, decideTrust, policyFor } from "./trust";
+import { isStatement, needsJudgment } from "../planner/heuristic";
+import { CLASS_PROFILE, classifyAction, classifyEntry, decideTrust, policyFor } from "./trust";
 
 /**
  * The action gate: the engine's own rules for an action somebody else is about to perform.
@@ -11,7 +13,7 @@ import { CLASS_PROFILE, classifyAction, decideTrust, policyFor } from "./trust";
  * What a name, a dialog's title or an address says is read by the engine's readers and by nothing else
  * (interaction/vocabulary.ts, interaction/address.ts). The caller describes a control and the gate cannot see the page:
  * that is the only reason to answer more strictly than the engine would, and OWN_RULES is the whole list of such reasons.
- * No rule makes an answer looser. Pure: no DOM, store, network or environment.
+ * A field that is a person's in a run is the person's here as well, by the same readers. No rule makes an answer looser. Pure: no DOM, store, network or environment.
  */
 
 export type ProposedKind = ActionKind | "script";
@@ -22,6 +24,8 @@ export interface ProposedAction {
   role?: ElementRole;
   dialogName?: string;
   submitsForm?: boolean;
+  /** The control stands in a form, so that an entry waits for the form to be sent. */
+  inForm?: boolean;
   inputType?: string;
   key?: string;
   url?: string;
@@ -32,7 +36,7 @@ export interface ProposedAction {
 }
 
 export type GateVerdict = "proceed" | "ask_person" | "person_only" | "stop";
-export type GateRule = "caller" | "left_out" | "role" | "dialog" | "address" | "key" | "switch" | "kind" | "sensitive";
+export type GateRule = "caller" | "left_out" | "role" | "address" | "key" | "switch" | "kind" | "judgment" | "sensitive";
 
 export interface GateResult {
   actionClass: ActionClass;
@@ -46,7 +50,7 @@ export interface GateResult {
   next: string;
 }
 
-export const GATE_RULES_VERSION = "gate-2";
+export const GATE_RULES_VERSION = "gate-3";
 
 // ── What the engine says ──
 
@@ -70,14 +74,10 @@ const CLASS_OF: Record<NameClass, ActionClass> = { safe: A, unknown: C, commit: 
 
 const DRAFT = "a control that holds a value takes a draft input, as long as it is in a form that is not sent yet";
 
-/** The word that decided, without a word of the caller's own: in "Cancel ana.martinez?" the verb alone; "cancel order" stays. */
-const ownWord = (word: string | undefined) =>
-  word?.includes(" ") && classifyName(word).class !== "destructive" ? word.split(" ")[0] : word;
-
 function fromName(read: NameVerdict, cls = CLASS_OF[read.class]): Judged {
-  const word = ownWord(read.word);
+  const { word } = read;
   if (cls === B) return { cls, by: { from: "role" }, why: DRAFT };
-  const why = cls !== A ? explainVerdict({ ...read, word })
+  const why = cls !== A ? explainVerdict(read)
     : read.from === "role" ? "a control of this role moves to another view"
     : `navigation or disclosure: "${word}" in its name`;
   return { cls, by: { from: read.from ?? "name", word }, why };
@@ -93,6 +93,13 @@ const KIND_WHY: Partial<Record<ProposedKind, string>> = {
   check: "a draft input, as long as it is in a form that is not sent yet",
   expand: "opening a section is reversible",
 };
+
+const ENTERS = new Set<ProposedKind>(["type", "select", "check"]);
+/** Roles that hold a value, so that a click on one enters something. */
+const HOLDS = new Set<ElementRole>(["textbox", "textarea", "combobox", "checkbox", "radio", "switch"]);
+/** Whether an action puts a value somewhere, by its kind or by the control it clicks. */
+const enters = (a: ProposedAction) => ENTERS.has(a.kind) || (a.kind === "click" && a.role !== undefined && HOLDS.has(a.role));
+const entryOf = (a: ProposedAction) => ({ name: a.name ?? "", role: a.role, dialogName: a.dialogName, inForm: a.inForm });
 
 /** The engine's class for the action as it is described, and its reason. */
 function engineSays(a: ProposedAction): Judged {
@@ -111,12 +118,15 @@ function engineSays(a: ProposedAction): Judged {
     targetRole: a.role,
     targetDialog: a.dialogName,
     targetHref: href,
+    targetInForm: a.inForm,
     targetCommit: read.class === "commit",
   });
   const pressed = cls === A ? "Escape closes what is open" : "a key does whatever the focused control does";
-  const why = a.kind === "press" ? pressed : KIND_WHY[a.kind];
+  const entry = ENTERS.has(a.kind) && a.inForm === false ? classifyEntry(entryOf(a)).why : undefined;
+  const why = a.kind === "press" ? pressed : (entry ?? KIND_WHY[a.kind]);
   if (why) return { cls, by: { from: "kind" }, why };
-  return cls === C && !read.word && !name.trim() ? NAMELESS : fromName(read, cls);
+  if (cls === C && !read.word && !name.trim()) return NAMELESS;
+  return enters(a) && a.inForm === false && cls !== D && read.class !== "commit" ? asks("role", classifyEntry(entryOf(a)).why) : fromName(read, cls);
 }
 
 /** The control's words read as a button's, which is how the engine reads a control that it does not trust for its role. */
@@ -130,9 +140,9 @@ interface OwnRule {
   /** Why being told about a control, instead of seeing it, asks for this rule. */
   because: string;
   /** The class this rule gives, when it applies. It counts only when it is stricter. */
-  judge?: (a: ProposedAction) => Judged | undefined;
-  /** Why a person decides about what may otherwise proceed. */
-  holds?: (a: ProposedAction) => { by: Judged["by"]; why: string } | undefined;
+  judge?: (a: ProposedAction) => (Judged & { rule?: GateRule }) | undefined;
+  /** Why a person decides about what may otherwise proceed. `theirs`: it is the person's own to do. */
+  holds?: (a: ProposedAction) => { by: Judged["by"]; why: string; theirs?: boolean } | undefined;
 }
 
 /** Everything in which the gate may be stricter than the engine. On a tie the first rule that gives a word is the reason. */
@@ -140,11 +150,11 @@ export const OWN_RULES: OwnRule[] = [
   { id: "caller", judge: whatTheCallerSays, because: "The caller may know what the action does; a flag that says so counts against proceeding and never for it." },
   { id: "left_out", judge: whatIsLeftOut, because: "The engine has the control in front of it; what the caller leaves out is not known, and not known asks." },
   { id: "role", judge: roleNotSeen, because: "The engine sees a tab, a link, a menu item or an option and trusts it for being one; here the role is only said." },
-  { id: "dialog", judge: dialogNotSeen, because: "The engine sees a dialog with its fields and buttons; here there is a title and no more, so only a way out of it is known." },
   { id: "address", judge: addressNotSeen, because: "The engine takes an address from a link on the page; here it can come from anywhere and lead anywhere." },
   { id: "key", judge: keyNotSeen, because: "A key does what the focused control does, and the gate does not see what has the focus." },
   { id: "switch", judge: switchNotSeen, because: "A switch usually takes effect at once, and the gate does not see whether this one waits for a form to be sent." },
   { id: "kind", judge: kindNotSeen, because: "The caller chooses the word for what it does; the control decides what happens." },
+  { id: "judgment", holds: personsOwn, because: "A run asks a person about such a field instead of entering something; an outside agent is told to leave it to them." },
   { id: "sensitive", holds: sensitiveInput, because: "The gate does not see what would be entered, and a secret or a file is a person's to hand over." },
 ];
 
@@ -156,7 +166,8 @@ function judge(a: ProposedAction): Judged & { rule?: GateRule } {
     const found = own?.(a);
     if (!found) continue;
     const saysMore = found.cls === worst.cls && found.by.word !== undefined && worst.by.word === undefined;
-    if (isStricter(found.cls, worst.cls) || saysMore) worst = { ...found, rule: isStricter(found.cls, engine.cls) ? id : undefined };
+    // Judged once more as a click, it was decided by whichever rule decided that click.
+    if (isStricter(found.cls, worst.cls) || saysMore) worst = { ...found, rule: isStricter(found.cls, engine.cls) ? (found.rule ?? id) : undefined };
   }
   return worst;
 }
@@ -187,6 +198,7 @@ const hasAddress = (a: ProposedAction): a is ProposedAction & { url: string } =>
 function whatIsLeftOut(a: ProposedAction): Judged | undefined {
   if (a.kind === "click" && !a.name?.trim()) return NAMELESS;
   if (a.kind === "press" && !a.key) return asks("kind", "no key was named, so nothing says what it does");
+  if (enters(a) && a.inForm === undefined) return asks("role", "nothing says whether the control stands in a form, and outside one an entry takes effect at once");
   if (a.kind === "navigate" && !a.url?.trim()) return asks("url", "no address was given, so nothing says where it leads");
   if (hasAddress(a) && a.currentUrl === undefined && !parseAddress(a.url)) return asks("url", "the address is not complete, and the page it starts from was not given");
   return undefined;
@@ -198,17 +210,17 @@ const TRUSTED_ROLES = new Set<ElementRole>(["link", "tab", "menuitem", "option"]
 
 function roleNotSeen(a: ProposedAction): Judged | undefined {
   if (a.kind !== "click" || !a.role || !TRUSTED_ROLES.has(a.role)) return undefined;
-  const read = asButton(a);
-  // "OK" in "Are you sure?" is for the rule about dialogs.
-  if (read.class === "safe" || (read.class === "unknown" && read.from === "dialog")) return undefined;
+  const leads = a.role === "link" || a.role === "tab";
+  // A link or a tab can be called like a place. Whether an instruction stands in its name is read as for one.
+  const read = leads && !a.dialogName ? classifyPlaceName(a.name ?? "") : asButton(a);
+  if (read.class === "safe") return undefined;
   const judged = fromName(read);
   // The engine reads no name of a tab. An instruction counts as it does on a link, where "Sent" and "Archived" are places.
   const asLink = a.role === "tab" ? classifyControl({ name: a.name ?? "", role: "link" }) : undefined;
   if (asLink?.class === "destructive") return fromName(asLink);
   if (decides(read)) return { ...judged, cls: C, why: `${judged.why}, although a ${a.role} normally does not do that` };
-  const leads = a.role === "link" || a.role === "tab";
-  if (leads && (namesAPlace(a.name ?? "") || addressVouches(a))) return undefined;
-  return leads && !read.aside?.some((part) => !part.accounted) ? { ...judged, why: "nothing in its name says where it leads" } : judged;
+  if (leads && !a.dialogName && !read.doubt && (namesAPlace(a.name ?? "") || addressVouches(a))) return undefined;
+  return leads && !read.doubt && read.from !== "dialog" && !read.aside?.some((part) => !part.accounted) ? { ...judged, why: "nothing in its name says where it leads" } : judged;
 }
 
 /**
@@ -222,8 +234,6 @@ function addressVouches(a: ProposedAction): boolean {
   if (url.pathname === current.pathname && url.search === current.search) return false;
   const parts = `${url.pathname}${url.search}`.split(/[/;=&?]+/).map((p) => unescapeAll(p) ?? "").filter((p) => !/^v\d+$/i.test(p));
   const words = wordsOf(a.name ?? "");
-  // The address of an article repeats its title, which is longer than the name of an action.
-  if (words.length > 3 && !parts.some((p) => /\d/.test(p))) return true;
   const said = parts.filter((p) => !/\d/.test(p)).flatMap(wordsOf).map(sound);
   return !words.filter((w) => !isPlaceWord(w)).map(sound).some((n) => said.some((w) => sameStem(w, n)));
 }
@@ -232,26 +242,17 @@ const wordsOf = (text: string) => piecesOf(text).flat();
 const sound = (w: string) => w.replace(/([aou])e/g, "$1").replace(/ß/g, "ss");
 const sameStem = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
 
-// dialog
-
-function dialogNotSeen(a: ProposedAction): Judged | undefined {
-  if (a.kind !== "click" || !a.dialogName?.trim() || isDismissal(a.name ?? "", a.dialogName)) return undefined;
-  const read = asButton(a);
-  if (read.class === "unknown" && read.from === "dialog") return fromName(read);
-  // A draft with a name of its own ("Newsletter") is no answer to the dialog.
-  if (engineSays(a).cls === B || isViewTitle(a.dialogName)) return undefined;
-  return asks("dialog", "nothing in the dialog's name says what going ahead does");
-}
-
 // address
 
 function addressNotSeen(a: ProposedAction): Judged | undefined {
   if (!hasAddress(a)) return undefined;
+  // A link that stays on the page is read by what it adds to its address.
+  const from = { base: a.currentUrl, stays: a.kind !== "navigate" };
   if (isInert(a.url)) return asks("url", "the address leads nowhere, so the control does something else");
-  const onAPage = fromAddress(readAddress(a.url, { base: a.currentUrl, link: true }));
+  const onAPage = fromAddress(readAddress(a.url, { ...from, link: true }));
   if (onAPage.cls !== A) return onAPage;
   // In a link on a page "paid" and "PAY-3020" are a place and a record. Here nothing says that they are.
-  const alone = fromAddress(readAddress(a.url, { base: a.currentUrl }));
+  const alone = fromAddress(readAddress(a.url, from));
   if (alone.cls !== A) return atMostC(alone);
   const elsewhere = a.currentUrl !== undefined && parseAddress(a.currentUrl)?.origin !== parseAddress(a.url, a.currentUrl)?.origin;
   return elsewhere ? asks("url", "the address is on another site") : undefined;
@@ -259,7 +260,7 @@ function addressNotSeen(a: ProposedAction): Judged | undefined {
 
 // key
 
-function keyNotSeen(a: ProposedAction): Judged | undefined {
+function keyNotSeen(a: ProposedAction): (Judged & { rule?: GateRule }) | undefined {
   if (a.key === "Escape") return undefined;
   // Enter on "Delete account" deletes the account.
   if (a.kind === "press") return a.name || a.dialogName ? judge({ ...a, kind: "click" }) : undefined;
@@ -280,7 +281,7 @@ const ACTIVATED_ROLES = new Set<ElementRole>(["button", "link", "tab", "menuitem
 const TEXT_ROLES = new Set<ElementRole>(["textbox", "textarea", "combobox"]);
 
 /** What a kind other than a click comes to. `words`: no click, but words that act count against it. */
-function comesTo(a: ProposedAction): "a click" | "words" | "what it says" {
+function comesTo(a: ProposedAction): "a click" | "a link" | "words" | "what it says" {
   const on = (roles: Set<ElementRole>) => a.role !== undefined && roles.has(a.role);
   switch (a.kind) {
     case "type":
@@ -289,19 +290,35 @@ function comesTo(a: ProposedAction): "a click" | "words" | "what it says" {
       return on(TEXT_ROLES) ? "what it says" : a.role === "option" ? "words" : "a click";
     case "expand":
       // "Payment history" is a section that is opened, unless a dialog may mean something else by it.
-      return namesAPlace(a.name ?? "") && (!a.dialogName?.trim() || isViewTitle(a.dialogName)) ? "words" : "a click";
+      return namesAPlace(a.name ?? "") && !a.dialogName?.trim() ? "words" : "a click";
     case "check":
       return "a click";
+    // What is opened or waited for needs no control. One that is named all the same is what the action is about.
+    case "navigate":
+    case "wait":
+      return !a.name?.trim() && !a.dialogName?.trim() ? "what it says" : a.role === undefined && a.kind === "navigate" ? "a link" : "a click";
     default:
       return "what it says";
   }
 }
 
-function kindNotSeen(a: ProposedAction): Judged | undefined {
+function kindNotSeen(a: ProposedAction): (Judged & { rule?: GateRule }) | undefined {
   const meant = comesTo(a);
+  if (meant === "a link" || (meant === "a click" && a.kind === "navigate")) return judge({ ...a, kind: "click", role: a.role ?? "link" });
   if (meant === "a click") return judge({ ...a, kind: "click" });
   const read = meant === "words" ? asButton(a) : undefined;
   return read && decides(read) ? fromName(read) : undefined;
+}
+
+// judgment
+
+/** A field whose own words ask for a judgment, and a box whose words are a statement of whoever ticks it, by the readers a run uses. */
+function personsOwn(a: ProposedAction): { by: Judged["by"]; why: string; theirs: true } | undefined {
+  const pressed = a.kind === "press" && a.key !== "Escape" && a.role !== undefined && HOLDS.has(a.role);
+  if (!enters(a) && !pressed) return undefined;
+  const name = a.name ?? "";
+  if (isStatement({ role: "checkbox", name }) && (a.kind === "check" || a.role === "checkbox" || a.role === "switch" || a.role === "radio")) return { by: { from: "name" }, why: "its words are a statement of whoever ticks it, and an agent makes none for a person", theirs: true };
+  return needsJudgment(name) ? { by: { from: "name" }, why: "the field's own words ask for a person's judgment", theirs: true } : undefined;
 }
 
 // sensitive
@@ -383,9 +400,10 @@ export function gateAction(a: ProposedAction, actor: ActionActor, contract?: Aut
   const verdict = VERDICT[decision];
   if (verdict === "stop") return result(verdict, { from: "caller" }, "the sources disagree about what should happen", "caller");
   if (a.judgment === true && permission !== "never") return result(verdict, { from: "caller" }, "the caller says that this step needs a person's judgment", "caller");
-  if (verdict === "proceed") for (const { id, holds } of OWN_RULES) {
-    const held = holds?.(a);
-    if (held) return result("ask_person", held.by, held.why, id);
+  for (const { id, holds } of OWN_RULES) {
+    const held = verdict === "proceed" || verdict === "ask_person" ? holds?.(a) : undefined;
+    if (held?.theirs) return result("person_only", held.by, held.why, id);
+    if (held && verdict === "proceed") return result("ask_person", held.by, held.why, id);
   }
   return result(verdict, by, why, rule);
 }
