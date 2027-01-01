@@ -1008,6 +1008,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     if (m.state === "left" && m.live && !f.options && f.checked === undefined && f.value && f.value !== m.live.value) values.add(f.name, f.value);
     if (m.state === "left" && f.options && f.value && f.value !== m.live?.value && offeredOptions(f)!.includes(f.value)) values.add(f.name, f.value);
     Object.assign(m, { name: f.name, route: generalizeRoute(on.url), key: f.key, section: f.region, live: f, screen });
+    // Its group or its help text can have changed since it was asked about.
+    if (m.plain && (asksForJudgment(f) || judgmentAnsweredBy(requirements, f).length)) m.plain = false;
     if (f.role === "checkbox" && f.description) m.members = on.fields.filter((x) => x.role === "checkbox" && groupOf(x) === groupOf(f)).map((x) => x.name);
     if (locked(f) && m.state === "open") Object.assign(m, { state: "fixed", why: FIXED });
     else if (!locked(f) && m.state === "fixed") Object.assign(m, { state: "open", why: UNDECIDED });
@@ -1534,7 +1536,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const open: LeftJudgment[] = [];
     const answered = (r: Requirement) => met.some((m) => m.state === "answered" && m.requirements.includes(r));
     for (const m of met) {
-      const listed = broken.get(m) === UNCONFIRMED && requireApproval && m.plain && !m.requirements.length;
+      const listed = broken.get(m) === UNCONFIRMED && requireApproval && m.plain;
       const why = m.state === "answered" ? (listed ? undefined : broken.get(m)) : (m.state === "boxed" && ticksAtApproval(m)) || m.state === "declined" || (m.state === "fixed" && m.requirements.every(answered)) ? undefined : m.why;
       // A person who does a step themselves reads in the approval what was left to them.
       if (why && (wholeAgentRun || m.state === "answered")) open.push({ ...leftJudgment(m), why });
