@@ -79,7 +79,7 @@ const { CRM_BASICS, CRM_PERSON } = require('./fixtures/judgment');
   const act0 = await page.evaluate(() => window.__synforma.act(undefined, true, { workflowOverride: window.__synforma.demonstrated }));
   console.log('ACT reconstructed workflow without a person →', JSON.stringify(act0.result));
   await page.evaluate(async () => { await window.__synforma.driver.goto('/sandbox/crm/settings?ui=v1'); });
-  const act3 = await page.evaluate((answers) => window.__synforma.act(undefined, true, { workflowOverride: window.__synforma.demonstrated, answers }), { ...CRM_PERSON, Stage: 'Qualification' }); // a recording keeps no values: the stage is asked about as well
+  const act3 = await page.evaluate((answers) => window.__synforma.act(undefined, true, { workflowOverride: window.__synforma.demonstrated, answers }), CRM_PERSON);
   console.log('ACT reconstructed workflow →', JSON.stringify(act3.result));
   // 7. The same demonstration on the updated interface, which discovery never saw: the fields are bound to the judgment they ask for.
   await page.evaluate(async () => { await window.__synforma.vendorUpdate('v2'); await window.__synforma.driver.goto('/sandbox/crm/leads/L-1001'); window.__synforma.startRecording(); });

@@ -100,6 +100,9 @@ async function boundCases() {
   const named = await one(text("Table name"), "{{req:n1}}", routine("n1", "A table name in snake_case"), { requirements: [...reqs("1. A description recorded for the table", "r1"), routine("n1", "A table name in snake_case")], ask: answers({}) });
   check("a bound entry is the plan's although a flagged requirement scores on the field as well [U2]", entered(named, "Table name") && !asked(named).includes("Table name"), named.shown);
 
+  const when = await one(text("Next step date"), "{{req:n1}}", routine("n1", "A next step scheduled within 14 days"), { context: { nextStep: "Discovery call" } });
+  check("the words of a next step are no date for it: the plan's own fill would be refused, and the person asked without need", /^\d{4}-\d{2}-\d{2}$/.test(String(when.app.saved[0]?.["Next step date"])) && asked(when) === "Decision-maker", when.shown);
+
   // [INV3-5]
   const els = [list("Delivery", ["Express", "Standard"]), list("Ruling", ["Restricted", "Standard"], { required: false }), text("Title", { required: true }), CREATE];
   const p = await planned("1. Review by compliance of the export class\n2. Delivery is Standard\n3. A title", els);

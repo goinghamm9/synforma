@@ -6,8 +6,11 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
 /** The fields of the CRM form that no requirement asks for. The form needs a judgment, so they are the person's as well. */
 const CRM_BASICS = { "Opportunity name": "Acme Industrial — Expansion", Amount: "48000", "Expected close date": inDays(30) };
 
-/** With the two requirements of the CRM's default objective that the rules flag, on both interface versions. */
-const CRM_PERSON = { ...CRM_BASICS, r1: "Helen Marsh — VP Operations", r2: "Approved" };
+/**
+ * With the two requirements of the CRM's default objective that the rules flag, on both interface versions. The stage is asked
+ * about only where the plan would fill it: a recorded workflow does, and a recording keeps no values.
+ */
+const CRM_PERSON = { ...CRM_BASICS, Stage: "Qualification", r1: "Helen Marsh — VP Operations", r2: "Approved" };
 
 /**
  * The workspace assistant: who reviews, and an approved template with its instructions. The project's name is the plan's; it
