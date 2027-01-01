@@ -20,6 +20,9 @@ never automated, conflicting sources stop autonomy, no fabricated statistics, ci
   TypeSafe's API): consulted only where the lexical rules are unsure (a field or control during a run, a
   menu item during discovery, a requirement with no matching field, judgment), acted on only above a
   stated probability, and recorded with its probability everywhere.
+- Agent connections are optional and off by default: a Model Context Protocol endpoint where an agent in another
+  program can check an interface action against Synforma's rules before performing it. The gate is advisory in this
+  stage: it judges what the agent tells it and does not control the agent.
 
 ## Demo library — this release
 
@@ -127,6 +130,18 @@ Not built yet. The same autonomy contract classes, ledger and rollback apply to 
   before and after state, and reversed through a compensating call where one exists.
 - A Fiori-style sandbox for the SAP UI story, explicitly labelled a replica, for demonstrations where
   the real system cannot be shown.
+
+## Agent connections — what comes after the advisory gate
+
+Built: `POST /api/mcp` with three rule-based tools (check actions, read the rules, structure an objective), one shared
+token, and a Settings section to try the gate. An agent has to ask, describe the control truthfully and follow the
+answer; nothing enforces any of the three. Not built yet:
+
+- A component that reads the live control itself and performs the action, so that the description and the control
+  cannot differ and a verdict is enforced. It needs a driver that reaches the application (Phase 3 or 4).
+- Approvals, a ledger entry and a workflow's own contract for an outside agent's actions. They need the Phase 2
+  backend; today the endpoint applies the default contract and stores nothing.
+- One credential per agent with an owner, an expiry and a record of use, instead of a shared token.
 
 ## Cross-cutting
 

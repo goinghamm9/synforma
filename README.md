@@ -22,7 +22,7 @@ Live: **https://synforma.netlify.app** (the production build of `main`).
 | `/employee` | Employee view: do the workflow yourself with the Synforma overlay |
 | `/graph` | Work Graph as a 2D process map: Workflow, Application, Runs and Evidence lenses, with the 3D scene behind a toggle |
 | `/science` | Barrier model, intervention registry, evidence classes, decision policy, citations |
-| `/settings` | Planner and decision-model preferences, assistance and sensing controls, data export / import / delete |
+| `/settings` | Planner and decision-model preferences, agent connections with the action gate to try, assistance and sensing controls, data export / import / delete |
 | `/sandbox` | The five demo applications, each usable on its own |
 | `/sandbox/crm` | Meridian CRM (fictional CRM) |
 | `/sandbox/billing` | Ledgerline Billing (billing-dashboard replica) |
@@ -32,6 +32,7 @@ Live: **https://synforma.netlify.app** (the production build of `main`).
 
 Everything runs in the browser against a same-origin iframe. All state lives in localStorage. Nothing
 leaves the browser except calls to the optional planner and decision routes.
+An optional endpoint for agents in other programs is off by default (below).
 
 ## Quick start
 
@@ -118,6 +119,22 @@ has a button for it). Questions carry control and field names, roles, options, h
 routes and the objective's wording, never a person's typed text. A call that has not answered within 4 s is dropped and the rules
 decide alone; after three consecutive failures the run stops asking. Without credentials, or with
 Settings → Decisions set to Off, runs behave exactly as before.
+
+### Optional: connect another agent
+
+An agent that runs in another program, such as Claude Code, can check an interface action with Synforma before
+performing it. `POST /api/mcp` speaks the Model Context Protocol and offers three tools that answer by fixed rules,
+without a model: check the next actions (proceed, ask a person, leave it to a person, or stop), read the rules, and
+structure a written objective. It answers 404 until the server has a token:
+
+```bash
+SYNFORMA_MCP_TOKEN=        # a random value of 32 characters or more: openssl rand -hex 32
+claude mcp add --transport http synforma https://your-host/api/mcp --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+The gate is advisory in this stage. It judges what an agent tells it; it cannot see the page and does not control the
+agent. Settings → Agent connections shows the status and lets you try the gate. Details in `docs/OPERATIONS.md`,
+"Agent connections"; the rules are in `docs/ENGINE.md` §11.
 
 ## Five applications, one engine
 

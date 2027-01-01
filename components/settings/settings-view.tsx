@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { Skeleton } from "@/components/ui";
 import { useSynforma } from "@/lib/synforma/store";
 import { AboutSection } from "./about-section";
+import { AgentsSection } from "./agents-section";
 import { AssistanceSection } from "./assistance-section";
 import { DataSection } from "./data-section";
 import { DecisionsSection } from "./decisions-section";
@@ -17,6 +18,7 @@ const CONTENTS: { id: string; label: string }[] = [
   { id: "independence", label: "Your independence" },
   { id: "planner", label: "Planner" },
   { id: "decisions", label: "Decisions" },
+  { id: "agents", label: "Agent connections" },
   { id: "observation", label: "Observation" },
   { id: "data", label: "Data" },
   { id: "about", label: "About this prototype" },
@@ -64,6 +66,7 @@ export function SettingsView() {
             <IndependenceSection />
             <PlannerSection />
             <DecisionsSection />
+            <AgentsSection />
             <ObservationSection />
             <DataSection />
           </>

@@ -86,7 +86,7 @@ function spanishForms(infinitives: string[]): Forms {
 }
 
 /** The two halves of a class: verbs that decide anywhere in a name, and words that are also nouns (see `verbPosition`). */
-interface VerbList { anywhere: Forms; whereAVerbStands: Forms }
+interface VerbList { anywhere: Forms; whereAVerbStands: Forms; /** As listed, before inflection. */ base: string[] }
 
 /** Spanish imperatives that are also everyday nouns or adjectives: "Firma", "Página pública", "Lista vacía". */
 const NOUNISH_ES = words(`compra reserva firma programa publica completa vacia limpia activa invite archive reserve`);
@@ -98,7 +98,7 @@ function verbList(english: string, englishAlsoNouns: string, spanish: string): V
     if (whereAVerbStands.has(form) || anywhere.has(form)) continue;
     (NOUNISH_ES.has(form) ? whereAVerbStands : anywhere).set(form, as);
   }
-  return { anywhere, whereAVerbStands };
+  return { anywhere, whereAVerbStands, base: [...list(english), ...list(englishAlsoNouns), ...list(spanish)] };
 }
 
 // ── Word lists ──
@@ -456,4 +456,179 @@ export function explainVerdict(v: NameVerdict): string {
   const what = v.class === "destructive" ? "external or destructive" : "a commit";
   if (v.from === "submit") return `${what}: it submits a form`;
   return `${what}: "${v.word}" in ${v.from === "dialog" ? "the dialog's name" : "its name"}`;
+}
+
+/**
+ * The word lists, for a reader outside the engine: base forms, the words that are also nouns and the phrases included.
+ * They are not the whole rule: inflected forms count too, and position, objects ("cancel order") and dialogs matter.
+ */
+export function describeVocabulary(): { destructive: string[]; commit: string[]; safe: string[]; dismiss: string[]; languages: string[] } {
+  const once = (...parts: Iterable<string>[]) => [...new Set(parts.flatMap((p) => [...p]))];
+  return {
+    destructive: once(DESTRUCTIVE.base, DESTRUCTIVE_PHRASES),
+    commit: once(COMMIT.base),
+    safe: once(SAFE, ACKNOWLEDGE, SAFE_PHRASES),
+    dismiss: once(DISMISS, DISMISS_PHRASES),
+    languages: ["English", "Spanish"],
+  };
+}
+
+// ── For a reader that is only told about a control (engine/gate.ts) ──
+//
+// Nothing above this line depends on what follows: Synforma's own runs read a live control and keep their own reading.
+
+/** Places an application's links and tabs lead to. Plurals only where the singular is also a verb ("Contact", "Record", "Report"). */
+const PLACES = words(`
+  dashboard inbox activity timeline history notes comments files documents attachments customers customer contacts leads
+  products reports people team teams users members profile calendar messages notifications tasks items records
+  general billing about contents catalog data analytics insights
+  clientes cliente contactos productos informes usuarios equipo calendario mensajes notificaciones tareas documentos notas
+  actividad perfil resumen historial ordenes
+`);
+const SHOWING = words(`view see show ver mostrar`);
+/** In a dialog's title these say that something is being changed: "Done" in "Edit details" may store it. */
+const CHANGING = words(`edit edits editing changes edicion cambios`);
+/** Sort order for an interface, a purchase order for a business. A reader that cannot see which takes it for the second. */
+const ORDEN = words(`orden ordenes`);
+/** Last words that prove the words before them are a noun: "Transfer policy", "Report history". */
+const PROOF_OF_NOUN = words(`history details status policy policies overview summary`);
+/** Places whose name is also an instruction in front of another noun: "Report customer", "Log activity", "Page people". */
+const VERB_OR_PLACE = words(`report log list page plan lease invoice`);
+
+const plainWords = (s: string): string[] => s.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/['’]/g, "").match(/[\p{L}\p{N}]+/gu) ?? [];
+const small = (w: string) => SMALL_WORDS.has(w) || /^\d{1,2}$/.test(w);
+
+/** An amount, a percentage, a numbered reference or a record's identifier. */
+const FIGURE = /\p{Sc}|%|#\s*\d|\d[.,]\d|\b[A-Z]{1,6}-\d/u;
+/** Anything that is not a letter, a digit, punctuation, a sign of comparison, an arrow, a chevron or a cross: "🗑", "💳". */
+const PICTURE = /[^\p{L}\p{M}\p{N}\p{P}\p{Z}\p{Cc}\p{Cf}+<>=|~^`´×÷¬\u2190-\u21FF\u25B2-\u25C5\u2715-\u2718\u27F0-\u27FF\u2900-\u297F\u2A2F\u2B05-\u2B0D]/u;
+
+/** Whether a text holds more than its words say: the word lists drop figures and symbols, and take "orden" for sorting. */
+export function saysMore(text: string): boolean {
+  return FIGURE.test(text) || PICTURE.test(text) || plainWords(text).some((w) => ORDEN.has(w));
+}
+
+/** Whether a name is only words for places in an application: "Orders", "Payment history", "View all invoices". */
+export function namesAPlace(name: string): boolean {
+  if (FIGURE.test(name) || PICTURE.test(name)) return false;
+  const all = plainWords(name);
+  const rest = SHOWING.has(all[0]) ? all.slice(1) : all;
+  if (rest.length === all.length && rest[0] === "report" && rest.length === 1) return false;
+  const last = rest[rest.length - 1];
+  if (rest.length === all.length && VERB_OR_PLACE.has(rest[0]) && rest.slice(1).some((w) => !small(w)) && !PROOF_OF_NOUN.has(last) && !/^(settings|list|log)$/.test(last)) return false;
+  return rest.some((w) => !small(w)) && rest.every((w) => small(w) || PLACES.has(w) || BUSINESS_OBJECTS.has(w) || INTERFACE_WORDS.has(w) || NOUN_HEADS.has(w));
+}
+
+/** Whether a dialog's title speaks of the interface and of nothing else: "Filters", "Step 2 of 3". Every word counts. */
+export function isInterfaceTitle(title: string): boolean {
+  if (saysMore(title)) return false;
+  const all = plainWords(title);
+  return all.some((w) => INTERFACE_WORDS.has(w)) && all.every((w) => small(w) || SHOWING.has(w) || (INTERFACE_WORDS.has(w) && !CHANGING.has(w)));
+}
+
+/** The verb and what it ends or pays when both are among these words, in any order: an address says "cancel/order" and "order/cancel". */
+export function endingAmong(all: string[]): string | undefined {
+  const object = all.find((w) => BUSINESS_OBJECTS.has(w) || ORDEN.has(w));
+  const money = all.find((w) => MONEY_RUNS.has(w));
+  for (const w of all) {
+    if (object && (CANCEL_OR_CLOSE.has(w) || END_OR_STOP.has(w))) return `${w} ${object}`;
+    if (money && RUN_VERBS.has(w)) return `${w} ${money}`;
+  }
+  return undefined;
+}
+
+/** "Cancel PO-1042", "INC-2207: close", "Cerrar orden": the verb, when what it ends is a record the word lists pass over. */
+export function endedRecord(text: string): string | undefined {
+  const all = plainWords(text);
+  if (!text.match(RECORD_ID) && !all.some((w) => ORDEN.has(w))) return undefined;
+  // "Close menu for PO-1042" and "Cancel editing" end a piece of interface.
+  if (all.some((w) => INTERFACE_NOUNS.has(w) || EDITING_WORDS.has(w))) return undefined;
+  return all.find((w) => [CANCEL_OR_CLOSE.get(w), END_OR_STOP.get(w)].some((form) => form && form !== "participle"));
+}
+
+/** To cancel, in the languages a title is most often in besides English and Spanish. Only for an ambiguous "Cancel". */
+const CANCEL_ELSEWHERE = words(`annuler resilier annulla annullare annuleren opzeggen stornieren abbrechen kundigen beenden encerrar anular anula anule`);
+const KEEPING = new Map([...englishForms(["keep", "stay", "remain", "retain", "save", "continue", "renew"]), ...spanishForms(["mantener", "conservar", "guardar", "continuar", "seguir", "quedar", "renovar"])]);
+KEEPING.set("kept", "participle");
+const DECLINING = words(`no not never later nunca`);
+const END_OF_TIME = words(`date dates time day`);
+
+/**
+ * Whether what looks like the way out of a dialog may be the consequential answer: "Cancel" where the title speaks of
+ * cancelling, closing, stopping or ending in any form, and "No" where it asks whether to keep something.
+ */
+export function ambiguousAnswer(name: string, title: string): boolean {
+  const said = plainWords(name), asked = plainWords(title);
+  if (DECLINING.has(said[0]) || (said[0] === "ahora" && said[1] === "no")) return asked.some((w) => KEEPING.has(w));
+  if (!said.some((w) => CANCEL_OR_CLOSE.has(w)) || said.some((w) => INTERFACE_NOUNS.has(w))) return false;
+  if (PROOF_OF_NOUN.has(asked[asked.length - 1])) return false;
+  return asked.some((w, i) => CANCEL_OR_CLOSE.has(w) || CANCEL_NOUNS.has(w) || CANCEL_ELSEWHERE.has(w) || (END_OR_STOP.has(w) && !END_OF_TIME.has(asked[i + 1])));
+}
+
+const RECORDS = words(`orders requests reports requisitions slips`);
+/**
+ * "Transfer orders", "Refund requests": an instruction about many records, although it reads like the name of a list.
+ * "Purchase orders" and "Pay slips" are nouns in every application that has them.
+ */
+export function actsOnMany(all: string[]): string | undefined {
+  const verb = all[0];
+  if (all.length < 2 || !DESTRUCTIVE_OR_NOUN.has(verb) || !RECORDS.has(all[all.length - 1])) return undefined;
+  return verb === "purchase" || (verb === "pay" && all[1] === "slips") ? undefined : verb;
+}
+
+/**
+ * What the reading of "More options for …" leaves out as the name of a record. `certain`: after "this order", where no
+ * name can stand. Elsewhere it is a part that begins with a verb or follows an "and", and a record can be called
+ * "Approve flow", so that is a reason to ask and no more.
+ */
+export function wordsAfterMenu(name: string): { text: string; certain: boolean }[] {
+  const plain = name.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().trim();
+  if (!MENU_OF_RECORD.test(plain)) return [];
+  const rest = plain.replace(/^.*?\s(?:for|of|de|para)\s+/, "");
+  const pointed = /^(?:this|that|these|those|est[ea]s?)\s+\S+\s+(.+)$/.exec(rest);
+  if (pointed) return [{ text: pointed[1], certain: true }];
+  const parts = rest.split(/\s(?:and|then|y|e|luego)\s/);
+  return parts.filter((part) => {
+    const word = classifyName(part).word;
+    // "Actions for order 42": the record, by its kind.
+    if (BUSINESS_OBJECTS.has(plainWords(part)[0])) return false;
+    return word !== undefined && plainWords(part)[0] === word.split(" ")[0];
+  }).map((text) => ({ text, certain: false }));
+}
+
+/** A form of cancel or close that instructs, or, where the caller says so, of end or stop. "Closed" is a state. */
+export const endsWhateverFollows = (w: string, endOrStop: boolean): boolean => CANCEL_OR_CLOSE.get(w) === "instruction" || (endOrStop && END_OR_STOP.get(w) === "instruction");
+export const isProofOfNoun = (w: string): boolean => PROOF_OF_NOUN.has(w);
+/** Whether a word names a place or a thing of the business, so that finding it in an address says nothing about an action. */
+export const isPlaceWord = (w: string): boolean => small(w) || PLACES.has(w) || BUSINESS_OBJECTS.has(w) || INTERFACE_WORDS.has(w) || NOUN_HEADS.has(w);
+
+/** Objects that verbs run into in an address, besides places and business objects. */
+const JOINED_OBJECTS = words(`
+  request requests message mail email emails post posts item user record file document report comment member contact lead product
+  task form forms draft page link photo image job jobs issue issues application applications quote quotes claim claims expense
+  expenses loan bill bills cart basket group groups role roles access password passwords money funds key keys session
+  sessions device devices entry entries article articles selected
+  correo correos mensaje solicitud solicitudes orden usuario formulario articulo articulos cambios documento registro
+  registros todo todos producto tarea
+`);
+const JOINED_WHOLE = words(`all now it me`);
+const JOINED_FRONT = words(`do bulk mass quick force ajax`);
+const isObject = (w: string) => JOINED_OBJECTS.has(w) || PLACES.has(w) || BUSINESS_OBJECTS.has(w);
+
+/**
+ * The verb in a word of an address that runs into its object: "cancelorder", "sendemail", "orderpay", "dosubmit".
+ * `commits` are the commit words that count in an address. "Sender", "payroll", "closet" and "purchaseorder" hold none.
+ */
+export function joinedVerb(word: string, commits: Set<string>): string | undefined {
+  const acts = (v: string) => v !== "purchase" && (DESTRUCTIVE.anywhere.get(v) === "instruction" || DESTRUCTIVE.whereAVerbStands.get(v) === "instruction" || CANCEL_OR_CLOSE.get(v) === "instruction" || commits.has(v));
+  for (let i = 2; i <= Math.min(20, word.length - 2); i++) {
+    const front = word.slice(0, i), rest = word.slice(i);
+    if (END_OR_STOP.get(front) === "instruction" && isObject(rest) && !/^users?$/.test(rest)) return front;
+    if (acts(front) || front === "del") {
+      if (isObject(rest) || JOINED_WHOLE.has(rest)) return front;
+      for (let n = 4; n <= Math.min(14, rest.length); n++) if (isObject(rest.slice(0, n))) return front;
+    }
+    if ((isObject(front) || JOINED_FRONT.has(front)) && rest.length <= 20 && acts(rest)) return rest;
+  }
+  return undefined;
 }
