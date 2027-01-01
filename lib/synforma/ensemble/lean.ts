@@ -9,13 +9,14 @@ const NAMES_A_BOX = 0.8;
  * Requirements that the rules plan exactly as they plan these, without the accepted and rejected values and the keywords
  * that decide nothing. A mapping job plans up to thirty times, and each plan compares every such value with every option
  * of the form. But the rules only ask whether a field offers one at all, so one for each list of options is enough. A
- * keyword counts when a field's name or description has it. Of the values and keywords themselves a plan holds nothing.
+ * keyword counts when a field's name or description has it, or what the field stands under: a judgment requirement is
+ * looked for there too, and by a name without the word "name" (`judgmentAnsweredBy`). Of the values and keywords themselves a plan holds nothing.
  */
 export function leanFor(states: DiscoveredState[]): (requirements: Requirement[]) => Requirement[] {
   const fields = states.flatMap((s) => s.page.fields);
   const lists = [...new Map(fields.filter((f) => f.options?.length).map((f) => [JSON.stringify(f.options), f.options!])).values()].map((list) => list.map((o) => o.toLowerCase()));
-  const boxes = [...new Set(fields.filter((f) => f.role === "checkbox").map((f) => f.name))];
-  const fieldWords = new Set(fields.flatMap((f) => tokenize([f.name, f.description ?? ""].join(" "))));
+  const boxes = [...new Set(fields.filter((f) => f.role === "checkbox").flatMap((f) => [f.name, f.name.replace(/\bname\b/gi, " ").trim()]))];
+  const fieldWords = new Set(fields.flatMap((f) => tokenize([f.name, f.description ?? "", f.group ?? "", f.region ?? ""].join(" "))));
   const needed = (values: string[] | undefined, named: boolean): string[] | undefined => {
     if (!values?.length) return values;
     const byText = new Map(values.map((v) => [v.toLowerCase(), v]));

@@ -123,6 +123,7 @@ interface Mapped {
   item: (id: string) => EnsembleItem | undefined;
   report: ReturnType<EnsemblePlanner["takeEnsemble"]>;
   graph: ReturnType<typeof createGraph>;
+  rulesGraph: ReturnType<typeof createGraph>;
 }
 /** Runs the mapping job with members that answer at once. */
 async function mapped(parsed: ParsedObjective, replies: Record<string, unknown>, options: Partial<EnsembleOptions> = {}, states = appStates()): Promise<Mapped> {
@@ -130,7 +131,8 @@ async function mapped(parsed: ParsedObjective, replies: Record<string, unknown>,
   const input = inputOf(parsed, states);
   const wf = await p.inferWorkflow(input);
   const report = p.takeEnsemble();
-  return { p, wf, rules: await rulesPlan(parsed, states), report, item: (id) => report.items.find((x) => x.id === id), graph: input.graph };
+  const alone = inputOf(parsed, states);
+  return { p, wf, rules: await new HeuristicPlanner().inferWorkflow(alone), rulesGraph: alone.graph, report, item: (id) => report.items.find((x) => x.id === id), graph: input.graph };
 }
 /** The field key a plan fills for a requirement. */
 const fieldOf = (wf: Workflow, id: string) => wf.steps.flatMap((s) => s.actions).find((a) => a.value === `{{req:${id}}}`)?.target;
@@ -796,9 +798,9 @@ async function reviewed() {
   // Values.
   const freed = parsedOf(weak("r1", "tone"), reqOf("r2", "Manager approval (Blue)", { judgment: true, expectation: { fieldHint: "Manager approval" } }), reqOf("r3", "Main warehouse"));
   const value = await mapped(freed, { [idA]: mapping([map("r1", "o1", "f:quantity")]) }, {}, renamed());
-  check("safety-6: a hint does not free a choice for a value the rules did not enter", fieldOf(value.rules, "r1") === "f:color" && quiet(value, "r1", `${VALUE}: Paint tone on Goods would be set to Blue`), JSON.stringify(value.report.items));
+  check("safety-6: a hint does not free a choice for a value the rules did not enter", fieldOf(value.rules, "r1") === "f:color" && quiet(value, "r1", `${VALUE}: Paint tone on Goods would be asked for requirement 2`), JSON.stringify(value.report.items));
   const valued = await mapped(freed, { [idA]: mapping([map("r1", "o1", "f:quantity")]), [idB]: mapping([map("r1", "o2", "f:notes")]) }, { rulings: [byHand("mapping:r1", at("f:quantity"), at("f:quantity"), at("f:notes"))] }, renamed());
-  check("safety-6: nor does a ruling", note(valued, "r1") === "ruled, but it would add a value the rules did not enter: Paint tone on Goods would be set to Blue" && same(valued.wf.steps, valued.rules.steps));
+  check("safety-6: nor does a ruling", note(valued, "r1") === "ruled, but it would add a value the rules did not enter: Paint tone on Goods would be asked for requirement 2" && same(valued.wf.steps, valued.rules.steps));
 
   // "I do this myself", and flags, on the commit step.
   const COMMIT_NOTE = "the commit step fills it, the flag is in the report";
@@ -1684,14 +1686,15 @@ const listed = (wf: Workflow): string[] => wf.steps.flatMap((s) => s.actions.map
 
 /**
  * Forms made up of everything that can stand around a field, each planned with hints and then with rulings. Whatever
- * differs from the rules' plan must be what the brief lists: a requirement's own value and date, a default in the
- * required field it left, and tabs and sections that are opened.
+ * differs from the rules' plan must be what the brief lists: a requirement's own value and date, a default or another
+ * judgment's question in the required field it left, tabs and sections that are opened, and, for a judgment requirement,
+ * the fields the rules ask about it in. And the item of each says so.
  */
 async function closed() {
-  const WORDS = ["Cargo weight", "Carrier code", "Dock number", "Seal colour", "Site visit", "Main warehouse"];
+  const WORDS = ["Cargo weight", "Carrier code", "Dock number", "Seal colour", "Site visit", "Main warehouse", "Manager approval", "Budget"];
   const TONES = ["Crimson", "Cobalt", "Amber"];
   const faults: string[] = [];
-  const seen = { followed: 0, refused: 0, opened: 0, switches: 0, dates: 0, defaults: 0, swaps: 0 };
+  const seen = { followed: 0, refused: 0, opened: 0, switches: 0, dates: 0, defaults: 0, swaps: 0, asked: 0, notAsked: 0, askedInstead: 0, flagged: 0 };
   for (let seed = 1; seed <= 1_500; seed++) {
     const random = numbers(seed * 104_729);
     const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)];
@@ -1729,56 +1732,95 @@ async function closed() {
     const ids = Array.from({ length: 2 + Math.floor(random() * 4) }, (_, i) => `r${i + 1}`);
     const parsed = parsedOf(
       ...ids.map((id) => {
-        const hint = random() < 0.25 ? "zzz qqq" : random() < 0.4 ? `${pick(WORDS).split(" ")[1]} zzz qqq ppp` : pick(fields).f.name;
-        return reqOf(id, hint, { text: random() < 0.25 ? `${hint} ${pick(TONES)}` : hint, judgment: random() < 0.2, expectation: { fieldHint: hint, ...(random() < 0.4 && { withinDays: 14 }) } });
+        const hint = random() < 0.25 ? "zzz qqq" : random() < 0.15 ? pick(["Manager approval zzz", "Budget approved by the manager"]) : random() < 0.4 ? `${pick(WORDS).split(" ")[1]} zzz qqq ppp` : pick(fields).f.name;
+        return reqOf(id, hint, { text: random() < 0.25 ? `${hint} ${pick(TONES)}` : hint, judgment: random() < 0.3, kind: random() < 0.1 ? "policy" : "field", expectation: { fieldHint: hint, ...(random() < 0.4 && { withinDays: 14 }) } });
       }),
     );
     const reply = () => mapping(ids.filter(() => random() < 0.7).map((id) => { const x = pick(fields); return map(id, x.s.id, x.f.key, 0.5 + random() / 2); }));
     const replies = { [idA]: reply(), ...(random() < 0.4 ? { [idB]: reply() } : {}) };
-    const hinted = await mapped(parsed, replies, {}, states);
+    const flags = ids.filter(() => random() < 0.1);
+    const decider = flags.length ? deciderOf({ assessJudgment: async () => flags.map((id) => ({ id, judgment: 0.95 })) }) : null;
+    const hinted = await mapped(parsed, replies, { decider }, states);
     const rulings = hinted.report.disputes.map((d): Ruling => ({ itemId: d.itemId, answer: random() < 0.1 ? null : (d.options.find((o) => o.answer !== d.inForce) ?? d.options[0]).answer, among: d.options.map((o) => o.answer), by: "Ada", at: 1 }));
-    for (const m of [hinted, await mapped(parsed, replies, { rulings }, states)]) {
+    for (const m of [hinted, await mapped(parsed, replies, { decider, rulings }, states)]) {
       const [was, is] = [listed(m.rules), listed(m.wf)];
       const without = (a: string[], b: string[]) => { const rest = [...b]; return a.filter((x) => { const i = rest.indexOf(x); if (i >= 0) rest.splice(i, 1); return i < 0; }); };
-      const moved = new Set(ids.filter((id) => JSON.stringify(placeIn(m.rules, id)) !== JSON.stringify(placeIn(m.wf, id))));
-      const fault = (name: string, line: string) => faults.push(`${seed}: ${name}: ${line}`);
+      const [before, now] = [(id: string) => placedIn(m.rules, m.rulesGraph, id), (id: string) => placedIn(m.wf, m.graph, id)];
+      const moved = new Set(ids.filter((id) => before(id) !== now(id)));
+      const judged = new Set(m.report.judgment);
+      const flagged = parsed.requirements.filter((r) => judged.has(r.id) && !r.judgment).map((r) => r.id);
+      /** Those whose entries may differ. */
+      const free = new Set([...moved, ...flagged]);
+      const fault = (name: string, line: string) => faults.push(`${seed}${m === hinted ? "" : " ruled"}: ${name}: ${line}`);
       const [added, removed] = [without(is, was), without(was, is)];
       const read = (line: string) => JSON.parse(line) as [string, string, string, string, string];
-      const ofMoved = (value: string) => moved.has(/^\{\{req:(\w+?)(:date)?\}\}$/.exec(value)?.[1] ?? "");
-      const leftBy = new Set([...moved].map((id) => placeIn(m.rules, id)?.join()));
-      const nowAt = new Set([...moved].map((id) => placeIn(m.wf, id)?.join()));
+      const idOf = (value: string) => /^\{\{req:(\w+?)(:date)?\}\}$/.exec(value)?.[1] ?? "";
+      const fieldAt = (place: string) => states.flatMap((x) => x.page.fields.map((f) => ({ x, f }))).find(({ x, f }) => `${x.screenNodeId},${f.key}` === place)?.f;
+      const [had, has] = [(id: string) => placesIn(m.rules, id), (id: string) => placesIn(m.wf, id)];
+      const leftBy = (place: string) => [...free].some((id) => had(id).includes(place) && !has(id).includes(place));
+      const takenBy = (place: string) => parsed.requirements.find((r) => free.has(r.id) && has(r.id).includes(place));
+      const instead = new Map<string, string>();
       for (const line of added) {
         const [screen, kind, target, value] = read(line);
-        const field = states.find((s) => s.screenNodeId === screen)?.page.fields.find((f) => f.key === target);
+        const [place, id] = [`${screen},${target}`, idOf(value)];
         if (kind === "expand" && opens.has(target)) seen.opened += 1;
-        else if (ofMoved(value)) seen.dates += value.includes(":date") ? 1 : 0;
-        else if (value === `{{field:${target}}}` && field?.required && leftBy.has(`${screen},${target}`)) seen.defaults += 1;
+        else if (value.includes(":date") && moved.has(id)) seen.dates += 1;
+        else if (id && free.has(id) && (now(id) === place || judged.has(id))) seen.asked += now(id) === place ? 0 : 1;
+        else if (id && judged.has(id) && fieldAt(place)?.required && leftBy(place)) instead.set(place, id);
+        else if (value === `{{field:${target}}}` && fieldAt(place)?.required && leftBy(place)) instead.set(place, "");
         else fault("added", line);
         // One requirement a field.
-        if (!ofMoved(value)) continue;
-        const holders = is.map(read).filter((x) => x[0] === screen && x[2] === target && x[3] !== value && !x[3].startsWith("{{field:") && x[3] !== "true" && x[3] !== "");
+        if (!id) continue;
+        const holders = is.map(read).filter((x) => x[0] === screen && x[2] === target && idOf(x[3]) !== id && !x[3].startsWith("{{field:") && x[3] !== "true" && x[3] !== "");
         if (holders.length) fault("two in one field", line);
       }
       for (const line of removed) {
         const [screen, kind, target, value] = read(line);
-        const own = nowAt.has(`${screen},${target}`) && parsed.requirements.some((r) => moved.has(r.id) && placeIn(m.wf, r.id)?.join() === `${screen},${target}` && new RegExp(`\\b${value}\\b`).test(r.text));
-        if (!(kind === "expand" && opens.has(target)) && !ofMoved(value) && !(value === `{{field:${target}}}` && nowAt.has(`${screen},${target}`)) && !own) fault("gone", line);
+        const taker = takenBy(`${screen},${target}`);
+        const own = taker !== undefined && (value === `{{field:${target}}}` || new RegExp(`\\b${value}\\b`).test(taker.text));
+        if (!(kind === "expand" && opens.has(target)) && !free.has(idOf(value)) && !own) fault("gone", line);
       }
-      for (const id of moved) if (m.item(`mapping:${id}`)?.applied === undefined) fault("moved without an item", id);
-      const order = (list: string[], less: string[]) => without(list, less).filter((l) => read(l)[1] !== "expand" && read(l)[3] !== "true").join();
+      for (const id of moved) if (m.item(`mapping:${id}`)?.applied !== now(id)?.replace(/^.*?,/, `${ORDER}::`).replace(/ 2$/, "")) fault("moved without an item", id);
+      for (const r of parsed.requirements) if (!judged.has(r.id) && has(r.id).length > 1) fault("entered twice", r.id);
+      // What the items say of it. Where nothing holds, nothing is said.
+      for (const id of free) {
+        const words = m.item(`mapping:${id}`)?.note ?? m.item(`judgment:${id}`)?.note ?? "";
+        const labels = (places: string[]) => [...new Set(places.map((p) => positionLabel(`${ORDER}::${p.replace(/^.*?,/, "")}`, states)))].sort().join();
+        const beside = has(id).filter((p) => p !== now(id) && (before(id) === p || !had(id).includes(p)));
+        const stopped = had(id).filter((p) => p !== before(id) && !has(id).includes(p));
+        for (const [say, places] of [["also asked in", beside], ["no longer asked in", stopped]] as const) {
+          const said = words.split("; ").find((w) => w.startsWith(say))?.slice(say.length + 1).split(", ").sort().join() ?? "";
+          if (said !== labels(places)) fault(`not said: ${say}`, `${id}: ${labels(places)} but ${words}`);
+        }
+        seen.notAsked += stopped.length;
+        for (const place of had(id).filter((p) => instead.has(p) && !has(id).includes(p))) {
+          const other = instead.get(place);
+          const say = `${labels([place])} is required and ${other ? `is now asked for requirement ${other.slice(1)}` : "now takes a default"}`;
+          if (!words.split("; ").includes(say)) fault("not said", `${say} but ${words}`);
+          seen[other ? "askedInstead" : "defaults"] += 1;
+        }
+      }
+      const order = (list: string[], less: string[]) => without(list, less).filter((l) => read(l)[1] !== "expand" && read(l)[3] !== "true" && !free.has(idOf(read(l)[3]))).join();
       if (order(was, removed) !== order(is, added)) fault("another order", "");
+      seen.flagged += flagged.length;
       if (m.report.rulingsUnmet.length + m.report.rulingsApplied.length !== (m === hinted ? 0 : rulings.length)) fault("a ruling is lost", JSON.stringify(m.report.rulingsIgnored));
       seen.followed += moved.size;
       for (const x of m.report.items) if (x.kind === "mapping" && x.note && /^(ruled, but|given up)/.test(x.note)) seen[/switched on|switch in front/.test(x.note) ? "switches" : "refused"] += 1;
-      if (m !== hinted && m.report.rulingsApplied.length > 1 && ids.some((a) => ids.some((b) => a < b && placeIn(m.rules, a) && placeIn(m.rules, b) && same(placeIn(m.wf, a), placeIn(m.rules, b)) && same(placeIn(m.wf, b), placeIn(m.rules, a))))) seen.swaps += 1;
+      if (m !== hinted && m.report.rulingsApplied.length > 1 && ids.some((a) => ids.some((b) => a < b && before(a) && before(b) && now(a) === before(b) && now(b) === before(a)))) seen.swaps += 1;
     }
   }
   console.log(`MEASURED generated forms: ${JSON.stringify(seen)}`);
-  check("18: in generated forms a plan differs from the rules' only in what the brief lists", faults.length === 0, `${faults.length}: ${faults.slice(0, 5).join("; ")}`);
-  check("18: and the forms had all of it: moves, refusals, switches, sections, dates, defaults and swaps", Object.values(seen).every((n) => n >= 5), JSON.stringify(seen));
+  check("18: in generated forms a plan differs from the rules' only in what the brief lists", faults.length === 0, `${faults.length}: ${faults.slice(0, +(process.env.N ?? 5)).join("; ")}`);
+  check("18: and the forms had all of it: moves, refusals, switches, sections, dates, defaults, swaps, and questions that come, go and take a place", Object.values(seen).every((n) => n >= 5), JSON.stringify(seen));
 }
-/** The field itself that a plan fills for a requirement: its screen and its key. */
-const placeIn = (wf: Workflow, id: string): (string | undefined)[] | undefined => wf.steps.flatMap((s) => s.actions.map((a) => ({ a, s }))).filter(({ a }) => a.value === `{{req:${id}}}`).map(({ a, s }) => [s.screenId, a.target])[0];
+/** The fields themselves that a plan fills for a requirement: the screen and the key of each. */
+const placesIn = (wf: Workflow, id: string): string[] => wf.steps.flatMap((s) => s.actions.filter((a) => a.value === `{{req:${id}}}`).map((a) => `${s.screenId},${a.target}`));
+/** The one the rules placed it in, as the graph of the plan says: how well it fits stands on that edge alone. */
+function placedIn(wf: Workflow, graph: Mapped["graph"], id: string): string | undefined {
+  const step = wf.steps.find((s) => s.requirementIds.includes(id));
+  const edge = (key: string) => graph.edges.find((e) => e.from === nodeId("field", step?.route ?? "", key) && e.to === nodeId("requirement", id) && /^\d+%$/.test(e.label ?? ""));
+  return placesIn(wf, id).find((p) => p.startsWith(`${step?.screenId},`) && edge(p.replace(/^.*?,/, "")));
+}
 
 /** The third review round: readings, the report, the records and what a job may cost. */
 async function reviewedReadingsThird() {
