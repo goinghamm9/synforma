@@ -44,6 +44,8 @@ interface Shown {
   screenId: string;
   /** The label of the state. */
   on: string;
+  /** The heading of the state's whole page. */
+  heading: string;
   field: SemanticElement;
 }
 
@@ -51,7 +53,7 @@ interface Shown {
 export class Positions {
   private readonly routes = new Map<string, Map<string, { position: string; nth: number; shown: Shown[] }>>();
   private readonly byPosition = new Map<string, PlacedField>();
-  private readonly fields = new Map<string, SemanticElement[]>();
+  private readonly fields = new Map<string, Shown[]>();
   /** Screen → key → the element, fields and all else, as each state of the screen shows it. */
   private readonly onScreen = new Map<string, Map<string, SemanticElement[]>>();
   private labels?: Map<string, string>;
@@ -80,8 +82,9 @@ export class Positions {
       }
       for (const { state, field } of onRoute) {
         const { position, shown } = byKey.get(field.key)!;
-        shown.push({ screenId: state.screenNodeId, on: state.label, field });
-        this.fields.set(position, [...(this.fields.get(position) ?? []), field]);
+        const here = { screenId: state.screenNodeId, on: state.label, heading: state.page.heading, field };
+        shown.push(here);
+        this.fields.set(position, [...(this.fields.get(position) ?? []), here]);
       }
       this.routes.set(route, byKey);
     }
@@ -89,13 +92,14 @@ export class Positions {
 
   /**
    * The position of a key on a route, with the field that has that very key, as each state of the screen shows it (of any
-   * screen, when none is named or none there has it), and where it stands on the route; undefined when there is none.
+   * screen, when none is named or none there has it) under which heading, and where it stands on the route; undefined when there is none.
    */
-  at(route: string | undefined, key: string | undefined, screenId?: string): { position: string; nth: number; fields: SemanticElement[] } | undefined {
+  at(route: string | undefined, key: string | undefined, screenId?: string): { position: string; nth: number; fields: SemanticElement[]; headings: string[] } | undefined {
     const hit = route === undefined || key === undefined ? undefined : this.routes.get(route)?.get(key);
     if (!hit) return undefined;
     const there = hit.shown.filter((x) => x.screenId === screenId);
-    return { position: hit.position, nth: hit.nth, fields: (there.length ? there : hit.shown).map((x) => x.field) };
+    const shown = there.length ? there : hit.shown;
+    return { position: hit.position, nth: hit.nth, fields: shown.map((x) => x.field), headings: shown.map((x) => x.heading) };
   }
 
   /** Words for the field itself: those of its position, or its own where it is another row or on another screen. */
@@ -117,14 +121,14 @@ export class Positions {
     return this.byPosition.get(position);
   }
 
-  /** All the fields of a position, as every state shows them. */
-  fieldsOf(position: string | undefined): SemanticElement[] {
+  /** All the fields of a position, as every state shows them, each with the heading of the page. */
+  shownAt(position: string | undefined): readonly { field: SemanticElement; heading: string }[] {
     return (position !== undefined && this.fields.get(position)) || [];
   }
 
   /** Every position with its fields, rows and later states among them, in the order of the states. */
   all(): { position: string; fields: SemanticElement[] }[] {
-    return [...this.fields].map(([position, fields]) => ({ position, fields }));
+    return [...this.fields].map(([position, shown]) => ({ position, fields: shown.map((x) => x.field) }));
   }
 
   /** Words for a person. No two positions of these states have the same. */

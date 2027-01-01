@@ -116,9 +116,6 @@ function ringsIn(rulings: Wanted[], stopped: ReadonlyMap<string, Stop>): Wanted[
   return rings;
 }
 
-/** Longest rationale shown with a step; a reply can be of any size. */
-const MAX_RATIONALE = 1_000;
-
 export interface Proposals {
   member: string;
   stepModes: FieldMapping["stepModes"];
@@ -152,7 +149,7 @@ export function setModes(steps: WorkflowStep[], reference: WorkflowStep[], propo
     if (lowered) {
       step.mode = lowest.mode;
       // The first member that proposed the mode now in force: its words explain that mode.
-      step.modeRationale = `${lowest.rationale.slice(0, MAX_RATIONALE).trim() || "A more careful mode was proposed"} (language model)`;
+      step.modeRationale = `${lowest.rationale.trim() || "A more careful mode was proposed"} (language model)`;
     }
     const flagged = !lowered && step.judgment && AUTOMATION[planned] < AUTOMATION[byRules];
     // Nobody said this mode, and no flag explains it: the rules plan the step with more in it than before.

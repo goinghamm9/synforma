@@ -818,7 +818,9 @@ test("objective-align-position", "A model's list is aligned by text alone: never
   const theirs = [modelReq("w"), modelReq("x"), flag("Entirely different"), modelReq("z")];
   for (const requirements of [theirs, theirs.map((r, i) => ({ ...r, id: `r${i + 1}` }))]) {
     const { parsed, report } = await objectiveJob({ [A]: reads({ requirements }) });
-    same("r3", [parsed.requirements[2].judgment, judged(report, "r3")], [false, "silent: "]);
+    // Point 0.6 of the stage after: a flag on a line that is like none may belong to any requirement no line is like.
+    same("no requirement is told from the others", parsed.requirements.map((r) => r.judgment), [true, true, true, true]);
+    same("r3", judged(report, "r3"), `single: ${A}`);
     same("what aligned with nothing", itemOf(report, "requirement:unlisted").answers.map((a) => a.answer), ["4 more, 1 of them called a judgment"]);
   }
 });
@@ -827,11 +829,15 @@ test("objective-align-text", "A list of another length is aligned by text, whate
   same("the flags", parsed.requirements.map((r) => r.judgment), [true, true, false, true]);
   same("r4", judged(report, "r4"), `single: ${A}`);
 });
-test("objective-align-unlike", "A pair needs a similarity of at least 0.6: only aligned requirements count.", async () => {
+test("objective-align-unlike", "A pair needs a similarity of at least 0.6, and a flag on a line that is like none may belong to any requirement that no line is like (0.6 of the stage after).", async () => {
   premise("the wordings are unlike", similarity("Territory code noted", "Territory map drawn") < 0.6);
-  const { parsed, report } = await objectiveJob({ [A]: reads({ requirements: [flag("Territory map drawn"), flag("Zebra crossing painted")] }) });
-  same("the requirements", parsed.requirements, (await rulesParse(OBJECTIVE)).requirements);
-  same("r4", judged(report, "r4"), "silent: ");
+  const unflagged = await objectiveJob({ [A]: reads({ requirements: [modelReq("Territory map drawn"), modelReq("Zebra crossing painted")] }) });
+  same("the requirements, without a flag", unflagged.parsed.requirements, (await rulesParse(OBJECTIVE)).requirements);
+  same("r4, without a flag", judged(unflagged.report, "r4"), "silent: ");
+  const { parsed, report } = await objectiveJob({ [A]: reads({ requirements: [flag("Territory map drawn"), flag("Zebra crossing painted"), modelReq("An amount recorded")] }) });
+  same("the requirements but for the flags", parsed.requirements.map((r) => ({ ...r, judgment: false })), (await rulesParse(OBJECTIVE)).requirements.map((r) => ({ ...r, judgment: false })));
+  same("the flags", parsed.requirements.map((r) => r.judgment), [true, true, false, true]);
+  same("r4", judged(report, "r4"), `single: ${A}`);
 });
 test("objective-align-edge", "A pair at a similarity of exactly 0.6 is aligned.", async () => {
   const wording = "Select value of cargo";

@@ -41,6 +41,8 @@ interface Listed {
   requirement: Requirement;
   listedBy: ItemAnswer[];
   flaggedBy: string[];
+  /** Of those, the ones that may mean another: a line they flagged matched no requirement, and the number of lines they flagged. */
+  perhaps?: { member: string; lines: number }[];
   /** What each of those models says about it beyond its words; the first one's is in force. */
   expected?: ItemAnswer[];
 }
@@ -72,18 +74,31 @@ const inverted = (aligned: Map<number, number>) => new Map([...aligned].map(([i,
 
 /**
  * The rules' list as it is. Only what a model's own list aligns with it counts, and that by its words alone: a model never
- * sees the rules' ids and numbers its own list, so one line more at the top moves every id and every place. Of the rest the table says how much there
- * was, and in which members' lists, because a person may want to look at the objective again; the lines themselves are
- * no part of the plan and stay out of the report.
+ * sees the rules' ids and numbers its own list, so one line more at the top moves every id and every place. A flag on a
+ * line that matches nothing may belong to any requirement this member's list matched no line to, so each of those is a
+ * judgment: asking a person once too often is the cheap mistake. Of the rest the table says how much there was, and in which
+ * members' lists, because a person may want to look at the objective again; the lines themselves are no part of the plan
+ * and stay out of the report.
  */
 function overRulesList(list: Requirement[], readings: Reading[]): { list: Listed[]; unlisted: ItemAnswer[] } {
   const listed = list.map((requirement): Listed => ({ requirement, listedBy: [], flaggedBy: [] }));
   const unlisted: ItemAnswer[] = [];
   for (const { member, parsed } of readings) {
     const aligned = align(textsOf(list), textsOf(parsed.requirements));
-    for (const [i, j] of aligned) if (parsed.requirements[j].judgment) listed[i].flaggedBy.push(member);
     const taken = new Set(aligned.values());
-    const rest = distinctLines(parsed.requirements.filter((_, j) => !taken.has(j)));
+    const left = parsed.requirements.filter((_, j) => !taken.has(j));
+    // A line too many that repeats one of these says the same, so its flag counts too.
+    const again = new Set(left.filter((r) => r.judgment).map((r) => normalizeText(r.text)));
+    for (const [i, j] of aligned) if (parsed.requirements[j].judgment || again.has(normalizeText(parsed.requirements[j].text))) listed[i].flaggedBy.push(member);
+    if (left.some((r) => r.judgment)) {
+      const lines = parsed.requirements.filter((r) => r.judgment).length;
+      listed.forEach((entry, i) => {
+        if (aligned.has(i)) return;
+        entry.flaggedBy.push(member);
+        (entry.perhaps ??= []).push({ member, lines });
+      });
+    }
+    const rest = distinctLines(left);
     const flagged = rest.filter((r) => r.judgment).length;
     if (rest.length) unlisted.push(said(member, `${rest.length} more${flagged ? `, ${flagged} of them called a judgment` : ""}`, false));
   }
@@ -151,7 +166,10 @@ function readRequirements(base: ParsedObjective, readings: Reading[]): { require
   const origins = [...list.flatMap(originItems), ...(unlisted.length ? [unlistedItem(unlisted)] : [])];
   // With no model the parse is the rules' own, so their item says what that parse says.
   const byRules = list.map(({ requirement: r }) => (readings.length ? rulesFlag(r) : r.judgment));
-  const judgments = list.map(({ requirement: r, flaggedBy }, i) => judgmentItem(r.id, "parseObjective", [...(byRules[i] ? ["rules"] : []), ...flaggedBy].map((member) => flag(member))));
+  const judgments = list.map(({ requirement: r, flaggedBy, perhaps = [] }, i): EnsembleItem => {
+    const notes = perhaps.map(({ member, lines }) => `${perhaps.length > 1 ? `${member}: ` : ""}one of ${lines} lines this member called a judgment matched no requirement; it may be this one`);
+    return { ...judgmentItem(r.id, "parseObjective", [...(byRules[i] ? ["rules"] : []), ...flaggedBy].map((member) => flag(member))), ...(notes.length && { note: notes.join("; ") }) };
+  });
   return {
     requirements: list.map(({ requirement }, i) => ({ ...requirement, judgment: judgments[i].answers.length > 0 })),
     unflagged: list.map(({ requirement }, i) => ({ ...requirement, judgment: byRules[i] })),

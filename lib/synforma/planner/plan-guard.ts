@@ -1,5 +1,5 @@
 import type { Action, ExecutionMode, Requirement, SemanticElement, Workflow, WorkflowStep } from "../types";
-import { CONSENT_RE, isStatement, needsJudgment, requirementFieldScore } from "./heuristic";
+import { asksForJudgment, CONSENT_RE, hintedAt, isStatement, requirementFieldScore } from "./heuristic";
 import type { Positions } from "./positions";
 
 /**
@@ -31,6 +31,8 @@ export interface Deed {
   position: string;
   /** The field as the states of the step's screen show it; empty for a control that is none. */
   fields: SemanticElement[];
+  /** The heading of the page in each of these states. */
+  headings: string[];
   /** Where the field stands among those of its route. */
   nth: number;
   action: Action;
@@ -52,11 +54,11 @@ export interface Planned {
 /** requirement id → the position its field hint names. */
 export type Hints = ReadonlyMap<string, string>;
 
-/** Requirements with the hints written the way RemotePlanner writes a model's mapping: the field's name becomes the field hint. */
+/** Requirements with the hints written the way RemotePlanner writes a model's mapping: the field's name becomes the field hint, and the field is named exactly. */
 export function withHints(requirements: Requirement[], hints: Hints, positions: Positions): Requirement[] {
   return requirements.map((r) => {
-    const field = positions.get(hints.get(r.id) ?? "")?.field;
-    return r.kind === "field" && field ? { ...r, expectation: { ...(r.expectation ?? { fieldHint: r.text }), fieldHint: field.name } } : r;
+    const hit = positions.get(hints.get(r.id) ?? "");
+    return r.kind === "field" && hit ? hintedAt(r, hit.field, hit.state.route) : r;
   });
 }
 
@@ -64,10 +66,10 @@ export function withHints(requirements: Requirement[], hints: Hints, positions: 
 const names = (text: string, option: string): boolean => new RegExp(`\\b${option.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text);
 
 /**
- * Does expanding a control only show more? It must be a tab, or something that itself says whether it is expanded, and in
+ * Does expanding a control only show more? It must be a tab, or a button that itself says whether it is expanded, and in
  * no state may it hold a value or commit. A button that says nothing of the kind may be a toggle.
  */
-const onlyOpens = (shown: SemanticElement[]): boolean => shown.length > 0 && shown.every((e) => (e.role === "tab" || e.expanded !== undefined) && e.checked === undefined && !e.commit);
+const onlyOpens = (shown: SemanticElement[]): boolean => shown.length > 0 && shown.every((e) => (e.role === "tab" || (e.role === "button" && e.expanded !== undefined)) && e.checked === undefined && !e.commit);
 
 /**
  * Of all the entries of a requirement, the one in the field the rules placed it in: on the step that says it has the
@@ -109,6 +111,7 @@ export function look(plan: Workflow, requirements: Requirement[], positions: Pos
         place: JSON.stringify([step.screenId, control]),
         position: hit?.position ?? `${step.route}::${control}`,
         fields: hit?.fields ?? [],
+        headings: hit?.headings ?? [],
         nth: hit?.nth ?? -1,
         action,
         step,
@@ -161,14 +164,15 @@ const TAKEN: Partial<Record<Means, string>> = {
 };
 const ADDS = "given up: it would add a value the rules did not enter";
 const DROPS = "given up: it would take away what the rules do";
+const TURNED = "given up: the rules turn this control on for something else";
 const REORDERS = "given up: it would change the order of what the plan does";
 
-/** Words for the field that something is entered in. */
-const nameOf = (d: Deed, positions: Positions) => positions.labelAt(d.step.route, d.action.target, d.step.screenId);
+/** Words for the field that something is entered in, or for the control that is none. */
+const nameOf = (d: Deed, positions: Positions) => (d.fields.length ? positions.labelAt(d.step.route, d.action.target, d.step.screenId) : (d.action.targetName ?? d.action.label));
 const numberOf = (requirementId: string) => requirementId.replace("r", "");
 
 function inWords(d: Deed, positions: Positions, asks: boolean): string {
-  const label = d.fields.length ? nameOf(d, positions) : (d.action.targetName ?? d.action.label);
+  const label = nameOf(d, positions);
   if (asks) return `${label} would be asked for requirement ${numberOf(d.holder!)}`;
   if (d.means === "switch" || (d.action.kind === "check" && d.action.value === "true")) return `${label} would be switched on`;
   if (d.means === "option") return `${label} would be set to ${d.action.value}`;
@@ -178,13 +182,16 @@ function inWords(d: Deed, positions: Positions, asks: boolean): string {
 /**
  * Rules 4 and 7: what stands in the way of moving these requirements, or what else the plan does then. Undefined when the
  * two plans differ only in this:
- * - a requirement that moves is entered where it goes, and no longer where it was; its date likewise;
+ * - a requirement that moves is entered where it goes, and no longer where it was; its date likewise. But not in a control
+ *   that the plan turns on besides;
  * - one that is a judgment is asked about wherever the rules now ask, as long as no other requirement has the field;
  * - a required field that it left takes a default or the question of another judgment, and the default of the one it
  *   takes is gone;
- * - what only opens a part of the screen is done, or is no longer done.
+ * - what only opens a part of the screen is done, or is no longer done;
+ * - a switch that was turned on only to reach the field it left is no longer turned on. Turning one is not on this list,
+ *   unless the plan of reference turns it on too: then an earlier move had made it idle.
  */
-export function refusal(moving: ReadonlySet<string>, judged: ReadonlySet<string>, before: Planned, after: Planned, positions: Positions): Refusal | undefined {
+export function refusal(moving: ReadonlySet<string>, judged: ReadonlySet<string>, reference: Planned, before: Planned, after: Planned, positions: Positions): Refusal | undefined {
   const [added, removed] = [minus(after.deeds, before.deeds), minus(before.deeds, after.deeds)];
   const moves = (d: Deed) => d.holder !== undefined && moving.has(d.holder);
 
@@ -199,6 +206,9 @@ export function refusal(moving: ReadonlySet<string>, judged: ReadonlySet<string>
     if (met.length) return { rule: "field taken", note: TAKEN[means]!, holders: new Set(met.map((d) => d.holder!).filter((id) => !moving.has(id))) };
   }
 
+  const onTop = added.find((d) => moves(d) && isOwn(d) && after.deeds.some((x) => x.place === d.place && x.means === "switch"));
+  if (onTop) return { rule: "changes more", note: `${TURNED}: ${nameOf(onTop, positions)}`, holders: new Set() };
+
   /** The value where the requirement goes, once unless it is a question, and the date on the same step. */
   const isMove = (d: Deed): boolean => {
     if (!moves(d) || !isOwn(d)) return false;
@@ -211,10 +221,15 @@ export function refusal(moving: ReadonlySet<string>, judged: ReadonlySet<string>
   const isQuestion = (d: Deed) => d.means === "value" && !moves(d) && judged.has(d.holder!);
   const stop = (note: string, d: Deed): Refusal => ({ rule: "changes more", note: `${note}: ${inWords(d, positions, isQuestion(d))}`, holders: new Set() });
   // Of its own, all that the plan has counts: it may be in no second field, nor stay where it was.
-  const extra = [...added, ...after.deeds.filter((d) => moves(d) && isOwn(d))].find((d) => !isMove(d) && d.means !== "opening" && !(left.has(d.place) && (isRequiredDefault(d) || (isQuestion(d) && isRequired(d)))));
+  const isBack = (d: Deed) => d.means === "switch" && reference.deeds.some((x) => x.id === d.id);
+  const extra = [...added, ...after.deeds.filter((d) => moves(d) && isOwn(d))].find((d) => !isMove(d) && d.means !== "opening" && !isBack(d) && !(left.has(d.place) && (isRequiredDefault(d) || (isQuestion(d) && isRequired(d)))));
   if (extra) return stop(ADDS, extra);
+  const isIdle = (d: Deed): boolean => {
+    const reached = d.means === "switch" && (d.action.kind === "check" || d.action.kind === "expand") ? before.deeds[before.deeds.indexOf(d) + 1] : undefined;
+    return reached !== undefined && moves(reached) && isOwn(reached) && removed.includes(reached);
+  };
   // An option that was entered for the requirement gives way to the requirement itself. Any other was met above.
-  const gone = removed.find((d) => !(moves(d) && (isOwn(d) || (d.means === "option" && taken.has(d.place)))) && d.means !== "opening" && !(d.means === "default" && taken.has(d.place)));
+  const gone = removed.find((d) => !(moves(d) && (isOwn(d) || (d.means === "option" && taken.has(d.place)))) && d.means !== "opening" && !isIdle(d) && !(d.means === "default" && taken.has(d.place)));
   if (gone && isQuestion(gone)) return { ...stop(DROPS, gone), note: `${DROPS}: ${nameOf(gone, positions)} would no longer be asked for requirement ${numberOf(gone.holder!)}` };
   if (gone) return { ...stop(DROPS, gone), note: gone.holder !== undefined && !moves(gone) ? TAKEN.value! : `${DROPS}: ${gone.action.label}` };
   // What brings a field up comes right before the first field that needs it, which may be another one now.
@@ -242,10 +257,13 @@ export function alsoChanged(requirementId: string, reference: Planned, final: Pl
   const notAsked = besides(reference).filter((d) => !has.has(d.place));
   const left = places(own(reference, "value").filter((d) => !has.has(d.place)));
   const known = new Set(reference.deeds.map((d) => d.id));
+  const used = places(final.deeds);
+  const idle = own(reference, "switch").filter((d) => !used.has(d.place));
   const inItsPlace = final.deeds.filter((d) => isRequired(d) && !known.has(d.id) && left.has(d.place));
   return [
     ...(dateIs && dateIs.place !== dateWas?.place ? [`its date goes into ${nameOf(dateIs, positions)}`] : []),
     ...(dateWas && !dateIs ? ["its date is no longer entered"] : []),
+    ...(idle.length ? [`${labels(idle)} is no longer switched on`] : []),
     ...(alsoAsked.length ? [`also asked in ${labels(alsoAsked)}`] : []),
     ...(notAsked.length ? [`no longer asked in ${labels(notAsked)}`] : []),
     ...inItsPlace.flatMap((d) => {
@@ -258,20 +276,17 @@ export function alsoChanged(requirementId: string, reference: Planned, final: Pl
 }
 
 /**
- * Does a field ask for what only a person can know or answer for: a judgment, by its name or the group it stands in, or a
- * box whose words are a consent or a statement? A box has its group in its description.
+ * Does a field ask for what only a person can know or answer for: a judgment, as the runner reads it (`asksForJudgment`),
+ * or a box whose words are a consent or a statement? A box has its group in its description.
  */
-export function asksAPerson(f: SemanticElement): boolean {
-  const isBox = f.role === "checkbox" || f.role === "switch";
-  const words = isBox ? `${f.name} ${f.description ?? ""}` : f.name;
-  return needsJudgment([words, f.group ?? "", f.region ?? ""].join(" · ")) || (isBox && CONSENT_RE.test(words));
-}
+const asksAPerson = (f: SemanticElement, heading: string | undefined): boolean =>
+  asksForJudgment(f, heading) || ((f.role === "checkbox" || f.role === "switch") && CONSENT_RE.test(`${f.name} ${f.description ?? ""}`));
 
 /** Does a plan put a requirement into such a field? */
-export const fillsAPersonsField = (p: Planned, requirementId: string): boolean => p.deeds.some((d) => isOwn(d, requirementId) && d.fields.some(asksAPerson));
+export const fillsAPersonsField = (p: Planned, requirementId: string): boolean => p.deeds.some((d) => isOwn(d, requirementId) && d.fields.some((f, i) => asksAPerson(f, d.headings[i])));
 
 /** The same of a position: a person who rules a requirement there makes it a judgment requirement. */
-export const isAPersons = (position: string | undefined, positions: Positions): boolean => positions.fieldsOf(position).some(asksAPerson);
+export const isAPersons = (position: string | undefined, positions: Positions): boolean => positions.shownAt(position).some(({ field, heading }) => asksAPerson(field, heading));
 
 /** How much each mode automates. */
 export const AUTOMATION: Record<ExecutionMode, number> = { guide: 0, assist: 1, act: 2 };
@@ -337,7 +352,7 @@ export function brokenBy({ added, kept, byPerson, requirements, positions, refer
   const placedByPerson = (id: string) => all.has(id) && byPerson.has(id);
   if (requirements.some((r) => r.judgment && !placedByPerson(r.id) && reference.placed.has(r.id) && screenOf(reference, r.id) !== screenOf(after, r.id) && !isHeld(r.id))) return { note: "given up: it would move a judgment requirement" };
   const judged = new Set(requirements.filter((r) => r.judgment || (placedByPerson(r.id) && isAPersons(all.get(r.id), positions))).map((r) => r.id));
-  const refused = refusal(new Set(added.keys()), judged, before, after, positions);
+  const refused = refusal(new Set(added.keys()), judged, reference, before, after, positions);
   if (refused) return refused;
 
   const alone = [...added.keys()].filter((id) => !byPerson.has(id));

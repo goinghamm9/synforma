@@ -267,8 +267,8 @@ export class HeuristicPlanner implements Planner {
         let top: { state: DiscoveredState; field: SemanticElement; score: number } | null = null;
         for (const s of formStates) {
           for (const f of s.page.fields) {
-            const sc = requirementFieldScore(r, f);
-            if (!top || sc > top.score) top = { state: s, field: f, score: sc };
+            const sc = isNamed(r, route, f) ? 1 : requirementFieldScore(r, f);
+            if (!top || sc > top.score || (sc === top.score && isNamed(r, route, f) && !isNamed(r, route, top.field))) top = { state: s, field: f, score: sc };
           }
         }
         if (top && top.score >= 0.3) {
@@ -675,6 +675,12 @@ export class HeuristicPlanner implements Planner {
 }
 
 // ─────────────── helpers ───────────────
+
+/** Whether a requirement names this very field: two fields of one name are told apart by nothing else. */
+const isNamed = (r: Requirement, route: string, f: SemanticElement): boolean => r.expectation?.fieldKey === f.key && r.expectation.fieldRoute === route;
+
+/** A requirement with a field somebody chose for it: by its name, as the rules compare fields, and exactly. */
+export const hintedAt = (r: Requirement, field: SemanticElement, route: string): Requirement => ({ ...r, expectation: { ...(r.expectation ?? { fieldHint: r.text }), fieldHint: field.name, fieldKey: field.key, fieldRoute: route } });
 
 export function requirementFieldScore(r: Requirement, f: SemanticElement): number {
   // An acknowledgement box ("I understand …") repeats the policy's words but holds no data: it is a gate, not the requirement's field.

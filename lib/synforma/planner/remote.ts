@@ -5,8 +5,10 @@ import { keywordsOf } from "../interaction/grounding";
 import { similarity } from "../interaction/text";
 import type { PlannerTask } from "../models/jobs";
 import type { ParsedObjective, PlannerCallRecord, PlannerKind, Requirement, Workflow } from "../types";
-import { HeuristicPlanner, needsJudgment, requirementFieldScore } from "./heuristic";
+import { HeuristicPlanner, hintedAt, needsJudgment, requirementFieldScore } from "./heuristic";
 import { REMOTE_DEADLINE_MS } from "./deadlines";
+import { AUTOMATION, brokenBy, capModes, look, type Hints } from "./plan-guard";
+import { Positions } from "./positions";
 import { AssistanceSchema, DiagnosisSchema, FieldMappingSchema, ParsedObjectiveSchema, PlannerCallMetaSchema, plannerKindOf, type PlannerJobs, type PlannerRequest } from "./protocol";
 import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, DiagnoseOutput, InferWorkflowInput, ParseObjectiveInput, Planner, PlannerWait } from "./types";
 
@@ -50,9 +52,6 @@ function describeFailure(e: unknown): string {
   if (e instanceof ZodError) return "the answer did not match the schema";
   return "planner API unreachable";
 }
-
-/** How much each mode automates. A model answer may lower a step's mode, never raise it above the one the rules give without the model. */
-const AUTOMATION = { guide: 0, assist: 1, act: 2 } as const;
 
 /** A model mapping below this confidence is not used. */
 const MIN_CONFIDENCE = 0.5;
@@ -143,8 +142,9 @@ export function applyMappings(parsed: ParsedObjective, mappings: Mapping[], stat
       if (r.kind !== "field" || (r.judgment && placed.has(r.id))) return r;
       const m = mappings.find((x) => x.requirementId === r.id && x.confidence >= MIN_CONFIDENCE);
       if (!m) return r;
-      const field = states.find((s) => s.id === m.stateId)?.page.fields.find((f) => f.key === m.fieldKey);
-      if (!field) return r;
+      const state = states.find((s) => s.id === m.stateId);
+      const field = state?.page.fields.find((f) => f.key === m.fieldKey);
+      if (!state || !field) return r;
       let bestScore = 0;
       let bestKey: string | undefined;
       for (const s of formStates) {
@@ -157,102 +157,9 @@ export function applyMappings(parsed: ParsedObjective, mappings: Mapping[], stat
         }
       }
       if (bestScore >= CONFIDENT_HEURISTIC && bestKey !== field.key) return r;
-      return { ...r, expectation: { ...(r.expectation ?? { fieldHint: r.text }), fieldHint: field.name } };
+      return hintedAt(r, field, state.route);
     }),
   };
-}
-
-/** requirement id → the screen of the step the workflow fulfills it on. */
-function placements(wf: Workflow): Map<string, string | undefined> {
-  return new Map(wf.steps.flatMap((s) => s.requirementIds.map((id) => [id, s.screenId] as const)));
-}
-
-/** One value a plan enters: the field, where the value comes from, and how the step that enters it is performed. */
-interface Write {
-  /** The screen and the field's key. */
-  field: string;
-  /** `req:r1`, `req:r1:date` (the date that goes with a requirement), `field:key` (the field's own default), or `=` and a value the rules took from a requirement's text. */
-  source: string;
-  commit: boolean;
-  mode: number;
-}
-
-/** What a hint must leave as it is: where the plan ends, every value it enters and everything else it does. */
-interface PlanShape {
-  /** The form the plan fills and every commit: the route and the control of each. */
-  end: string;
-  writes: Write[];
-  /** Every action that enters no value (opening a record, Next, expanding, the commit): its screen, its kind and its control. */
-  others: { what: string; opens?: string }[];
-}
-
-function shapeOf(wf: Workflow): PlanShape {
-  const writes = wf.steps.flatMap((step) =>
-    step.actions
-      .filter((a) => (a.kind === "type" || a.kind === "select" || a.kind === "check") && a.value !== undefined)
-      .map((a): Write => {
-        const value = a.value as string;
-        const templated = /^\{\{((?:req|field):[^}]*)\}\}$/.exec(value);
-        return { field: `${step.screenId} ${a.target}`, source: templated ? templated[1] : `=${value}`, commit: step.commit, mode: AUTOMATION[step.mode] };
-      }),
-  );
-  const isWrite = (a: Workflow["steps"][number]["actions"][number]) => (a.kind === "type" || a.kind === "select" || a.kind === "check") && a.value !== undefined;
-  const others = wf.steps.flatMap((step) =>
-    step.actions.filter((a) => !isWrite(a)).map((a) => ({ what: `${step.screenId} ${a.kind} ${a.target ?? a.url ?? ""}`, ...(a.kind === "expand" && a.target !== undefined ? { opens: a.target } : {}) })),
-  );
-  const end = JSON.stringify([wf.steps.find((s) => s.requirementIds.length)?.route, wf.steps.filter((s) => s.commit).map((s) => [s.route, s.actions.at(-1)?.target])]);
-  return { end, writes, others };
-}
-
-/**
- * The controls that open something and hold no value: a tab, and a button that says whether it is expanded. Expanding
- * one to reach a field is no entry. A switch, a box or any other control is not among them: turning it is a value.
- */
-function openingsIn(states: DiscoveredState[]): Set<string> {
-  const all = states.flatMap((s) => [...s.page.actions, ...s.page.fields, ...s.page.elements]);
-  return new Set(all.filter((e) => e.role === "tab" || (e.role === "button" && e.expanded !== undefined && e.checked === undefined)).map((e) => e.key));
-}
-
-/** The requirement a value comes from, for its own value and for the date that goes with it. */
-const ownerOf = (source: string) => /^req:([^:]+)/.exec(source)?.[1];
-
-/**
- * Why the hint for requirement `id` is not used, if it is not. Compared with the plan without it, the plan with it may
- * differ in what is entered for this requirement, in an opening that holds no value, and in nothing else: it ends where
- * it ended and does nothing besides; every value of another
- * requirement and every value the rules took from a requirement's text is entered in the same field, by the same step,
- * no less carefully; this requirement does not enter or leave the commit step and is not filled with less care; and
- * neither its value nor the date that goes with it lands in a field that holds something else.
- */
-function objection(before: PlanShape, after: PlanShape, id: string, openings: ReadonlySet<string>): string | null {
-  if (after.end !== before.end) return "the plan would end elsewhere";
-  // Everything else the plan does stays as it is. Only an opening that holds no value may come or go with the field.
-  const rest = (shape: PlanShape) => shape.others.filter((o) => !(o.opens !== undefined && openings.has(o.opens))).map((o) => o.what).sort().join("\n");
-  if (rest(after) !== rest(before)) return "the plan would do something besides";
-  const own = (w: Write) => ownerOf(w.source) === id;
-  const touched = new Set([...before.writes, ...after.writes].filter(own).map((w) => w.field));
-  // A field's own default comes and goes with the requirement that takes or leaves the field; anywhere else it stays.
-  const fixed = (w: Write) => !own(w) && !(w.source.startsWith("field:") && touched.has(w.field));
-  const key = (w: Write) => `${w.field} ${w.source}`;
-  const was = new Map(before.writes.filter(fixed).map((w) => [key(w), w]));
-  const is = new Map(after.writes.filter(fixed).map((w) => [key(w), w]));
-  for (const [k, w] of was) {
-    const now = is.get(k);
-    if (!now) return w.source.startsWith("=") ? "a value the rules entered would be lost" : "another requirement would move";
-    if (now.commit !== w.commit || now.mode > w.mode) return "another requirement would be filled with less care";
-  }
-  for (const [k, w] of is) if (!was.has(k)) return w.source.startsWith("=") ? "the rules would enter a value they did not enter" : "another requirement would move";
-  const placed = (shape: PlanShape) => shape.writes.find((w) => w.source === `req:${id}`);
-  const [from, to] = [placed(before), placed(after)];
-  if (!to) return from ? "the requirement would lose its place" : null;
-  if (to.commit !== (from?.commit ?? false)) return "the commit step would fill something else";
-  if (from && to.mode > from.mode) return "the requirement would be filled with less care";
-  // Neither its value nor its date goes into a field that holds another requirement's value or a value from a requirement's text,
-  // unless the rules had put them together themselves.
-  const shared = (shape: PlanShape) => new Set(shape.writes.filter(own).flatMap((w) => shape.writes.filter((o) => o.field === w.field && !own(o) && !o.source.startsWith("field:")).map((o) => `${w.source} ${key(o)}`)));
-  const together = shared(before);
-  for (const pair of shared(after)) if (!together.has(pair)) return "the field already holds another requirement";
-  return null;
 }
 
 export class RemotePlanner implements Planner {
@@ -363,35 +270,37 @@ export class RemotePlanner implements Planner {
     const rules = await dryRun(input.parsed);
     // As text, because the steps below are changed in place.
     const rulesSteps = JSON.stringify(rules.steps);
-    const hinted = applyMappings(input.parsed, llm.mappings, input.states, new Set(placements(rules).keys()));
+    const positions = new Positions(input.states);
+    const { requirements } = input.parsed;
+    const reference = look(rules, requirements, positions);
+    // A judgment requirement that the rules place, or only ask about, stays where it is.
+    const hinted = applyMappings(input.parsed, llm.mappings, input.states, new Set(reference.placed.keys()));
     let parsed = input.parsed;
     if (!rules.steps.length) {
       // The rules have no plan, so nothing of theirs can move: the model's mappings make the plan.
       parsed = hinted;
     } else {
-      // The rules have a plan. A hint moves its own requirement and nothing else: one hint at a time, each on top of
-      // those kept before it, and a hint the plan cannot take without one of the changes `objection` names is not used.
-      let shape = shapeOf(rules);
-      const openings = openingsIn(input.states);
+      // The rules have a plan. A hint moves its own requirement and nothing else: one hint at a time, each on top of those
+      // kept before it. There is nobody to ask here, so a hint that needs a person is not used either.
+      let before = reference;
+      let kept: Hints = new Map();
       for (const [i, r] of hinted.requirements.entries()) {
-        if (r === input.parsed.requirements[i]) continue;
+        if (r === requirements[i]) continue;
+        const position = positions.at(r.expectation?.fieldRoute, r.expectation?.fieldKey)?.position;
+        // Nothing to do where the rules have it already.
+        if (position === undefined || reference.placed.get(r.id)?.position === position) continue;
         const trial = { ...parsed, requirements: parsed.requirements.map((x, j) => (j === i ? r : x)) };
-        const trialShape = shapeOf(await dryRun(trial));
-        if (objection(shape, trialShape, r.id, openings)) continue;
-        parsed = trial;
-        shape = trialShape;
+        const plan = await dryRun(trial);
+        capModes(plan.steps, rules.steps);
+        const added: Hints = new Map([[r.id, position]]);
+        const all: Hints = new Map([...kept, ...added]);
+        const after = look(plan, requirements, positions, all);
+        if (brokenBy({ added, kept, byPerson: new Set(), requirements, positions, reference, before, after })) continue;
+        [parsed, before, kept] = [trial, after, all];
       }
     }
     const wf = await this.heuristic.inferWorkflow({ ...input, parsed });
-    for (const step of wf.steps) {
-      const rule = rules.steps.find((x) => x.screenId === step.screenId && x.index === step.index && !x.commit);
-      if (!rule || step.commit) continue;
-      if (AUTOMATION[rule.mode] < AUTOMATION[step.mode]) {
-        step.mode = rule.mode;
-        step.modeRationale = rule.modeRationale;
-      }
-      step.judgment ||= rule.judgment;
-    }
+    capModes(wf.steps, rules.steps);
     for (const sm of llm.stepModes) {
       const st = input.states.find((s) => s.id === sm.stateId);
       const step = st ? wf.steps.find((x) => x.screenId === st.screenNodeId && !x.commit) : undefined;
