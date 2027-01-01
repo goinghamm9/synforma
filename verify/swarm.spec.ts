@@ -411,9 +411,12 @@ async function joining() {
   let ticks = 0;
   const ticking = new Swarm({ id: "t", limits: { graceMs: 100, budget: { wallClockMs: 1_000 } }, now: () => tick.t + ticks++, timers: tick.timers });
   let answer: unknown;
-  void ticking.run(coordinator(async (ctx) => (await ctx.join(handlesOf([ctx.spawn(agent("reader", async () => "found")), ctx.spawn(agent("reader", never))]))).map((x) => x.status))).then((x) => (answer = x.outcome));
+  let timersLeft = -1;
+  void ticking.run(coordinator(async (ctx) => (await ctx.join(handlesOf([ctx.spawn(agent("reader", async () => "found")), ctx.spawn(agent("explorer", async (c) => c.join(handlesOf([c.spawn(agent("explorer", async (cc) => cc.join(handlesOf([cc.spawn(agent("reader", never, { steps: 1 }))])), { steps: 2 }))]))))]))).map((x) => x.status))).then((x) => { answer = x.outcome; timersLeft = tick.swarmTimers.size; });
   await tick.advance(5_000);
-  check("a parent is never abandoned before its child because the clock ticked", same(answer, { id: "a0", status: "stopped", reason: "budget: time", result: ["done", "stopped"] }), show(answer));
+  const lines = ticking.record().agents.map((a) => a.deadlineAt);
+  check("no child's deadline is later than the root's because the clock ticked", lines.length === 5 && lines.every((d) => d <= lines[0]), show(lines));
+  check("a parent is never abandoned before its child because the clock ticked", timersLeft === 0 && same(answer, { id: "a0", status: "stopped", reason: "budget: time", result: ["done", "stopped"] }), show(answer));
 
   const g = setup();
   const gr = await runRoot(g, coordinator(async (ctx) => { ctx.spawn(agent("reader", never)); return "kept"; }, { wallClockMs: 500 }));
