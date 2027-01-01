@@ -125,7 +125,7 @@ function minus(list: Deed[], other: Deed[]): Deed[] {
 /** The value or the date of a requirement. */
 const isOwn = (d: Deed, holder?: string): boolean => (d.means === "value" || d.means === "date") && (holder === undefined || d.holder === holder);
 
-/** A default only where the form asks for a value. */
+/** In a field that the form asks a value for. */
 const isRequired = (d: Deed): boolean => d.fields.some((f) => f.required);
 const isRequiredDefault = (d: Deed): boolean => d.means === "default" && isRequired(d);
 
