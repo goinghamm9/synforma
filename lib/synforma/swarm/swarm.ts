@@ -221,7 +221,7 @@ export class Swarm<F = unknown> {
       this.finish = (agent) => resolve({ outcome: this.outcomeOf<R>(agent), record: this.record() });
       this.act(() => {
         this.startedAt = this.now();
-        this.root = this.addAgent(null, root, budget, this.startedAt);
+        this.addAgent(null, root, budget, this.startedAt);
       });
     });
   }
@@ -335,7 +335,8 @@ export class Swarm<F = unknown> {
     };
     if (spec.area !== undefined) agent.area = text(spec.area, PERSON_TEXT);
     this.agents.set(agent.id, agent);
-    parent?.children.push(agent);
+    if (parent) parent.children.push(agent);
+    else this.root = agent;
     agent.stopDeadline = this.after(budget.wallClockMs, () => this.stop(agent, "deadline", TIME_UP));
     this.emit(agent, "spawned", { label: agent.goal, data: { role: agent.role, depth: agent.depth, steps: budget.steps } });
     this.reportRecord();
@@ -412,9 +413,10 @@ export class Swarm<F = unknown> {
   /** The agent's own work is over, one way or the other. What it still holds is taken back, its children stop. */
   private taskOver(agent: Agent): void {
     agent.stopGrace();
+    // The children first: a place given up here must not go to one of them.
+    for (const child of agent.children) this.stop(child, "cancel", PARENT_ENDED);
     this.dropWaits(agent);
     for (const use of [...agent.uses]) this.leave(use, "revoked");
-    for (const child of agent.children) this.stop(child, "cancel", PARENT_ENDED);
     this.endIfChildrenEnded(agent);
   }
 
@@ -494,7 +496,8 @@ export class Swarm<F = unknown> {
   }
 
   private charge(agent: Agent, cost: { modelCalls?: number; tokens?: number }): boolean {
-    if (!this.allowed(agent, "charge") || !ROLE_PROFILES[agent.role].models || !cost) return false;
+    if (!this.allowed(agent, "charge") || !ROLE_PROFILES[agent.role].models) return false;
+    if (typeof cost !== "object" || cost === null) return false;
     const { modelCalls, tokens } = cost;
     return this.spend(agent, { modelCalls, tokens });
   }
@@ -619,10 +622,12 @@ export class Swarm<F = unknown> {
     if (typeof name !== "string") throw new SwarmMisuse("a lane is named by a text");
     if ([...agent.uses].some((use) => use.lane === name && use.begun)) throw new SwarmMisuse("this agent is already inside that lane");
     const use = this.newUse(agent, name);
-    const lane = this.lanes.get(name) ?? { state: "free", queue: [] };
-    this.lanes.set(name, lane);
-    lane.queue.push(use);
-    this.serveLane(name);
+    this.act(() => {
+      const lane = this.lanes.get(name) ?? { state: "free", queue: [] };
+      this.lanes.set(name, lane);
+      lane.queue.push(use);
+      this.serveLane(name);
+    });
     return this.during(use, fn);
   }
 
@@ -713,7 +718,7 @@ export class Swarm<F = unknown> {
     }
     const held = this.lap(use);
     use.agent.frameHeldMs += held;
-    this.emit(use.agent, "frame_released", { durationMs: held, data: { revoked: how === "revoked" } });
+    this.emit(use.agent, "frame_released", { durationMs: held, ...(how === "revoked" && { data: { revoked: true } }) });
     const slot = this.slots.find((s) => s.use === use);
     if (slot) this.moveSlot(slot, how);
     this.serveFrames();
@@ -777,13 +782,9 @@ export class Swarm<F = unknown> {
   }
 
   private frameMade(slot: Slot<F>, frame: F): void {
-    const madeFor = slot.use;
-    slot.use = null;
     slot.frame = frame;
     this.moveSlot(slot, "made");
-    // When an earlier one takes this frame, the one it was made for waits on that one's frame instead.
-    const other = this.slots.find((s) => s.state === "making" && s.use !== null && s.use === this.frameQueue[0]);
-    if (other && madeFor) other.use = madeFor;
+    // It goes to whoever asked first, which need not be the one it was made for.
     this.serveFrames();
   }
 
@@ -810,8 +811,8 @@ export class Swarm<F = unknown> {
 
   private recordOf(agent: Agent): AgentRecord {
     const ended = agent.status !== "running";
-    const waiting = [...agent.uses].find((use) => use.lane === null);
-    const running = waiting ? Math.max(0, this.now() - waiting.since) : 0;
+    const use = [...agent.uses].find((u) => u.lane === null);
+    const soFar = use ? Math.max(0, this.now() - use.since) : 0;
     return {
       id: agent.id,
       swarmId: this.id,
@@ -830,8 +831,8 @@ export class Swarm<F = unknown> {
       deadlineAt: agent.deadlineAt,
       ...(agent.current !== undefined && { current: agent.current }),
       // What is still going on counts up to now.
-      frameWaitMs: agent.frameWaitMs + (waiting?.state === "waiting" ? running : 0),
-      frameHeldMs: agent.frameHeldMs + (waiting?.state === "inside" ? running : 0),
+      frameWaitMs: agent.frameWaitMs + (use?.state === "waiting" ? soFar : 0),
+      frameHeldMs: agent.frameHeldMs + (use?.state === "inside" ? soFar : 0),
       children: agent.children.map((child) => child.id),
     };
   }

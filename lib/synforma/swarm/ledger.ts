@@ -52,7 +52,7 @@ export function settleAccount(account: Account): void {
 /** What a child would get for what was asked, or null when the parent's rest does not cover it. */
 export function carve(rest: Carved, asked: Partial<AgentBudget> | undefined): Carved | null {
   const steps = asked?.steps;
-  if (!isCount(steps) || steps > rest.steps) return null;
+  if (!isCount(steps)) return null;
   const child = carvedOf((d) => asked?.[d] ?? share(rest[d], steps, rest.steps));
   // null is not "not given": only undefined is.
   if (CARVED.some((d) => asked?.[d] === null || !isCount(child[d]) || child[d] > rest[d])) return null;
