@@ -101,8 +101,10 @@ export class Positions {
     const byBoth = (n: Named) => `${n.region ? byRegion(n) : `${n.name} on ${n.on}`} (${n.route})`;
     const labels = new Map<string, string>();
     for (const [words, group] of alike) {
-      const ways = group.length === 1 ? [] : [...(group.every((n) => n.region) ? [byRegion] : []), byRoute, byBoth];
-      const way = ways.find((w) => new Set(group.map(w)).size === group.length) ?? (() => words);
+      const ways = [() => words, ...(group.every((n) => n.region) ? [byRegion] : []), byRoute, byBoth];
+      const apart = (way: (n: Named) => string) => new Set(group.map(way)).size;
+      // The way that tells most of them apart, also when it cannot tell all: a region says more than a number.
+      const way = ways.reduce((best, w) => (apart(w) > apart(best) ? w : best));
       for (const n of group) labels.set(n.position, way(n));
     }
     // Two fields that nothing tells apart are numbered, and so is one whose own name reads like another's label.

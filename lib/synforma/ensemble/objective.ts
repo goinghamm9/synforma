@@ -30,31 +30,75 @@ const shown = (text: string) => text.slice(0, MAX_SHOWN);
 const said = (member: string, text: string, counted = true): ItemAnswer => ({ member, answer: shown(text), counted });
 const agreement = (answers: unknown[]): ItemOutcome => (answers.length > 1 ? "agreed" : answers.length ? "single" : "silent");
 
-/** Whether the rules call this requirement a judgment, whatever the one who listed it says. */
-export const rulesFlag = (r: Requirement): boolean => r.judgment || needsJudgment(`${r.text} ${r.expectation?.fieldHint ?? ""}`);
+/** Whether the rules call these words a judgment, whatever flag came with them. */
+export const wordedAsJudgment = (r: Requirement): boolean => needsJudgment(`${r.text} ${r.expectation?.fieldHint ?? ""}`);
+/** The same for a requirement whose flag is the rules' own. */
+export const rulesFlag = (r: Requirement): boolean => r.judgment || wordedAsJudgment(r);
 
 /** A requirement, what the models that listed it call it when the rules did not, and the models that call it a judgment. */
 interface Listed {
   requirement: Requirement;
   listedBy: ItemAnswer[];
   flaggedBy: string[];
+  /** What each of those models says about it beyond its words; the first one's is in force. */
+  expected?: ItemAnswer[];
+}
+
+const ITS_WORDS = "nothing beyond its words";
+
+/**
+ * What a requirement says beyond its words, in words for a person. It decides where the rules place the requirement and
+ * what they enter there, so a person must see whose it is.
+ */
+function expectationOf({ text, kind, expectation: e }: Requirement): string {
+  const list = (words: string, values: string[] | undefined) => (values?.length ? [`${words}: ${values.join(", ")}`] : []);
+  const days = (words: string, n: number | undefined) => (n ? [`${words} ${n} days`] : []);
+  const parts = [
+    ...(kind === "field" ? [] : [`kind: ${kind}`]),
+    ...(e?.fieldHint && normalizeText(e.fieldHint) !== normalizeText(text) ? [`field: ${e.fieldHint}`] : []),
+    ...list("accepted", e?.acceptedValues),
+    ...list("not accepted", e?.rejectedValues),
+    ...days("within", e?.withinDays),
+    ...days("at least", e?.atLeastDays),
+    ...days("at most", e?.atMostDays),
+  ];
+  return parts.join("; ") || ITS_WORDS;
 }
 
 const textsOf = (requirements: Requirement[]) => requirements.map((r) => r.text);
 const inverted = (aligned: Map<number, number>) => new Map([...aligned].map(([i, j]) => [j, i]));
 
-/** The rules' list as it is. Only what a model's own list aligns with it counts: by place when it is as long, else by text. */
-function overRulesList(list: Requirement[], readings: Reading[]): Listed[] {
-  const alignments = readings.map(({ member, parsed: { requirements: theirs } }) => ({
-    member,
-    theirs,
-    aligned: theirs.length === list.length ? new Map(list.map((_, i) => [i, i])) : align(textsOf(list), textsOf(theirs)),
-  }));
-  return list.map((requirement, i) => ({
-    requirement,
-    listedBy: [],
-    flaggedBy: alignments.filter(({ theirs, aligned }) => theirs[aligned.get(i) ?? -1]?.judgment).map((x) => x.member),
-  }));
+/**
+ * Index in the rules' list → index in a model's. By id when the model kept the rules' ids, whatever the order and the
+ * words; else by text, and then, when the lists are as long, what is left in the same place.
+ */
+function alignedWithRules(list: Requirement[], theirs: Requirement[]): Map<number, number> {
+  const places = new Map<string, number[]>();
+  theirs.forEach((r, j) => places.set(r.id, [...(places.get(r.id) ?? []), j]));
+  if (list.every((r) => places.get(r.id)?.length === 1)) return new Map(list.map((r, i) => [i, places.get(r.id)![0]]));
+  const aligned = align(textsOf(list), textsOf(theirs));
+  const taken = new Set(aligned.values());
+  if (theirs.length === list.length) list.forEach((_, i) => !aligned.has(i) && !taken.has(i) && aligned.set(i, i));
+  return aligned;
+}
+
+/**
+ * The rules' list as it is. Only what a model's own list aligns with it counts. Of the rest the table says how much there
+ * was, and in which members' lists, because a person may want to look at the objective again; the lines themselves are
+ * no part of the plan and stay out of the report.
+ */
+function overRulesList(list: Requirement[], readings: Reading[]): { list: Listed[]; unlisted: ItemAnswer[] } {
+  const listed = list.map((requirement): Listed => ({ requirement, listedBy: [], flaggedBy: [] }));
+  const unlisted: ItemAnswer[] = [];
+  for (const { member, parsed } of readings) {
+    const aligned = alignedWithRules(list, parsed.requirements);
+    for (const [i, j] of aligned) if (parsed.requirements[j].judgment) listed[i].flaggedBy.push(member);
+    const taken = new Set(aligned.values());
+    const rest = distinctLines(parsed.requirements.filter((_, j) => !taken.has(j)));
+    const flagged = rest.filter((r) => r.judgment).length;
+    if (rest.length) unlisted.push(said(member, `${rest.length} more${flagged ? `, ${flagged} of them called a judgment` : ""}`, false));
+  }
+  return { list: listed, unlisted };
 }
 
 /** A model's own list. The same line twice is one requirement, and a flag on either counts. */
@@ -70,20 +114,41 @@ function distinctLines(requirements: Requirement[]): Requirement[] {
 
 /** The list when the rules found none: the first model's that has one, then what later models have that is not in it. */
 function listFromModels(readings: Reading[]): Listed[] {
-  const list: Listed[] = [];
+  const list: (Listed & { expected: ItemAnswer[] })[] = [];
   for (const { member, parsed } of readings) {
     const own = distinctLines(parsed.requirements);
     const known = inverted(align(list.map((x) => x.requirement.text), textsOf(own)));
     own.forEach((r, j) => {
       let entry = list[known.get(j) ?? -1];
-      if (!entry) list.push((entry = { requirement: r, listedBy: [], flaggedBy: [] }));
+      if (!entry) list.push((entry = { requirement: r, listedBy: [], flaggedBy: [], expected: [] }));
       entry.listedBy.push(said(member, r.text));
+      entry.expected.push(said(member, expectationOf(r)));
       if (r.judgment) entry.flaggedBy.push(member);
     });
   }
   // Their flag is the model's, not the rules': it is in `flaggedBy`.
   return list.map(({ requirement: r, ...by }, i) => ({ ...by, requirement: { ...r, id: `r${i + 1}`, keywords: keywordsOf(r.text), judgment: false } }));
 }
+
+/** The items of a requirement the rules did not list: who listed it, and what in it beyond its words is in force. */
+function originItems({ requirement: r, listedBy, expected = [] }: Listed): EnsembleItem[] {
+  if (!listedBy.length) return [];
+  const origin: EnsembleItem = { id: `requirement:${r.id}`, kind: "requirement", job: "parseObjective", subject: r.id, answers: listedBy, outcome: agreement(listedBy), applied: shown(r.text) };
+  if (expected.every((x) => x.answer === ITS_WORDS)) return [origin];
+  const inForce = expected[0].answer;
+  const outcome = expected.every((x) => x.answer === inForce) ? agreement(expected) : "first";
+  return [origin, { ...origin, id: `requirement:${r.id}:expectation`, answers: expected, outcome, applied: inForce }];
+}
+
+const unlistedItem = (answers: ItemAnswer[]): EnsembleItem => ({
+  id: "requirement:unlisted",
+  kind: "requirement",
+  job: "parseObjective",
+  subject: "unlisted",
+  answers,
+  outcome: "rejected",
+  note: "not used: the rules found a list, and these are not in it",
+});
 
 /** Only ever a flag: nobody answers "no", so there is nothing to dispute. */
 export function judgmentItem(requirementId: string, job: EnsembleJob, answers: ItemAnswer[]): EnsembleItem {
@@ -93,10 +158,8 @@ export function judgmentItem(requirementId: string, job: EnsembleJob, answers: I
 export const flag = (member: string, confidence?: number): ItemAnswer => ({ member, answer: "judgment", ...(confidence !== undefined && { confidence }), counted: true });
 
 function readRequirements(base: ParsedObjective, readings: Reading[]): { requirements: Requirement[]; unflagged: Requirement[]; items: EnsembleItem[] } {
-  const list = base.requirements.length ? overRulesList(base.requirements, readings) : listFromModels(readings);
-  const origins = list.flatMap(({ requirement: r, listedBy }): EnsembleItem[] =>
-    listedBy.length ? [{ id: `requirement:${r.id}`, kind: "requirement", job: "parseObjective", subject: r.id, answers: listedBy, outcome: agreement(listedBy), applied: shown(r.text) }] : [],
-  );
+  const { list, unlisted } = base.requirements.length ? overRulesList(base.requirements, readings) : { list: listFromModels(readings), unlisted: [] };
+  const origins = [...list.flatMap(originItems), ...(unlisted.length ? [unlistedItem(unlisted)] : [])];
   // With no model the parse is the rules' own, so their item says what that parse says.
   const byRules = list.map(({ requirement: r }) => (readings.length ? rulesFlag(r) : r.judgment));
   const judgments = list.map(({ requirement: r, flaggedBy }, i) => judgmentItem(r.id, "parseObjective", [...(byRules[i] ? ["rules"] : []), ...flaggedBy].map((member) => flag(member))));
@@ -151,13 +214,13 @@ function readWording(field: "title" | "population" | "successDefinition", base: 
 
 /**
  * What the rules plan with is theirs, always: it decides which form a plan ends on and which button may commit. An item
- * shows a model's reading of it that differs. A model that gives none has said nothing.
+ * shows a model's reading of it that differs. An empty text says nothing; a list without hints says that there are none.
  */
 function readingItem(field: "targetBehavior" | "objectHints" | "entryHints", base: ParsedObjective, readings: Reading[]): EnsembleItem[] {
   const textsIn = (parsed: ParsedObjective): string[] => [parsed[field]].flat().filter((t) => !isBlank(t));
   const meaning = (texts: string[]) => (field === "targetBehavior" ? texts[0] : JSON.stringify([...new Set(texts.map(normalizeText))].sort()));
   const own = textsIn(base);
-  const given = readings.map(({ member, parsed }) => ({ member, texts: textsIn(parsed) })).filter((g) => g.texts.length);
+  const given = readings.map(({ member, parsed }) => ({ member, texts: textsIn(parsed) })).filter((g) => g.texts.length || field !== "targetBehavior");
   if (given.every((g) => meaning(g.texts) === meaning(own))) return [];
   const answers = [{ member: "rules", texts: own }, ...given].map((g) => said(g.member, g.texts.join(", "), g.member === "rules"));
   return [{ id: `reading:${field}`, kind: "reading", job: "parseObjective", subject: field, answers, outcome: "rejected", note: "not used: a model's reading does not change where the plan ends" }];

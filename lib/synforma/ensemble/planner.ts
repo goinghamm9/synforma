@@ -9,13 +9,13 @@ import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, Diagnose
 import type { ParsedObjective, PlannerCallRecord, PlannerKind, Workflow } from "../types";
 import { capModes, endOf, follow, setModes, withHints, type Hints } from "./apply";
 import { budgetWith, callRoll, jobDeadline, modelMembers, type ModelMember, type Roll, type Usage } from "./budget";
-import { decideMapping, givenUp, sortRulings } from "./decide";
-import { gather } from "./gather";
-import { readObjective, rulesFlag } from "./objective";
+import { concluded, decideMapping, sortRulings, type MappingDecision } from "./decide";
+import { gather, type Settled } from "./gather";
+import { readObjective, rulesFlag, wordedAsJudgment } from "./objective";
 import { Positions } from "./positions";
-import { decisionAnswers, isProbability, modelAnswers, namesAnswers, optionsAnswers, placementsIn, rulesAnswers, type Answers } from "./readers";
+import { datesIn, decisionAnswers, isProbability, modelAnswers, namesAnswers, optionsAnswers, placementsIn, rulesAnswers, type Answers } from "./readers";
 import { callRecord, heard, MappingReader, objectiveReader, type HeardModel, type Reader } from "./replies";
-import { composeReport, flagItems, modelEntries, type JobEntry, type JobResult } from "./report";
+import { composeReport, flagItems, itemsStillTrue, modelEntries, originOf, type JobEntry, type JobResult } from "./report";
 import type { EnsembleBudget, EnsembleJob, EnsembleOptions, EnsembleReport } from "./types";
 
 /** The request as it goes over the wire. Each member gets its own copy, so none can write into another's. */
@@ -25,9 +25,11 @@ const wireCopy = (request: PlannerRequest): PlannerRequest => JSON.parse(JSON.st
 const valuesOf = (value: unknown): string =>
   JSON.stringify(value, (_key, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 
-/** What `decidePlan` asked that got no answer, and whether anything did. */
+/** Whether what `decidePlan` asked got any answer, and whether all of it did. What is no probability is no answer: nothing is made of it. */
 function answeredIn(decisions: PlanDecisions, fieldIds: Set<string>): { some: boolean; all: boolean } {
-  const answers = decisions.mappings.length + new Set(decisions.judgment.map((j) => j.requirementId).filter((id) => fieldIds.has(id))).size;
+  const mappings = decisions.mappings.filter((m) => isProbability(m.probability));
+  const judgment = decisions.judgment.filter((j) => isProbability(j.probability) && fieldIds.has(j.requirementId));
+  const answers = mappings.length + new Set(judgment.map((j) => j.requirementId)).size;
   return { some: answers > 0, all: answers >= decisions.asked };
 }
 
@@ -47,6 +49,16 @@ function untilAborted(decider: Decider, signal: AbortSignal): Decider {
   };
 }
 
+/** A reading of an objective that this planner handed out, and what it knows about it. */
+interface HandedOut {
+  input: ParseObjectiveInput;
+  parsed: ParsedObjective;
+  /** The same without anything of a model in it but the list itself: what the members of the mapping job are told. */
+  neutral: ParsedObjective;
+  job: JobResult;
+  kind: PlannerKind;
+}
+
 /** Wires the stages of ./index.ts together and holds what lasts from one job to the next. It decides nothing itself. */
 export class EnsemblePlanner implements Planner {
   readonly kind = "ensemble" as const;
@@ -63,10 +75,8 @@ export class EnsemblePlanner implements Planner {
   private readonly jobs: Partial<Record<EnsembleJob, JobResult>> = {};
   private readonly did = new Map<PlannerTask, PlannerKind>();
   private calls: PlannerCallRecord[] = [];
-  /** Context for the decision model's questions; the mapping job's input does not have it. */
-  private objective: ParseObjectiveInput | undefined;
-  /** What the objective job returned, as text, and the same without anything of a model in it. */
-  private reading: { returned: string; neutral: ParsedObjective } | undefined;
+  /** By their values, the newest last: a caller can read several objectives and then map any of them. */
+  private readonly readings = new Map<string, HandedOut>();
   /** Settles when the job before has returned. */
   private turn: Promise<unknown> = Promise.resolve();
 
@@ -113,19 +123,15 @@ export class EnsemblePlanner implements Planner {
   }
 
   /**
-   * The parse as the models of the mapping job see it. What this planner's own objective job returned has words, flags
-   * and constraints of models in it, and no member's answer may reach another member.
+   * Asks the models the budget allows, all at once, and accounts for their calls. The replies are read only when the
+   * caller asks for them, which it does when nobody is waited for any more: the time one takes to read is not time
+   * another member took to answer.
    */
-  private neutral(parsed: ParsedObjective): ParsedObjective {
-    return this.reading && this.reading.returned === valuesOf(parsed) ? this.reading.neutral : parsed;
-  }
-
-  /** Asks the models the budget allows, all at once, and accounts for their calls. */
-  private async askModels<T>(request: PlannerRequest & { task: EnsembleJob }, reader: Reader<T>, deadlineMs: number): Promise<{ roll: Roll; answers: HeardModel<T>[]; waitedMs: number }> {
+  private async askModels<T>(request: PlannerRequest & { task: EnsembleJob }, reader: Reader<T>, deadlineMs: number): Promise<{ roll: Roll; read: () => HeardModel<T>[]; waitedMs: number }> {
     const { task } = request;
     const roll = this.roll(task);
     this.did.set(task, roll.asked.length ? "ensemble" : "heuristic");
-    if (!roll.asked.length) return { roll, answers: [], waitedMs: 0 };
+    if (!roll.asked.length) return { roll, read: () => [], waitedMs: 0 };
     this.used.calls += roll.asked.length;
     const since = this.now();
     this.announce({ kind: "ensemble", task, since, deadlineMs });
@@ -135,22 +141,22 @@ export class EnsemblePlanner implements Planner {
       this.now,
     );
     this.announce(null);
-    // Read only now: the time one reply takes to read is not time another member took to answer.
-    const answers = results.map((settled, i) => heard(roll.asked[i], settled, request, reader));
-    for (const a of answers) {
-      this.used.tokens += a.tokens;
-      this.calls.push(callRecord(task, since, a));
-    }
-    return { roll, answers, waitedMs };
+    const readOne = (settled: Settled<unknown>, i: number): HeardModel<T> => {
+      const answer = heard(roll.asked[i], settled, request, reader);
+      this.used.tokens += answer.tokens;
+      this.calls.push(callRecord(task, since, answer));
+      return answer;
+    };
+    return { roll, read: () => results.map(readOne), waitedMs };
   }
 
   /** What the decision model says about a copy of the input, or why it says nothing. It is a member too, so it sees no model's answer either. */
-  private async askDecider(input: InferWorkflowInput, deadlineMs: number): Promise<{ decisions: PlanDecisions; entries: Map<string, JobEntry>; waitedMs: number }> {
+  private async askDecider(input: InferWorkflowInput, objective: ParseObjectiveInput | undefined, deadlineMs: number): Promise<{ decisions: PlanDecisions; entries: Map<string, JobEntry>; waitedMs: number }> {
     const { decider } = this.options;
     if (!decider) return { decisions: NO_PLAN_DECISIONS, entries: new Map(), waitedMs: 0 };
     const nothing = (entry: JobEntry, waitedMs: number) => ({ decisions: NO_PLAN_DECISIONS, entries: new Map([["decision", entry]]), waitedMs });
     if (this.used.waitedMs >= this.limit.maxWallClockMs) return nothing({ status: "dropped", reason: "budget: time" }, 0);
-    const context = this.objective && { objective: this.objective.objectiveText, appName: this.objective.appName };
+    const context = objective && { objective: objective.objectiveText, appName: objective.appName };
     const ask = async (signal: AbortSignal) => {
       const { parsed, states } = structuredClone({ parsed: input.parsed, states: input.states });
       return (await decidePlan(untilAborted(decider, signal), parsed, states, context)).decisions;
@@ -176,22 +182,26 @@ export class EnsemblePlanner implements Planner {
   }
 
   private async readTheObjective(input: ParseObjectiveInput): Promise<ParsedObjective> {
-    this.objective = { ...input };
     const base = await this.rules.parseObjective(input);
-    const { roll, answers, waitedMs } = await this.askModels({ task: "parseObjective", ...input }, objectiveReader(base), jobDeadline(this.callDeadlineMs, this.limit, this.used));
+    const { roll, read, waitedMs } = await this.askModels({ task: "parseObjective", ...input }, objectiveReader(base), jobDeadline(this.callDeadlineMs, this.limit, this.used));
     this.used.waitedMs += waitedMs;
 
+    const answers = read();
     const readings = answers.flatMap((a) => (a.answer ? [{ member: a.member.id, parsed: a.answer }] : []));
     const { parsed, neutral, items } = readObjective(base, readings, input.objectiveText);
-    this.reading = { returned: valuesOf(parsed), neutral: structuredClone(neutral) };
 
     const members = new Map<string, JobEntry>([["rules", { status: "answered" }], ...modelEntries(roll, answers)]);
     const judgment = parsed.requirements.filter((r) => r.judgment).map((r) => r.id);
-    this.jobs.parseObjective = { members, items, disputes: [], rulings: { applied: [], ignored: [], unmet: [] }, judgment, onCommit: [] };
+    const job: JobResult = { members, items, disputes: [], rulings: { applied: [], ignored: [], unmet: [] }, judgment, onCommit: [] };
+    const values = valuesOf(parsed);
+    const kind = values === valuesOf(base) ? "heuristic" : "ensemble";
+    this.readings.delete(values);
+    this.readings.set(values, { input: { ...input }, ...structuredClone({ parsed, neutral }), job, kind });
+    this.jobs.parseObjective = job;
     // A mapping table made for another objective is about other requirements, though their ids may be the same.
     delete this.jobs.mapFields;
     this.did.delete("mapFields");
-    this.did.set("parseObjective", valuesOf(parsed) === valuesOf(base) ? "heuristic" : "ensemble");
+    this.did.set("parseObjective", kind);
     return parsed;
   }
 
@@ -208,10 +218,20 @@ export class EnsemblePlanner implements Planner {
         route: s.route,
         fields: s.page.fields.map((f) => ({ key: f.key, name: f.name, role: f.role, options: f.options, region: f.region, required: f.required })),
       }));
-    const neutral = this.neutral(input.parsed);
+    // The report and the decision model's context are about the objective that is mapped now, not about the last one read.
+    const own = this.readings.get(valuesOf(input.parsed));
+    const from = own ?? originOf([...this.readings.values()], input.parsed);
+    if (own) this.jobs.parseObjective = own.job;
+    else if (from) this.jobs.parseObjective = { ...from.job, items: itemsStillTrue(from.job.items, from.parsed, input.parsed) };
+    // An objective nobody read here: what the members said about another is not about this one.
+    else if (this.jobs.parseObjective) this.jobs.parseObjective = { ...this.jobs.parseObjective, items: [] };
+    if (from) this.did.set("parseObjective", from.kind);
+    // Only what this planner returned itself can be told apart into the rules' part and the models'.
+    const neutral = own?.neutral ?? input.parsed;
     const deadlineMs = jobDeadline(this.callDeadlineMs, this.limit, this.used);
-    const [models, decision] = await Promise.all([this.askModels({ task: "mapFields", parsed: neutral, states: offered }, MappingReader, deadlineMs), this.askDecider({ ...input, parsed: neutral }, deadlineMs)]);
+    const [models, decision] = await Promise.all([this.askModels({ task: "mapFields", parsed: neutral, states: offered }, MappingReader, deadlineMs), this.askDecider({ ...input, parsed: neutral }, from?.input, deadlineMs)]);
     this.used.waitedMs += Math.max(models.waitedMs, decision.waitedMs);
+    const answers = models.read();
 
     // The plan of reference: the rules' own from the input as it is, on a graph of its own.
     const dryRun = (parsed: ParsedObjective) => this.rules.inferWorkflow({ ...input, parsed, graph: createGraph("planner-dry-run") });
@@ -227,7 +247,7 @@ export class EnsemblePlanner implements Planner {
       rulesAnswers(fields, placed),
       namesAnswers(fields, positions),
       optionsAnswers(fields, positions),
-      ...models.answers.map((a) => modelAnswers(a.member.id, a.answer?.mappings ?? [], fields, states, positions)),
+      ...answers.map((a) => modelAnswers(a.member.id, a.answer?.mappings ?? [], fields, states, positions)),
       decisionAnswers(decision.decisions, states, positions),
     ];
 
@@ -237,36 +257,44 @@ export class EnsemblePlanner implements Planner {
 
     // Apply. The rules plan again for each position that is not theirs, and keep what breaks no rule.
     const personal = new Set(decided.filter((d) => d.personal).map((d) => d.item.subject));
-    const careful = requirements.map((r) => ({ ...r, judgment: r.judgment || personal.has(r.id) }));
-    const planned = (hints: Hints): ParsedObjective => ({ ...input.parsed, requirements: withHints(careful, hints, positions) });
-    const tryOut = async (hints: Hints) => {
-      const plan = await dryRun(planned(hints));
+    const carefulWith = (more: ReadonlySet<string>) => requirements.map((r) => ({ ...r, judgment: r.judgment || personal.has(r.id) || more.has(r.id) }));
+    const planned = (hints: Hints, more: ReadonlySet<string>): ParsedObjective => ({ ...input.parsed, requirements: withHints(carefulWith(more), hints, positions) });
+    const tryOut = async (hints: Hints, more: ReadonlySet<string>) => {
+      const plan = await dryRun(planned(hints, more));
       capModes(plan.steps, reference.steps);
       return plan;
     };
-    const result = await follow(decided.flatMap((d) => d.wanted ?? []), careful.filter((r) => r.kind === "field"), reference, positions, tryOut);
-    const wf = await this.rules.inferWorkflow({ ...input, parsed: planned(result.hints) });
+    const result = await follow(decided, carefulWith(new Set()).filter((r) => r.kind === "field"), reference, positions, tryOut);
+    const wf = await this.rules.inferWorkflow({ ...input, parsed: planned(result.hints, result.personal) });
     capModes(wf.steps, reference.steps);
-    const modeItems = setModes(wf.steps, reference.steps, models.answers.map((a) => ({ member: a.member.id, stepModes: a.answer?.stepModes ?? [] })), states);
+    const modeItems = setModes(wf.steps, reference.steps, answers.map((a) => ({ member: a.member.id, stepModes: a.answer?.stepModes ?? [] })), states);
     // The graph was written while the workflow was built; it must show what holds now.
     for (const step of wf.steps) annotateNode(input.graph, nodeId("step", wf.id, step.id), { description: step.modeRationale, data: { mode: step.mode, judgment: step.judgment } });
-    const judgment = careful.filter((r) => r.judgment).map((r) => r.id);
+    const judgment = carefulWith(result.personal).filter((r) => r.judgment).map((r) => r.id);
     for (const id of judgment) annotateNode(input.graph, nodeId("requirement", id), { data: { judgment: true } });
 
     // Report.
-    const decisions = decided.map((d) => (result.givenUp.has(d.item.subject) ? givenUp(d, result.givenUp.get(d.item.subject)!) : d));
+    const [datesBefore, dates] = [datesIn(reference, fields, positions), datesIn(wf, fields, positions)];
+    /** A requirement with a day limit brings a date along, into a field that no member named. */
+    const withDate = (d: MappingDecision): MappingDecision => {
+      const date = dates.get(d.item.subject);
+      return d.item.applied === undefined || date === undefined || date === datesBefore.get(d.item.subject) ? d : { ...d, item: { ...d.item, note: `its date goes into ${positions.label(date)}` } };
+    };
+    const decisions = decided.map((d) => withDate(concluded(d, result.fates.get(d.item.subject))));
     const mappingItems = decisions.map((d) => d.item);
     const final = placementsIn(wf, fields, positions);
+    // Whose a flag is can only be told of a parse this planner made itself. Of any other, the rules answer for their own words.
+    const byRules = new Set(neutral.requirements.filter(own ? rulesFlag : wordedAsJudgment).map((r) => r.id));
+    const explained = new Set((this.jobs.parseObjective?.items ?? []).filter((x) => x.kind === "judgment" && x.answers.length).map((x) => x.subject));
     const readers = ["rules", "rules:names", "rules:options"].map((id) => [id, { status: "answered" }] as [string, JobEntry]);
     this.jobs.mapFields = {
-      members: new Map([...readers, ...modelEntries(models.roll, models.answers), ...decision.entries]),
-      items: [...flagItems(flags, input.parsed), ...mappingItems, ...modeItems],
+      members: new Map([...readers, ...modelEntries(models.roll, answers), ...decision.entries]),
+      items: [...flagItems(flags, input.parsed.requirements, byRules, explained), ...mappingItems, ...modeItems],
       disputes: decisions.flatMap((d) => (d.item.outcome === "disputed" && d.dispute ? [d.dispute] : [])),
       rulings: sortRulings(rulings, decisions),
       judgment: [...new Set(judgment)],
       onCommit: judgment.filter((id) => final.get(id)?.step.commit),
     };
-    const byRules = new Set(neutral.requirements.filter(rulesFlag).map((r) => r.id));
     const changed = JSON.stringify(wf.steps) !== JSON.stringify(reference.steps) || mappingItems.some((x) => x.outcome === "disputed" || x.outcome === "ruled") || judgment.some((id) => !byRules.has(id));
     this.did.set("mapFields", changed ? "ensemble" : "heuristic");
     return wf;
