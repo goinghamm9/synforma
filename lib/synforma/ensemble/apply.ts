@@ -5,7 +5,7 @@ import type { Positions } from "./positions";
 import { holdersIn, isOption, placementsIn, type FieldMapping, type Placements } from "./readers";
 import type { EnsembleItem, ItemAnswer } from "./types";
 
-/** Putting decisions into a plan: one wanted position at a time, the rules each must keep to, and step modes. */
+/** Putting decisions into a plan: wanted positions, the rules each must keep to, and step modes. */
 
 /** requirement id → the position its field hint names. */
 export type Hints = ReadonlyMap<string, string>;

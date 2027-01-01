@@ -1188,6 +1188,8 @@ async function reviewedReadingsAgain() {
   check("rules-9: also when every id of the rules is there beside it", same(await flaggedBy({ ...own[0], text: "Something else" }, flagged(own[0]), own[1], own[2]), ["r1"]));
   check("rules-9: what is left after the texts goes by place, when the lists are as long", same(await flaggedBy({ ...own[2], id: "x" }, flagged(own[1], { id: "y", text: "Papers to sign" }), { ...own[0], id: "z" }), ["r2"]) && same(await flaggedBy(flagged(own[1], { id: "y", text: "Papers to sign" }), { ...own[0], id: "z" }), []));
 
+  check("17: by place is the same place in both lists, not the next one left over", same(await flaggedBy({ ...own[2], id: "x" }, { ...own[0], id: "y" }, flagged(own[1], { id: "z", text: "Papers to sign" })), []));
+
   const more = await read(LIST, { [idA]: { requirements: [...own, reqOf("x", "Customs clearance handled", { judgment: true }), reqOf("y", "Seal number")] }, [idB]: { requirements: own } });
   check("honesty-9: what only a model lists is not used, and the table says that there was something", same(more.item("requirement:unlisted"), { id: "requirement:unlisted", kind: "requirement", job: "parseObjective", subject: "unlisted", answers: [{ member: idA, answer: "2 more, 1 of them called a judgment", counted: false }], outcome: "rejected", note: "not used: the rules found a list, and these are not in it" }) && more.parsed.requirements.length === 3 && more.p.kindFor("parseObjective") === "heuristic", JSON.stringify(more.items));
 
@@ -1317,6 +1319,10 @@ async function ruledTogether() {
   const rule = ([id, from, , to]: Move): Ruling => ({ itemId: `mapping:${id}`, answer: at(to), among: [at(to), ...(from ? [at(from)] : [])], by: "Ada", at: 1 });
   const run = (parsed: ParsedObjective, moves: Move[], ruled = moves, states = appStates()) => mapped(parsed, say(moves), { rulings: ruled.map(rule) }, states);
 
+  // A reading that stands: nothing of the rules' moves here, and the screen stays with the person.
+  const nowhere = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "zzz qqq", { judgment: true })), { [idA]: mapping([map("r2", "o2", "f:notes")]) });
+  check("17: one member may place a judgment requirement that the rules place nowhere, and its step is the person's", fieldOf(nowhere.rules, "r2") === undefined && fieldOf(nowhere.wf, "r2") === "f:notes" && nowhere.item("mapping:r2")?.outcome === "single" && stepOn(nowhere.wf, "o2")?.mode === "guide" && stepOn(nowhere.wf, "o2")?.judgment === true, JSON.stringify(nowhere.report.items));
+
   // A swap, in one screen and across two.
   const two = () => parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Warehouse"), reqOf("r3", "Carrier"));
   const swap: Move[] = [["r1", "f:item", "o2", "f:warehouse"], ["r2", "f:warehouse", "o1", "f:item"]];
@@ -1344,6 +1350,8 @@ async function ruledTogether() {
   // Only what the field that holds another stopped is tried again: this one has no place in this plan.
   const beyond = await mapped(four(), { [idA]: mapping([...swap.map(([id, , screen, to]) => map(id, screen, to)), map("r4", "r1", "f:shelf")]) }, { rulings: [...swap.map(rule), { itemId: "mapping:r4", answer: at("f:shelf", RETURN), among: [at("f:shelf", RETURN), at("f:carrier")], by: "Ada", at: 1 }] });
   check("16: a ruling given up for another reason is not tried with them", same(where(beyond, "r1", "r2", "r4"), ["f:warehouse", "f:item", "f:carrier"]) && same(lists(beyond), [ids("r1", "r2"), [], ids("r4")]) && note(beyond, "r4") === "ruled, but the plan could not place it there", JSON.stringify(beyond.report.items));
+  const besides = await run(four(), [...swap, ["r4", "f:carrier", "o2", "f:notes"]]);
+  check("16: a swap is made on top of a ruling that was kept before", same(where(besides, "r1", "r2", "r4"), ["f:warehouse", "f:item", "f:notes"]) && same(lists(besides), [ids("r1", "r2", "r4"), [], []]), JSON.stringify(besides.report.items));
   // A ruling that was kept stays when those tried together are not.
   const beside = await run(four(), [["r4", "f:carrier", "o2", "f:notes"], ["r3", undefined, "o2", "f:warehouse"]]);
   check("16: what was kept before outlasts them", same(where(beside, "r4", "r3"), ["f:notes", undefined]) && same(lists(beside), [ids("r4"), [], ids("r3")]), JSON.stringify(beside.report.items));
@@ -1354,7 +1362,7 @@ async function ruledTogether() {
   for (const f of plain.flatMap((s) => s.page.fields)) f.name = { "f:warehouse": "Main warehouse", "f:carrier": "Chosen carrier" }[f.key] ?? f.name;
   const hinted = await mapped(parsedOf(weak("r1", "warehouse"), weak("r2", "carrier"), reqOf("r3", "Item code")), { [idA]: mapping([map("r1", "o2", "f:carrier"), map("r2", "o2", "f:warehouse")]) }, {}, plain);
   check("16: two hints that swap are not tried together", same([fieldOf(hinted.rules, "r1"), fieldOf(hinted.rules, "r2")], ["f:warehouse", "f:carrier"]) && same(hinted.wf.steps, hinted.rules.steps) && note(hinted, "r1") === HOLDS && note(hinted, "r2") === HOLDS, JSON.stringify(hinted.report.items));
-  // r2 and r3 want the field that the chain's first ruling asks for; the hint may not get there first.
+  // A chain of two rulings next to a hint: first for the field the chain leaves, then for the one it asks for.
   const raced = await mapped(four(), { [idA]: mapping([map("r1", "o2", "f:warehouse"), map("r2", "o2", "f:notes"), map("r3", "o1", "f:item")]) }, { rulings: [rule(swap[0]), rule(["r2", "f:warehouse", "o2", "f:notes"])] });
   check("16: they are tried before the hints, and a hint may use what they free", same(where(raced, "r1", "r2", "r3"), ["f:warehouse", "f:notes", "f:item"]), JSON.stringify(raced.report.items));
   const late = await mapped(four(), { [idA]: mapping([map("r1", "o2", "f:warehouse"), map("r2", "o2", "f:notes"), map("r3", "o2", "f:warehouse")]) }, { rulings: [rule(swap[0]), rule(["r2", "f:warehouse", "o2", "f:notes"])] });
@@ -1377,10 +1385,11 @@ async function ruledTogether() {
   const good = await tried(made([...both, fill("r3", "f:color")], []));
   check("16: made-up plans: a good plan with both is kept, after three plans", same(good, { plans: 3, kept: ["r1", "r2"], notes: [] }), JSON.stringify(good));
   for (const [name, together, judgment] of [
-    ["one of them is not at its place", made([fill("r1", "f:quantity"), fill("r2", "f:quantity-line-2"), fill("r3", "f:color")], []), false],
-    ["the first of them is not at its place", made([fill("r1", "f:color"), fill("r2", "f:item"), fill("r3", "f:color")], []), false],
+    ["the second of them is not at its place", made([both[0], fill("r3", "f:color")], [fill("r2", "f:notes")]), false],
+    ["the first of them is not at its place", made([both[1], fill("r3", "f:color")], [fill("r1", "f:notes")]), false],
     ["the plan ends with another control", made([...both, fill("r3", "f:color")], [], "b:other"), false],
-    ["a judgment requirement leaves its screen", made(both, [fill("r3", "f:carrier")]), true],
+    // The same field shown on the next screen: one position, another step.
+    ["a judgment requirement leaves its screen", made(both, [fill("r3", "f:color")]), true],
     ["a third requirement loses its field", made(both, []), false],
     ["a field holds two", made([...both, fill("r3", "f:item")], []), false],
     ["a value is new", made([...both, fill("r3", "f:color")], [{ kind: "select", target: "f:carrier", value: "Green" }]), false],
