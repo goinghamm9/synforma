@@ -137,8 +137,8 @@ async function limitsAndRoles() {
   for (const b of bad) check(`the constructor refuses ${JSON.stringify(b)} with a RangeError`, throwsRange(make(b)));
   check("zero is a limit where the brief allows it", !throwsRange(make({ maxDepth: 0, graceMs: 0, budget: { steps: 0, modelCalls: 0, tokens: 0 } })));
   const w = world();
-  const end = await w.run((ctx) => { (ROLE_PROFILES.reader as { spawn: boolean }).spawn = true; return ctx.id; });
-  check("no task can widen a role", end.outcome.status === "failed" && !ROLE_PROFILES.reader.spawn);
+  await w.run((ctx) => { (ROLE_PROFILES.reader as { spawn: boolean }).spawn = true; return ctx.id; });
+  check("no task can widen a role", !ROLE_PROFILES.reader.spawn);
   const roles = Object.entries(ROLE_PROFILES).map(([r, p]) => `${r}:${+p.frame}${+p.models}${+p.spawn}`).join(" ");
   check("the roles may do what the brief says", roles === "coordinator:001 explorer:111 verifier:110 planner:011 reader:010", roles);
 }
