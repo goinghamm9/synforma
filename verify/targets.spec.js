@@ -67,9 +67,17 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
   }
   console.log("\nSUMMARY");
   for (const row of summary) console.log(JSON.stringify(row));
-  // Gate: every target completes both runs with every requirement verified, and asks once per commit. In v2 of the CRM and
+  // Gate: every target completes both runs with every requirement verified, and asks once per commit. The CRM asks as well
+  // before it acknowledges the reminder in front of its review screen. In v2 of the CRM and
   // of billing the menu item that opens the form is renamed to commit wording ("Create refund"), so it asks as well.
-  const approvals = (row) => row.asked[0].length === 1 && row.asked[1].length === (["crm", "billing"].includes(row.id) ? 2 : 1);
+  const ASKED = {
+    crm: ["I understand,Create opportunity", "Create opportunity from lead,I understand,Save opportunity"],
+    billing: ["Issue refund", "Create refund,Confirm refund"],
+    data: ["Create table", "Save table"],
+    erp: ["Submit", "Order"],
+    assistant: ["Create project", "Save assistant"],
+  };
+  const approvals = (row) => row.asked[0].join() === ASKED[row.id][0] && row.asked[1].join() === ASKED[row.id][1];
   // Without a person every run ends on both versions, names what is open and creates nothing.
   const stopped = (row) => row.alone.length === 2 && row.alone.every((a) => a.outcome === "abandoned" && a.left.length > 0 && a.left.every((n) => a.error.includes(n)) && a.created === 0);
   // Fields per question, and the boxes in the approvals. Everything else is bound to a requirement, which the approval names.

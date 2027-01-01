@@ -7,7 +7,7 @@ const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright");
 const { mockJev } = require("./fixtures/jev-mock");
-const { CRM_BASICS, inDays, crmPersonForAll, readQuestion, answerQuestion, untilApproval, approveAll } = require("./fixtures/judgment");
+const { CRM_BASICS, inDays, crmPersonForAll, readQuestion, answerQuestion, isReminder, untilCommit, approveAll } = require("./fixtures/judgment");
 const BASE = process.env.BASE_URL || "http://localhost:3000";
 const OUT = path.join(__dirname, "..", ".verify");
 fs.mkdirSync(OUT, { recursive: true });
@@ -214,13 +214,13 @@ async function endInFront(page, version, before, names, label) {
         const before = (await opportunities(page)).length;
         await toQuestion(page, version);
         await answerQuestion(page, PERSON);
-        const refused = await untilApproval(page, { answers: PERSON });
+        const refused = await untilCommit(page, { answers: PERSON });
         await refused.getByRole("button", { name: "Deny", exact: true }).click();
         await page.locator('[data-testid="simple-result"][data-outcome="abandoned"]').waitFor({ timeout: 30000 });
         await nothingLeaves(context, page, `${version} denied`, "denied");
         await toQuestion(page, version);
         await answerQuestion(page, PERSON);
-        const dialog = await untilApproval(page, { answers: PERSON });
+        const dialog = await untilCommit(page, { answers: PERSON });
         const rows = await dialog.getByTestId("approval-field").evaluateAll((els) => els.map((e) => ({ source: e.dataset.source, name: e.children[0].textContent, said: e.querySelector('[data-testid="approval-source"]')?.textContent })));
         const dialogText = words(await dialog.innerText());
         check(`${version} approval: the person's four values come first, marked "Decided by you", with the requirement where there is one`, rows.slice(0, 4).map((r) => `${r.name}: ${r.said}`).join() === [...Object.keys(CRM_BASICS).map((n) => `${n}: Decided by you`), ...NAMES[version].map((n, i) => `${n}: Decided by you · requirement ${i + 1}`)].join() && rows.slice(0, 4).every((r) => r.source === "person") && !rows.slice(4).some((r) => r.source === "person") && VALUE_RE.test(dialogText), JSON.stringify(rows));
@@ -273,7 +273,7 @@ async function endInFront(page, version, before, names, label) {
         await page.setViewportSize({ width: 1440, height: 900 });
         const asked = await approveAll(page, page.locator('[data-testid="simple-result"][data-outcome]'), crmPersonForAll());
         const card = words(await result(page).innerText());
-        check(`${version}, all flagged: no second question, one approval for the commit, 5/5 and one record`, asked.questions.length === 0 && asked.length === 1 && /Completed/.test(card) && /5\/5/.test(card) && (await opportunities(page)).length === before + 1, `${asked.questions.length} more questions · ${asked.length} approvals · ${card}`);
+        check(`${version}, all flagged: no second question, the reminder and one approval for the commit, 5/5 and one record`, asked.questions.length === 0 && asked.length === 2 && isReminder(asked[0]) && !isReminder(asked[1]) && /Completed/.test(card) && /5\/5/.test(card) && (await opportunities(page)).length === before + 1, `${asked.questions.length} more questions · ${asked.length} approvals · ${card}`);
       }
     } catch (e) {
       check("B script", false, e.stack || String(e));
@@ -289,7 +289,7 @@ async function endInFront(page, version, before, names, label) {
     try {
       await page.getByTestId("simple-run").click();
       const questions = [];
-      const dialog = await untilApproval(page, { answers: { ...crmPersonForAll(), ...PERSON, Amount: "48000", "Expected close date": inDays(30), "Decision timeline": "This quarter" }, questions });
+      const dialog = await untilCommit(page, { answers: { ...crmPersonForAll(), ...PERSON, Amount: "48000", "Expected close date": inDays(30), "Decision timeline": "This quarter" }, questions });
       const fields = questions.flatMap((q) => q.fields);
       const unsure = fields.filter((f) => f.requirement === "");
       check("no field for a judgment requirement: what the rules would have made up is asked about, with the reason and nothing selected", questions.length === 2 && unsure.some((f) => f.name === "Expected close date") && unsure.every((f) => f.checked === 0) && questions[0].text.includes("No requirement says what goes in here") && !fields.some((f) => f.name === "Decision timeline"), JSON.stringify(questions.map((q) => q.fields.map((f) => `${f.requirement} ${f.name}`))));
@@ -335,7 +335,7 @@ async function endInFront(page, version, before, names, label) {
       check("work context, page opened again: the person's entry for exactly this field is not asked about, everything else is", q.fields.map((f) => f.name).join() === "Decision-maker,Funding stage,Next step date", q.fields.map((f) => f.name).join());
       const person = { ...PERSON, "Next step date": inDays(5) };
       await answerQuestion(page, person);
-      const dialog = await untilApproval(page, { answers: person });
+      const dialog = await untilCommit(page, { answers: person });
       const row = words(await dialog.getByTestId("approval-field").filter({ hasText: STEP }).innerText());
       check("work context: the approval says that the entry is from the work context the person wrote", new RegExp(`^Next step ${STEP} From your work context.* · requirement 5$`).test(row), row);
       await dialog.getByRole("button", { name: "Approve", exact: true }).click();

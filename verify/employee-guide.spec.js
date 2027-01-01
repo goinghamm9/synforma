@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright");
 const seed = require("./fixtures/employee-seed.json");
+const { acknowledge } = require("./fixtures/judgment");
 const { mockSlowPlanner } = require("./fixtures/slow-planner-mock");
 const OUT = path.join(__dirname, "..", ".verify");
 const BASE = process.env.BASE_URL || "http://localhost:3000";
@@ -171,6 +172,7 @@ const fillBasics = async (frame) => {
   await status.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
   check("Get It Done: progress card shows running", (await status.count()) === 1 && (await status.getAttribute("data-status")) === "running", await status.getAttribute("data-status"));
   const dialog = page.getByTestId("approval-dialog");
+  await acknowledge(page, dialog); // the reminder in front of the review screen
   await dialog.waitFor({ state: "visible", timeout: 60000 }).catch(() => {});
   const dialogShown = (await dialog.count()) === 1;
   check("Get It Done approval says the commit cannot be undone here", dialogShown && /cannot be undone here/.test(await dialog.textContent()));
@@ -281,6 +283,7 @@ const fillBasics = async (frame) => {
     await ef.getByRole("button", { name: "Continue", exact: true }).click();
     await reach(end, "s5");
     await end.getByTestId("assist-step").click();
+    await acknowledge(end, ask);
     await ask.waitFor({ timeout: 30000 });
     await end.getByTestId("deny-commit").click();
     const toast = await toastOf(end);
@@ -294,12 +297,13 @@ const fillBasics = async (frame) => {
   });
   await afterOneCommit(async (end, _frame, ask) => {
     await end.getByTestId("get-it-done").click();
+    await acknowledge(end, ask);
     await ask.waitFor({ timeout: 60000 });
     const said = (await ask.innerText()).replace(/\s+/g, " ");
     check("Get It Done approval: each value says where it comes from", /Chosen by Synforma's rules/.test(said) && !/Decided by you/.test(said), said);
     await end.getByTestId("deny-commit").click();
     const ready = (await end.getByTestId("get-it-done-status").innerText()).replace(/\s+/g, " ");
-    check("Get It Done, stopped before the commit: it names what Synforma already performed in this run", /"Create opportunity from lead" was already performed in this run\. Synforma saves nothing else until you approve\./.test(ready), ready);
+    check("Get It Done, stopped before the commit: it names what Synforma already performed in this run", /"Create opportunity from lead" was already performed in this run\. "I understand" was clicked and the application kept the form open\. Synforma saves nothing else until you approve\./.test(ready), ready);
     await shot(end, "08-gid-after-one-commit");
   });
 
@@ -320,6 +324,7 @@ const fillBasics = async (frame) => {
       await reach(ed, "s4");
       await ed.getByTestId("get-it-done").click();
       const ask = ed.getByTestId("approval-dialog");
+      await acknowledge(ed, ask);
       await ask.waitFor({ timeout: 60000 });
       const row = async () => (await ask.locator("dl > div").filter({ has: ed.locator("dt", { hasText: /^Next step$/ }) }).innerText().catch(() => "")).replace(/\s+/g, " ");
       check("Get It Done: the value it entered is shown with its source and its requirement", /^Next step .+ Suggested by Synforma in the work context · requirement 5$/.test(await row()), await row());

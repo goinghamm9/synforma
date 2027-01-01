@@ -49,6 +49,20 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
     return { outcome: r.result.outcome, options: field.options, disabled: field.disabledOptions, ok: selected.ok, value: driver.doc.querySelector('body > label:last-child select').value };
   }, CRM_PERSON);
   check('a disabled option is marked in the snapshot and refused by the driver', disabled.disabled?.join() === 'Granted,Waived' && disabled.options.includes('Granted') && disabled.ok === false && disabled.value === 'Open', JSON.stringify(disabled));
+  // What a dialog says goes to the person who is asked about it; what somebody entered in it does not.
+  const said = await page.evaluate(async () => {
+    const { driver } = window.__synforma;
+    await window.__synforma.snapshot('/sandbox/crm/leads/L-1001');
+    const show = (inner, attrs = 'aria-labelledby="t1"') => { driver.doc.querySelector('#dlg')?.remove(); driver.doc.body.insertAdjacentHTML('beforeend', `<div id="dlg" role="dialog" ${attrs}>${inner}<button>Got it</button></div>`); return driver.locate({ kind: 'click', targetName: 'Got it', targetRole: 'button', label: 'x' }); };
+    const first = show('<h2 id="t1">Before you go on</h2><p>Two checks are open.</p><p>Ask <b>finance</b> first.</p><p hidden>HIDDEN</p><div style="display:none">HIDDEN</div><label>Reason <input value="TYPED"></label><textarea>TYPED</textarea><select><option selected>CHOSEN</option></select><div contenteditable>TYPED</div><div role="combobox">CHOSEN</div><button>CHOSEN</button><output>TYPED</output>');
+    const result = { text: first.dialogText, name: first.model.dialogName };
+    const nameless = show('<p>Everything is shared.</p>', '');
+    Object.assign(result, { nameless: nameless.model.dialogName, namelessText: nameless.dialogText, long: show(`<p>${'word '.repeat(400)}</p>`, '').dialogText.length, none: driver.locate({ kind: 'click', targetName: 'Actions', targetRole: 'button', label: 'x' })?.dialogText ?? null });
+    driver.doc.querySelector('#dlg').remove();
+    return result;
+  });
+  check("a dialog's text is read without its title, what is hidden and what its fields hold", said.text === 'Two checks are open. Ask finance first. Reason' && said.name === 'Before you go on', JSON.stringify(said));
+  check('a dialog without a name is still a dialog, a long text is cut, and a control outside has none', said.nameless === 'Dialog' && said.namelessText === 'Everything is shared.' && said.long <= 602 && said.long > 500 && said.none === null, JSON.stringify(said));
   if (!process.env.SKIP_V2) {
   await page.evaluate(async () => { await window.__synforma.driver.goto('/sandbox/crm/settings?ui=v2'); });
   const act2 = await page.evaluate((answers) => window.__synforma.act(undefined, true, { answers }), CRM_PERSON);

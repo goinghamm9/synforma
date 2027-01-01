@@ -29,28 +29,60 @@ drives a same-origin iframe). On the server run the planner route (`app/api/plan
   *destructive*, *commit*, *safe* or *unknown*, and the word that decided is kept (`commitReason`).
   - Names are lowercased and stripped of diacritics; whole words match anywhere in the name; destructive
     beats commit beats safe. "Yes, delete" is destructive.
-  - A name is safe only when it is a safe word or phrase, alone ("Next", "Keep it") or followed by nothing but
-    pieces of interface and editing ("Close window", "Cancel changes", "View all details"). A safe word in
-    front of anything else is unknown: "Open dispute", "View archive", "Sort order".
+  - **Nothing in a name is set aside unread.** A name is taken apart into its words and into what is no word: a record's
+    identifier ("PO-1042"), a figure (an amount, a percentage, a number with a point in it, a numbered reference such as
+    "#4521", two numbers side by side), a symbol, and the tail after "More options for". The verdict lists those parts and
+    says of each whether it was accounted for (`aside`). "Safe" is given by one function (`safeName`), and only when the name
+    starts with a safe word or phrase and every other part is accounted for:
+    - pieces of interface, small words and plain numbers of one or two digits ("Close window", "Show 10 more");
+    - decoration: arrows, chevrons, crosses, signs of comparison, dots and punctuation;
+    - an identifier after a word that shows, opens or moves between records ("View PO-1042", "Next PO-1043"), or after
+      cancel and close with the piece of interface that is closed ("Close menu for PO-1042");
+    - never a figure or a symbol. "Continue - $49.99", "Skip 20%", "Next 🗑" and "Continue PO-1042" are unknown, and so is a
+      safe word in front of any other word: "Open dispute", "View archive", "Sort order".
+  - A word with a meaning of its own in a business is no piece of interface: "orden" is an order before it is a sort order.
+    "Actions" and "steps" are both, so "Show actions" is safe and "Cancel actions" is not.
   - The listed verbs are recognised in their inflected forms: English -s, -ing and -ed; Spanish infinitive,
     imperative (tú and usted), gerund, and each with a pronoun attached ("Elimínalo", "Envíe"). A form that
     is another word altogether ("Active", "Done") counts as the Spanish verb only in front of an article.
-  - Cancel, close, end or stop followed by a business object (account, subscription, order, deal, period,
-    service…) is destructive. Cancel and close alone, or about a piece of interface, are dismissals.
+  - Cancel, close, end or stop with a business object (account, subscription, order, deal, period, service…) or a record's
+    identifier is destructive, in a name and in a dialog's title: "Cancel PO-1042", "INC-2207: close", "Cerrar orden".
+    Cancel and close alone, or about a piece of interface, are dismissals.
   - Words that are also nouns (order, purchase, refund, transfer, archive, schedule…) decide only where a
     verb stands: first, after "yes", after "and"/"to", after a comma. "Create purchase requisition" and
     "Issue refund" are commits.
-  - Record identifiers ("PAY-3020") and the record named by a menu button ("Actions for ci-deploy") are
-    not read as wording.
-  - Buttons and menu items get the full vocabulary. A link with a real destination navigates, so only a
-    destructive instruction counts for it ("Deleted items" is a place), and "Approve requisitions" (a verb
-    and a plural) is read as a link to the list. A link whose href is empty, `#` or `javascript:` is judged
-    like a button. Tabs only switch panels.
-  - A dialog is judged by its accessible name and by its first heading, whichever is worse, and there the
-    nouns count too ("Record deletion", "Confirmation", "Eliminación de registros"). A button in a destructive
-    or commit dialog takes that class unless it is a dismissal (cancel, close, back, no, keep it): "Continue"
-    in "Delete all records?" is destructive. When what the dialog proposes is itself to cancel or close
-    ("Cancel subscription?"), a bare "Cancel" or "Close" in it is ambiguous, so unknown.
+  - The letters of an identifier are not wording, unless they can be nothing but a verb: "PAY-3020" is a record, "DELETE-42"
+    is read.
+  - What follows "More options for" is the name of a record as long as it reads as one. After punctuation, and after "this
+    order" and the like, it is wording and read as such ("More options for this order: submit and pay" is destructive). An
+    instruction inside what may be a name ("More options for Approve flow") makes the control unknown.
+  - Names are also read without characters nobody sees, with full-width letters made ordinary, and with capitals and digits
+    split off ("DELETEAll", "Delete2"); the stricter reading counts.
+  - Buttons and menu items get the full vocabulary. Tabs only switch panels. A link whose href is empty, `#` or `javascript:`
+    is judged like a button. A link with a real destination navigates, unless its name is a destructive instruction
+    ("Deleted items" is a place, and "Approve requisitions", a verb and a plural, a list) or its **address** does more than
+    show a page (`interaction/address.ts`): an instruction in it makes the link destructive ("/orders/42/cancel") or a commit
+    ("/logout", "/orders/42/confirm"). Opening any other address counts as a read, as the protocol defines GET. In a link's
+    address, as in its name, a form that only tells is a place ("/mail/sent"), an identifier is a record
+    ("/payments/PAY-3020"), and a word that is also the name of a list ("/archive") is a commit and not destructive unless
+    it stands behind a record. Addresses are read in English and Spanish only ("/supprimer/42" looks like a page); an encoded
+    value and a word inside a host or a user name are not read. `mailto:` and the like are unknown.
+  - **Dialogs.** A dialog is judged by its accessible name and by its first heading, whichever is worse, and there the nouns
+    count too ("Record deletion", "Confirmation", "Eliminación de registros"). The safe words stand in three lists in the
+    code, each word in exactly one, and mean different things in a dialog:
+    - *A way out* (cancel, close, dismiss, back, no, not now, keep it) stays safe, except where it may be the consequential
+      answer: where the title speaks of doing just that ("Cancel" in "Cancel subscription?" or "Abonnement kündigen?", "Back"
+      in "Go back to the previous version?"), and "No", "Later" or "Keep it" where it asks whether to keep something or go
+      on ("Keep your plan?"). Those are unknown.
+    - *Words that show or step* (show, view, help, next, skip, edit) keep their own reading. "Skip", "Hide" and "Open" are
+      unknown where the title itself speaks of it ("Skip training?").
+    - *Words that agree* (OK, continue, proceed, done, got it, I understand) do what the dialog proposes. They are safe only
+      when the title is about looking at things and nothing else: filters, columns, sorting, steps, help, details, results.
+      Settings, options, selections, edits and changes are stored, and after the last step ("Step 3 of 3") comes whatever the
+      steps were for. In every other dialog, one without a name included, agreeing is unknown: "nothing in the dialog's name
+      says what going ahead does".
+    - In a destructive or commit dialog everything but a way out does what the title says: "Continue" in "Delete all
+      records?" is destructive. An item of a menu does what the item says. A link that agrees is read like a button.
   - `type=submit` is a commit unless the name is safe (Next, Search, Cancel).
   - One narrow exception: a **menu item** named exactly "Refund payment" (or charge, invoice, order) is
     unknown, not destructive, because in the billing pattern it opens the refund form.
@@ -108,7 +140,7 @@ record route pattern, time budget 120 s. Within each state:
 
 1. Register the screen, its fields, actions (record links grouped as one "open a record" action), and
    objects inferred from tables (singularized heading + headers) and definition lists.
-2. Queue in-app links.
+2. Queue in-app links the reader takes for navigation (§1), by name and by address.
 3. **Disclosures** (`aria-expanded=false`, no popup): expand; fields that appear are recorded with
    `revealedBy` and a `reveals` edge.
    **Switches and checkboxes** inside a form are turned on and off again, and the fields they reveal are
@@ -118,16 +150,21 @@ record route pattern, time budget 120 s. Within each state:
 5. **Menus** (`aria-haspopup`): open, enumerate items, try each non-commit item; navigation targets are
    registered with the human path (open menu → item); dialogs are registered then left by a control that is
    plainly the way out (Cancel / Close / No / Keep it), else by Escape; never by an acknowledgement (Continue /
-   OK / Done / I understand) nor by an ambiguous "Cancel" (§1). When the item led only to another screen or a
+   OK / Done / I understand), by an ambiguous "Cancel" (§1) or by anything the reader is not sure of ("Cancel PO-1042"). When the item led only to another screen or a
    dialog, with no new alert or status message, the path action carries `evidence: "navigates" | "discloses"`
    and `evidenceRoute`, the generalised route it was observed on.
    A record page (its route ends in an identifier, or carries one and shows no form) earns none: it may be
    the record the click just wrote.
-6. **Wizards**: if a Next/Continue button with a safe name exists, fill only *required* empty fields with discovery values
+6. **Wizards**: if a Next/Continue button with a safe name exists that names no record ("Next PO-1043" leads to another one), fill only *required* empty fields with discovery values
    (never committed), click Next, and recurse; on validation alerts, fill the invalid fields once and retry.
 7. **Commit controls are recorded, never executed**, whatever their role: destructive and commit buttons and
    menu items, and destructive links, are in the Work Graph with `commit: true` and `notTried`, the reason.
-   Links without a destination are recorded with `notTried` too.
+   Links without a destination, and links whose address cannot be read, are recorded with `notTried` too.
+
+The patterns that pick a candidate only propose: `NEXT_RE` here, `BACK_RE` in the ledger (Undo's way back), `NEXT_RE` and
+`DISMISS_RE` in `planner/heuristic.ts`. Whether a control they propose is tried in discovery or clicked without a question in
+a run is decided by the reader of §1, on the live control. "Unknown" is never a forward step and never a way out; it is
+tried only where a menu or a section is opened to see what it holds.
 
 Output: `DiscoveredState[]` (page model + replayable path + revealed groups) and the Work Graph.
 
@@ -144,8 +181,7 @@ configured, or when the model puts it below 0.95. Leaving such items untried was
 CRM and the billing workflows are then never found, because both start behind one ("Convert to opportunity",
 "Refund payment") and neither item carries an `href` that would show it navigates. So a menu item that commits
 at once under a name that says nothing ("Duplicate", "Mark as paid"), or one in a language other than
-English or Spanish ("Löschen"), can be activated during discovery. Two more limits: a dialog whose danger is
-only in its body text ("Are you sure?") is not recognised, and a form that saves each switch the moment it is
+English or Spanish ("Löschen"), can be activated during discovery. One more limit: a form that saves each switch the moment it is
 flipped is changed by the toggle probe, then changed back. Unknown *buttons* are never tried.
 
 **What evidence cannot tell.** It is what the screen showed, not what the server did. A click that writes and
@@ -323,6 +359,9 @@ requirement nobody flagged. What it may enter never depends on what something is
   requirement and names those fields.
 - **Looking is not choosing.** Tabs and sections the run opens to look for a field are put back as they were unless
   something was entered there.
+- **A control called like a value.** A button, a menu item or a link whose name is a value a flagged requirement accepts makes
+  that choice, wherever the link leads: it is left to the person (`chosenBy`). The name may also say that it sets the value
+  ("Mark as Approved"), for what ("Status: Approved") and how many have it ("Approved (3)"); "Approved requests" is a list.
 - **Choices that are not fields.** Tabs or toggle buttons (`aria-pressed`) in one place, whose section asks for a judgment
   (by the requirement or by its own name) or of which one is a value the requirement accepts, are read as one field with
   these choices: asked about, chosen and read back like a list, and never opened to look for something. Tabs that have panels
@@ -453,9 +492,18 @@ a link, destination), not on the one the plan remembers. That includes retries, 
 repair and a control the decision model chose; and the driver looks once more after the cursor has travelled, in the
 moment before the click. A control that is not on the screen is not asked about. Class C asks, once; a class the contract sets to `never`, which
 is D by default and also when no contract was passed, is not performed whatever `commits` says
-(`run_abandoned`, "contract forbids autonomy"); in the routine scope a gated click is left to the person.
+(`run_abandoned`, "contract forbids autonomy"); in the routine scope a gated click is left to the person, except the answer
+to a dialog (below).
 
-**An approval counts for one live control**: its key, name, role, dialog, section and address (`ControlIdentity`). If
+**A dialog that waits for an answer.** When a run asks before a control in a dialog, the request carries the dialog's title and
+its text (`dialogText`: what it says under its title, read from the live page, at most 600 characters, without what its
+fields and buttons hold), and both approval dialogs show them: whoever is asked to acknowledge a reminder sees the reminder.
+The text can repeat what somebody entered, so it is in the open request only, not in events, the stored approval or an
+export. While the dialog covers the form and the plan's commit is still to come, answers the form does not show do not stop
+the run; they are read back before the commit as always.
+
+**An approval counts for one live control**: its key, name, role, dialog, the dialog's words (kept as a fingerprint), section
+and address (`ControlIdentity`). If
 the control about to be clicked is another one, or its class got worse, class C asks again and says so, and class D is
 not performed. The request names the control as it is called now, and the name the plan has when that differs
 (`plannedName`). Every value in it carries its source (`ApprovalRequest.fields`): `person`, `context`, `suggested`, `rule`,
@@ -584,6 +632,8 @@ interruption multiplier so DO_NOTHING wins more often for steps a person complet
 ### Get It Done (`runner.ts`, `policy.scope = "routine"`)
 
 Fills what the plan binds to a requirement, leaves everything else to the person, stops before the commit and asks for approval.
+On the way a dialog can wait for an answer ("I understand" in a reminder, §1). The run asks the person for it as soon as it
+gets there, because whoever asked for the routine work is at the screen; every other click that is not routine ends the run.
 The request names the commit control that is on the screen at that moment (`liveCommit`). The employee view then runs
 the step with that control as `approved`; if another one is there by the time of the click, the runner asks about it. The recap (handled, left to the person, approvals) is computed from events; it does not claim that the person decided what was left. What the guide says when an assist or the commit ends is read from the ledger entries of the whole guided run, which are kept in memory only: what Synforma performed, or that nothing was submitted. Once a commit went through, the prepared commit is dropped and cannot be approved a second time.
 
@@ -623,8 +673,8 @@ naming claim with a live observation. People can validate or reject claims.
 ## 11. Trust and autonomy engine (`trust.ts`)
 
 Action classes: A read/navigate · B reversible write · C consequential write · D external or destructive.
-A click is classified in this order: destructive by its name or its dialog (§1) → D; commit by name, or
-flagged by the planner or the live snapshot → C; safe by name, a tab, or a link → A; anything else needs positive evidence
+A click is classified in this order: destructive by its name, its dialog or its address (§1) → D; commit by one of them, or
+flagged by the planner or the live snapshot → C; safe by name, a tab, or a link that only opens a page → A; anything else needs positive evidence
 (`Action.evidence` with `evidenceRoute`: discovery activated exactly this control on that screen and saw only
 navigation or disclosure, §6; or the control has `aria-expanded` / `aria-haspopup`) → A; without it → C.
 `targetCommit: false` is not evidence: it only says nobody recognised the control. A workflow stored before these fields
@@ -657,11 +707,9 @@ one known: a checkbox holds a draft, and an unknown link that opens another page
   ("Cancel PO-1042", "Cancelar orden"). A safe word with an amount, a percentage, an identifier, "orden", or a symbol that is not an
   arrow, a chevron or a cross is not known to be safe ("Continue - $49.99", "Next 🗑"). A verb such as transfer, refund,
   archive or pay in front of orders, requests, reports, requisitions or slips is C ("Transfer orders"; "Purchase
-  orders" and "Pay slips" are nouns). Synforma's own runs do not have these rules: `classifyControl` still takes
-  "Cancel PO-1042" and "Cancelar orden" as safe.
+  orders" and "Pay slips" are nouns). Synforma's own reader (§1) has these rules as well; the gate still keeps a copy.
 - **Dialogs**: in a dialog whose title is not known to be about the interface alone ("Filters", "Step 2 of 3"), only a
-  way out (Cancel, Close, Back) keeps A; "OK" in "Are you sure?" or in "Alle Datensätze löschen?" is C. Synforma's own
-  runs do not have this rule: `classifyControl` still takes "OK" in such a dialog as safe. "Cancel" and "Close" are no way
+  way out (Cancel, Close, Back) keeps A; "OK" in "Are you sure?" or in "Alle Datensätze löschen?" is C. "Cancel" and "Close" are no way
   out where the title speaks of cancelling, closing, stopping or ending ("Do you want to cancel?"), and "No" is none where
   it asks whether to keep, save or continue something ("Keep your subscription?").
 - **Switches and options.** A switch is C, whatever it is called and whatever verb is used: it usually takes effect at
@@ -751,7 +799,9 @@ Synforma does not have, so it cannot be undone here).
 
 A class C or D click that the application answered with a new message while it kept the form open, with the control still
 there and no field gone or changed, is marked `keptFormOpen`: a refusal, not a submission. A message that says it was
-done ("Settings saved") is taken at its word, in English and Spanish.
+done ("Settings saved") is taken at its word, in English and Spanish. The answer to a dialog in front of a form is marked the
+same way when the form is back at the same address with its submitting control, without the dialog and without a new message:
+what was filled before it is still a draft, and Undo still covers it.
 
 Undo covers one thing: the fields the last run filled, while their form is open. `undoScope(entries)` reads
 that from the entries of one run. Fills made after the last class C or D action that was performed are
@@ -1235,8 +1285,15 @@ returns every answer complete, within ten seconds; `CallerLimits` holds the rate
 `classifyControl({ name, role?, dialogName?, submit?, href? })` → `{ class: destructive | commit | safe | unknown,
 word?, from? }`; pass a link's `href` as written, because without the field a link is taken at its role.
 `classifyName(name)` reads the words alone; `isDismissal(name, dialogName?)`; `hasDestination(href)`;
-`explainVerdict(verdict)` gives the phrase shown in the Work Graph and the approval request;
+`verdict.aside` lists what the name holds besides words, and whether it was accounted for; `verdict.doubt` says why a dialog
+makes a safe word unknown (`agrees`, `ambiguous`). `explainVerdict(verdict)` gives the phrase shown in the Work Graph and the approval request;
 `describeVocabulary()` lists the words, for a reader outside the engine. Pure, no DOM.
+
+## Addresses — `@/lib/synforma/interaction/address`
+
+`readAddress(address, { base?, link? })` → `{ class: safe | commit | destructive | unknown, word?, why }`: what opening the
+address would do. `link` is for the address of a link on a page that is seen, where "sent" is a place and "PAY-3020" a record;
+without it an address is read as the gate reads one. `piecesOf`, `parseAddress` and `unescapeAll` take an address apart.
 
 ## Ledger — `@/lib/synforma/engine/ledger`
 
@@ -1284,7 +1341,7 @@ Presentational components (no store access) plus one hook:
 - `TrustDecisions({ workflow, contract, claims })`: per-step decision with risk bar and reasons.
 - `LedgerTable({ entries, stepTitle?, undo, onUndo?, undoing? })`: provenance rows with before → after, approval, result, undo capability. `undo` is the last run's `undoScope`, narrowed to an open form; the button shows only when it has something restorable.
 - `UndoNote({ scope })`: what Undo will and will not restore for that run.
-- `ApprovalControl({ request })`: in both approval dialogs, the control's name now, the planned name when it differs, and its dialog. `SOURCE_TEXT` has the words for where a value comes from.
+- `ApprovalControl({ request })`: in both approval dialogs, the control's name now, the planned name when it differs, and its dialog with what the dialog says (`ApprovalRequest.dialogText`). `SOURCE_TEXT` has the words for where a value comes from.
 - `GovernanceBadge({ workflow })`: version + governance status with the changelog popover.
 - `DemonstrationPanel({ status, trace, reconstruction, answers, onStart, onStop, onAnswer, onAdopt, onDiscard })`: teach by doing.
 - `ToneBadge` and `trust-tone.ts`: consistent tones for trust states and decisions.

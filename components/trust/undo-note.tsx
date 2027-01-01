@@ -13,7 +13,7 @@ export function UndoNote({ scope }: { scope: UndoScope }) {
   const were = (names: string[]) => `${names.join(", ")} ${names.length === 1 ? "was" : "were"} activated`;
   const said: string[] = [];
   if (done.length) said.push(`${were(done)}; anything ${done.length === 1 ? "it" : "they"} saved stays in the application and cannot be undone here.`);
-  if (kept.length) said.push(`${were(kept)}, and the application answered with a message and kept the form open; anything ${kept.length === 1 ? "it" : "they"} saved stays in the application.`);
+  if (kept.length) said.push(`${were(kept)}, and the application kept the form open; anything ${kept.length === 1 ? "it" : "they"} saved stays in the application.`);
   if (n) said.push(done.length ? `Undo restores only the ${values(n)} filled after that, while the form is still open.` : `Undo puts back the ${values(n)} filled in this run, while the form is still open.`);
   else if (scope.left) said.push(`The form this run filled is no longer open, so the ${values(scope.left)} in it cannot be put back.`);
   else if (done.length) said.push("Undo does not put back the values filled before that.");

@@ -3,7 +3,7 @@
 /* Playwright verification of Mission Control (/demo) after the decide/provenance/change integration. */
 const path = require("path");
 const { chromium } = require("playwright");
-const { approveAll, untilApproval } = require("./fixtures/judgment");
+const { acknowledge, approveAll, isReminder, REMINDER, untilApproval } = require("./fixtures/judgment");
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
 const OUT = path.join(__dirname, "..", ".verify");
@@ -103,6 +103,9 @@ const store = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("syn
     const questions = [];
     await untilApproval(page, { questions });
     record("the run asked the person once per screen: what no requirement asks for, then the two judgment fields", questions.map((q) => q.fields.map((f) => f.name).join()).join(" | ") === "Amount,Expected close date | Decision-maker,Funding stage", questions.map((q) => q.text).join(" || ").slice(0, 200));
+    const reminder = await acknowledge(page);
+    record("the reminder in front of the review screen is put to the person with its text, and nothing says that it commits", isReminder(reminder) && /nothing in the dialog's name says what going ahead does/.test(reminder), reminder.slice(0, 300));
+    await untilApproval(page, { questions });
     const payloadRows = await page.getByRole("dialog").locator("tbody tr").count();
     record("approval dialog lists payload", payloadRows > 0, `${payloadRows} rows`);
     const noUndo = await page.getByRole("dialog").getByTestId("approval-no-undo").innerText().catch(() => "");
@@ -116,6 +119,8 @@ const store = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("syn
     record("v1 run: 0 changes detected", changes1 === "0", `counter ${changes1}`);
     await shot(page, "06-act-v1");
     const s1 = await store(page);
+    const kept = Object.values(s1.approvals || {});
+    record("the record of the request names the reminder and does not keep what it says", kept.some((a) => a.control?.dialog === REMINDER.title) && !JSON.stringify([kept, s1.events, s1.audit, s1.ledger]).includes(REMINDER.text), JSON.stringify(kept.map((a) => a.title)));
     const runs1 = Object.values(s1.runs || {});
     record("run persisted in localStorage", runs1.length >= 1 && runs1.some((r) => r.actor === "agent" && r.outcome === "completed"), `${runs1.length} runs; audit ${(s1.audit || []).length}; approvals ${Object.keys(s1.approvals || {}).length}`);
 
@@ -132,7 +137,7 @@ const store = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("syn
     await page.getByTestId("run-workflow").waitFor({ timeout: 10000 });
     await page.getByTestId("run-workflow").click();
     const asked = await approveAll(page, page.getByTestId("act-result"));
-    record("v2 run asks for the renamed menu item and for the commit, naming both names", asked.length === 2 && /Create opportunity from lead/.test(asked[0]) && /Convert to opportunity/.test(asked[0]) && /a commit: "create" in its name/.test(asked[0]) && /Save opportunity/.test(asked[1]) && /Create opportunity/.test(asked[1]), asked.map((a) => a.slice(0, 220)).join(" || "));
+    record("v2 run asks for the renamed menu item, the reminder and the commit, naming both names", asked.length === 3 && isReminder(asked[1]) && /Create opportunity from lead/.test(asked[0]) && /Convert to opportunity/.test(asked[0]) && /a commit: "create" in its name/.test(asked[0]) && /Save opportunity/.test(asked[2]) && /Create opportunity/.test(asked[2]), asked.map((a) => a.slice(0, 220)).join(" || "));
     const logText = await page.locator(".act-log").innerText();
     const heals = (logText.match(/Self-healed/g) || []).length;
     const changeLines = logText.split("\n").filter((l) => /UI change detected on /.test(l));

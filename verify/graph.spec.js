@@ -4,7 +4,7 @@
 // Run from synforma/: CHROMIUM_PATH=/path/to/chrome node verify/graph.spec.js (dev server on :3000). Fixture: verify/fixtures/employee-seed.json.
 const path = require("path");
 const { chromium } = require("playwright");
-const { approveAll, decideNext } = require("./fixtures/judgment");
+const { approveAll, decideCommit } = require("./fixtures/judgment");
 const seed = require("./fixtures/employee-seed.json");
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
@@ -246,14 +246,14 @@ async function seedStore(page) {
       await page.getByTestId("simple-discover").click();
       await page.locator('[data-testid="simple-progress"][data-stage="planned"]').waitFor({ timeout: 90000 });
       await page.getByTestId("simple-run").click();
-      await decideNext(page, "Approve");
+      await decideCommit(page, "Approve");
       await page.locator('[data-testid="simple-result"][data-outcome="completed"]').waitFor({ timeout: 120000 });
       record("(c) Mission Control: discovery, plan and an approved run completed", /Completed/.test(await page.getByTestId("simple-result").innerText()));
       await page.getByTestId("simple-vendor-update").click();
       await page.getByTestId("simple-ui-variant").waitFor({ timeout: 15000 });
       await page.waitForTimeout(2500);
       await page.getByTestId("simple-run").click();
-      await approveAll(page, page.locator('[data-testid="simple-result"][data-outcome="completed"]')); // the renamed menu item, then the commit
+      await approveAll(page, page.locator('[data-testid="simple-result"][data-outcome="completed"]')); // the renamed menu item, the reminder, then the commit
       await page.getByTestId("simple-self-healed").waitFor({ timeout: 5000 });
       const healed = Number(await page.getByTestId("simple-self-healed").getAttribute("data-count"));
       record("(c) Vendor update → Run again self-healed the changes", healed >= 4, `${healed} changes`);
