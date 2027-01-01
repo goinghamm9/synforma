@@ -20,6 +20,8 @@ export interface Reader<T> {
 const MAX_LIST = 2_000;
 /** Entries in the lists inside the requirements, all together. The keywords of a whole objective are fewer. */
 const MAX_INSIDE = 20_000;
+/** Accepted and rejected values, all together: more than an objective of MAX_WORDING characters has room to list in words. */
+const MAX_VALUES = 1_000;
 /** Requirements in a reading, unless the rules themselves found more. */
 const MAX_REQUIREMENTS = 60;
 /** The protocol takes an objective of up to this many characters, and no wording of one is longer. */
@@ -46,8 +48,10 @@ export function objectiveReader(base: ParsedObjective): Reader<ParsedObjective> 
     if (overlong(p) || entries(p.requirements) > longest) return true;
     const requirements = (Array.isArray(p.requirements) ? p.requirements : []).map(fieldsOf);
     const expected = requirements.map((r) => fieldsOf(r.expectation));
-    const inside = [...requirements.map((r) => r.keywords), ...expected.flatMap((e) => [e.acceptedValues, e.rejectedValues])];
+    const values = expected.flatMap((e) => [e.acceptedValues, e.rejectedValues]);
+    const inside = [...requirements.map((r) => r.keywords), ...values];
     return (
+      values.reduce<number>((n, list) => n + entries(list), 0) > MAX_VALUES ||
       inside.reduce<number>((n, list) => n + entries(list), 0) > MAX_INSIDE ||
       ["title", "population", "targetBehavior", "successDefinition"].some((key) => textIn([p[key]]) > MAX_WORDING) ||
       [requirements.map((r) => r.text), expected.map((e) => e.fieldHint), inside.flat(), p.policyConstraints, p.objectHints, p.entryHints].some((texts) => textIn(texts) > MAX_LIST_TEXT || (Array.isArray(texts) && texts.some((t) => textIn([t]) > MAX_WORDING)))
@@ -107,19 +111,25 @@ export function heard<T>(member: ModelMember, settled: Settled<unknown>, request
   return { ...read, member, latencyMs: settled.elapsedMs };
 }
 
-/** The usual forms of an API key; some of them would pass for a model id. */
-const KEY_FORM = /^(sk-|xai-|gsk_|AIza)/;
-const wordsIn = (id: string): string[] => id.toLowerCase().match(/[a-z]+/g) ?? [];
+/** Dots belong to version numbers ("gemini-2.5-pro"). Everywhere else they make a host name. */
+const HOST_DOT = /(^|\D)\.|\.(\D|$)|(\d+\.){3}\d/;
+/** A family name this short says nothing without its number: "o3", and not "o". */
+const SHORT_FAMILY = 2;
 
 /**
  * A name that a reply claims for its model, when it is plainly one of the model that was asked: the id itself, or a plain
- * id with the same family name ("claude-opus-latest", answered by "claude-opus-4"). No list of forms is complete, and a
- * key or a host name cannot be told from an id by its looks.
+ * id that begins with the same family name after its last slash ("claude-opus-latest", answered by "claude-opus-4"). No
+ * list of forms is complete, and a key or a host name cannot be told from an id by its looks.
  */
 function reportable(claimed: string | undefined, { provider, model }: ModelMember): string | undefined {
   if (!claimed || claimed === model) return claimed || undefined;
-  const family = wordsIn((model ?? provider).split("/").at(-1)!)[0];
-  return family && isReportableModelId(claimed) && !KEY_FORM.test(claimed) && wordsIn(claimed).includes(family) ? claimed : undefined;
+  const lastPart = (id: string) => id.toLowerCase().split("/").at(-1)!;
+  const [, letters = "", digits = ""] = /^([a-z]+)(\d*)/.exec(lastPart(model ?? provider)) ?? [];
+  const short = letters.length <= SHORT_FAMILY;
+  const family = short ? letters + digits : letters;
+  const rest = lastPart(claimed).startsWith(family) ? lastPart(claimed).slice(family.length) : undefined;
+  const own = family !== "" && rest !== undefined && !(short ? /^[a-z\d]/ : /^[a-z]/).test(rest);
+  return own && isReportableModelId(claimed) && !HOST_DOT.test(claimed) ? claimed : undefined;
 }
 
 /** How often the vendor was asked for one call. More is no count of a planner route. */

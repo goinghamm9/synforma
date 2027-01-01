@@ -90,7 +90,7 @@ export interface Dispute {
    * Every counted position, with words for a person and the members behind it. `elsewhere`: on another route than the
    * plan of reference ends on. This plan cannot fill it, and a ruling for it is unmet.
    */
-  options: { answer: string; label: string; members: string[]; elsewhere: boolean }[];
+  options: { answer: string; label: string; members: string[]; elsewhere: boolean; /** Why a ruling for it may be unmet all the same. */ note?: string }[];
   /** Where the rules' plan has the requirement now, if anywhere. */
   inForce?: string;
 }

@@ -843,7 +843,7 @@ async function reviewed() {
   check("honesty-5: also when every member says what the rules say", plainly?.outcome === "cautious" && plainly.applied === "guide" && plainly.note === "lowered by a judgment flag");
   const filled = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r3", "zzz")), { [idA]: mapping([map("r3", "o2", "f:carrier")], [mode("o2", "act")]) });
   const filledMode = filled.report.items.find((x) => x.kind === "mode");
-  check("honesty-5: a step that a hint made more careful was not lowered by a flag", stepOn(filled.rules, "o2")?.mode === "act" && filledMode?.applied === "assist" && filledMode.outcome === "cautious" && filledMode.note === undefined, JSON.stringify(filledMode));
+  check("honesty-5: a step that a hint made more careful was not lowered by a flag", stepOn(filled.rules, "o2")?.mode === "act" && filledMode?.applied === "assist" && filledMode.outcome === "cautious" && filledMode.note === "the rules give this mode now that a requirement is filled here", JSON.stringify(filledMode));
   const repeated = await mapped(usual(), { [idA]: mapping([], [mode("o1", "guide"), mode("o1", "guide", "again")]) });
   check("modes: the same mode twice from one member is one answer, and a member's lowering has no such note", same(repeated.report.items.filter((x) => x.kind === "mode").map((x) => [x.answers.length, x.note]), [[2, undefined]]));
   const step = (screenId: string, index: number, m: "guide" | "assist" | "act", judgment = false) => ({ id: "s", title: "", screenId, index, mode: m, modeRationale: m, judgment, commit: false, actions: [], requirementIds: [], anchor: {} }) as unknown as Workflow["steps"][number];
@@ -1342,11 +1342,11 @@ async function ruledTogether() {
   const onCommit = await run(parsedOf(reqOf("r1", "Unit price"), reqOf("r2", "Memo")), [["r1", "a", "p", "b"], ["r2", "b", "p", "a"]], undefined, page);
   check("16: also on the commit step", same(where(onCommit, "r1", "r2"), ["b", "a"]) && onCommit.wf.steps.at(-1)?.actions.at(-1)?.target === "b:create" && same(lists(onCommit)[0], ids("r1", "r2")), JSON.stringify(onCommit.report.items));
 
-  // All of them or none.
+  // Those that hold together, whatever else was ruled.
   const four = () => parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Warehouse"), reqOf("r3", "zzz qqq"), reqOf("r4", "Carrier"));
   const onto: Move = ["r3", undefined, "o2", "f:carrier"];
-  const sunk = await run(four(), [...swap, onto]);
-  check("16: with one among them that holds in no plan, none is kept and each says why", same(sunk.wf.steps, sunk.rules.steps) && same(lists(sunk), [[], [], ids("r1", "r2", "r3")]) && ["r1", "r2", "r3"].every((id) => note(sunk, id) === unmet) && sunk.report.disputes.length === 3, JSON.stringify(sunk.report.items));
+  const beyondHelp = await run(four(), [...swap, onto]);
+  check("16, rules-r3-4: one ruling that holds in no plan is unmet alone, and the swap beside it is made", same(where(beyondHelp, "r1", "r2", "r3", "r4"), ["f:warehouse", "f:item", undefined, "f:carrier"]) && same(lists(beyondHelp), [ids("r1", "r2"), [], ids("r3")]) && note(beyondHelp, "r3") === unmet && beyondHelp.report.disputes.length === 1, JSON.stringify(beyondHelp.report.items));
   // Only what the field that holds another stopped is tried again: this one has no place in this plan.
   const beyond = await mapped(four(), { [idA]: mapping([...swap.map(([id, , screen, to]) => map(id, screen, to)), map("r4", "r1", "f:shelf")]) }, { rulings: [...swap.map(rule), { itemId: "mapping:r4", answer: at("f:shelf", RETURN), among: [at("f:shelf", RETURN), at("f:carrier")], by: "Ada", at: 1 }] });
   check("16: a ruling given up for another reason is not tried with them", same(where(beyond, "r1", "r2", "r4"), ["f:warehouse", "f:item", "f:carrier"]) && same(lists(beyond), [ids("r1", "r2"), [], ids("r4")]) && note(beyond, "r4") === "ruled, but the plan could not place it there", JSON.stringify(beyond.report.items));

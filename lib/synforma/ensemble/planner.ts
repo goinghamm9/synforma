@@ -7,23 +7,20 @@ import { HeuristicPlanner } from "../planner/heuristic";
 import type { PlannerRequest } from "../planner/protocol";
 import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, DiagnoseOutput, InferWorkflowInput, ParseObjectiveInput, Planner, PlannerWait } from "../planner/types";
 import type { ParsedObjective, PlannerCallRecord, PlannerKind, Workflow } from "../types";
-import { capModes, endOf, follow, setModes, withHints, type Hints } from "./apply";
+import { alsoChanged, capModes, endOf, follow, look, plansFor, setModes, withHints, type Hints } from "./apply";
 import { budgetWith, callRoll, jobDeadline, modelMembers, type ModelMember, type Roll, type Usage } from "./budget";
 import { decideMapping, givenUp, sortRulings, type MappingDecision } from "./decide";
 import { gather, type Settled } from "./gather";
+import { leanFor } from "./lean";
 import { readObjective, wordedAsJudgment } from "./objective";
 import { Positions } from "./positions";
-import { datesIn, decisionAnswers, isProbability, modelAnswers, namesAnswers, optionsAnswers, placementsIn, rulesAnswers, type Answers } from "./readers";
+import { decisionAnswers, isProbability, modelAnswers, namesAnswers, optionsAnswers, rulesAnswers, type Answers } from "./readers";
 import { callRecord, heard, MappingReader, objectiveReader, type HeardModel, type Reader } from "./replies";
-import { composeReport, flagItems, itemsStillTrue, modelEntries, originOf, type JobEntry, type JobResult } from "./report";
+import { composeReport, flagItems, itemsStillTrue, modelEntries, originOf, valuesOf, type JobEntry, type JobResult } from "./report";
 import type { EnsembleBudget, EnsembleJob, EnsembleOptions, EnsembleReport } from "./types";
 
 /** The request as it goes over the wire. Each member gets its own copy, so none can write into another's. */
 const wireCopy = (request: PlannerRequest): PlannerRequest => JSON.parse(JSON.stringify(request)) as PlannerRequest;
-
-/** JSON with sorted keys: two parses with the same values have the same text, also after one was stored and read again. */
-const valuesOf = (value: unknown): string =>
-  JSON.stringify(value, (_key, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 
 /** Whether what `decidePlan` asked got any answer, and whether all of it did. What is no probability is no answer: nothing is made of it. */
 function answeredIn(decisions: PlanDecisions, fieldIds: Set<string>): { some: boolean; all: boolean } {
@@ -130,7 +127,8 @@ export class EnsemblePlanner implements Planner {
   private async askModels<T>(request: PlannerRequest & { task: EnsembleJob }, reader: Reader<T>, deadlineMs: number): Promise<{ roll: Roll; read: () => HeardModel<T>[]; waitedMs: number }> {
     const { task } = request;
     const roll = this.roll(task);
-    this.did.set(task, roll.asked.length ? "ensemble" : "heuristic");
+    // Until it has run. After that the word is about the job that the report is about.
+    if (!this.did.has(task)) this.did.set(task, roll.asked.length ? "ensemble" : "heuristic");
     if (!roll.asked.length) return { roll, read: () => [], waitedMs: 0 };
     this.used.calls += roll.asked.length;
     const since = this.now();
@@ -221,11 +219,12 @@ export class EnsemblePlanner implements Planner {
     // The report and the decision model's context are about the objective that is mapped now, not about the last one read.
     const own = this.readings.get(valuesOf(input.parsed));
     const from = own ?? originOf([...this.readings.values()], input.parsed);
-    if (own) this.jobs.parseObjective = own.job;
-    else if (from) this.jobs.parseObjective = { ...from.job, items: itemsStillTrue(from.job.items, from.parsed, input.parsed) };
-    // An objective nobody read here: what the members said about another is not about this one.
-    else if (this.jobs.parseObjective) this.jobs.parseObjective = { ...this.jobs.parseObjective, items: [] };
-    if (from) this.did.set("parseObjective", from.kind);
+    const objectiveJob = (): JobResult | undefined => {
+      if (own) return own.job;
+      if (from) return { ...from.job, items: itemsStillTrue(from.job.items, from.parsed, input.parsed) };
+      // An objective nobody read here: what the members said about another is not about this one.
+      return this.jobs.parseObjective && { ...this.jobs.parseObjective, items: [] };
+    };
     // Only what this planner returned itself can be told apart into the rules' part and the models'.
     const neutral = own?.neutral ?? input.parsed;
     const deadlineMs = jobDeadline(this.callDeadlineMs, this.limit, this.used);
@@ -236,15 +235,16 @@ export class EnsemblePlanner implements Planner {
     // The plan of reference: the rules' own from the input as it is, on a graph of its own.
     const dryRun = (parsed: ParsedObjective) => this.rules.inferWorkflow({ ...input, parsed, graph: createGraph("planner-dry-run") });
     const positions = new Positions(states);
-    const reference = await dryRun(input.parsed);
+    const lean = leanFor(states);
+    const reference = await dryRun({ ...input.parsed, requirements: lean(input.parsed.requirements) });
 
     // Normalise. The decision model's flags count from here on: they can only make a requirement more careful.
     const flags = new Map(decision.decisions.judgment.filter((j) => isProbability(j.probability) && j.probability >= JUDGMENT_PROBABILITY).map((j) => [j.requirementId, j.probability]));
     const requirements = input.parsed.requirements.map((r) => ({ ...r, judgment: r.judgment || flags.has(r.id) }));
     const fields = requirements.filter((r) => r.kind === "field");
-    const placed = placementsIn(reference, fields, positions);
+    const rulesOwn = look(reference, fields, positions);
     const said: Answers[] = [
-      rulesAnswers(fields, placed),
+      rulesAnswers(lean(fields), rulesOwn.placed),
       namesAnswers(fields, positions),
       optionsAnswers(fields, positions),
       ...answers.map((a) => modelAnswers(a.member.id, a.answer?.mappings ?? [], fields, states, positions)),
@@ -253,46 +253,51 @@ export class EnsemblePlanner implements Planner {
 
     // Decide, one requirement at a time.
     const endsOn = endOf(reference);
-    const decided = fields.map((r) => decideMapping(r, said.flatMap((answers) => answers.get(r.id) ?? []), { inForce: placed.get(r.id)?.position, endsOn }, rulings, positions));
+    const decided = fields.map((r) => decideMapping(r, said.flatMap((answers) => answers.get(r.id) ?? []), { inForce: rulesOwn.placed.get(r.id)?.position, endsOn }, rulings, positions));
 
     // Apply. The rules plan again for each position that is not theirs, and keep what breaks no rule.
     const personal = new Set(decided.filter((d) => d.personal).map((d) => d.item.subject));
     const careful = requirements.map((r) => ({ ...r, judgment: r.judgment || personal.has(r.id) }));
-    const planned = (hints: Hints): ParsedObjective => ({ ...input.parsed, requirements: withHints(careful, hints, positions) });
+    const planned = (hints: Hints): ParsedObjective => ({ ...input.parsed, requirements: lean(withHints(careful, hints, positions)) });
     const tryOut = async (hints: Hints) => {
       const plan = await dryRun(planned(hints));
       capModes(plan.steps, reference.steps);
       return plan;
     };
-    const result = await follow(decided.flatMap((d) => d.wanted ?? []), careful.filter((r) => r.kind === "field"), reference, positions, tryOut);
+    const result = await follow(decided.flatMap((d) => d.wanted ?? []), careful.filter((r) => r.kind === "field"), reference, positions, tryOut, plansFor(fields, states));
     const wf = await this.rules.inferWorkflow({ ...input, parsed: planned(result.hints) });
     capModes(wf.steps, reference.steps);
     const modeItems = setModes(wf.steps, reference.steps, answers.map((a) => ({ member: a.member.id, stepModes: a.answer?.stepModes ?? [] })), states);
     // The graph was written while the workflow was built; it must show what holds now.
     for (const step of wf.steps) annotateNode(input.graph, nodeId("step", wf.id, step.id), { description: step.modeRationale, data: { mode: step.mode, judgment: step.judgment } });
-    const judgment = careful.filter((r) => r.judgment).map((r) => r.id);
+    const judgment = withHints(careful, result.hints, positions).filter((r) => r.judgment).map((r) => r.id);
     for (const id of judgment) annotateNode(input.graph, nodeId("requirement", id), { data: { judgment: true } });
 
     // Report.
-    const [datesBefore, dates] = [datesIn(reference, fields, positions), datesIn(wf, fields, positions)];
-    /** A requirement with a day limit brings a date along, into a field that no member named. */
-    const withDate = (d: MappingDecision): MappingDecision => {
-      const date = dates.get(d.item.subject);
-      return d.item.applied === undefined || date === undefined || date === datesBefore.get(d.item.subject) ? d : { ...d, item: { ...d.item, note: `its date goes into ${positions.label(date)}` } };
+    const final = look(wf, fields, positions);
+    const judged = new Set(careful.filter((r) => r.judgment).map((r) => r.id));
+    /** What a move brings along, and what a person's ruling makes the person's own. */
+    const withNotes = (d: MappingDecision): MappingDecision => {
+      const id = d.item.subject;
+      if (!result.hints.has(id)) return d;
+      const notes = [...alsoChanged(id, rulesOwn, final, positions), ...(judgment.includes(id) && !judged.has(id) ? ["the field asks for a judgment, so the person fills it"] : [])];
+      return notes.length ? { ...d, item: { ...d.item, note: notes.join("; ") } } : d;
     };
-    const decisions = decided.map((d) => withDate(result.givenUp.has(d.item.subject) ? givenUp(d, result.givenUp.get(d.item.subject)!) : d));
+    const decisions = decided.map((d) => withNotes(result.givenUp.has(d.item.subject) ? givenUp(d, result.givenUp.get(d.item.subject)!) : d));
     const mappingItems = decisions.map((d) => d.item);
-    const final = placementsIn(wf, fields, positions);
     // By the words alone: who set a flag that is already in the parse cannot be told from the parse.
     const byRules = new Set(requirements.filter(wordedAsJudgment).map((r) => r.id));
     const readers = ["rules", "rules:names", "rules:options"].map((id) => [id, { status: "answered" }] as [string, JobEntry]);
+    // Both at once: while the members were waited for, the report was about the job before.
+    this.jobs.parseObjective = objectiveJob();
+    if (from) this.did.set("parseObjective", from.kind);
     this.jobs.mapFields = {
       members: new Map([...readers, ...modelEntries(models.roll, answers), ...decision.entries]),
       items: [...flagItems(flags, input.parsed.requirements, byRules), ...mappingItems, ...modeItems],
       disputes: decisions.flatMap((d) => (d.item.outcome === "disputed" && d.dispute ? [d.dispute] : [])),
       rulings: sortRulings(rulings, decisions),
       judgment: [...new Set(judgment)],
-      onCommit: judgment.filter((id) => final.get(id)?.step.commit),
+      onCommit: judgment.filter((id) => final.placed.get(id)?.step.commit),
     };
     const changed = JSON.stringify(wf.steps) !== JSON.stringify(reference.steps) || mappingItems.some((x) => x.outcome === "disputed" || x.outcome === "ruled") || judgment.some((id) => !byRules.has(id));
     this.did.set("mapFields", changed ? "ensemble" : "heuristic");

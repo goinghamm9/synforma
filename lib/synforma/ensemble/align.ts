@@ -99,3 +99,28 @@ export function align(list: string[], other: string[]): Map<number, number> {
   }
   return aligned;
 }
+
+/**
+ * Of pairs made by something else than their texts, those that the texts do not speak against: neither line has more
+ * words in common with another line that `aligned` leaves over than with its own partner.
+ */
+export function withoutBetter(pairs: [number, number][], list: string[], other: string[], aligned: ReadonlyMap<number, number>): [number, number][] {
+  if (!pairs.length) return pairs;
+  const taken = new Set(aligned.values());
+  const holders = new Map<string, number[]>();
+  other.forEach((text, j) => !taken.has(j) && phraseOf(text).words.forEach((w) => void (holders.get(w)?.push(j) ?? holders.set(w, [j]))));
+  /** Words in common, by line of each list: with every line of the other, and the most with any. */
+  const shared = new Map<number, Map<number, number>>();
+  const [mostOf, mostWith] = [new Map<number, number>(), new Map<number, number>()];
+  list.forEach((text, i) => {
+    if (aligned.has(i)) return;
+    const counts = new Map<number, number>();
+    for (const w of phraseOf(text).words) for (const j of holders.get(w) ?? []) counts.set(j, (counts.get(j) ?? 0) + 1);
+    shared.set(i, counts);
+    for (const [j, n] of counts) {
+      mostOf.set(i, Math.max(mostOf.get(i) ?? 0, n));
+      mostWith.set(j, Math.max(mostWith.get(j) ?? 0, n));
+    }
+  });
+  return pairs.filter(([i, j]) => (shared.get(i)?.get(j) ?? 0) >= Math.max(mostOf.get(i) ?? 0, mostWith.get(j) ?? 0));
+}
