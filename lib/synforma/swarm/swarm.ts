@@ -1,0 +1,849 @@
+/**
+ * The swarm: runs agents, hands out frames and lanes, and keeps the record.
+ *
+ * Every change goes the same way. A public operation runs inside `act`; it looks up in tables.ts what follows from
+ * the state it finds, and changes the state. Code that is not ours (abort listeners, the frame provider, onEvent,
+ * onRecord) is only called once the change is complete, so whatever it calls back finds a consistent swarm.
+ */
+import { CARVED, carve, carvedOf, isCount, left, settleAccount, type Account, type Carved } from "./ledger";
+import {
+  AGENT_LIFE, FINAL_STATUS, LANE_LIFE, PERMISSIONS, SLOT_LIFE, SPAWN_REFUSALS, USE_LIFE,
+  type AgentPhase, type LaneState, type Operation, type Permission, type SlotHappening, type SlotState, type UseState, type Verdict,
+} from "./tables";
+import {
+  DEFAULT_SWARM_LIMITS, ROLE_PROFILES, SwarmCancelled, SwarmMisuse,
+  type AgentBudget, type AgentContext, type AgentEvent, type AgentEventKind, type AgentHandle, type AgentOutcome,
+  type AgentRecord, type AgentRole, type AgentSpec, type AgentStatus, type FrameProvider, type RefusalReason,
+  type SwarmConflict, type SwarmLimits, type SwarmRecord, type Timers,
+} from "./types";
+
+const PERSON_TEXT = 200;
+const LABEL = 120;
+const KEY = 200;
+const VALUE = 2_000;
+/** The longest delay setTimeout keeps; a longer one would fire at once. */
+const LONGEST_TIMER = 2 ** 31 - 1;
+
+const NO_END = "no end in time";
+const PARENT_ENDED = "parent ended";
+const TIME_UP = "budget: time";
+
+interface Agent extends Account {
+  id: string;
+  parent: Agent | null;
+  children: Agent[];
+  role: AgentRole;
+  goal: string;
+  area?: string;
+  depth: number;
+  budget: AgentBudget;
+  phase: AgentPhase;
+  status: AgentStatus;
+  /** Why it was cancelled, or why it failed. */
+  reason?: string;
+  verdict: Verdict;
+  value?: unknown;
+  startedAt: number;
+  endedAt?: number;
+  deadlineAt: number;
+  current?: string;
+  frameWaitMs: number;
+  frameHeldMs: number;
+  controller: AbortController;
+  stopDeadline: () => void;
+  stopGrace: () => void;
+  /** Frames and lanes it waits for or is inside of. */
+  uses: Set<Use>;
+  /** Joins that still wait for a child. */
+  joins: Set<{ waitingFor: Set<Agent>; finish: () => void }>;
+  /** Dimensions whose refusal was already reported. */
+  refusedDimensions: Set<string>;
+}
+
+/** One use of a frame (`lane` is null) or of a lane. */
+interface Use {
+  agent: Agent;
+  lane: string | null;
+  state: UseState;
+  /** When it asked; once inside, when it got in. */
+  since: number;
+  /** Its function was called. */
+  begun: boolean;
+  ready: Promise<void>;
+  admit: () => void;
+  refuse: (error: unknown) => void;
+}
+
+interface Slot<F> {
+  state: SlotState;
+  frame?: F;
+  /** The use the frame is being made for, or the one that holds it. */
+  use: Use | null;
+}
+
+interface Lane {
+  state: LaneState;
+  queue: Use[];
+}
+
+const noop = () => {};
+
+/** Keeps a promise nobody waits for from ending the process when it rejects. Whoever awaits it still sees the error. */
+function quiet<T>(promise: Promise<T>): Promise<T> {
+  promise.catch(noop);
+  return promise;
+}
+
+/** Calls code of the caller whose failure must not matter, whether it throws or rejects. */
+function swallow(fn: () => unknown): void {
+  try {
+    quiet(Promise.resolve(fn()));
+  } catch {
+    // The caller's own callback failed; the swarm goes on.
+  }
+}
+
+/** A short text for a person. Only plain values become text: an object could carry anything. */
+function text(value: unknown, max: number): string {
+  if (typeof value === "string") return value.slice(0, max);
+  return typeof value === "number" || typeof value === "boolean" ? String(value) : "";
+}
+
+function messageOf(error: unknown): string {
+  try {
+    return error instanceof Error ? String(error.message) : String(error);
+  } catch {
+    return "unknown error";
+  }
+}
+
+function profileOf(role: unknown) {
+  return typeof role === "string" && Object.hasOwn(ROLE_PROFILES, role) ? ROLE_PROFILES[role as AgentRole] : undefined;
+}
+
+/** Reads the four values once; what is not an object asks for nothing. */
+function readBudget(budget: unknown): Partial<AgentBudget> {
+  const { steps, modelCalls, tokens, wallClockMs } = (budget ?? {}) as Partial<AgentBudget>;
+  return { steps, modelCalls, tokens, wallClockMs };
+}
+
+function readLimits(given: Partial<Omit<SwarmLimits, "budget">> & { budget?: Partial<AgentBudget> } = {}): SwarmLimits {
+  const standard = DEFAULT_SWARM_LIMITS;
+  const number = (name: string, value: number | undefined, otherwise: number, least: number) => {
+    const chosen = value === undefined ? otherwise : value;
+    if (!isCount(chosen) || chosen < least) throw new RangeError(`${name} must be a whole number of at least ${least}`);
+    return chosen;
+  };
+  const budget = readBudget(given.budget);
+  return {
+    concurrency: number("concurrency", given.concurrency, standard.concurrency, 1),
+    maxAgents: number("maxAgents", given.maxAgents, standard.maxAgents, 1),
+    maxDepth: number("maxDepth", given.maxDepth, standard.maxDepth, 0),
+    budget: {
+      steps: number("budget.steps", budget.steps, standard.budget.steps, 0),
+      modelCalls: number("budget.modelCalls", budget.modelCalls, standard.budget.modelCalls, 0),
+      tokens: number("budget.tokens", budget.tokens, standard.budget.tokens, 0),
+      wallClockMs: number("budget.wallClockMs", budget.wallClockMs, standard.budget.wallClockMs, 1),
+    },
+    graceMs: number("graceMs", given.graceMs, standard.graceMs, 0),
+  };
+}
+
+export class Swarm<F = unknown> {
+  private readonly id: string;
+  private readonly limits: SwarmLimits;
+  private readonly provider?: FrameProvider<F>;
+  private readonly now: () => number;
+  private readonly timers: Timers;
+  private readonly onEvent?: (e: AgentEvent) => void;
+  private readonly onRecord?: (r: SwarmRecord) => void;
+
+  private readonly agents = new Map<string, Agent>();
+  private root: Agent | null = null;
+  private finish: (agent: Agent) => void = noop;
+  private startedAt: number;
+  private cancelled?: string;
+
+  private slots: Slot<F>[] = [];
+  private frameQueue: Use[] = [];
+  private framesMade = 0;
+  private readonly lanes = new Map<string, Lane>();
+
+  private readonly board = new Map<string, { value: string; agents: string[]; others: Set<string> }>();
+  private readonly conflicts: SwarmConflict[] = [];
+  private readonly refusals: SwarmRecord["refusals"] = [];
+
+  private seq = 0;
+  private depth = 0;
+  private reporting = false;
+  /** Calls into code that is not ours, made as soon as the change under way is complete. */
+  private readonly calls: (() => void)[] = [];
+  /** Events and records, given out in order. */
+  private readonly reports: (() => void)[] = [];
+
+  constructor(options: {
+    id: string;
+    limits?: Partial<Omit<SwarmLimits, "budget">> & { budget?: Partial<AgentBudget> };
+    frames?: FrameProvider<F>;
+    now?: () => number;
+    timers?: Timers;
+    onEvent?: (e: AgentEvent) => void;
+    onRecord?: (r: SwarmRecord) => void;
+  }) {
+    this.id = options.id;
+    this.limits = readLimits(options.limits);
+    this.provider = options.frames;
+    this.now = options.now ?? (() => Date.now());
+    this.timers = options.timers ?? {
+      set: (fn, ms) => setTimeout(fn, ms),
+      clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    };
+    this.onEvent = options.onEvent;
+    this.onRecord = options.onRecord;
+    this.startedAt = this.now();
+  }
+
+  // ── The public surface ──
+
+  /** Once. A second call rejects with a RangeError. */
+  async run<R>(root: Omit<AgentSpec<R>, "budget"> & { budget?: Partial<AgentBudget> }): Promise<{ outcome: AgentOutcome<R>; record: SwarmRecord }> {
+    if (this.root) throw new RangeError("a swarm runs once");
+    if (!profileOf(root.role)) throw new RangeError("the root needs a role the swarm knows");
+    const asked = readBudget(root.budget);
+    const lowered = (name: keyof AgentBudget) => {
+      const value = asked[name];
+      if (value === undefined) return this.limits.budget[name];
+      if (!isCount(value)) throw new RangeError(`budget.${name} must be a whole number of at least 0`);
+      return Math.min(value, this.limits.budget[name]);
+    };
+    const budget = { ...carvedOf(lowered), wallClockMs: lowered("wallClockMs") };
+    return new Promise((resolve) => {
+      this.finish = (agent) => resolve({ outcome: this.outcomeOf<R>(agent), record: this.record() });
+      this.act(() => {
+        this.startedAt = this.now();
+        this.addAgent(null, root, budget, this.startedAt);
+      });
+    });
+  }
+
+  cancel(reason: string, agentId?: string): void {
+    this.act(() => {
+      const agent = agentId === undefined ? this.root : this.agents.get(agentId);
+      if (!agent) return;
+      const why = text(reason, PERSON_TEXT) || "cancelled";
+      if (this.stop(agent, "cancel", why) && agent === this.root) this.cancelled = why;
+    });
+  }
+
+  record(): SwarmRecord {
+    const agents: AgentRecord[] = [];
+    const visit = (agent: Agent) => {
+      agents.push(this.recordOf(agent));
+      agent.children.forEach(visit);
+    };
+    if (this.root) visit(this.root);
+    return {
+      id: this.id,
+      limits: { ...this.limits, budget: { ...this.limits.budget } },
+      startedAt: this.startedAt,
+      ...(this.root?.endedAt !== undefined && { endedAt: this.root.endedAt }),
+      agents,
+      conflicts: this.conflicts.map((c) => ({ ...c, first: { ...c.first }, second: { ...c.second } })),
+      refusals: this.refusals.map((r) => ({ ...r })),
+      ...(this.cancelled !== undefined && { cancelled: this.cancelled }),
+    };
+  }
+
+  observations(): { key: string; value: string; agents: string[] }[] {
+    return [...this.board].map(([key, entry]) => ({ key, value: entry.value, agents: [...entry.agents] }));
+  }
+
+  // ── How a change is made ──
+
+  private act<T>(change: () => T): T {
+    this.depth += 1;
+    try {
+      return change();
+    } finally {
+      this.depth -= 1;
+      if (this.depth === 0) this.callOut();
+    }
+  }
+
+  private callOut(): void {
+    for (let call = this.calls.shift(); call; call = this.calls.shift()) call();
+    // A callback that changes the swarm gets here again; its events wait until the ones before them were given out.
+    if (this.reporting) return;
+    this.reporting = true;
+    for (let report = this.reports.shift(); report; report = this.reports.shift()) swallow(report);
+    this.reporting = false;
+  }
+
+  private emit(agent: Agent, kind: AgentEventKind, more: Pick<AgentEvent, "label" | "ok" | "durationMs" | "data"> = {}): void {
+    const event: AgentEvent = { seq: ++this.seq, swarmId: this.id, agentId: agent.id, parentId: agent.parent?.id ?? null, t: this.now(), kind, ...more };
+    if (event.label !== undefined) event.label = text(event.label, LABEL);
+    const { onEvent } = this;
+    if (onEvent) this.reports.push(() => onEvent(event));
+  }
+
+  private reportRecord(): void {
+    const { onRecord } = this;
+    if (!onRecord) return;
+    const record = this.record();
+    this.reports.push(() => onRecord(record));
+  }
+
+  /** A timer that may be longer than the host's timers can be. Returns what stops it. */
+  private after(ms: number, fn: () => void): () => void {
+    let rest = ms;
+    let handle: unknown;
+    const arm = () => {
+      const part = Math.min(rest, LONGEST_TIMER);
+      rest -= part;
+      handle = this.timers.set(() => (rest > 0 ? arm() : this.act(fn)), part);
+    };
+    arm();
+    return () => this.timers.clear(handle);
+  }
+
+  // ── Agents: start, stop, settle, end ──
+
+  private addAgent(parent: Agent | null, spec: Pick<AgentSpec, "role" | "goal" | "area" | "task">, budget: AgentBudget, startedAt: number): Agent {
+    const agent: Agent = {
+      id: parent ? `${parent.id}.${parent.children.length + 1}` : "a0",
+      parent,
+      children: [],
+      role: spec.role,
+      goal: text(spec.goal, PERSON_TEXT),
+      depth: parent ? parent.depth + 1 : 0,
+      budget,
+      spent: { steps: 0, modelCalls: 0, tokens: 0 },
+      returned: null,
+      phase: "open",
+      status: "running",
+      verdict: "nothing",
+      startedAt,
+      // Cut here as well: the clock may have ticked since the budget was carved.
+      deadlineAt: Math.min(startedAt + budget.wallClockMs, parent?.deadlineAt ?? Infinity),
+      frameWaitMs: 0,
+      frameHeldMs: 0,
+      controller: new AbortController(),
+      stopDeadline: noop,
+      stopGrace: noop,
+      uses: new Set(),
+      joins: new Set(),
+      refusedDimensions: new Set(),
+    };
+    if (spec.area !== undefined) agent.area = text(spec.area, PERSON_TEXT);
+    this.agents.set(agent.id, agent);
+    if (parent) parent.children.push(agent);
+    else this.root = agent;
+    agent.stopDeadline = this.after(budget.wallClockMs, () => this.stop(agent, "deadline", TIME_UP));
+    this.emit(agent, "spawned", { label: agent.goal, data: { role: agent.role, depth: agent.depth, steps: budget.steps } });
+    this.reportRecord();
+
+    const { task } = spec;
+    const context = this.contextFor(agent);
+    // In a later microtask, and through a promise: a task may throw at once or return something that is no promise.
+    Promise.resolve()
+      .then(() => task.call(spec, context))
+      .then(
+        (value) => this.act(() => this.taskSettled(agent, "value", value)),
+        (error) => this.act(() => this.taskSettled(agent, "error", error)),
+      );
+    return agent;
+  }
+
+  /** Cancels an agent and all its descendants. Says whether this was what stopped the agent itself. */
+  private stop(agent: Agent, happening: "cancel" | "deadline", reason: string): boolean {
+    const stopped: Agent[] = [];
+    // Children first, so that at the end of the grace period they end before their parent is asked about.
+    const visit = (a: Agent) => {
+      a.children.forEach(visit);
+      const next = AGENT_LIFE[a.phase][happening];
+      if (!next) return;
+      a.phase = next;
+      a.reason = reason;
+      a.stopDeadline();
+      stopped.push(a);
+    };
+    visit(agent);
+    // Only now that all of them are marked: a place one of them gives up must not go to another of them.
+    for (const a of stopped) {
+      this.dropWaits(a);
+      if (a.phase === "stopping") a.stopGrace = this.after(this.graceFor(a), () => this.graceOver(a));
+      this.calls.push(() => a.controller.abort(reason));
+    }
+    return stopped.includes(agent);
+  }
+
+  /** The grace period counts from the deadline when that was noticed late, so that lateness does not add up. */
+  private graceFor(agent: Agent): number {
+    const late = Math.max(0, this.now() - agent.deadlineAt);
+    return Math.max(0, this.limits.graceMs - late);
+  }
+
+  /** A timer can be late (a page in the background). Whatever an agent does after its deadline finds it stopped. */
+  private overdue(agent: Agent): boolean {
+    return AGENT_LIFE[agent.phase].deadline !== null && this.now() >= agent.deadlineAt;
+  }
+
+  private stopIfOverdue(agent: Agent): void {
+    if (this.overdue(agent)) this.stop(agent, "deadline", TIME_UP);
+  }
+
+  private taskSettled(agent: Agent, verdict: "value" | "error", result: unknown): void {
+    this.stopIfOverdue(agent);
+    const next = AGENT_LIFE[agent.phase].task_settled;
+    if (!next) return;
+    agent.phase = next;
+    agent.verdict = verdict;
+    if (verdict === "value") agent.value = result;
+    else agent.reason ??= `failed: ${messageOf(result)}`.slice(0, PERSON_TEXT);
+    this.taskOver(agent);
+  }
+
+  private graceOver(agent: Agent): void {
+    const next = AGENT_LIFE[agent.phase].grace_passed;
+    if (!next) return;
+    // A child was cancelled no later than its parent, so its time is up too, even if timers fire a tick out of order.
+    // It ends first, and the parent, which may be waiting for just that, gets its turn before it is abandoned.
+    const hanging = agent.children.filter((child) => child.phase === "stopping");
+    if (hanging.length) {
+      for (const child of hanging) this.graceOver(child);
+      agent.stopGrace();
+      agent.stopGrace = this.after(0, () => this.graceOver(agent));
+      return;
+    }
+    agent.phase = next;
+    agent.reason = NO_END;
+    this.taskOver(agent);
+  }
+
+  /** The agent's own work is over, one way or the other. What it still holds is taken back, its children stop. */
+  private taskOver(agent: Agent): void {
+    agent.stopGrace();
+    // The children first: a place given up here must not go to one of them.
+    for (const child of agent.children) this.stop(child, "cancel", PARENT_ENDED);
+    this.dropWaits(agent);
+    for (const use of [...agent.uses]) this.leave(use, "revoked");
+    this.endIfChildrenEnded(agent);
+  }
+
+  private endIfChildrenEnded(agent: Agent): void {
+    if (agent.children.some((child) => child.phase !== "ended")) return;
+    const from = agent.phase;
+    const next = AGENT_LIFE[from].children_ended;
+    if (!next) return;
+    agent.status = FINAL_STATUS[from as keyof typeof FINAL_STATUS][agent.verdict];
+    agent.phase = next;
+    agent.stopDeadline();
+    agent.endedAt = this.now();
+    agent.current = undefined;
+    settleAccount(agent);
+    this.emit(agent, "ended", { data: { status: agent.status, ...(agent.reason !== undefined && { reason: agent.reason }) } });
+    this.reportRecord();
+    if (!agent.parent) {
+      for (const slot of this.slots) this.moveSlot(slot, "run_over");
+      this.finish(agent);
+      return;
+    }
+    for (const join of [...agent.parent.joins]) {
+      join.waitingFor.delete(agent);
+      if (join.waitingFor.size === 0) join.finish();
+    }
+    this.endIfChildrenEnded(agent.parent);
+  }
+
+  // ── What a task is given ──
+
+  private contextFor(agent: Agent): AgentContext<F> {
+    return Object.freeze<AgentContext<F>>({
+      id: agent.id,
+      role: agent.role,
+      depth: agent.depth,
+      signal: agent.controller.signal,
+      remaining: () => this.remaining(agent),
+      step: (label, detail) => this.act(() => this.step(agent, label, detail)),
+      charge: (cost) => this.act(() => this.charge(agent, cost)),
+      canSpawn: (budget) => {
+        const reason = this.spawnRefusal(agent, true, budget === undefined || this.carveFor(agent, readBudget(budget)) !== null);
+        return reason ? { ok: false, reason } : { ok: true };
+      },
+      spawn: (spec) => this.act(() => this.spawn(agent, spec)),
+      join: (handles) => quiet(this.join(agent, handles)),
+      withFrame: (fn) => quiet(this.withFrame(agent, fn)),
+      exclusive: (lane, fn) => quiet(this.exclusive(agent, lane, fn)),
+      observe: (key, value) => this.act(() => this.observe(agent, key, value)),
+    });
+  }
+
+  /** The table's answer, for an agent whose deadline may have passed unnoticed. Changes nothing. */
+  private permission(agent: Agent, operation: Operation): Permission {
+    return this.overdue(agent) ? "cancelled" : PERMISSIONS[agent.phase][operation];
+  }
+
+  private allowed(agent: Agent, operation: Operation): boolean {
+    this.stopIfOverdue(agent);
+    return this.permission(agent, operation) === "allowed";
+  }
+
+  private remaining(agent: Agent): AgentBudget {
+    return { ...carvedOf((d) => left(agent, d)), wallClockMs: Math.max(0, agent.deadlineAt - this.now()) };
+  }
+
+  private step(agent: Agent, label: string, detail?: { ok?: boolean; durationMs?: number }): boolean {
+    if (!this.allowed(agent, "step") || !this.spend(agent, { steps: 1 })) return false;
+    agent.current = text(label, LABEL);
+    const ok = detail?.ok;
+    const durationMs = detail?.durationMs;
+    this.emit(agent, "step", {
+      label: agent.current,
+      ...(typeof ok === "boolean" && { ok }),
+      ...(Number.isFinite(durationMs) && { durationMs }),
+    });
+    return true;
+  }
+
+  private charge(agent: Agent, cost: { modelCalls?: number; tokens?: number }): boolean {
+    if (!this.allowed(agent, "charge") || !ROLE_PROFILES[agent.role].models) return false;
+    if (typeof cost !== "object" || cost === null) return false;
+    const { modelCalls, tokens } = cost;
+    return this.spend(agent, { modelCalls, tokens });
+  }
+
+  /** All of it or nothing. A dimension that does not cover its part is reported the first time. */
+  private spend(agent: Agent, cost: Partial<Carved>): boolean {
+    const short = CARVED.filter((d) => cost[d] !== undefined && !(isCount(cost[d]) && cost[d] <= left(agent, d)));
+    for (const dimension of short) {
+      if (agent.refusedDimensions.has(dimension)) continue;
+      agent.refusedDimensions.add(dimension);
+      this.emit(agent, "budget", { data: { dimension } });
+    }
+    if (short.length) return false;
+    for (const d of CARVED) agent.spent[d] += cost[d] ?? 0;
+    return true;
+  }
+
+  private observe(agent: Agent, key: string, value: string): "first" | "same" | "conflict" | "refused" {
+    if (!this.allowed(agent, "observe")) return "refused";
+    if (typeof key !== "string" || typeof value !== "string" || key.length > KEY || value.length > VALUE) return "refused";
+    const entry = this.board.get(key);
+    if (!entry) {
+      this.board.set(key, { value, agents: [agent.id], others: new Set() });
+      return "first";
+    }
+    if (entry.value === value) {
+      if (!entry.agents.includes(agent.id)) entry.agents.push(agent.id);
+      return "same";
+    }
+    if (!entry.others.has(value)) {
+      entry.others.add(value);
+      this.conflicts.push({ key, first: { agentId: entry.agents[0], value: entry.value }, second: { agentId: agent.id, value }, at: this.now() });
+      this.emit(agent, "conflict", { label: key });
+    }
+    return "conflict";
+  }
+
+  // ── Spawning and joining ──
+
+  /** What a child would get. Its time is cut to its parent's deadline and is not taken from the parent. */
+  private carveFor(agent: Agent, asked: Partial<AgentBudget>): AgentBudget | null {
+    const rest = this.remaining(agent);
+    const wallClockMs = asked.wallClockMs === undefined ? rest.wallClockMs : asked.wallClockMs;
+    const carved = carve(rest, asked);
+    return carved && isCount(wallClockMs) ? { ...carved, wallClockMs: Math.min(wallClockMs, rest.wallClockMs) } : null;
+  }
+
+  private spawnRefusal(agent: Agent, childRoleKnown: boolean, covered: boolean): RefusalReason | undefined {
+    const question = {
+      permission: this.permission(agent, "spawn"),
+      roles: ROLE_PROFILES[agent.role].spawn && childRoleKnown,
+      childDepth: agent.depth + 1,
+      maxDepth: this.limits.maxDepth,
+      agents: this.agents.size,
+      maxAgents: this.limits.maxAgents,
+      covered,
+    };
+    return SPAWN_REFUSALS.find((refusal) => refusal.applies(question))?.reason;
+  }
+
+  private spawn<R>(agent: Agent, given: AgentSpec<R>): AgentHandle<R> | null {
+    // Read once: a task may pass anything here, and may change it afterwards.
+    const { role, goal, area, budget: asked, task } = (given ?? {}) as AgentSpec<R>;
+    const budget = this.carveFor(agent, readBudget(asked));
+    this.stopIfOverdue(agent);
+    const reason = this.spawnRefusal(agent, profileOf(role) !== undefined, budget !== null);
+    if (reason || !budget) {
+      const why = reason ?? "budget";
+      this.refusals.push({ agentId: agent.id, reason: why, goal: text(goal, PERSON_TEXT), at: this.now() });
+      this.emit(agent, "refused", { label: text(goal, LABEL), data: { reason: why } });
+      return null;
+    }
+    const child = this.addAgent(agent, { role, goal, area, task }, budget, this.now());
+    return Object.freeze({ id: child.id });
+  }
+
+  private async join<R>(agent: Agent, handles: AgentHandle<R>[]): Promise<AgentOutcome<R>[]> {
+    if (agent.uses.size) throw new SwarmMisuse("join while this agent holds or waits for a frame or a lane");
+    if (!Array.isArray(handles)) throw new SwarmMisuse("join takes the handles of spawned agents");
+    const children = handles.map((handle) => {
+      const child = this.agents.get(handle?.id);
+      if (!child || child.parent !== agent) throw new SwarmMisuse("join takes the handles of this agent's own children");
+      return child;
+    });
+    const waitingFor = new Set(children.filter((child) => child.phase !== "ended"));
+    if (waitingFor.size) {
+      await new Promise<void>((resolve) => {
+        const join = { waitingFor, finish: () => (agent.joins.delete(join), resolve()) };
+        agent.joins.add(join);
+      });
+    }
+    return children.map((child) => this.outcomeOf<R>(child));
+  }
+
+  private outcomeOf<R>(agent: Agent): AgentOutcome<R> {
+    const { id, status } = agent;
+    const result = agent.value as R;
+    if (status === "done") return { id, status, result };
+    const reason = agent.reason ?? "";
+    if (status === "failed") return { id, status, reason };
+    return { id, status: "stopped", reason, ...(result !== undefined && { result }) };
+  }
+
+  // ── Frames and lanes ──
+
+  private async withFrame<T>(agent: Agent, fn: (frame: F) => Promise<T>): Promise<T> {
+    this.admission(agent, "withFrame");
+    if (!ROLE_PROFILES[agent.role].frame) throw new SwarmMisuse(`the role ${agent.role} has no frame`);
+    if (!this.provider) throw new SwarmMisuse("this swarm has no frames");
+    if ([...agent.uses].some((use) => use.lane === null)) throw new SwarmMisuse("this agent already holds or waits for a frame");
+    const use = this.newUse(agent, null);
+    this.act(() => {
+      if (!this.slots.some((s) => s.state === "idle") && !this.emptySlot()) this.emit(agent, "frame_wait");
+      this.frameQueue.push(use);
+      this.serveFrames();
+    });
+    return this.during(use, () => fn(this.slots.find((s) => s.state === "held" && s.use === use)?.frame as F));
+  }
+
+  private async exclusive<T>(agent: Agent, name: string, fn: () => Promise<T>): Promise<T> {
+    this.admission(agent, "exclusive");
+    if (typeof name !== "string") throw new SwarmMisuse("a lane is named by a text");
+    if ([...agent.uses].some((use) => use.lane === name && use.begun)) throw new SwarmMisuse("this agent is already inside that lane");
+    const use = this.newUse(agent, name);
+    this.act(() => {
+      const lane = this.lanes.get(name) ?? { state: "free", queue: [] };
+      this.lanes.set(name, lane);
+      lane.queue.push(use);
+      this.serveLane(name);
+    });
+    return this.during(use, fn);
+  }
+
+  /** Whether an agent may ask for a frame or a lane now. The other half of the rule in join. */
+  private admission(agent: Agent, operation: "withFrame" | "exclusive"): void {
+    if (!this.act(() => this.allowed(agent, operation))) throw this.cancelledError(agent);
+    if (agent.joins.size) throw new SwarmMisuse("a frame or a lane while this agent waits for its children");
+  }
+
+  private cancelledError(agent: Agent): SwarmCancelled {
+    return new SwarmCancelled(agent.status === "running" && agent.phase !== "returned" ? (agent.reason ?? "") : "this agent has ended");
+  }
+
+  private newUse(agent: Agent, lane: string | null): Use {
+    let admit = noop;
+    let refuse: (error: unknown) => void = noop;
+    const ready = quiet(new Promise<void>((resolve, reject) => ((admit = resolve), (refuse = reject))));
+    const use: Use = { agent, lane, state: "waiting", since: this.now(), begun: false, ready, admit, refuse };
+    agent.uses.add(use);
+    return use;
+  }
+
+  /** Waits for the turn, runs the function, gives back. */
+  private async during<T>(use: Use, fn: () => Promise<T>): Promise<T> {
+    await use.ready;
+    try {
+      // Cancelled between getting its turn and using it: the function must not start.
+      if (!this.act(() => this.allowed(use.agent, use.lane === null ? "withFrame" : "exclusive"))) throw this.cancelledError(use.agent);
+      use.begun = true;
+      return await fn();
+    } finally {
+      this.act(() => this.leave(use, "given_back"));
+    }
+  }
+
+  /** How long since the use asked or got in, and the clock started again. */
+  private lap(use: Use): number {
+    const now = this.now();
+    const ms = Math.max(0, now - use.since);
+    use.since = now;
+    return ms;
+  }
+
+  private grant(use: Use): void {
+    const next = USE_LIFE[use.state].granted;
+    if (!next) return;
+    use.state = next;
+    const waited = this.lap(use);
+    if (use.lane === null) {
+      use.agent.frameWaitMs += waited;
+      this.emit(use.agent, "frame", { durationMs: waited });
+    }
+    use.admit();
+  }
+
+  /** Ends a wait with an error. */
+  private drop(use: Use, error: unknown): void {
+    const next = USE_LIFE[use.state].dropped;
+    if (!next) return;
+    use.state = next;
+    use.agent.uses.delete(use);
+    if (use.lane === null) {
+      use.agent.frameWaitMs += this.lap(use);
+      this.frameQueue = this.frameQueue.filter((u) => u !== use);
+      for (const slot of this.slots) if (slot.use === use) slot.use = null;
+    } else {
+      const lane = this.lanes.get(use.lane);
+      if (lane) lane.queue = lane.queue.filter((u) => u !== use);
+    }
+    use.refuse(error);
+  }
+
+  private dropWaits(agent: Agent): void {
+    for (const use of [...agent.uses]) this.drop(use, this.cancelledError(agent));
+  }
+
+  /** Gives a frame or a lane back, or takes it away from a task that is over. */
+  private leave(use: Use, how: "given_back" | "revoked"): void {
+    const next = USE_LIFE[use.state][how];
+    if (!next) return;
+    use.state = next;
+    use.agent.uses.delete(use);
+    if (use.lane !== null) {
+      const lane = this.lanes.get(use.lane);
+      if (lane) lane.state = LANE_LIFE[lane.state].left ?? lane.state;
+      this.serveLane(use.lane);
+      return;
+    }
+    const held = this.lap(use);
+    use.agent.frameHeldMs += held;
+    this.emit(use.agent, "frame_released", { durationMs: held, ...(how === "revoked" && { data: { revoked: true } }) });
+    const slot = this.slots.find((s) => s.use === use);
+    if (slot) this.moveSlot(slot, how);
+    this.serveFrames();
+  }
+
+  private serveLane(name: string): void {
+    const lane = this.lanes.get(name);
+    const next = lane && LANE_LIFE[lane.state].granted;
+    if (!lane || !next) return;
+    const use = lane.queue.shift();
+    if (!use) {
+      this.lanes.delete(name);
+      return;
+    }
+    lane.state = next;
+    this.grant(use);
+  }
+
+  /** Idle frames go to those who asked first; then a frame is made for each of the next, while there is a place. */
+  private serveFrames(): void {
+    for (let idle = this.idleSlot(); idle && this.frameQueue.length; idle = this.idleSlot()) {
+      const use = this.frameQueue.shift()!;
+      // The frame that was being made for it is for whoever comes next.
+      for (const slot of this.slots) if (slot.use === use) slot.use = null;
+      this.moveSlot(idle, "granted");
+      idle.use = use;
+      this.grant(use);
+    }
+    for (const use of this.frameQueue) {
+      if (this.slots.some((s) => s.use === use)) continue;
+      const slot = this.emptySlot();
+      if (!slot) return;
+      this.moveSlot(slot, "needed");
+      slot.use = use;
+      this.makeFrame(slot);
+    }
+  }
+
+  private idleSlot(): Slot<F> | undefined {
+    return this.slots.find((s) => s.state === "idle");
+  }
+
+  /** A place without a frame. Places are added as they are needed, up to the limit. */
+  private emptySlot(): Slot<F> | undefined {
+    const empty = this.slots.find((s) => s.state === "empty");
+    if (empty || this.slots.length >= this.limits.concurrency) return empty;
+    const added: Slot<F> = { state: "empty", use: null };
+    this.slots.push(added);
+    return added;
+  }
+
+  private makeFrame(slot: Slot<F>): void {
+    const { provider } = this;
+    const index = this.framesMade++;
+    this.calls.push(() => {
+      new Promise<F>((resolve) => resolve(provider!.create(index))).then(
+        (frame) => this.act(() => this.frameMade(slot, frame)),
+        (error) => this.act(() => this.frameNotMade(slot, error)),
+      );
+    });
+  }
+
+  private frameMade(slot: Slot<F>, frame: F): void {
+    slot.frame = frame;
+    this.moveSlot(slot, "made");
+    // It goes to whoever asked first, which need not be the one it was made for.
+    this.serveFrames();
+  }
+
+  private frameNotMade(slot: Slot<F>, error: unknown): void {
+    const madeFor = slot.use;
+    this.moveSlot(slot, "not_made");
+    if (madeFor) this.drop(madeFor, error);
+    this.serveFrames();
+  }
+
+  private moveSlot(slot: Slot<F>, happening: SlotHappening): void {
+    const next = SLOT_LIFE[slot.state][happening];
+    if (!next) return;
+    slot.state = next.to;
+    if (next.to !== "held") slot.use = null;
+    if (!next.dispose) return;
+    const { provider } = this;
+    const frame = slot.frame as F;
+    slot.frame = undefined;
+    this.calls.push(() => swallow(() => provider!.dispose(frame)));
+  }
+
+  // ── The record ──
+
+  private recordOf(agent: Agent): AgentRecord {
+    const ended = agent.status !== "running";
+    const use = [...agent.uses].find((u) => u.lane === null);
+    const soFar = use ? Math.max(0, this.now() - use.since) : 0;
+    return {
+      id: agent.id,
+      swarmId: this.id,
+      parentId: agent.parent?.id ?? null,
+      role: agent.role,
+      goal: agent.goal,
+      ...(agent.area !== undefined && { area: agent.area }),
+      depth: agent.depth,
+      status: agent.status,
+      ...(ended && agent.reason !== undefined && { reason: agent.reason }),
+      budget: { ...agent.budget },
+      spent: { ...agent.spent },
+      ...(agent.parent && agent.returned && { returned: { ...agent.returned } }),
+      startedAt: agent.startedAt,
+      ...(agent.endedAt !== undefined && { endedAt: agent.endedAt }),
+      deadlineAt: agent.deadlineAt,
+      ...(agent.current !== undefined && { current: agent.current }),
+      // What is still going on counts up to now.
+      frameWaitMs: agent.frameWaitMs + (use?.state === "waiting" ? soFar : 0),
+      frameHeldMs: agent.frameHeldMs + (use?.state === "inside" ? soFar : 0),
+      children: agent.children.map((child) => child.id),
+    };
+  }
+}
