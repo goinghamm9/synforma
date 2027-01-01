@@ -40,7 +40,7 @@ const ENDINGS = [
   "decision maker, decision makers, decision-maker, decision-makers, decisionmaker, decision-making",
   "who decides, who decide, who decided, who is deciding, who will decide, who has to decide, who's deciding, whoever decides",
   "decider, deciders, decided by, decision made by, decisions are made by, decision taken by, decision was taken by",
-  "decision owner, decision owners, decision-owner, decision ownership, owner of the decision, owners of this decision, owns the decision, owned the decision, own the decision, owning that decision, ownership of the decision, owner of each decision, owner of every decision, owns a decision, owner of the decisions",
+  "decision owner, decision owners, decision-owner, decisionowner, decision ownership, owner of the decision, owners of this decision, owns the decision, owned the decision, own the decision, owning that decision, ownership of the decision, owner of each decision, owner of every decision, owns a decision, owner of the decisions",
   "buyer, buyers, buyer's",
   "stakeholder, stakeholders",
   "champion, champions, championed, championing",
@@ -165,7 +165,7 @@ async function readerCases() {
     // The run: the guard on the live field, the question and the commit gate.
     const plan = flow(step("s1", [fill(plain, "{{req:r1}}"), commit], { requirementIds: ["r1"] }));
     const left = await run(savingApp([plain, CREATE]), plan, { requirements: [r], ask: nobody });
-    check(`${text}: a run asks, enters nothing and does not submit${not}`, wanted ? left.questions.length === 1 && left.questions[0].fields[0].name === "Line 4" && left.value("Line 4") === "" && !left.app.saved.length && !left.approvals.length : !left.questions.length && left.app.saved.length === 1, left.shown);
+    check(`${text}: a run asks for that requirement, enters nothing and does not submit${not}`, wanted ? left.questions.length === 1 && left.questions[0].fields[0].name === "Line 4" && left.questions[0].fields[0].requirements.some((x) => x.id === "r1") && !left.questions[0].fields[0].plain && left.value("Line 4") === "" && !left.app.saved.length && !left.approvals.length : !left.questions.length && left.app.saved.length === 1, left.shown);
     if (wanted) {
       const given = await run(savingApp([plain, CREATE]), plan, { requirements: [r], ask: answers({ "Line 4": TOM }) });
       check(`${text}: with the person's answer it submits that answer`, given.outcome === "completed" && given.app.saved[0]?.["Line 4"] === TOM && given.approvals[0]?.fields?.[0].source === "person", given.shown);

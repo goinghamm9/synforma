@@ -52,7 +52,7 @@ Team leads must not share projects outside the organization. Success is every ne
     "This is an AI-assistant workspace the engine has never seen: projects, knowledge sources, members and a four-step New project wizard.",
     "The objective is a platform lead's rules for new projects: a name, approved instructions, a connected knowledge source, retention of 30 days or less and a reviewer.",
     "Discovery reads the workspace by roles and labels only; watch it find the wizard, the template select and the commit control.",
-    "Run it: the engine names the project, picks an approved template, connects a knowledge source, sets retention and assigns the reviewer, then stops at Create project for approval.",
+    "Run it: the engine names the project, connects a knowledge source and sets retention; it asks you for the template, its instructions and the reviewer, then stops at Create project for approval.",
     "The outcome page shows every requirement as a labelled value: Instruction template, Knowledge sources, Data retention and Reviewer.",
     "Now the vendor ships 2.4 preview: Assistants, Create assistant, Data source, Continue and a Governance tab holding retention. Run again and the same plan self-heals.",
   ],
