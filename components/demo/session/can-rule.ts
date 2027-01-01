@@ -1,4 +1,4 @@
-import { disputesOf, readerName, storedReport } from "@/lib/synforma/engine/disputes";
+import { readerName, storedReport } from "@/lib/synforma/engine/disputes";
 import { askedFor, modelName, READER_JOBS } from "@/lib/synforma/models/participants";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import type { Program, SynformaSettings } from "@/lib/synforma/types";
@@ -39,6 +39,3 @@ export function asksAgain(program: Program, { plannerStatus, preference, hasDeci
   const models = preference === "heuristic" ? [] : program.ensemble ? READER_JOBS.flatMap((job) => askedFor(plannerStatus, job).map(modelName)) : program.planner === "heuristic" ? [] : READER_JOBS.flatMap((job) => { const m = plannerStatus?.jobs?.[job] ?? plannerStatus; return m?.configured ? [modelName(m)] : []; });
   return [...new Set([...models, ...(hasDecider && deciderName ? [deciderName] : [])])];
 }
-
-/** Whether the plan has anything for a person to settle or to take back. */
-export const hasRulings = (program: Program): boolean => disputesOf(program).length > 0;

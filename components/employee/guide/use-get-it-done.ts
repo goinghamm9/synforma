@@ -8,7 +8,7 @@ import { runProgram } from "@/lib/synforma/engine/run-program";
 import { asHeldNow, liveCommit, shownValues, type ShownValues } from "@/lib/synforma/engine/runner";
 import { sameControlName } from "@/lib/synforma/engine/trust";
 import { useSynforma } from "@/lib/synforma/store";
-import type { Action, ApprovalBox, ApprovalField, ApprovalRequest, AssistancePreference, ControlIdentity, Program, Requirement, Workflow } from "@/lib/synforma/types";
+import type { Action, ApprovalBox, ApprovalField, ApprovalRequest, AssistancePreference, ControlIdentity, Program, Workflow } from "@/lib/synforma/types";
 import type { CurrentRun, GuideRefs, RecordEvent } from "./shared";
 import type { GetItDoneState } from "./types";
 import type { ApprovalsApi } from "./use-approvals";
@@ -61,7 +61,6 @@ export function useGetItDone({
   refs,
   program,
   workflow,
-  requirements,
   context,
   personKeys,
   record,
@@ -75,7 +74,6 @@ export function useGetItDone({
   refs: GuideRefs;
   program: Program;
   workflow: Workflow;
-  requirements: Requirement[];
   context: Record<string, string>;
   personKeys: readonly string[];
   record: RecordEvent;
@@ -155,7 +153,7 @@ export function useGetItDone({
       setCursor(null);
       observerRef.current?.touch();
     }
-  }, [assistingRef, context, currentRun, decider, driverRef, ledgerRef, observerRef, personKeys, phaseRef, program.id, record, requestApproval, requirements, runIdRef, setCursor, workflow]);
+  }, [assistingRef, context, currentRun, decider, driverRef, ledgerRef, observerRef, personKeys, phaseRef, program, record, requestApproval, runIdRef, setCursor, workflow]);
 
   const openGetItDoneApproval = useCallback(() => {
     const g = gidRef.current;
@@ -294,7 +292,7 @@ export function useGetItDone({
       setCursor(null);
       observerRef.current?.touch();
     }
-  }, [assistingRef, context, currentRun, currentStepRef, decider, dismissIntervention, driverRef, getItDoneRef, interventionRef, ledgerRef, observerRef, openGetItDoneApproval, personKeys, phaseRef, preferenceRef, program.id, record, requirements, runIdRef, setCursor, workflow]);
+  }, [assistingRef, context, currentRun, currentStepRef, decider, dismissIntervention, driverRef, getItDoneRef, interventionRef, ledgerRef, observerRef, openGetItDoneApproval, personKeys, phaseRef, preferenceRef, program, record, runIdRef, setCursor, workflow]);
 
   const getItDoneNowSync = useCallback(() => {
     void getItDoneNow();

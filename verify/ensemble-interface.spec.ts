@@ -60,14 +60,14 @@ async function planned(target: DiscoveredTargetId, models: Record<string, Model>
 }
 async function ruled(c: Case, itemId: string, pick: string | null): Promise<Case> {
   const answer = pick === null ? null : disputesOf(c.program).find((d) => d.itemId === itemId)!.options.find((o) => o.label.startsWith(pick))!.answer;
-  const rulings = withRuling(storedRulings(c.program), rulingOn(c.program, itemId, answer, "you", Date.UTC(2027, 0, 1, 12))!);
+  const rulings = withRuling(storedRulings(c.program), rulingOn(c.program, itemId, answer, "you", Date.UTC(2026, 0, 1, 12))!);
   const plan = (await planAgain(c.plan, c.found.states, createGraph("g"), rulings))!;
   return { ...c, plan, program: programOf(plan, rulings) };
 }
 const reportOf = (c: Case) => storedReport(c.program)!;
 /** Just enough of a report to put one item in the table. */
 const withItems = (c: Case, items: EnsembleItem[], over: Partial<EnsembleReport> = {}): Program => ({ ...c.program, ensemble: { ...c.program.ensemble!, items, disputes: [], ...over } });
-const html = (c: Case, over: Partial<RulingsProps> = {}) => renderToStaticMarkup(createElement(Rulings, { program: c.program, busy: null, planning: false, asksAgain: "nobody", onRule: () => true, onWithdraw: () => true, ...over }));
+const html = (c: Case, over: Partial<RulingsProps> = {}) => renderToStaticMarkup(createElement(Rulings, { program: c.program, busy: null, planning: false, asksAgain: "nobody", states: c.found.states, onRule: () => true, onWithdraw: () => true, onRenew: () => true, onSetAside: () => true, onPlanAgain: () => {}, ...over }));
 const textOf = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
 // ─────────────── 1 The measurement and the line ───────────────
@@ -76,7 +76,7 @@ async function measured() {
   const said: Record<string, string[]> = {};
   for (const target of DISCOVERED_TARGETS) {
     const c = await planned(target);
-    said[target] = disputesOf(c.program).map((d) => `${d.requirement?.number}: ${d.options.map((o) => `${o.label} (${o.readers.join(" + ")})${o.elsewhere ? " elsewhere" : ""}`).join(" | ")}`);
+    said[target] = disputesOf(c.program).map((d) => `${d.requirement?.number}: ${d.options.map((o) => `${o.label} (${o.readers.join(" + ")})${o.barred ? ` ${o.barred}` : ""}`).join(" | ")}`);
     console.log(`     measured on ${target}, the three readings by the rules: ${readingLine(c.program)?.text}${said[target].length ? ` — requirement ${said[target].join("; ")}` : ""}`);
   }
   check("1 the three readings by the rules disagree about one requirement of the CRM's objective and nothing else", same(said, { crm: ["2: Funding stage on New opportunity (the rules + the rules by offered options) | Status on Leads (the rules by field names) elsewhere"], billing: [], data: [], erp: [], assistant: [] }), JSON.stringify(said));
@@ -153,7 +153,7 @@ async function block() {
 
   const mine = await ruled(c, "mapping:r2", null);
   const done = textOf(html(mine));
-  check("3 'none of these' is a ruling like another, with its time", /Requirement 2 : Budget status confirmed \(Approved or Allocated\) You ruled on .*2027.*: none of these, a person does this/.test(done) && html(mine).includes("Change my ruling: requirement 2"), done);
+  check("3 'none of these' is a ruling like another, with its time", /Requirement 2 : Budget status confirmed \(Approved or Allocated\) You ruled on .*2026.*: none of these, a person does this/.test(done) && html(mine).includes("Change my ruling: requirement 2"), done);
   const unmet = await ruled(c, "mapping:r3", "Next step");
   const said = textOf(html(unmet));
   check("3 a ruling the plan could not follow: still open, with the reason", /Still open\. You ruled for “Next step on New opportunity” on .*, but the plan could not follow: the field already holds another requirement\./.test(said) && said.includes("3 questions need your ruling") && said.includes("Take my ruling back"), said);
@@ -168,8 +168,8 @@ async function block() {
   const which = html(form);
   check("3 the question about the form: one button a form, no 'none of these'", textOf(which).includes("Which form is this objective about?") && (which.match(/<button/g) ?? []).length === 2 && (which.match(/>Use this form</g) ?? []).length === 2 && !which.includes("None of these"), textOf(which));
 
-  const reasons = ["needs a person: it would change what the commit step fills", "needs a person: it would be filled with less care", "needs a person: the field asks for a judgment"].map(whyAPerson);
-  check("3 why a person is needed is said for each of the three reasons, and only there", reasons[0] === "Readers place this in a field the final step fills. Synforma does not change that step by itself." && new Set(reasons).size === 3 && !reasons.includes(null) && whyAPerson("ruled, but the plan could not place it there") === null && whyAPerson(undefined) === null, JSON.stringify(reasons));
+  const reasons = ["needs a person: it would change what the commit step fills", "needs a person: it would be filled with less care", "needs a person: the field asks for a judgment"].map((note) => whyAPerson({ note }));
+  check("3 why a person is needed is said for each of the three reasons, and only there", reasons[0] === "Readers place this in a field the final step fills. Synforma does not change that step by itself." && new Set(reasons).size === 3 && !reasons.includes(null) && whyAPerson({ note: "ruled, but the plan could not place it there" }) === null && whyAPerson({}) === null, JSON.stringify(reasons));
   check("3 what a ruling changed besides", consequences("left to the person") === null && consequences("ruled by you") === null && consequences("Amount is required and now takes a default; the commit step fills it, the flag is in the report") === "Amount is required and now takes a default" && whyUnmet(undefined) === "the plan could not follow it");
 }
 

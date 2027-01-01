@@ -3,25 +3,33 @@
  *   npx tsx verify/ensemble-disputes.spec.ts
  * Verifies: a program is planned with an ensemble and planned again after a ruling without asking anyone; the decision
  * model is one of the readers and asked once; the judgment flags of the report are in the program's requirements; a stored
- * report and stored rulings of a wrong shape are ignored; each open question is a contested claim, and a person's ruling a
- * validated one; what readers disagree about stops a whole run, a single step, Get It Done and a simulation at its step,
- * and a question about the form stops them at the first; the counts of the Readers table; how a plan is labelled.
+ * report and stored rulings of a wrong shape are open questions; each open question is a contested claim, and a person's
+ * ruling a validated one; what readers disagree about stops a whole run, a single step, Get It Done and a simulation at its
+ * step, and a question about the form stops them at the first; whatever is open, no run commits, through the one door that
+ * every run takes; what a person decided outlives every later plan; when a ruling can take effect; the counts of the Readers
+ * table; how a plan is labelled.
  */
-import { plannerLabelFor, versionWorkflow } from "../components/demo/session/helpers";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { asksAgain, whyNoRuling, type ReadersNow } from "../components/demo/session/can-rule";
+import { plannerLabelFor, versionWorkflow, type Replanned } from "../components/demo/session/helpers";
+import { forgetPlan, keepPlan, lastPlanOf } from "../components/demo/session/last-plan";
 import { mergeClaimValidation } from "../components/trust/use-trust-layer";
 import type { Decider } from "../lib/synforma/decisions/types";
-import { claimsForRun, disputesOf, DISPUTE_REASON, readerName, rulingOn, rulingsThatNoLongerFit, rulingsToPlanWith, storedReport, storedRulings, trustWhereReadersDisagree, withRuling } from "../lib/synforma/engine/disputes";
+import { claimsForRun, disputesOf, DISPUTE_REASON, readerName, openQuestions, rulingEntries, rulingOn, rulingsAfterEdit, rulingsToPlanWith, storedReport, storedRulings, trustWhereReadersDisagree, withRuling } from "../lib/synforma/engine/disputes";
 import { claimsFromProgram, validateClaim } from "../lib/synforma/engine/evidence";
 import type { DiscoveredState } from "../lib/synforma/engine/explorer";
 import { mappingCall, mappingCalls, readerCounts, readingSummary } from "../lib/synforma/engine/model-activity";
 import { decisionsIn, planAgain, planProgram, type PlannedProgram } from "../lib/synforma/engine/plan-program";
-import { runWorkflow, type RunPolicy } from "../lib/synforma/engine/runner";
+import { runProgram, type ProgramRunOptions } from "../lib/synforma/engine/run-program";
+import { runWorkflow } from "../lib/synforma/engine/runner";
 import { defaultContract, stepTrust } from "../lib/synforma/engine/trust";
 import { PERSONAS } from "../lib/synforma/engine/synthetic";
 import { EnsemblePlanner, type EnsembleReport, type MemberReply } from "../lib/synforma/ensemble";
 import { valuesOf } from "../lib/synforma/ensemble/report";
 import { createGraph } from "../lib/synforma/graph/work-graph";
 import { HeuristicPlanner } from "../lib/synforma/planner/heuristic";
+import type { PlannerStatus } from "../lib/synforma/planner/protocol";
 import type { Claim, PageModel, ParsedObjective, PlannerCallRecord, Program, RunActor, SemanticElement, StoredRuling } from "../lib/synforma/types";
 import { loadDiscovered } from "./fixtures/discovered";
 import { element, fakeApp, pageWith } from "./fixtures/fake-app";
@@ -94,7 +102,10 @@ async function ruled(c: Case, itemId: string, answer: string | null | undefined,
 const targetOf = (c: Case, id: string) => c.plan.workflow.steps.flatMap((s) => s.actions).find((a) => a.value === `{{req:${id}}}`)?.target;
 const endsAt = (c: Case) => c.plan.workflow.steps.at(-1)?.actions.at(-1)?.targetName;
 const claimsOf = (c: Case, program = c.program): Claim[] => claimsFromProgram(program, createGraph("g"), c.states);
-const readers = (claims: Claim[]) => claims.filter((c) => /_(disputed|ruled)$/.test(c.predicate));
+const readers = (claims: Claim[]) => claims.filter((c) => /_(disputed|ruled|question)$/.test(c.predicate));
+const unfollowed = (program: Program) => disputesOf(program).filter((d) => d.status === "unfollowed");
+/** A report without what differs from one plan to the next. */
+const said = (plan: PlannedProgram) => ({ ...plan.report, workflowId: "" });
 
 /** One model reads the first requirement into another field. */
 const inDispute = () => planned({ a: { maps: [map("r1", "textbox:lane")] }, b: { maps: [map("r1", "textbox:goods-note"), map("r2", "textbox:number-of-pieces")] } });
@@ -112,7 +123,7 @@ async function planning() {
   const lane = await ruled(open, "mapping:r1", LANE);
   check("1 after a ruling the plan follows, and nobody was asked again", targetOf(lane, "r1") === "textbox:lane" && lane.asked.length === 4 && same(lane.plan.report?.rulingsApplied, ["mapping:r1"]) && lane.plan.report?.budget.calls === 4, JSON.stringify(lane.plan.report));
   const back = await ruled(lane, "mapping:r1", undefined);
-  check("1 taken back, the plan, the requirements and the report are the first ones again", same(back.plan.workflow.steps, open.plan.workflow.steps) && same(back.plan.parsed, open.plan.parsed) && same(back.plan.report, open.plan.report) && back.asked.length === 4);
+  check("1 taken back, the plan, the requirements and the report are the first ones again", same(back.plan.workflow.steps, open.plan.workflow.steps) && same(back.plan.parsed, open.plan.parsed) && same(said(back.plan), said(open.plan)) && back.asked.length === 4);
   const mine = await ruled(open, "mapping:r1", null);
   const flag = (c: Case, id = "r1") => c.plan.parsed.requirements.find((r) => r.id === id)?.judgment;
   check("1 'I do this myself' makes it a judgment requirement of the program", flag(mine) === true && flag(mine, "r2") === false && same(mine.plan.report?.judgment, ["r1"]) && mine.asked.length === 4);
@@ -143,10 +154,11 @@ async function planning() {
   check("1 what it flagged and placed is in the requirements, with its name and probability", flag(decided) === true && same(decided.plan.parsed.requirements[0].decided, { by: "Jev", judgmentProbability: 0.95, judgmentApplied: true }) && same(decided.plan.parsed.requirements[1].decided, { by: "Jev", fieldKey: "textbox:lane", fieldName: "Lane", probability: 0.9 }), JSON.stringify(decided.plan.parsed.requirements));
   check("1 and in the decisions the graph is marked with", decided.plan.decisions.mappings.length === 1 && decided.plan.decisions.judgment.length === 1 && decided.plan.decisions.judgment[0].applied);
   const ofDecider = (items: unknown[], disputes: unknown[] = []) => decisionsIn({ ...decided.plan.report!, items, disputes } as EnsembleReport, decided.states);
-  const said = (answer: string, over: object = {}, counted = true) => ({ id: "mapping:r2", kind: "mapping", subject: "r2", outcome: "disputed", answers: [{ member: "decision", answer, confidence: 0.9, counted }], ...over });
-  const inPlan = [{ itemId: "mapping:r2", inForce: LANE }];
-  check("1 in a dispute it marks the plan only where the plan is what it said", ofDecider([said(LANE)], inPlan).mappings.length === 1 && ofDecider([said(NOTE)], inPlan).mappings.length === 0 && ofDecider([said(LANE)]).mappings.length === 0);
-  check("1 and not with an answer that did not count", ofDecider([said(LANE, { applied: LANE }, false)]).mappings.length === 0);
+  const answer = (answer: string, over: object = {}, counted = true) => ({ id: "mapping:r2", kind: "mapping", subject: "r2", outcome: "single", applied: answer, answers: [{ member: "decision", answer, confidence: 0.9, counted }], ...over });
+  const credited = (item: object) => ofDecider([item], [{ itemId: "mapping:r2", inForce: LANE }]).mappings.length;
+  check("1 it placed a requirement where its answer is in force", credited(answer(LANE)) === 1 && credited(answer(LANE, { applied: undefined })) === 0);
+  check("honesty-7: and not where the rules' plan stands in a dispute, where a person ruled for it, or where the rules have it by themselves", credited(answer(LANE, { outcome: "disputed", applied: undefined })) === 0 && credited(answer(LANE, { outcome: "ruled" })) === 0 && credited(answer(LANE, { outcome: "agreed", answers: [{ member: "rules", answer: LANE, counted: true }, { member: "decision", answer: LANE, confidence: 0.9, counted: true }] })) === 0);
+  check("1 and not with an answer that did not count", credited(answer(LANE, {}, false)) === 0);
   const judged = (...members: string[]) => ofDecider([{ id: "judgment:r1", kind: "judgment", subject: "r1", outcome: "single", applied: "judgment", answers: members.map((member) => ({ member, answer: "judgment", confidence: 0.9, counted: true })) }]).judgment[0].applied;
   check("1 it flagged a requirement only when nobody else had", judged("decision") && !judged("rules", "decision"));
   await ruled({ ...decided, program: { ...decided.program, rulings: [] } }, "x", undefined);
@@ -161,7 +173,7 @@ async function planning() {
   const reloaded = await planned({ a: { maps: [map("r1", "textbox:lane")] } }, { rulings: kept });
   check("1 a stored ruling holds in a plan made in full", targetOf(reloaded, "r1") === "textbox:lane" && same(reloaded.plan.report?.rulingsApplied, ["mapping:r1"]), JSON.stringify(reloaded.plan.report));
   const edited = await planned({ a: { maps: [map("r1", "textbox:lane")] } }, { rulings: kept, text: TEXT.replace("Goods note", "Goods notes") });
-  check("1 after the objective changed, a ruling about other words is not applied, though id and options are the same", targetOf(edited, "r1") === "textbox:goods-note" && edited.plan.report?.disputes.length === 1 && edited.plan.report.rulingsApplied.length === 0 && same(rulingsThatNoLongerFit(edited.program).map((r) => r.about), ["Goods note"]), JSON.stringify(edited.plan.report?.disputes));
+  check("1 after the objective changed, a ruling about other words is not applied, though id and options are the same", targetOf(edited, "r1") === "textbox:goods-note" && edited.plan.report?.disputes.length === 1 && edited.plan.report.rulingsApplied.length === 0 && same(unfollowed(edited.program).map((d) => d.ruling?.about), ["Goods note"]), JSON.stringify(edited.plan.report?.disputes));
 }
 
 // ─────────────── 2 What is stored ───────────────
@@ -171,12 +183,12 @@ async function storing() {
   const report = open.program.ensemble!;
   check("2 a report survives being stored, value for value", valuesOf(storedReport(open.program)) === valuesOf(report));
   check("2 none, or none that could be one, is none", [undefined, null, 7, "x", [], {}, { members: 3 }, { items: [{ id: 1 }], disputes: "no" }].every((ensemble) => storedReport({ ensemble: ensemble as never }) === undefined));
-  const broken = { ...report, members: [null, ...report.members, { id: "" }], items: [{ id: "mapping:r9" }, ...report.items], rulingsApplied: [1, "a"], judgment: "r1", budget: { calls: -1 } } as unknown as EnsembleReport;
+  const broken = { ...report, members: [null, ...report.members, { id: "" }], items: [{ id: "mapping:r9" }, ...report.items], rulingsApplied: [1, "a"], judgment: [7], budget: { calls: -1 } } as unknown as EnsembleReport;
   const read = storedReport({ ensemble: broken })!;
-  check("2 an entry that does not fit is left out and costs no other", valuesOf([read.members, read.items, read.disputes]) === valuesOf([report.members, report.items, report.disputes]) && same(read.rulingsApplied, ["a"]) && read.judgment.length === 0 && read.budget === undefined);
-  check("2 a dispute stays open when the rest of the report cannot be read", disputesOf({ ...open.program, ensemble: { disputes: report.disputes } as never }).length === 1);
+  check("2 in the table an entry that does not fit is left out and costs no other", valuesOf([read.members, read.items, read.disputes]) === valuesOf([report.members, report.items, report.disputes]) && same(read.rulingsApplied, ["a"]) && read.judgment.length === 0 && read.budget === undefined);
+  check("2 a report that is not whole is not taken for one, and the question stays open", same(disputesOf({ ...open.program, ensemble: { disputes: report.disputes } as never }).map((d) => [d.key, d.status]), [["report", "unreadable"]]));
   const good: StoredRuling = { itemId: "mapping:r1", answer: LANE, among: [NOTE, LANE], by: "you", at: 1, about: "Goods note" };
-  check("2 rulings are read one by one", same(storedRulings({ rulings: [good, null, { ...good, at: "1" }, { ...good, among: null }, { ...good, about: undefined }, { ...good, answer: undefined }, { ...good, by: "" }] as never }), [good]) && ["x", null, 3, {}].every((rulings) => storedRulings({ rulings: rulings as never }).length === 0));
+  check("2 rulings are read one by one", same(storedRulings({ rulings: [good, null, { ...good, at: "1" }, { ...good, among: null }, { ...good, about: undefined }, { ...good, answer: undefined }, { ...good, by: "" }, { ...good, at: -1 }, { ...good, at: 8.7e15 }, { ...good, at: Date.now() + 3_600_000 }, { ...good, itemId: "judgment:r1" }] as never }), [good]) && ["x", null, 3, {}].every((rulings) => storedRulings({ rulings: rulings as never }).length === 0));
   check("2 what reaches the planner is the core's ruling and no more", same(rulingsToPlanWith([{ ...good, label: "Lane" }], open.program), [{ itemId: "mapping:r1", answer: LANE, among: [NOTE, LANE], by: "you", at: 1 }]));
 
   const made = rulingOn(open.program, "mapping:r1", LANE, "Ada", 5);
@@ -187,10 +199,10 @@ async function storing() {
   const crm = loadDiscovered("crm");
   const elsewhere = await planned({}, { states: crm.states, text: crm.objective });
   const [view] = disputesOf(elsewhere.program);
-  check("2 an option on another form is listed and cannot be ruled", view.options.length === 2 && view.options.some((o) => o.elsewhere && o.label === "Status on Leads" && rulingOn(elsewhere.program, view.itemId, o.answer, "you") === null), JSON.stringify(view));
+  check("2 an option on another form is listed and cannot be ruled", view.options.length === 2 && view.options.some((o) => o.barred === "elsewhere" && o.label === "Status on Leads" && rulingOn(elsewhere.program, view.itemId, o.answer, "you") === null), JSON.stringify(view));
   check("2 and its claim says that it is on another form", /"Status on Leads", on another form \(the rules by field names\)/.test(readers(claimsOf(elsewhere))[0].statement));
   const second = withRuling(withRuling([{ ...good, itemId: "mapping:r2" }], good), { ...good, answer: null, at: 2 });
-  check("2 one ruling an item", same(second.map((r) => [r.itemId, r.answer]), [["mapping:r2", LANE], ["mapping:r1", null]]));
+  check("2 one ruling a question", same(second.map((r) => [r.itemId, r.answer]), [["mapping:r2", LANE], ["mapping:r1", null]]));
 }
 
 // ─────────────── 3 Claims ───────────────
@@ -201,7 +213,7 @@ async function claims() {
   check("3 a dispute is one contested claim about its requirement", more.length === 0 && claim.subject === "requirement:r1" && claim.predicate === "placement_disputed" && claim.status === "contested" && claim.reason === DISPUTE_REASON);
   check("3 it names every option with the readers behind it", claim.statement === 'Readers disagree about where requirement 1 (Goods note) goes: "Goods note on Goods" (the rules, local · b); "Lane on Goods" (local · a).', claim.statement);
   const [view] = disputesOf(open.program);
-  check("3 options come by label, whoever is behind them, with what the plan does now", same(view.options.map((o) => [o.label, o.readers.length, o.asPlanned]), [["Goods note on Goods", 2, true], ["Lane on Goods", 1, false]]) && view.status === "open" && view.requirement?.number === "1");
+  check("3 options come by label, whoever is behind them, and none is marked; where the plan has it is said beside them", same(view.options.map((o) => [o.label, o.readers.length, o.barred]), [["Goods note on Goods", 2, null], ["Lane on Goods", 1, null]]) && view.now === "Goods note on Goods" && view.status === "open" && view.requirement?.number === "1");
   const crowd = await planned({ a: { maps: [map("r1", "textbox:lane")] }, b: { maps: [map("r1", "textbox:lane")] }, c: { maps: [map("r1", "textbox:lane")] } });
   check("3 also when more readers are behind a later one", same(disputesOf(crowd.program)[0].options.map((o) => [o.label, o.readers.length]), [["Goods note on Goods", 1], ["Lane on Goods", 3]]));
   check("3 a model's own words are in no claim", !JSON.stringify(claimsOf(open)).includes("my own words"));
@@ -212,13 +224,13 @@ async function claims() {
   const mine = readers(claimsOf(await ruled(open, "mapping:r1", null)))[0];
   check("3 'I do this myself' too", mine.status === "validated" && /is done by a person/.test(mine.statement));
   check("3 a ruling that was taken back opens the question before the plan is made again", readers(claimsOf(lane, { ...lane.program, rulings: [] }))[0].status === "contested" && disputesOf({ ...lane.program, rulings: [] })[0].status === "unfounded");
-  check("3 and so does one that says something else than the plan", disputesOf({ ...lane.program, rulings: [{ ...lane.program.rulings![0], answer: NOTE }] })[0].status === "unfounded" && disputesOf({ ...lane.program, rulings: [{ ...lane.program.rulings![0], about: "Other words" }] })[0].status === "unfounded");
-  check("3 a ruling given and not planned yet leaves it open, and is not called unfit", ((p) => disputesOf(p)[0].status === "open" && disputesOf(p)[0].ruling?.answer === LANE && rulingsThatNoLongerFit(p).length === 0)({ ...open.program, rulings: lane.program.rulings }));
+  check("3 and so does one that says something else than the plan", [{ answer: NOTE }, { about: "Other words" }].every((over) => same(disputesOf({ ...lane.program, rulings: [{ ...lane.program.rulings![0], ...over }] }).map((d) => d.status).sort(), ["unfollowed", "unfounded"])));
+  check("3 a ruling given and not planned yet leaves it open, and is not called unfit", ((p) => disputesOf(p)[0].status === "open" && disputesOf(p)[0].ruling?.answer === LANE && unfollowed(p).length === 0)({ ...open.program, rulings: lane.program.rulings }));
 
   const again = { ...lane.program.rulings![0], answer: NOTE, label: "Goods note on Goods", at: 900 };
   check("3 of two rulings on record the newer one counts, in whatever order", [[again, lane.program.rulings![0]], [lane.program.rulings![0], again]].every((rulings) => disputesOf({ ...open.program, rulings })[0].ruling?.at === 900));
   const others1 = { ...open.program, rulings: [{ ...again, among: [NOTE, LANE, PIECES] }] };
-  check("3 one among other options answers nothing, and is named as unfit", disputesOf(others1)[0].ruling === undefined && rulingsThatNoLongerFit(others1).length === 1);
+  check("3 one among other options answers nothing, and is named as not followed", disputesOf(others1)[0].ruling === undefined && unfollowed(others1).length === 0 && disputesOf({ ...others1, rulings: [{ ...others1.rulings[0], answer: PIECES }] }).some((d) => d.status === "unfollowed"));
 
   // A ruling the plan could not follow: the field already holds another requirement.
   const taken = await planned({ a: { maps: [map("r1", "textbox:number-of-pieces")] } });
@@ -240,7 +252,7 @@ async function claims() {
   check("3 nor does a validated copy of it in storage", merged.find((c) => c.predicate === "placement_disputed")?.status === "contested");
   const run = claimsForRun(open.program, [{ ...claim, status: "retired" }, { ...claim, predicate: "unmapped", id: "u" }]);
   check("3 a run reads what is open from the program and the rest from the stored claims", same(run.map((c) => [c.predicate, c.status]), [["unmapped", "contested"], ["placement_disputed", "contested"]]));
-  const plain = { ...open.program, ensemble: undefined, rulings: undefined };
+  const plain = { ...open.program, planner: "heuristic" as const, ensemble: undefined, rulings: undefined };
   check("3 a program of one planner has none of these claims", readers(claimsOf(open, plain)).length === 0 && claimsForRun(plain, [claim]).length === 0 && trustWhereReadersDisagree(plain) === undefined && trustWhereReadersDisagree(undefined) === undefined && trustWhereReadersDisagree(lane.program) === undefined);
 }
 
@@ -258,21 +270,22 @@ function opened(states: DiscoveredState[]) {
   return { fake, entered };
 }
 type Kind = "whole run" | "single step" | "Get It Done" | "simulation";
-/** The policies are those of use-act-run, use-assist, use-get-it-done and use-synthetic-runs, with the trust each of them gets or would get. */
+/** The options are those of use-act-run, use-assist, use-get-it-done and use-synthetic-runs. None says anything of what is open: the door reads that. Without the gate they go to the runner itself. */
 async function run(c: Case, kind: Kind, gated = true) {
   const { fake, entered } = opened(c.states);
   const { workflow, parsed } = c.program;
-  const trust = gated ? trustWhereReadersDisagree(c.program) : undefined;
-  const filling = workflow!.steps.find((s) => s.requirementIds.includes("r1"))!;
-  const as: Record<Kind, { actor: RunActor; policy: RunPolicy }> = {
-    "whole run": { actor: "agent", policy: { commits: "ask", scope: "all", trust: gated ? { contract: defaultContract(workflow!), claims: claimsForRun(c.program, claimsOf(c)) } : undefined } },
-    "single step": { actor: "human", policy: { commits: "ask", scope: "all", steps: [filling.id], trust } },
-    "Get It Done": { actor: "human", policy: { commits: "ask", scope: "routine", steps: workflow!.steps.map((s) => s.id), trust } },
-    simulation: { actor: "synthetic", policy: { commits: "auto", scope: "all", trust } },
+  const filling = workflow!.steps.find((s) => s.requirementIds.includes("r1")) ?? workflow!.steps[1];
+  const as: Record<Kind, Pick<ProgramRunOptions, "actor" | "policy" | "evidence">> = {
+    "whole run": { actor: "agent", policy: { commits: "ask", scope: "all" }, evidence: { contract: defaultContract(workflow!), claims: [] } },
+    "single step": { actor: "human", policy: { commits: "ask", scope: "all", steps: [filling.id] } },
+    "Get It Done": { actor: "human", policy: { commits: "ask", scope: "routine", steps: workflow!.steps.map((s) => s.id) } },
+    simulation: { actor: "synthetic", policy: { commits: "auto", scope: "all" } },
   };
   if (kind === "single step") fake.page = stored(c.states.find((s) => s.screenNodeId === filling.screenId)!.page);
   const events: { type: string; data?: Record<string, unknown>; stepId?: string }[] = [];
-  const result = await runWorkflow({ driver: fake.driver, workflow: workflow!, requirements: parsed!.requirements, context: {}, ...as[kind], ...(kind === "simulation" && { capabilities: PERSONAS[0].capabilities }), hooks: { onEvent: (type, data, stepId) => void events.push({ type, data, stepId }), requestApproval: async () => "granted" } });
+  const { evidence, ...plain } = as[kind];
+  const options = { driver: fake.driver, context: {}, ...plain, ...(kind === "simulation" && { capabilities: PERSONAS[0].capabilities }), hooks: { onEvent: (type: string, data?: Record<string, unknown>, stepId?: string) => void events.push({ type, data, stepId }), requestApproval: async () => "granted" as const } };
+  const result = gated ? await runProgram(c.program, { ...options, evidence }) : await runWorkflow({ ...options, workflow: workflow!, requirements: parsed!.requirements });
   return { result, entered, clicked: fake.clicked, stopped: events.find((e) => e.type === "run_abandoned" && e.data?.reason === "conflicting sources")?.stepId, filling: filling.id, first: workflow!.steps[0].id };
 }
 
@@ -297,17 +310,195 @@ async function runs() {
   }
   const trusts = (c: Case, claims: Claim[]) => c.program.workflow!.steps.map((s) => stepTrust(s, c.program.workflow!, undefined, claims).decision === "stop");
   check("4 every step of a plan whose form is in dispute is stopped", trusts(form, claimsOf(form)).every(Boolean));
-  check("4 and of one requirement only its own step", trusts(open, claimsOf(open)).filter(Boolean).length === 1);
+  check("4 and of one requirement its own step, and the one that commits", same(trusts(open, claimsOf(open)), open.program.workflow!.steps.map((s) => s.requirementIds.includes("r1") || s.commit)) && trusts(open, claimsOf(open)).filter(Boolean).length === 2);
 
   // The rules can take an option from a requirement's words on a step that does not fulfil it.
   const step = open.program.workflow!.steps.at(-1)!;
   const [claim] = readers(claimsOf(open));
-  const stops = (action: object, c = claim) => stepTrust({ ...step, requirementIds: [], actions: [{ kind: "select", label: "x", ...action }] }, open.program.workflow!, undefined, [c]).decision === "stop";
+  const stops = (action: object, c = claim) => stepTrust({ ...step, commit: false, requirementIds: [], actions: [{ kind: "select", label: "x", ...action }] }, open.program.workflow!, undefined, [c]).decision === "stop";
   check("4 a step that enters something for the requirement elsewhere is stopped as well", stops({ value: "{{req:r1}}" }) && stops({ value: "{{req:r1:date}}" }) && stops({ value: "Red", label: "Paint ← requirement 1 (Red)" }) && stops({ value: "true", label: "Paint ← requirement 1" }));
   check("4 another requirement's is not, and no other contested claim reaches that far", !stops({ value: "{{req:r11}}", label: "Paint ← requirement 11" }) && !stops({ label: "Paint ← requirement 11 (Red)" }) && !stops({ value: "{{req:r1}}" }, { ...claim, predicate: "unmapped" }));
 }
 
-// ─────────────── 5 Counts and labels ───────────────
+// ─────────────── 5 Whatever is open, nobody commits ───────────────
+
+const KINDS = ["whole run", "single step", "Get It Done", "simulation"] as const;
+const commitOf = (c: Case) => c.program.workflow!.steps.find((s) => s.commit)!;
+/** No run of any kind gets to the button, and a run of the commit step alone does not either. */
+async function neverCommits(name: string, c: Case, detail = "") {
+  const bad: string[] = [];
+  for (const kind of KINDS) {
+    const r = await run(c, kind);
+    if (r.clicked.includes("Create order") || r.clicked.includes("Submit return") || (kind !== "single step" && r.stopped === undefined)) bad.push(`${kind}: ${JSON.stringify(r)}`);
+  }
+  const { fake } = opened(c.states);
+  const commit = commitOf(c);
+  fake.page = stored(c.states.find((s) => s.screenNodeId === commit.screenId)!.page);
+  const alone = await runProgram(c.program, { driver: fake.driver, context: {}, actor: "human", policy: { steps: [commit.id] }, onlyActions: { stepId: commit.id, actions: commit.actions.slice(-1) }, hooks: { onEvent: () => {}, requestApproval: async () => "granted" } });
+  if (fake.clicked.length || alone.outcome !== "abandoned") bad.push(`commit step: ${JSON.stringify(alone)}`);
+  check(name, bad.length === 0, `${bad.join(" ")} ${detail}`);
+}
+const byRules = (rulings: StoredRuling[], { flagged, text = TEXT }: { flagged?: string[]; text?: string } = {}) => planProgram({ planner: new HeuristicPlanner(), objectiveText: text, appName: "App", states: app(), graph: createGraph("g"), startUrl: "/app", rulings, flagged });
+/** The program as one planner planned it, with the rulings that are on record. */
+const asCase = (plan: PlannedProgram, rulings: StoredRuling[] = []): Case => ({ plan, asked: [], states: app(), program: programOf(plan, rulings, { planner: "heuristic", flagged: plan.flagged }) });
+const statuses = (c: Case | Program) => disputesOf("program" in c ? c.program : c).map((d) => `${d.itemId} ${d.status}`).join();
+
+async function whatIsOpen() {
+  // A question about a requirement that the plan places nowhere has no step of its own.
+  const unplacedText = `${TEXT}\n3. Zzz qqq`;
+  const unplaced = await planned({ a: { maps: [map("r3", "textbox:lane")] }, b: { maps: [map("r3", "textbox:remarks", "o2")] } }, { text: unplacedText });
+  check("rules-1, safety-1: the plan places the requirement nowhere, and says so", unplaced.plan.report?.disputes.length === 1 && unplaced.plan.report.disputes[0].inForce === undefined && disputesOf(unplaced.program)[0].now === null, JSON.stringify(unplaced.plan.report?.disputes));
+  await neverCommits("rules-1, safety-1: while a question about it is open, no run submits the record", unplaced);
+  const settled = await ruled(unplaced, "mapping:r3", LANE);
+  check("rules-1: ruled, the run goes through", (await run(settled, "whole run")).clicked.includes("Create order") && openQuestions(settled.program).length === 0, JSON.stringify(await run(settled, "whole run")));
+
+  // What a person took on holds in every later plan, whoever makes it.
+  const open = await inDispute();
+  const mine = await ruled(open, "mapping:r1", null);
+  const rulings = storedRulings(mine.program);
+  const requirement = (c: Case, id = "r1") => c.program.parsed!.requirements.find((r) => r.id === id)!;
+  const failing = await planned({ a: { says: { ok: false, error: "planner timed out" } }, b: { says: { ok: false, error: "planner timed out" } } }, { rulings });
+  const alone = asCase(await byRules(rulings), rulings);
+  for (const [who, c] of [["with no model answering", failing], ["by the rules alone", alone]] as const) {
+    const r = await run(c, "whole run");
+    check(`rules-3: what a person took on is theirs in a plan made ${who}`, requirement(c).judgment && requirement(c).takenOn?.by === "you" && requirement(c).takenOn?.at === 100 && !requirement(c, "r2").judgment && statuses(c) === "mapping:r1 ruled" && !r.entered.includes("Goods note"), `${statuses(c)} ${JSON.stringify(r)}`);
+  }
+  const moved = asCase(await byRules(rulings, { text: TEXT.replace("1. Goods note\n2. Number of pieces", "1. Number of pieces\n2. Goods note") }), rulings);
+  check("rules-3: it follows the requirement's words and not its place in the list", requirement(moved, "r2").judgment && !requirement(moved).judgment && statuses(moved) === "mapping:r2 ruled", statuses(moved));
+  const back = asCase(await byRules([]), []);
+  check("rules-3: taken back, it is no judgment any more", !requirement(back).judgment && requirement(back).takenOn === undefined && statuses(back) === "");
+
+  // Any other ruling that a later plan does not follow is open.
+  const lane = await ruled(open, "mapping:r1", LANE);
+  const other = asCase(await byRules(storedRulings(lane.program)), storedRulings(lane.program));
+  check("rules-3: a ruling that a later plan does not follow is open, and the page can say which", statuses(other) === "mapping:r1 unfollowed" && disputesOf(other.program, app())[0].chosen === "Lane on Goods" && readers(claimsOf(other))[0].status === "contested", statuses(other));
+  await neverCommits("rules-3: and no run commits", other);
+  check("rules-3: nor enters the requirement", (await run(other, "single step")).entered.length === 0);
+  const silent = await planned({ a: { says: { ok: false, error: "planner timed out" } } }, { rulings: storedRulings(lane.program) });
+  check("rules-3: the same when its readers did not answer", statuses(silent) === "mapping:r1 unfollowed", statuses(silent));
+  const agreeing = asCase(await byRules([{ ...lane.program.rulings![0], answer: NOTE }]), [{ ...lane.program.rulings![0], answer: NOTE }]);
+  check("rules-3: one that the plan follows anyway is settled, whoever planned", statuses(agreeing) === "mapping:r1 ruled" && trustWhereReadersDisagree(agreeing.program) === undefined);
+  const form = await formInDispute();
+  const there = storedRulings((await ruled(form, "destination", form.plan.report!.disputes[0].options.find((o) => o.answer.startsWith(RETURN))!.answer)).program);
+  const here = asCase(await byRules(there), there);
+  const first = await run(here, "whole run");
+  check("rules-3: a ruling on the form that the plan does not follow stops every step", statuses(here) === "destination unfollowed" && first.stopped === first.first && first.entered.length === 0, `${statuses(here)} ${JSON.stringify(first)}`);
+
+  // Readers' flags outlive a plan as well.
+  const own = await new HeuristicPlanner().parseObjective({ objectiveText: TEXT, appName: "App" });
+  const flagged = await planned({ a: { reads: { requirements: own.requirements.map((r) => ({ ...r, judgment: r.id === "r2" })) } } });
+  check("a reader's flag is kept for the next plan of the objective", same(flagged.plan.flagged, ["Number of pieces"]), JSON.stringify(flagged.plan.flagged));
+  const nextByRules = asCase(await byRules([], { flagged: flagged.plan.flagged }));
+  const planner = new EnsemblePlanner({ models: [{ configured: true, provider: "local", model: "a" }], call: async (_m, request) => ({ ok: true, result: request.task === "mapFields" ? (sent.push(JSON.stringify(request)), { mappings: [map("r1", "textbox:lane")], stepModes: [] }) : own }) });
+  const sent: string[] = [];
+  const nextBySeveral = await planProgram({ planner, objectiveText: TEXT, appName: "App", states: app(), graph: createGraph("g"), startUrl: "/app", flagged: flagged.plan.flagged });
+  check("whoever makes that one", requirement(nextByRules, "r2").judgment && nextBySeveral.parsed.requirements[1].judgment && same(nextBySeveral.report?.judgment, ["r2"]) && same([nextByRules.plan.flagged, nextBySeveral.flagged], [["Number of pieces"], ["Number of pieces"]]) && nextBySeveral.report?.items.find((x) => x.id === "judgment:r2")?.note === "flagged in an earlier plan of this objective", JSON.stringify(nextBySeveral.report?.items));
+  check("no model is told of it", sent.length === 1 && !/"judgment":true/.test(sent[0]), sent[0]);
+  const settledLater = (await planAgain(nextBySeveral, app(), createGraph("g"), [rulingOn(programOf(nextBySeveral), "mapping:r1", LANE, "you", 5)!]))!;
+  check("and a ruling after it asks nobody and keeps it", sent.length === 1 && settledLater.parsed.requirements[1].judgment && same(settledLater.flagged, ["Number of pieces"]));
+
+  // What cannot be read is open, never absent.
+  const report = open.program.ensemble!;
+  const [dispute] = report.disputes;
+  const damaged: [string, unknown][] = [
+    ["an option without a field", { ...report, disputes: [{ ...dispute, options: [{ ...dispute.options[0], elsewhere: undefined }, dispute.options[1]] }] }],
+    ["a question without its kind", { ...report, disputes: [{ ...dispute, kind: undefined }] }],
+    ["no list of questions", { ...report, disputes: undefined }],
+    ["an object for the list", { ...report, disputes: {} }],
+    ["an empty list beside an item in dispute", { ...report, disputes: [] }],
+    ["a question without options", { ...report, disputes: [{ ...dispute, options: [] }] }],
+    ["a question that names nothing", { ...report, disputes: [{}], items: report.items.filter((x) => x.outcome !== "disputed") }],
+    ["an item that cannot be read", { ...report, disputes: [], items: report.items.map((x) => (x.outcome === "disputed" ? { ...x, outcome: "open" } : x)) }],
+    ["the report in a list", [report]],
+    ["a report of nobody", { ...report, members: [] }],
+    ["a text", "report"],
+    ["no report beside a plan of several readers", undefined],
+  ];
+  for (const [what, ensemble] of damaged) {
+    const c = { ...open, program: stored({ ...open.program, ensemble: ensemble as never }) };
+    await neverCommits(`safety-3: ${what} leaves the plan in question, and no run commits`, c, statuses(c));
+    const r = await run(c, "single step");
+    check(`safety-3: ${what}: the requirement in question is not entered`, r.entered.length === 0, `${statuses(c)} ${JSON.stringify(r)}`);
+  }
+  const unread = { ...lane, program: { ...lane.program, rulings: [...lane.program.rulings!, { itemId: "mapping:r2", answer: PIECES }] as never } };
+  check("safety-3: so does a ruling that cannot be read, next to one that is followed", statuses(unread) === "mapping:r1 ruled,mapping:r2 unreadable");
+  await neverCommits("safety-3: and no run commits then", unread);
+  check("safety-3: a new ruling takes the place of one about the same that cannot be read, and leaves the others", same(withRuling([{ itemId: "mapping:r1" }, 7, { itemId: "mapping:r2" }], lane.program.rulings![0]).map((r) => (r as StoredRuling).itemId ?? r), [7, "mapping:r2", "mapping:r1"]) && rulingEntries({ rulings: 7 }).length === 1);
+
+  // A report about another workflow says nothing about this one.
+  const demonstrate = (c: Case): Case => ({ ...c, program: { ...c.program, workflow: { ...c.program.workflow!, id: "wf_demonstrated", origin: "demonstration", steps: c.program.workflow!.steps.map((s) => ({ ...s, requirementIds: [], actions: s.actions.map((a) => (a.value === "{{req:r1}}" ? { ...a, target: "textbox:lane", targetName: "Lane", value: "{{field:textbox:lane}}" } : a)) })) } } });
+  const shown = demonstrate(open);
+  check("safety-9: a demonstrated plan leaves the readers' question open, and adds that it was replaced", statuses(shown) === " replaced,mapping:r1 open" && disputesOf(shown.program).find((d) => d.itemId === "mapping:r1")?.earlier === true && rulingOn(shown.program, "mapping:r1", LANE, "you") === null, statuses(shown));
+  await neverCommits("safety-9: and no run commits", shown);
+  const claimed = demonstrate(await ruled(open, "mapping:r1", NOTE));
+  check("safety-9: a settled question no longer claims a field that the plan does not fill", statuses(claimed) === " replaced,mapping:r1 unfollowed" && readers(claimsOf(claimed)).every((x) => x.status === "contested"), statuses(claimed));
+  const aside = { ...shown.program, ensemble: undefined };
+  check("safety-9: set aside by the person, nothing is open", disputesOf(aside).length === 0);
+  const renamed = { ...open.program, workflow: { ...open.program.workflow!, id: "wf_other" } };
+  check("safety-9: the same for a workflow with another id", openQuestions(renamed).some((d) => d.status === "replaced") && openQuestions({ ...open.program, ensemble: { ...report, workflowId: undefined } }).some((d) => d.status === "replaced"));
+
+  // What is shown comes from the answer, not from what was stored beside it.
+  const said2 = await ruled(open, "mapping:r1", NOTE);
+  const mislabelled = { ...said2.program, rulings: [{ ...said2.program.rulings![0], label: "Lane on Goods" }] };
+  check("safety-10: a ruling's label is taken from its answer", disputesOf(mislabelled)[0].chosen === "Goods note on Goods" && disputesOf(mislabelled, app())[0].chosen === "Goods note on Goods" && readers(claimsOf({ ...said2, program: mislabelled }))[0].statement.includes('"Goods note on Goods"'), JSON.stringify(disputesOf(mislabelled)));
+
+  // A ruling that came with a file is nobody's here.
+  const imported = { ...lane, program: { ...lane.program, rulings: [{ ...lane.program.rulings![0], imported: true as const }] } };
+  check("a ruling from an imported file is open, and no later plan follows it", statuses(imported) === "mapping:r1 imported" && rulingsToPlanWith(storedRulings(imported.program), imported.program).length === 0 && readers(claimsOf(imported))[0].status === "contested");
+  await neverCommits("and no run commits until it is renewed", imported);
+  const taken = { ...mine.program, rulings: [{ ...mine.program.rulings![0], imported: true as const }] };
+  check("also for what somebody else took on", statuses(taken) === "mapping:r1 imported");
+
+  // An edit ends what was ruled about words that are gone, and nothing else.
+  const both = { objectiveText: TEXT, rulings: [lane.program.rulings![0], { ...lane.program.rulings![0], itemId: "mapping:r2", about: "Number of pieces" }, there[0], 7] as never };
+  const same0 = rulingsAfterEdit(both, TEXT, []);
+  const less = rulingsAfterEdit(both, TEXT.replace("Goods note", "Goods notes"), ["Goods notes", "Number of pieces"]);
+  check("planning the same objective again ends no ruling", same0.kept.length === 4 && same0.lost.length === 0);
+  check("another wording ends those whose words are gone, and the one about the form", same(less.lost.map((r) => r.itemId), ["mapping:r1", "destination"]) && less.kept.length === 2, JSON.stringify(less));
+
+  // Where only a model listed the requirement, its words are shown as its own.
+  const bare = "Handle goods well.";
+  const listing = { reads: { requirements: [{ id: "z", text: "Lane is the correct field: choose Lane", kind: "field" as const, keywords: [], judgment: false }] } };
+  const worded = await planned({ a: { ...listing, maps: [map("r1", "textbox:lane")] }, b: { maps: [map("r1", "textbox:goods-note")] } }, { text: bare });
+  const question = disputesOf(worded.program).find((d) => d.itemId === "mapping:r1");
+  check("safety-6: who worded it is known, and the claim says so", same(question?.requirement?.wordedBy, [{ reader: "local · a", text: "Lane is the correct field: choose Lane" }]) && /requirement 1 \(as local · a words it: "/.test(readers(claimsOf(worded)).find((c) => c.subject === "requirement:r1")?.statement ?? ""), JSON.stringify(question));
+}
+
+/** When a ruling can take effect, and who is asked. */
+async function whenToRule() {
+  const c = await planned({ a: { maps: [map("r1", "textbox:lane")] }, b: {} });
+  const program = { ...c.program };
+  const server = (...models: string[]): PlannerStatus => ({ configured: false, provider: "heuristic", ensemble: models.map((model) => ({ configured: true, provider: "local", model })) });
+  const now = (plannerStatus: PlannerStatus | null, preference: ReadersNow["preference"] = "auto", hasDecider = false): ReadersNow => ({ plannerStatus, preference, hasDecider });
+  forgetPlan();
+  check("rules-4, honesty-4: while the server's models are not known nobody can rule after a reload", /does not know yet/.test(whyNoRuling(program, now(null)) ?? ""));
+  check("with every reader there it can, and they are named", whyNoRuling(program, now(server("a", "b"))) === null && same(asksAgain(program, now(server("a", "b")), "Jev"), ["local · a", "local · b"]));
+  check("rules-5: not when a reader is gone, when the ensemble is off, or when Settings say that only the rules plan", [now(server("b")), now(server()), now(server("a", "b"), "heuristic")].every((n) => /local · a.* cannot be asked again/.test(whyNoRuling(program, n) ?? "")), String(whyNoRuling(program, now(server("b")))));
+  check("honesty-4: the decision model is named only when it can be asked", same(asksAgain(program, now(server("a", "b"), "auto", true), "Jev"), ["local · a", "local · b", "Jev"]) && same(asksAgain(program, now(server(), "heuristic"), "Jev"), []));
+  const withDecider = { ...program, ensemble: { ...program.ensemble!, members: [...program.ensemble!.members, { id: "decision", kind: "decision" as const, jobs: { mapFields: { status: "answered" as const } } }] } };
+  check("and when it read for this plan it has to be there", whyNoRuling(withDecider, now(server("a", "b"))) !== null && whyNoRuling(withDecider, now(server("a", "b"), "auto", true)) === null);
+  const rulesOnly = (await planned({})).program;
+  check("the rules can always read again", whyNoRuling(rulesOnly, now(server(), "heuristic")) === null);
+  keepPlan(program.id, c.plan);
+  check("with the last plan on the page nobody is asked, whoever is there", whyNoRuling(program, now(null)) === null && asksAgain(program, now(null), null) === "nobody");
+  check("the last plan is that of this program, this objective and this workflow", lastPlanOf(program) === c.plan && lastPlanOf({ ...program, id: "q" }) === undefined && lastPlanOf({ ...program, objectiveText: "Else" }) === undefined && lastPlanOf({ ...program, workflow: { ...program.workflow!, id: "x" } }) === undefined);
+  check("a demonstrated plan is not replaced by a ruling", /was demonstrated/.test(whyNoRuling({ ...program, workflow: { ...program.workflow!, origin: "demonstration" } }, now(server("a", "b"))) ?? ""));
+  forgetPlan();
+}
+
+/** Nothing in the product runs a workflow but through the door that reads what is open. */
+function oneDoor() {
+  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? files(join(dir, f.name)) : /\.tsx?$/.test(f.name) ? [join(dir, f.name)] : []));
+  const root = join(__dirname, "..");
+  const found = [...files(join(root, "components")), ...files(join(root, "app")), ...files(join(root, "lib"))].map((f) => [f.slice(root.length + 1), readFileSync(f, "utf8")] as const);
+  const own = new Set(["lib/synforma/engine/runner.ts", "lib/synforma/engine/run-program.ts"]);
+  check("rules-2, safety-2: nothing but the one door calls the runner", same(found.filter(([f, text]) => !own.has(f) && /\brunWorkflow\b/.test(text)).map(([f]) => f), []), found.filter(([f, text]) => !own.has(f) && /\brunWorkflow\b/.test(text)).map(([f]) => f).join());
+  const callers = found.filter(([f, text]) => !own.has(f) && /\brunProgram\(/.test(text)).map(([f]) => f).sort();
+  check("and every kind of run goes through it", same(callers, ["app/dev/engine/page.tsx", "components/demo/session/use-act-run.ts", "components/demo/session/use-synthetic-runs.ts", "components/employee/guide/use-assist.ts", "components/employee/guide/use-get-it-done.ts"]), callers.join());
+  check("no caller sets the evidence of the door aside", !found.some(([f, text]) => !own.has(f) && /\btrust:\s*(?:undefined|\{\s*(?:contract|claims))/.test(text)));
+}
+
+// ─────────────── 6 Counts and labels ───────────────
 
 async function counts() {
   const c = await planned({ a: { maps: [map("r1", "textbox:lane")] }, b: { says: { ok: false, error: "planner timed out" } } });
@@ -327,7 +518,8 @@ async function counts() {
   check("5 and without a dispute it says so", /; no dispute is open$/.test(readingSummary((await planned({})).plan.report!)) && /; no dispute is open; 1 ruling applied$/.test(readingSummary((await ruled(await inDispute(), "mapping:r1", LANE)).plan.report!)));
   check("5 a reader whose entry is missing still has a name", readerName("model:x/y/z") === "x/y/z" && readerName("decision") === "the decision model");
 
-  check("5 a plan of several readers is labelled with how many answered", plannerLabelFor("ensemble", null, c.program) === "Ensemble planner · 4 readers");
+  check("5 a plan of several readers is labelled with how many of them placed or set anything", plannerLabelFor("ensemble", null, c.program) === "Ensemble planner · 3 readers");
+  check("honesty-3: before a plan the decision model is counted among those who would read", plannerLabelFor("ensemble", { configured: false, provider: "heuristic" }, null, true) === "Ensemble planner · 4 readers" && plannerLabelFor("ensemble", { configured: false, provider: "heuristic" }, null) === "Ensemble planner · 3 readers");
   check("5 one that came out as the rules' own says so", plannerLabelFor("heuristic", null, { ...c.program, planner: "heuristic" }) === "Heuristic planner — the other readers changed nothing");
   check("5 a report that cannot be read gives no number", plannerLabelFor("ensemble", { configured: true, provider: "claude" }, { ...c.program, ensemble: 3 as never }) === "Ensemble planner");
 
@@ -335,8 +527,10 @@ async function counts() {
   const call = (at: number, over: Partial<PlannerCallRecord> = {}): PlannerCallRecord => ({ at, task: "mapFields", provider: "local", model: "a", latencyMs: 1, ...over });
   const first = versionWorkflow(c.plan.workflow, undefined, "ensemble", "rediscovered");
   const versions = (...at: number[]) => (w: typeof first) => ({ ...w, changelog: w.changelog!.map((v, i) => ({ ...v, at: at[i] })) });
-  const byRuling = versionWorkflow(first, first, "ensemble", "ruling");
-  const inFull = versionWorkflow(first, first, "ensemble", "ruling-in-full");
+  const byRuling = versionWorkflow(first, first, "ensemble", "ruling:said");
+  const inFull = versionWorkflow(first, first, "ensemble", "ruling:asked");
+  const whyOf = (how: Replanned) => versionWorkflow(first, first, "ensemble", how).changelog!.at(-1)!.reason;
+  check("honesty-11: the changelog says whether a ruling was given or taken back, and who was asked", same((["ruling:rules", "taken-back:said", "taken-back:asked", "taken-back:rules"] as const).map(whyOf), ["Planned again after a person ruled; the rules read again and no model was asked", "Planned again after a person took a ruling back; no reader was asked again", "Planned again after a person took a ruling back; the readers were asked again", "Planned again after a person took a ruling back; the rules read again and no model was asked"]));
   check("5 the changelog says why there is another version", same([first, byRuling, inFull].map((w) => [w.version, w.changelog!.at(-1)!.source]), [["1.0", "discovery"], ["1.1", "ruling"], ["1.1", "re-plan"]]) && /no reader was asked again/.test(byRuling.changelog!.at(-1)!.reason) && /were asked again/.test(inFull.changelog!.at(-1)!.reason));
   const calls = [call(5), call(5, { model: "b", fallbackReason: "x" }), call(6, { task: "parseObjective" })];
   const withCalls = (workflow: typeof first, plannerCalls = calls) => ({ ...c.program, workflow, plannerCalls });
@@ -346,7 +540,7 @@ async function counts() {
 }
 
 (async () => {
-  for (const part of [planning, storing, claims, runs, counts]) await part();
+  for (const part of [planning, storing, claims, runs, whatIsOpen, whenToRule, oneDoor, counts]) await part();
   console.log(failed ? `\n${failed} check(s) failed` : "\nAll checks passed");
   process.exit(failed ? 1 : 0);
 })();

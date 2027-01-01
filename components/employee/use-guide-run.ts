@@ -126,8 +126,8 @@ export function useGuideRun(program: Program, iframeRef: RefObject<HTMLIFrameEle
   const approvals = useApprovals({ refs, programId: program.id });
   const { approval, requestApproval, decideApproval, clear: clearApproval } = approvals;
   const { decider } = useDecider();
-  const { assistingStepId, assistStep } = useAssist({ refs, programId: program.id, workflow, requirements, context, personKeys, record, currentRun, requestApproval, dismissIntervention, setCursor, decider });
-  const gid = useGetItDone({ refs, program, workflow, requirements, context, personKeys, record, currentRun, approvals, dismissIntervention, setCursor, setPreferenceState, decider });
+  const { assistingStepId, assistStep } = useAssist({ refs, program, workflow, context, personKeys, record, currentRun, requestApproval, dismissIntervention, setCursor, decider });
+  const gid = useGetItDone({ refs, program, workflow, context, personKeys, record, currentRun, approvals, dismissIntervention, setCursor, setPreferenceState, decider });
   const { attachShortcut, beginRun: beginGetItDone, endRun: endGetItDone } = gid;
   const { fadedSteps, clearFaded, overrideProficiency, applyProficiency } = useProficiency({ refs, programId: program.id, workflow, record });
 

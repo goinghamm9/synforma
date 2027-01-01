@@ -9,12 +9,12 @@ import { IframeDriver } from "@/lib/synforma/interaction/driver";
 import { createDecider, fetchDecisionStatus } from "@/lib/synforma/decisions";
 import { explore, type DiscoveredState, type ExploreEvent } from "@/lib/synforma/engine/explorer";
 import { createGraph } from "@/lib/synforma/graph/work-graph";
-import { EnsemblePlanner, type EnsembleJob, type EnsembleReport, type MemberCall, type MemberReply } from "@/lib/synforma/ensemble";
+import { EnsemblePlanner, type EnsembleJob, type MemberCall, type MemberReply } from "@/lib/synforma/ensemble";
 import { HeuristicPlanner } from "@/lib/synforma/planner/heuristic";
 import type { PlannerRequest } from "@/lib/synforma/planner/protocol";
 import { disputesOf, rulingOn, withRuling, type DisputeView } from "@/lib/synforma/engine/disputes";
 import { planAgain, planProgram, type PlannedProgram } from "@/lib/synforma/engine/plan-program";
-import { runWorkflow } from "@/lib/synforma/engine/runner";
+import { runProgram } from "@/lib/synforma/engine/run-program";
 import { HumanObserver } from "@/lib/synforma/engine/observer";
 import { decide } from "@/lib/synforma/engine/adoption";
 import { claimsFromProgram, truthReport, resolveBelief } from "@/lib/synforma/engine/evidence";
@@ -73,7 +73,7 @@ export default function EngineHarness() {
     const planner = new HeuristicPlanner();
     /** The program as Mission Control would have stored it. */
     const programNow = (objective?: ParsedObjective): Program => {
-      const { planned, parsed, workflow, report, rulings } = api as unknown as { planned?: PlannedProgram; parsed: ParsedObjective; workflow: Workflow; report?: EnsembleReport; rulings: StoredRuling[] };
+      const { planned, parsed, workflow, report, rulings } = api as unknown as { planned?: PlannedProgram; parsed: ParsedObjective; workflow: Workflow; report?: PlannedProgram["report"]; rulings: StoredRuling[] };
       return { id: "p_test", title: "t", objectiveText: planned?.objectiveText ?? "", application: { name: T.name, baseUrl: T.baseUrl }, parsed: objective ?? parsed, workflow, graphId: "g", status: "active", planner: report ? "ensemble" : "heuristic", ensemble: report, rulings, createdAt: Date.now(), updatedAt: Date.now() };
     };
     const api = {
@@ -141,8 +141,8 @@ export default function EngineHarness() {
       },
       ledger: [] as LedgerEntry[],
       async act(context: Record<string, string> = contextFor(T), approve = true, extra: { routineOnly?: boolean; useTrust?: boolean; onlySteps?: string[]; workflowOverride?: Workflow; noDecider?: boolean; answers?: Answers; personKeys?: string[] } = {}) {
-        const workflow = extra.workflowOverride ?? ((api as Record<string, unknown>).workflow as Workflow);
-        const parsed = (api as Record<string, unknown>).parsed as ParsedObjective;
+        const program = programNow();
+        const workflow = extra.workflowOverride ?? program.workflow!;
         api.events = [];
         api.ledger = [];
         const claims = extra.useTrust ? ((api as Record<string, unknown>).claimsData as Claim[] | undefined) : undefined;
@@ -151,10 +151,8 @@ export default function EngineHarness() {
         const questions: JudgmentRequest[] = [];
         const approvals: Omit<ApprovalRequest, "id" | "runId" | "requestedAt">[] = [];
         const { answers } = extra;
-        const result = await runWorkflow({
+        const result = await runProgram({ ...program, workflow }, {
           driver,
-          workflow,
-          requirements: parsed.requirements,
           context,
           personKeys: extra.personKeys,
           actor: "agent",
@@ -162,8 +160,8 @@ export default function EngineHarness() {
             commits: "ask",
             scope: extra.routineOnly ? "routine" : "all",
             steps: extra.onlySteps,
-            trust: extra.useTrust ? { contract: defaultContract(workflow), claims: claims ?? [] } : undefined,
           },
+          evidence: extra.useTrust ? { contract: defaultContract(workflow), claims: claims ?? [] } : undefined,
           ledger: { runId: "run_test", programId: "p_test", intent: workflow.title, decidedBy: "heuristic" },
           decider,
           hooks: {

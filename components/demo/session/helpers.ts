@@ -1,11 +1,12 @@
 import { useSynforma } from "@/lib/synforma/store";
 import { bumpVersion } from "@/lib/synforma/engine/demonstration";
 import { storedReport } from "@/lib/synforma/engine/disputes";
-import { mappingCalls, readerCounts } from "@/lib/synforma/engine/model-activity";
-import { plannerKindOf, plannerLabel, plannerWord } from "@/lib/synforma/planner";
+import { mappingCalls } from "@/lib/synforma/engine/model-activity";
+import { plannerKindOf, plannerLabel, plannerWord, readersNow } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import type { PageModel, PlannerKind, Program, WorkGraph, Workflow } from "@/lib/synforma/types";
 import type { ConnectionInfo, LogLevel, LogLine, PhaseId } from "../types";
+import { plannedBy } from "../readers/words";
 import type { DiscoveryState } from "../phases/discover-panel";
 import type { ActState } from "../phases/act-panel";
 import type { SynthState } from "../phases/guide-panel";
@@ -55,11 +56,11 @@ export function summarizePage(page: PageModel): ConnectionInfo {
  * What planned the program, or before there is a plan, what would. A plan is labelled from its own call record: the
  * server's models can have changed since, and "open" covers every named endpoint.
  */
-export function plannerLabelFor(kind: PlannerKind | null, status: PlannerStatus | null, program: Program | null): string {
+export function plannerLabelFor(kind: PlannerKind | null, status: PlannerStatus | null, program: Program | null, hasDecider = false): string {
   if (!kind) return "Resolving planner…";
   const report = program?.workflow ? storedReport(program) : undefined;
-  // How many read for a plan is in its report and not in the status, which can have changed since.
-  if (kind === "ensemble") return plannerLabel(kind, program?.workflow ? null : status, report && readerCounts(report).answered);
+  // Who planned is in the plan's report and not in the status, which can have changed since.
+  if (kind === "ensemble") return plannerLabel(kind, null, program?.workflow ? report && plannedBy(report).length : status ? readersNow(status, hasDecider) : undefined);
   const calls = program?.workflow ? mappingCalls(program) : [];
   if (kind !== "heuristic") {
     const call = calls.findLast((c) => c.fallbackReason === undefined && plannerKindOf(c.provider) === kind);

@@ -4,7 +4,7 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/compon
 import { readerName, storedReport, type StoredReport } from "@/lib/synforma/engine/disputes";
 import type { DiscoveredState } from "@/lib/synforma/engine/explorer";
 import type { Program } from "@/lib/synforma/types";
-import { budgetLine, countsLine, heading, itemGroups, jobWords, type JobWords } from "./words";
+import { budgetLine, countsLine, heading, itemGroups, jobWords, listWrittenBy, type JobWords } from "./words";
 
 const NO_STATES: DiscoveredState[] = [];
 const SCROLLS = "overflow-x-auto rounded-lg border border-line bg-surface scrollbar-thin focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/30";
@@ -14,12 +14,16 @@ export function ReadersSection({ program, states = NO_STATES }: { program: Progr
   const report = React.useMemo(() => storedReport(program), [program]);
   if (!report) return null;
   const budget = budgetLine(report);
+  const writers = listWrittenBy(report);
   return (
     <section aria-labelledby="readers-heading" className="space-y-2" data-testid="readers-section">
       <h3 id="readers-heading" className="eyebrow">
         Readers
       </h3>
-      <p className="text-xs leading-relaxed text-graphite">Each read alone and saw no other&rsquo;s answer. Where the answers that count agree, the plan uses them; where they differ, you rule.</p>
+      <p className="text-xs leading-relaxed text-graphite">Within each of the two jobs every reader answered alone.{" "}
+        {writers.length ? <span data-testid="readers-list-written">The rules found no list in the objective, so all of them matched the list that {writers.join(" and ")} wrote, and that list was sent to every model that was asked. </span> : null}
+        Where the answers that count agree, the plan uses them; where they differ, you rule.
+      </p>
       <p className="text-xs leading-relaxed text-ink" data-testid="readers-counts">
         {countsLine(report)}
       </p>
@@ -29,7 +33,7 @@ export function ReadersSection({ program, states = NO_STATES }: { program: Progr
         </p>
       ) : null}
       <MembersTable report={report} />
-      <p className="text-[11px] leading-relaxed text-slate">Tokens are what the model&rsquo;s server reported; without a report they are estimated from the length of the texts.</p>
+      <p className="text-[11px] leading-relaxed text-slate">Tokens are what the model&rsquo;s server reported; without a report they are estimated from the length of the texts. No model is counted with more than its request and its answer could hold, so this can be less than in the activity table.</p>
       <ItemsTable program={program} report={report} states={states} />
     </section>
   );
@@ -106,7 +110,7 @@ function ItemsTable({ program, report, states }: { program: Program; report: Sto
                         <li key={i}>
                           <span className="text-slate">{a.reader}: </span>
                           <span className="text-ink">{a.text}</span>
-                          {a.counted ? null : <span className="text-slate"> (did not count)</span>}
+                          {a.aside ? <span className="text-slate"> ({a.aside})</span> : null}
                         </li>
                       ))}
                     </ul>

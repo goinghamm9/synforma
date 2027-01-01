@@ -155,9 +155,10 @@ export function rulingOn(program: WithReaders, itemId: string, answer: string | 
   return { itemId, answer, among: question.options.map((o) => o.answer), by, at, about, ...(option && { label: option.label }) };
 }
 
-/** One ruling a question: a new one takes the place of every earlier one about it. What cannot be read and may be about something else stays. */
+/** One ruling a question: a new one takes the place of every earlier one about it, also of "I do this myself" from when the requirement stood elsewhere in the list. What cannot be read and may be about something else stays. */
 export function withRuling(entries: readonly unknown[], ruling: StoredRuling): StoredRuling[] {
-  const others = entries.filter((x) => textIn(x, "itemId") !== ruling.itemId && !(ruling.itemId !== "destination" && textIn(x, "itemId") !== "destination" && textIn(x, "about") === ruling.about));
+  const isMoved = (r: StoredRuling | undefined) => r !== undefined && ruling.itemId !== "destination" && isTakenOn(r) && r.about === ruling.about;
+  const others = entries.filter((x) => textIn(x, "itemId") !== ruling.itemId && !isMoved(readRuling(x)));
   return [...(others as StoredRuling[]), ruling];
 }
 

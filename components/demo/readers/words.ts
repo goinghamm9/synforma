@@ -1,4 +1,4 @@
-import { disputesOf, readerName, storedReport, type DisputeView, type StoredReport } from "@/lib/synforma/engine/disputes";
+import { destinationWords, openQuestions, readerName, storedReport, type Barred, type DisputeView, type StoredReport } from "@/lib/synforma/engine/disputes";
 import type { DiscoveredState } from "@/lib/synforma/engine/explorer";
 import { readerCounts } from "@/lib/synforma/engine/model-activity";
 import type { EnsembleItem, EnsembleJob, ItemOutcome, MemberReport } from "@/lib/synforma/ensemble";
@@ -16,34 +16,97 @@ const number = new Intl.NumberFormat("en-US");
 
 // ─────────────── one line ───────────────
 
-/** The questions a person still has to rule on. */
-export const openQuestions = (program: Program): DisputeView[] => disputesOf(program).filter((d) => d.status !== "ruled");
+/** A question that a person settles by choosing one of its options. */
+export const needsRuling = (d: DisputeView): boolean => (d.status === "open" || d.status === "unmet") && !d.earlier;
 
-/** Whether anything in the table is another view than the one in force, also where it needs nobody's ruling. */
-function differs(report: StoredReport): boolean {
-  return report.items.some((x) => {
-    const counted = new Set(x.answers.filter((a) => a.counted).map((a) => a.answer));
-    const unused = (x.kind === "mapping" || x.kind === "destination") && counted.size > 0 && x.applied === undefined && x.outcome !== "ruled";
-    return counted.size > 1 || unused || ["disputed", "rejected", "cautious", "first"].includes(x.outcome);
-  });
+/** What is open about a plan, each kind in its own words, because each is settled in another way. */
+export function openWords(open: readonly DisputeView[]): string[] {
+  const of = (status: DisputeView["status"]) => open.filter((d) => d.status === status).length;
+  const rule = open.filter(needsRuling).length;
+  const [unfollowed, imported, unfounded] = [of("unfollowed"), of("imported"), of("unfounded")];
+  const unreadable = open.filter((d) => d.status === "unreadable" && d.key !== "report").length;
+  return [
+    ...(rule ? [`${some(rule, "disagreement needs", "disagreements need")} your ruling`] : []),
+    ...(unfollowed ? [`${some(unfollowed, "ruling is", "rulings are")} not followed by this plan`] : []),
+    ...(imported ? [`${some(imported, "ruling", "rulings")} from an imported file ${imported === 1 ? "waits" : "wait"} for you`] : []),
+    ...(open.some((d) => d.key === "report") ? ["what the readers of this plan said cannot be read"] : []),
+    ...(unreadable ? [`${some(unreadable, "question or ruling", "questions or rulings")} cannot be read`] : []),
+    ...(unfounded ? [`${some(unfounded, "question has", "questions have")} to be planned again`] : []),
+    ...(of("replaced") ? ["the plan was replaced since its readers reported"] : []),
+  ];
 }
+
+/** What a reader did for the plan: it placed something, set how much of a step is done, or flagged a requirement. One that the budget kept out of a job did not plan. */
+export function plannedBy(report: StoredReport): MemberReport[] {
+  const spoke = new Set(report.items.filter((x) => x.job === "mapFields" || x.kind === "judgment").flatMap((x) => x.answers.filter((a) => x.job === "mapFields" || a.member === "decision").map((a) => a.member)));
+  return report.members.filter((m) => m.jobs.mapFields?.status === "answered" && spoke.has(m.id) && !Object.values(m.jobs).some((j) => j.status === "dropped"));
+}
+
+type Share = "same" | "one" | "several" | "differed" | "stated" | "unused" | "unanswered" | "ruled";
+const SHARES: Record<Share, string> = {
+  same: "the readers said the same on",
+  one: "one reader's answer was used on",
+  several: "the answer of several readers was used on",
+  differed: "they differed and the rules' plan stands on",
+  stated: "only what the objective says was used on",
+  unused: "an answer was given and not used on",
+  unanswered: "nobody had an answer on",
+  ruled: "a person ruled on",
+};
+
+/** What became of an item, by what was said and what is in force; null for a question that is open and for a flag nobody set. */
+function shareOf(x: EnsembleItem): Share | null {
+  if (x.outcome === "ruled") return "ruled";
+  if (x.outcome === "disputed") return null;
+  if (!x.answers.length) return x.kind === "judgment" ? null : "unanswered";
+  const said = new Set(x.answers.map((a) => a.answer));
+  const byRules = x.answers.find((a) => a.member === "rules")?.answer;
+  const behind = x.answers.filter((a) => a.answer === x.applied).length;
+  if (said.size > 1 && (x.applied === undefined || x.applied === byRules)) return "differed";
+  if (x.applied === undefined) return "unused";
+  if (!behind) return "stated";
+  return behind === 1 ? "one" : said.size > 1 ? "several" : "same";
+}
+
+/** Every reader that answered an item said the same there, that is what the plan has, and no reader other than the rules stood alone with it. */
+const isAgreed = (x: EnsembleItem): boolean => {
+  const share = shareOf(x);
+  return share === "same" || (share === "one" && x.answers.length === 1 && x.answers[0].member === "rules") || (share === null && x.outcome === "silent" && x.applied === undefined);
+};
 
 export interface Reading {
-  /** Questions that are open. */
+  /** What is open about the plan. */
   open: number;
+  /** What a person has to do, or what there is to say. */
   text: string;
+  /** Next to something that is open: who planned, and what became of the items. */
+  counts?: string;
 }
 
-/** One line about the readers of a plan; null when one planner made it. */
+/** One line about the readers of a plan; null when one planner made it and nothing is open. Every number counts entries of the stored report. */
 export function readingLine(program: Program): Reading | null {
+  const open = openQuestions(program);
   const report = program.workflow && storedReport(program);
-  if (!report) return null;
-  const open = openQuestions(program).length;
-  if (open) return { open, text: `${some(open, "disagreement needs", "disagreements need")} your ruling` };
-  const { answered, failed, ruled } = readerCounts(report);
-  const planned = `${some(answered, "reader")} planned this`;
-  const rest = ruled ? `; ${some(ruled, "disagreement")} settled by a ruling` : differs(report) ? "; nothing needs your ruling" : answered > 1 ? " and agree" : "";
-  return { open, text: `${planned}${rest}${failed ? `. ${some(failed, "reader")} gave no usable answer in at least one job` : ""}` };
+  const isOfThisPlan = report && !open.some((d) => d.status === "replaced");
+  const counts = isOfThisPlan ? countsOf(report) : undefined;
+  if (open.length) return { open: open.length, text: capital(openWords(open).join("; ")), ...(counts && { counts }) };
+  return counts ? { open: 0, text: counts } : null;
+}
+
+function countsOf(report: StoredReport): string {
+  const planned = plannedBy(report);
+  const failed = readerCounts(report).failed;
+  const quiet = report.members.filter((m) => m.kind !== "rules" && !planned.includes(m) && !Object.values(m.jobs).some((j) => j.status === "failed") && Object.values(m.jobs).some((j) => j.status === "answered" || j.status === "dropped")).length;
+  const shares = report.items.map(shareOf);
+  const each = (Object.keys(SHARES) as Share[]).flatMap((share) => {
+    const n = shares.filter((s) => s === share).length;
+    return n ? [`${SHARES[share]} ${n}`] : [];
+  });
+  const who = `${some(planned.length, "reader")} planned this`;
+  const isAgreement = planned.length > 1 && report.items.every(isAgreed);
+  const open = report.items.filter((x) => x.outcome === "disputed").length;
+  const rest = isAgreement ? `${who} and agree` : `${who}. Of ${some(report.items.length, "item")}: ${each.join(", ")}. ${open ? `${some(open, "needs", "need")} a ruling` : "Nothing needs your ruling"}`;
+  return [rest, ...(failed ? [`${some(failed, "reader")} gave no usable answer in at least one job`] : []), ...(quiet ? [`${some(quiet, "reader")} had no part in placing anything`] : [])].join(". ");
 }
 
 // ─────────────── the readers ───────────────
@@ -51,7 +114,7 @@ export function readingLine(program: Program): Reading | null {
 const REASONS: Record<string, string> = {
   "budget: members": "more models than a plan asks",
   "budget: calls": "the calls of this plan were used up",
-  "budget: tokens": "the tokens of this plan were used up",
+  "budget: tokens": "it had used up its share of this plan's tokens",
   "budget: time": "the waiting time of this plan was used up",
 };
 const STATUS = { answered: "Answered", failed: "Failed", dropped: "Not asked", not_asked: "Not asked" } as const;
@@ -72,7 +135,7 @@ export function jobWords(member: MemberReport, job: EnsembleJob): JobWords {
 
 const OUTCOMES: Record<ItemOutcome, string> = {
   agreed: "Agreed",
-  single: "One reader",
+  single: "One answer counted",
   disputed: "Disputed",
   ruled: "Ruled by a person",
   silent: "No answer counted",
@@ -99,7 +162,8 @@ export function budgetLine(report: StoredReport): string | null {
 export interface ItemRow {
   id: string;
   about: string;
-  answers: { reader: string; text: string; counted: boolean }[];
+  /** `aside`: why an answer is not what is in force, where the row does not show it. */
+  answers: { reader: string; text: string; counted: boolean; aside?: string }[];
   outcome: string;
   inForce: string;
   note?: string;
@@ -130,16 +194,11 @@ const SUBJECTS: Record<string, string> = {
 };
 const AS_PLANNED = "As the rules plan it";
 
-/** Words for where a plan ends, for an answer that is in no dispute any more: "Save on Leads". */
-function destinationWords(answer: string, states: DiscoveredState[]): string {
-  if (!answer) return "No plan";
-  const at = answer.indexOf("::");
-  const [route, key] = at < 0 ? [answer, ""] : [answer.slice(0, at), answer.slice(at + 2)];
-  const on = states.filter((s) => s.route === route);
-  if (!key) return `${on.at(-1)?.label ?? route}, nothing is submitted`;
-  const state = on.findLast((s) => s.page.actions.some((a) => a.key === key));
-  return state ? `${state.page.actions.find((a) => a.key === key)!.name} on ${state.label}` : answer;
-}
+/** The ensemble's notes name a model by its id. */
+const withNames = (note: string, report: StoredReport): string => report.members.filter((m) => m.kind === "model").reduce((text, m) => text.replaceAll(m.id, readerName(m.id, report.members)), note);
+
+/** Where the rules found no list: the readers that wrote the one that all readers then matched to fields. Empty otherwise. */
+export const listWrittenBy = (report: StoredReport): string[] => [...new Set(report.items.filter((x) => x.kind === "requirement" && x.applied !== undefined && !x.id.endsWith(":expectation")).flatMap((x) => x.answers.map((a) => readerName(a.member, report.members))))];
 
 /** Every item of the report, by kind, in words. `states` are the program's discovered screens: they name the fields. */
 export function itemGroups(program: Program, report: StoredReport, states: DiscoveredState[]): ItemGroup[] {
@@ -166,18 +225,28 @@ export function itemGroups(program: Program, report: StoredReport, states: Disco
     if (x.kind === "judgment") return "Needs a person's judgment";
     return answer || "Nothing";
   };
+  /** Where the workflow has a requirement, in words; undefined when nowhere. */
+  const placed = (id: string): string | undefined => {
+    const steps = (program.workflow?.steps ?? []).flatMap((s) => s.actions.filter((a) => a.value === `{{req:${id}}}`).map((a) => ({ s, a })));
+    const hit = steps.find(({ s }) => s.requirementIds.includes(id)) ?? steps[0];
+    return hit && (positions.at(hit.s.route, hit.a.target) ? positions.labelAt(hit.s.route, hit.a.target, hit.s.screenId) : hit.a.targetName);
+  };
   const inForce = (x: EnsembleItem): string => {
     if (x.applied !== undefined) return said(x, x.applied);
     const planned = report.disputes.find((d) => d.itemId === x.id)?.inForce;
     if (planned !== undefined) return `${said(x, planned)}, as the rules plan it`;
     if (x.outcome === "ruled") return "Left to a person";
     if (x.kind === "judgment") return "No flag";
-    return x.kind === "mapping" || x.kind === "destination" || x.kind === "reading" ? AS_PLANNED : "Nothing";
+    if (x.kind === "mapping") {
+      const where = placed(x.subject);
+      return where ? `${where}, as the rules plan it` : "No field";
+    }
+    return x.kind === "destination" || x.kind === "reading" ? AS_PLANNED : "Nothing";
   };
   return (Object.keys(TITLES) as EnsembleItem["kind"][]).flatMap((kind) => {
     const rows = report.items
       .filter((x) => x.kind === kind)
-      .map((x): ItemRow => ({ id: x.id, about: about(x), answers: x.answers.map((a) => ({ reader: heading(readerName(a.member, report.members)), text: said(x, a.answer), counted: a.counted })), outcome: OUTCOMES[x.outcome], inForce: inForce(x), ...(x.note && { note: x.note }) }));
+      .map((x): ItemRow => ({ id: x.id, about: about(x), answers: x.answers.map((a) => ({ reader: heading(readerName(a.member, report.members)), text: said(x, a.answer), counted: a.counted, ...(!a.counted ? { aside: "did not count" } : x.kind === "wording" && a.answer !== x.applied ? { aside: "not used" } : {}) })), outcome: x.kind === "requirement" && x.outcome === "cautious" ? "Only what the objective says" : OUTCOMES[x.outcome], inForce: inForce(x), ...(x.note && { note: withNames(x.note, report) }) }));
     return rows.length ? [{ kind, title: TITLES[kind], rows }] : [];
   });
 }
@@ -185,13 +254,30 @@ export function itemGroups(program: Program, report: StoredReport, states: Disco
 // ─────────────── the ruling block ───────────────
 
 const PERSON = "needs a person: ";
-/** Why a reader's answer waits for a person, where that is the whole reason for the question: the three things a reader may not do alone. */
-export function whyAPerson(note: string | undefined): string | null {
+const FINAL_STEP = { onto: "This would put the requirement into the final step, where the plan does not have it.", off: "This would take the requirement out of the final step.", within: "This would move the requirement from one field of the final step to another." };
+/** Why an answer waits for a person, where that is the whole reason for the question: the three things a reader may not do alone, and what would have happened. */
+export function whyAPerson({ note, commitStep }: Pick<DisputeView, "note" | "commitStep">): string | null {
   if (!note?.startsWith(PERSON)) return null;
-  if (note.startsWith(`${PERSON}it would change what the commit step fills`)) return "Readers place this in a field the final step fills. Synforma does not change that step by itself.";
-  if (note.startsWith(`${PERSON}it would be filled with less care`)) return "Readers place this on a step where Synforma would do more by itself. Synforma does not decide that alone.";
-  if (note.startsWith(`${PERSON}the field asks for a judgment`)) return "Readers place this in a field that asks for a person's judgment. Synforma does not put a requirement there by itself.";
+  if (note.startsWith(`${PERSON}it would change what the commit step fills`)) return `${commitStep ? FINAL_STEP[commitStep] : "This would change what the final step fills."} Synforma does not change that step by itself.`;
+  if (note.startsWith(`${PERSON}it would be filled with less care`)) return "This would put the requirement on a step where Synforma would do more by itself. Synforma does not decide that alone.";
+  if (note.startsWith(`${PERSON}the field asks for a judgment`)) return "This would put the requirement in a field that asks for a person's judgment. Synforma does not put one there by itself.";
   return capital(note.slice(PERSON.length));
+}
+
+/** Why an option has no button. */
+export const BARRED: Record<Barred, string> = {
+  elsewhere: "On another form: this plan cannot fill it",
+  destructive: "Its last button deletes, closes, sends or pays. No plan ends there because a reader says so",
+  unmet: "The plan could not follow a ruling for it",
+};
+
+/** Why the plan does not follow a ruling on record. `others` are the other questions of the program. */
+export function whyUnfollowed(program: Program, d: DisputeView, others: readonly DisputeView[]): string {
+  if (!d.ruling) return "";
+  if (d.ruling.itemId === "destination") return d.ruling.about !== program.objectiveText ? "The objective has other words now" : program.ensemble ? "The readers of this plan do not offer that form in this way" : "One planner made this plan, and it ends elsewhere";
+  if (!d.requirement) return "No requirement of the plan has these words now";
+  if (!program.ensemble) return "One planner made this plan, and it does not have the requirement there";
+  return others.some((o) => o.itemId === d.itemId && needsRuling(o)) ? "The readers name other fields than when it was given" : "The readers of this plan do not ask this question, and the plan does not have the requirement there";
 }
 
 /** Why the plan could not follow a ruling, without the words that say so. */

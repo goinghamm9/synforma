@@ -11,8 +11,9 @@ import type { DiscoveredState } from "@/lib/synforma/engine/explorer";
 import { ModeBadge, Note, PanelHeader, Stat, TrustBadge } from "../bits";
 import { ReadersSection } from "../readers/readers-section";
 import { ReadingLine } from "../readers/reading-line";
-import { hasRulings, Rulings, type RulingsProps } from "../readers/rulings";
-import { openQuestions } from "../readers/words";
+import { EVIDENCE_HEADING, hasRulings, Rulings, type RulingsProps } from "../readers/rulings";
+import { needsRuling } from "../readers/words";
+import { disputesOf } from "@/lib/synforma/engine/disputes";
 
 interface Props {
   program: Program;
@@ -24,7 +25,7 @@ interface Props {
   claims?: Claim[];
   contract?: AutonomyContract;
   /** What a ruling needs, where several readers made the plan. */
-  rulings: Omit<RulingsProps, "program">;
+  rulings: Omit<RulingsProps, "program" | "states">;
   /** The program's discovered screens: they name the fields in the Readers table. */
   states?: DiscoveredState[];
   onReviewEvidence: () => void;
@@ -145,7 +146,10 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
   const nodeById = React.useMemo(() => new Map((graph?.nodes ?? []).map((n) => [n.id, n] as const)), [graph]);
   const evidenceRef = React.useRef<HTMLElement>(null);
   const rulable = React.useMemo(() => hasRulings(program), [program]);
-  const inDispute = React.useMemo(() => new Set(openQuestions(program).map((d) => d.requirement?.id)), [program]);
+  const questions = React.useMemo(() => disputesOf(program), [program]);
+  const inDispute = new Set(questions.filter(needsRuling).map((d) => d.requirement?.id));
+  const inQuestion = new Set(questions.filter((d) => d.status !== "ruled" && !needsRuling(d)).map((d) => d.requirement?.id));
+  const isRuled = new Set(questions.filter((d) => d.status === "ruled").map((d) => d.requirement?.id));
   const contested = React.useMemo(() => claims.filter((c) => c.status === "contested").length, [claims]);
   React.useEffect(() => {
     if (evidenceFocus <= 0) return;
@@ -246,6 +250,15 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
                         <span className="text-slate" data-testid="requirement-disputed">
                           Readers disagree about the field
                         </span>
+                      ) : inQuestion.has(r.id) ? (
+                        <span className="text-slate" data-testid="requirement-in-question">
+                          A ruling about it is open
+                        </span>
+                      ) : null}
+                      {isRuled.has(r.id) ? (
+                        <span className="text-slate" data-testid="requirement-ruled">
+                          ruled by you
+                        </span>
                       ) : null}
                       {r.judgment ? (
                         <Badge variant="amber">
@@ -328,13 +341,13 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
 
       <section ref={evidenceRef} id="evidence" className="scroll-mt-4 space-y-2" data-testid="evidence-section" data-contested={contested}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <span className="eyebrow">Evidence · {claims.filter((c) => c.status !== "retired").length} claims</span>
-          <span className="text-[11px] text-slate">{contested ? <span className="text-signal">{contested} contested — autonomy stops on the affected steps</span> : "No conflicting sources"}</span>
+          <span id={EVIDENCE_HEADING} tabIndex={-1} role="heading" aria-level={3} className="eyebrow rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/40">Evidence · {claims.filter((c) => c.status !== "retired").length} claims</span>
+          <span className="text-[11px] text-slate">{contested ? <span className="text-signal">{contested} contested — autonomy stops on the affected steps{questions.some((d) => d.status !== "ruled") ? ", and no agent submits the record" : ""}</span> : "No conflicting sources"}</span>
         </div>
         <p className="text-xs leading-relaxed text-graphite">
           Synforma stores claims, not facts: each carries its source, an authority level and a confidence. The objective outranks the planner; a live observation outranks both. Disagreements are shown, never guessed away.
         </p>
-        {rulable ? <Rulings program={program} {...rulings} /> : null}
+        {rulable ? <Rulings program={program} states={states} {...rulings} /> : null}
         <EvidencePanel claims={claims} onValidate={onValidateClaim} />
       </section>
 

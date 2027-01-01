@@ -9,6 +9,7 @@ import type { Program } from "@/lib/synforma/types";
 import { cn, formatDuration } from "@/lib/utils";
 import { ChangeList, ErrorNote, LogView, ModeBadge, Note, OutcomeBadge, PanelSkeleton, TrustStopCard } from "./bits";
 import { JudgmentStop } from "./judgment-stop";
+import { LostRulings } from "./readers/lost-rulings";
 import { ReadingLine } from "./readers/reading-line";
 import { useMissionSession } from "./session/context";
 import { PERSON_ENTRY_NOTE, useWorkContext } from "./session/use-work-context";
@@ -187,6 +188,7 @@ function ObjectiveStage({ program }: { program: Program | null }) {
         </Label>
         <Textarea id="simple-objective-text" value={text} onChange={(e) => setText(e.target.value)} rows={planned ? 4 : 7} className="font-sans text-[13px] leading-relaxed" aria-invalid={!valid} disabled={busy} data-testid="simple-objective-text" />
         {!valid ? <p className="text-xs text-signal">Describe the objective in at least one sentence.</p> : null}
+        <LostRulings program={program} text={text} />
       </div>
       <div>
         <button type="button" onClick={() => setDetails((o) => !o)} className="inline-flex items-center gap-1 text-xs text-slate hover:text-ink" aria-expanded={details} data-testid="simple-objective-details">

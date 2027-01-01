@@ -53,6 +53,8 @@ export interface MissionSession {
   decisionStatus: DecisionStatus | null;
   /** "Jev · Cloudflare Workers AI · typesafe/jev" when a decision model is configured, else null. */
   deciderLabel: string | null;
+  /** That model can be asked: the person has not switched it off either. */
+  hasDecider: boolean;
   connection: ConnectionApi;
   discovery: DiscoveryApi;
   act: ActRunApi;
@@ -169,7 +171,7 @@ export function useMissionSession(): MissionSession {
 
   const connected = connection.connected;
   const plannerKind: PlannerKind | null = program ? program.planner : plannerStatus ? resolvePlannerKind(settings.plannerPreference, plannerStatus) : null;
-  const plannerLabel = plannerLabelFor(plannerKind, plannerStatus, program);
+  const plannerLabel = plannerLabelFor(plannerKind, plannerStatus, program, decision.decider !== null);
   const plannerName = plannerKind === "heuristic" ? "heuristic planner" : `${plannerVendor(plannerKind)} planner`;
 
   React.useEffect(() => {
@@ -318,7 +320,7 @@ export function useMissionSession(): MissionSession {
 
   // Reconnecting, a discovery and a simulation take the frame away from the last run's form.
   const { resetTargetData, goto } = connection;
-  const { start: startDiscovery, restart: restartDiscovery, rule, withdrawRuling } = discovery;
+  const { start: startDiscovery, restart: restartDiscovery, rule, withdrawRuling, renewRuling, setReportAside } = discovery;
   const { run: runSynthetic } = synth;
   const reconnect = React.useCallback<ConnectionApi["connect"]>(
     (t, silent) => {
@@ -348,7 +350,9 @@ export function useMissionSession(): MissionSession {
     },
     // A run holds the plan it started with; the plan is not changed under it.
     rule: (itemId, answer) => !runs && rule(itemId, answer),
-    withdrawRuling: (itemId) => !runs && withdrawRuling(itemId),
+    withdrawRuling: (key) => !runs && withdrawRuling(key),
+    renewRuling: (key) => !runs && renewRuling(key),
+    setReportAside: () => !runs && setReportAside(),
   };
   const sessionSynth: SyntheticRunsApi = {
     ...synth,
@@ -521,6 +525,7 @@ export function useMissionSession(): MissionSession {
     plannerStatus,
     decisionStatus: decision.status,
     deciderLabel: decision.label,
+    hasDecider: decision.decider !== null,
     connection: sessionConnection,
     discovery: sessionDiscovery,
     act,
