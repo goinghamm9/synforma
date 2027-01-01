@@ -6,6 +6,7 @@ import type { ContextField } from "@/lib/synforma/targets";
 import type { Program } from "@/lib/synforma/types";
 import { Note, PanelHeader } from "../bits";
 import { LostRulings } from "../readers/lost-rulings";
+import { PlanAsks } from "../readers/plan-asks";
 import { PERSON_ENTRY_NOTE, useWorkContext, type WorkContextInput } from "../session/use-work-context";
 
 interface Props {
@@ -81,6 +82,7 @@ export function ObjectivePanel({ objective, context, personKeys, contextFields, 
           Back
         </Button>
       </div>
+      <PlanAsks text={text} />
 
       <Note>
         {hasDiscovery

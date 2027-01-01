@@ -10,6 +10,7 @@ import { cn, formatDuration } from "@/lib/utils";
 import { ChangeList, ErrorNote, LogView, ModeBadge, Note, OutcomeBadge, PanelSkeleton, TrustStopCard } from "./bits";
 import { JudgmentStop } from "./judgment-stop";
 import { LostRulings } from "./readers/lost-rulings";
+import { PlanAsks } from "./readers/plan-asks";
 import { ReadingLine } from "./readers/reading-line";
 import { useMissionSession } from "./session/context";
 import { PERSON_ENTRY_NOTE, useWorkContext } from "./session/use-work-context";
@@ -223,6 +224,7 @@ function ObjectiveStage({ program }: { program: Program | null }) {
           </Button>
         ) : null}
       </div>
+      {busy ? null : <PlanAsks text={text} />}
       <ProgressLine program={program} />
       {busy ? null : (
         <ReadingLine

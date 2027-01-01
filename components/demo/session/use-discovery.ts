@@ -277,8 +277,7 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
       working.current = true;
       turn.current = turn.current.then(async () => {
         // Where the list leads is read from the screens at this moment, and not from what was on the page or in a file.
-        const end = await readingEnd(proposal.requirements, { objectiveText: prog.objectiveText, appName: target.name, states, startUrl: target.baseUrl });
-        working.current = false;
+        const end = await readingEnd(proposal.requirements, { objectiveText: prog.objectiveText, appName: target.name, states, startUrl: target.baseUrl }).finally(() => (working.current = false));
         if (!end.isPlain) return setDiscovery((d) => ({ ...d, status: "error", error: `The list was not accepted: its plan would end with “${end.label}”` }));
         patchProgram(prog.id, { accepted: acceptedFrom(proposal, prog.objectiveText, "you") });
         useSynforma.getState().addAudit({ actor: "admin", action: "Reading of the objective accepted", programId: prog.id, detail: `as ${proposal.reader} read it: ${proposal.requirements.map((r) => r.text).join("; ")} · ends at ${end.label}` });

@@ -11,7 +11,7 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { asksAgain, asksForNewPlan, asksOnAccepting, planningFor, toBeRead, whyNoRuling, type ReadersNow } from "../components/demo/session/can-rule";
+import { asksAgain, asksForNewPlan, asksForWording, asksOnAccepting, planningFor, toBeRead, whyNoRuling, type ReadersNow } from "../components/demo/session/can-rule";
 import { readingLine } from "../components/demo/readers/words";
 import { plannerLabelFor, versionWorkflow, type Replanned } from "../components/demo/session/helpers";
 import { forgetPlan, keepPlan, lastPlanOf } from "../components/demo/session/last-plan";
@@ -737,6 +737,9 @@ async function whoIsAsked() {
           }
   globalThis.fetch = realFetch;
   check(`34, rules-r2-5, honesty-r2-1: in ${states} states of server, settings, program and button the page names exactly whom the plan then asks`, bad.length === 0 && states > 900, bad.slice(0, 6).join(" | "));
+  const two = { plannerStatus: servers[2][1], preference: "auto" as const, hasDecider: true };
+  const wording = (program: Program | null, text: string, over: object = {}) => asksForWording(program, text, { ...two, ...over }, "Jev");
+  check("34: beside the buttons that plan for a wording: the same wording asks where requirements go, another one and a first plan ask all, a sentence only its readers, and one planner has no such line", same([wording(several, TEXT), wording(own, SENTENCE), wording(own, "Another sentence."), wording(null, TEXT), wording(null, SENTENCE), wording(several, TEXT, { preference: "heuristic" }), wording(null, TEXT, { plannerStatus: servers[1][1] })], [["local · a", "local · b", "Jev"], ["local · a", "local · b", "Jev"], ["local · a", "local · b"], ["local · a", "local · b", "Jev"], ["local · a", "local · b"], null, null]), JSON.stringify([wording(several, TEXT), wording(own, SENTENCE), wording(own, "Another sentence."), wording(null, TEXT), wording(null, SENTENCE)]));
   check("while nobody knows which models the server has, no name is given", asksForNewPlan(several, { plannerStatus: null, preference: "auto", hasDecider: true }, "Jev") === null);
 }
 
@@ -804,6 +807,10 @@ function oneDoor() {
   check("rules-2, safety-2: nothing but the one door calls the runner", same(found.filter(([f, text]) => !own.has(f) && /\brunWorkflow\b/.test(text)).map(([f]) => f), []), found.filter(([f, text]) => !own.has(f) && /\brunWorkflow\b/.test(text)).map(([f]) => f).join());
   const callers = found.filter(([f, text]) => !own.has(f) && /\brunProgram\(/.test(text)).map(([f]) => f).sort();
   check("and every kind of run goes through it", same(callers, ["app/dev/engine/page.tsx", "components/demo/session/use-act-run.ts", "components/demo/session/use-synthetic-runs.ts", "components/employee/guide/use-assist.ts", "components/employee/guide/use-get-it-done.ts"]), callers.join());
+  // Everything that stores a decision of the person and has a plan made of it asks first whether that can be done.
+  const session = found.find(([f]) => f === "components/demo/session/use-discovery.ts")![1];
+  const deciding = session.split("React.useCallback(").filter((part) => /\bplanFor\(prog\.id/.test(part));
+  check("B7: a ruling given, taken back or renewed is stored only when its plan can be made", deciding.length === 3 && deciding.every((part) => /canPlan\(prog\)/.test(part.slice(0, part.indexOf("patchProgram("))) || /!canPlan\(prog\)\) return false/.test(part)), String(deciding.length));
   check("no caller sets the evidence of the door aside", !found.some(([f, text]) => !own.has(f) && /\btrust:\s*(?:undefined|\{\s*(?:contract|claims))/.test(text)));
 }
 
