@@ -180,8 +180,20 @@ export const phraseOf: (text: string) => Phrase = keeping((text) => {
   return { normalized, tokens, words: new Set(tokens), acronyms: acronymsIn(text) };
 });
 
+/** What two phrases with abbreviations scored: reading those out is slow, and every plan of a form compares the same pairs again. Gone with the phrases. */
+const scored = new WeakMap<Phrase, WeakMap<Phrase, number>>();
+
 /** `similarity` of two texts that are ready. */
 export function phraseSimilarity(a: Phrase, b: Phrase): number {
+  if (!a.acronyms.length && !b.acronyms.length) return compare(a, b);
+  const known = scored.get(a) ?? new WeakMap<Phrase, number>();
+  if (!scored.has(a)) scored.set(a, known);
+  const score = known.get(b) ?? compare(a, b);
+  known.set(b, score);
+  return score;
+}
+
+function compare(a: Phrase, b: Phrase): number {
   const [na, nb] = [a.normalized, b.normalized];
   if (!na || !nb) return 0;
   if (na === nb) return 1;

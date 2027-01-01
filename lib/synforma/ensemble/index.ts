@@ -12,7 +12,8 @@
  *   gather     ./budget.ts says who is asked, ./gather.ts asks them. The only place that waits for anybody.
  *   normalise  ./replies.ts reads a reply; ./readers.ts says what each member answers, as positions.
  *   decide     ./objective.ts for the first job (./align.ts says which texts are the same), ./decide.ts for one mapping item.
- *   apply      ./apply.ts: what is wanted, one position at a time, the rules it must keep to, and step modes.
+ *   apply      ./apply.ts: what is wanted, one position at a time, the rules it must keep to, and step modes. ./changes.ts
+ *              lists all that a plan does and holds what a move may change to a closed list.
  *   report     ./report.ts
  *
  * Nothing in the application imports this yet.

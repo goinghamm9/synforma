@@ -2,7 +2,7 @@ import type { ParsedObjective, Requirement } from "../types";
 import type { SortedRulings } from "./decide";
 import type { HeardModel } from "./replies";
 import type { ModelMember, Roll, Usage } from "./budget";
-import { flag, judgmentItem } from "./objective";
+import { expectationId, flag, judgmentItem, shown } from "./objective";
 import type { Dispute, EnsembleBudget, EnsembleItem, EnsembleJob, EnsembleReport, MemberReport } from "./types";
 
 /** From what the jobs left behind to the report. Pure. */
@@ -52,16 +52,27 @@ export function originOf<T extends { parsed: ParsedObjective }>(handedOut: T[], 
   return best.from;
 }
 
+/** JSON with sorted keys: two parses with the same values have the same text, also after one was stored and read again. */
+export const valuesOf = (value: unknown): string =>
+  JSON.stringify(value, (_key, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+const sameValue = (a: unknown, b: unknown): boolean => valuesOf(a) === valuesOf(b);
+
 /**
- * The items of the objective job that are still true of a parse its caller changed since: not those of a requirement that
- * is gone or reworded, nor a judgment item when the flag is another now.
+ * The items of the objective job that are still true of a parse its caller changed since. An item goes when what it is
+ * about is another now: a requirement's text, its flag, what it says beyond its words, a text or a hint of the parse, or
+ * whether a constraint is in it.
  */
 export function itemsStillTrue(items: EnsembleItem[], was: ParsedObjective, is: ParsedObjective): EnsembleItem[] {
   const [before, now] = [was, is].map((p) => new Map(p.requirements.map((r) => [r.id, r])));
+  const constraints = new Set(is.policyConstraints.map(shown));
   return items.filter((x) => {
-    const r = now.get(x.subject);
-    if ((x.kind !== "judgment" && x.kind !== "requirement") || !before.has(x.subject)) return true;
-    return r?.text === before.get(x.subject)!.text && (x.kind !== "judgment" || r.judgment === (x.applied !== undefined));
+    if (x.kind === "wording" || x.kind === "reading") return sameValue(was[x.subject as keyof ParsedObjective], is[x.subject as keyof ParsedObjective]);
+    if (x.kind === "constraint") return constraints.has(x.subject) === (x.applied !== undefined);
+    const [r, old] = [now.get(x.subject), before.get(x.subject)];
+    if (!old) return true;
+    if (r?.text !== old.text) return false;
+    if (x.kind === "judgment") return r.judgment === (x.applied !== undefined);
+    return x.id !== expectationId(r.id) || sameValue([r.kind, r.expectation], [old.kind, old.expectation]);
   });
 }
 
