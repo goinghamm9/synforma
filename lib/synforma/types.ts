@@ -438,8 +438,33 @@ export interface AcceptedReading extends Omit<ProposedReading, "tooLong"> {
   at: number;
   /** The objective. */
   about: string;
+  /** Where the rules' plan from it ended when the person accepted it, as the page showed it: that was accepted too. */
+  end: PlanEnd;
+  /** Where the rules' plan from it ends now, when that is elsewhere: then the person has to look at it again. */
+  moved?: PlanEnd;
   /** It came with an imported program, so it is not this person's until they accept it again. */
   imported?: true;
+}
+
+/** Where a plan ends: `<route>::<key of the control that commits>`, empty for no plan, with words for a person. */
+export interface PlanEnd {
+  answer: string;
+  label: string;
+}
+
+/**
+ * A plan that one model made, or the rules with the decision model, and that ends elsewhere than the rules alone end it from
+ * the person's list. It is not in force by itself: these are the ends a person chooses from.
+ */
+export interface EndQuestion {
+  /** The workflow it was asked about. */
+  workflowId: string;
+  /** Each with the names of those behind it. `destructive`: its last control is no plain commit, so nobody can rule for it. */
+  options: (PlanEnd & { readers: string[]; destructive?: true })[];
+  /** Where the rules end the plan. */
+  inForce: string;
+  /** Who has to be asked for the other ends. */
+  by: ("model" | "decision")[];
 }
 
 /** A person's ruling as a program keeps it. */
@@ -490,6 +515,10 @@ export interface Program {
   proposals?: ProposedReading[];
   /** The one of them that a person accepted. Read it with `storedReading`. */
   accepted?: AcceptedReading;
+  /** What one planner made that the rules do not end there. Read it with `disputesOf`. */
+  end?: EndQuestion;
+  /** The texts of `parsed` that one model wrote, by name: title, population, definition of success, constraints. Of several readers the report says it. */
+  worded?: { by: string; texts: string[] };
   createdAt: number;
   updatedAt: number;
   /** Discovery statistics, from actual crawl. */

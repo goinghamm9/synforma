@@ -3,7 +3,7 @@ import { keywordsOf } from "../interaction/grounding";
 import { wordedAsJudgment } from "../ensemble/objective";
 import { parseRequirements } from "../planner/heuristic";
 import { RequirementSchema } from "../planner/protocol";
-import type { AcceptedReading, Program, ProposedReading, Requirement } from "../types";
+import type { AcceptedReading, KeptFlag, PlanEnd, Program, ProposedReading, Requirement } from "../types";
 
 /**
  * Whose list a program is planned from. A list is the person's when the rules read it out of the objective's own words, or
@@ -20,7 +20,8 @@ export function listIn(objectiveText: string): Requirement[] {
 const Line = RequirementSchema.pick({ text: true, kind: true, judgment: true, expectation: true }).refine((r) => r.text.trim() !== "");
 const Lines = z.array(Line).transform((lines) => lines.map((r, i): Requirement => ({ ...r, id: `r${i + 1}`, keywords: keywordsOf(r.text) })));
 const Proposed = z.object({ reader: z.string().min(1), requirements: Lines, tooLong: z.number().positive().optional() });
-const Accepted = z.object({ reader: z.string().min(1), requirements: Lines.refine((list) => list.length > 0), by: z.string().min(1), at: z.number().positive(), about: z.string(), imported: z.literal(true).optional() });
+const End = z.object({ answer: z.string(), label: z.string() }) satisfies z.ZodType<PlanEnd>;
+const Accepted = z.object({ reader: z.string().min(1), requirements: Lines.refine((list) => list.length > 0), by: z.string().min(1), at: z.number().positive(), about: z.string(), end: End, moved: End.optional(), imported: z.literal(true).optional() });
 
 export function storedProposals(program: { proposals?: unknown }): ProposedReading[] {
   return (Array.isArray(program.proposals) ? program.proposals : []).flatMap((x) => Proposed.safeParse(x).data ?? []);
@@ -35,20 +36,40 @@ export function storedReading(program: { accepted?: unknown; objectiveText: stri
 /** A reader's list as the plan takes it: what the rules call a judgment is one, whoever wrote it. */
 export const asPlanned = (requirements: readonly Requirement[]): Requirement[] => requirements.map((r) => ({ ...r, judgment: r.judgment || wordedAsJudgment(r) }));
 
-/** The person's choice as it is stored. */
-export const acceptedFrom = ({ reader, requirements }: Pick<ProposedReading, "reader" | "requirements">, about: string, by: string, at = Date.now()): AcceptedReading => ({ reader, requirements, by, at, about });
+/** The person's choice as it is stored: a list, and where the rules' plan from it ends, which is what they were shown. */
+export const acceptedFrom = ({ reader, requirements }: Pick<ProposedReading, "reader" | "requirements">, { answer, label }: PlanEnd, about: string, by: string, at = Date.now()): AcceptedReading => ({ reader, requirements, by, at, about, end: { answer, label } });
+
+/** What its reader called a judgment in a list that a person accepted: flags like any other, from the moment it was accepted. */
+export const flagsIn = ({ reader, requirements, at }: Pick<AcceptedReading, "reader" | "requirements" | "at">): KeptFlag[] => [...new Set(requirements.filter((r) => r.judgment).map((r) => r.text))].map((text) => ({ text, by: [reader], at }));
 
 /**
- * Whether the program's list is one that no person here wrote or accepted. `isPlanned`: false when one was accepted and the plan
- * was not made from it yet.
+ * Why there is no plan in force from a list of the person's. `waiting`: a reader's list, or one that was accepted in a file,
+ * or whose plan ends elsewhere now, waits to be accepted · `none`: the objective has no list and no reader gave one · `foreign`:
+ * the objective has a list, and the program's has lines that are not in it. `isPlanned`: false when one was accepted and the
+ * plan was not made from it yet.
  */
-export function listInQuestion(program: Pick<Program, "objectiveText" | "parsed" | "proposals" | "accepted">): { accepted?: AcceptedReading; isPlanned: boolean } | null {
-  if (listIn(program.objectiveText).length) return null;
-  const accepted = storedReading(program);
+export interface ListQuestion {
+  why: "waiting" | "none" | "foreign";
+  accepted?: AcceptedReading;
+  isPlanned: boolean;
+  /** Of `foreign`. */
+  lines?: string[];
+}
+
+export function listInQuestion(program: Pick<Program, "objectiveText" | "parsed" | "proposals" | "accepted" | "workflow">): ListQuestion | null {
   const list = program.parsed?.requirements ?? [];
+  const own = new Set(listIn(program.objectiveText).map((r) => r.text));
+  if (own.size) {
+    const lines = list.filter((r) => !own.has(r.text)).map((r) => r.text);
+    return lines.length ? { why: "foreign", isPlanned: false, lines } : null;
+  }
+  const accepted = storedReading(program);
   const isPlanned = accepted !== undefined && accepted.requirements.length === list.length && accepted.requirements.every((r, i) => r.text === list[i].text && sameExpectation(r, list[i]));
-  if (accepted) return accepted.imported || !isPlanned ? { accepted, isPlanned } : null;
-  return list.length || program.accepted || (program.proposals !== undefined && program.proposals !== null) ? { isPlanned: false } : null;
+  if (accepted) return accepted.imported || accepted.moved || !isPlanned ? { why: "waiting", accepted, isPlanned } : null;
+  const isThere = (x: unknown) => x !== undefined && x !== null;
+  if (list.length || isThere(program.accepted) || (isThere(program.proposals) && !(Array.isArray(program.proposals) && !program.proposals.length))) return { why: "waiting", isPlanned: false };
+  // What a person demonstrated is their own plan, whatever the objective says.
+  return program.workflow?.origin === "demonstration" ? null : { why: "none", isPlanned: false };
 }
 
 /** What a requirement says beyond its words, without what a plan adds: the decision model's field is kept apart from it. */

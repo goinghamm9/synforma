@@ -32,7 +32,7 @@ export interface Way {
 }
 
 /** Words for a person, for each plan. No two destinations have the same. */
-function wordsFor(plans: Workflow[], states: DiscoveredState[]): Map<string, string> {
+export function wordsForEnds(plans: readonly Workflow[], states: readonly DiscoveredState[]): Map<string, string> {
   const words = plans.map((plan) => ({ answer: destinationOf(plan), route: lastStep(plan)?.route, label: endingWords(plan, states) }));
   const labels = new Map<string, string>();
   for (const { answer, route, label } of words) {
@@ -105,7 +105,7 @@ export function decideDestination(ways: [Way, ...Way[]], rulings: Ruling[], stat
   const item = { id: DESTINATION, kind: "destination", job: "mapFields", subject: DESTINATION, answers } satisfies Partial<EnsembleItem>;
   const inForce = destinationOf(own.basis.plan);
   if (offered.length === 1) return { item: { ...item, outcome: "agreed", applied: inForce }, way: own };
-  const labels = wordsFor(ways.filter(counts).map((w) => w.basis.plan), states);
+  const labels = wordsForEnds(ways.filter(counts).map((w) => w.basis.plan), states);
   const harmful = new Set(ways.filter((w) => counts(w) && !endsPlainly(w.basis.plan, states)).map((w) => destinationOf(w.basis.plan)));
   const dispute = {
     itemId: DESTINATION,

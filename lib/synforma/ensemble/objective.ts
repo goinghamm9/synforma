@@ -254,7 +254,9 @@ export const NOT_USED = "not used: a model's reading does not change where the p
 const asSet = (hints: string[]): string => JSON.stringify([...new Set(hints.filter((t) => !isBlank(t)).map(normalizeText))].sort());
 
 /** As the rules write their own: small letters, and no longer than the table shows. */
-const asHints = (hints: string[]): string[] => hints.filter((t) => !isBlank(t)).map((t) => shown(t.trim().toLowerCase()));
+const asHints = (hints: string[]): string[] => hints.filter((t) => !isBlank(t)).slice(0, MAX_HINTS).map((t) => shown(t.trim().toLowerCase()));
+/** The rules read the first of each; a program keeps what it was told, and not a list of any length. */
+const MAX_HINTS = 5;
 
 /**
  * What the rules plan with is theirs, always: it decides which form a plan ends on and which button may commit. An item
