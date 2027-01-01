@@ -86,14 +86,14 @@ function recognitionCases() {
   for (const [x, yes] of [[stage("Funding stage"), true], [stage("Budget confirmation"), true], [stage("Status"), false], [stage("Budget holder"), false], [box("I confirm the budget is approved"), false]] as [SemanticElement, boolean][])
     check(`"${x.name}" ${yes ? "is" : "is not"} without doubt the field for "${R2.text}"`, clearlyAnswers(R2, x) === yes);
   const sure = (requirement: string, x: SemanticElement) => clearlyAnswers(reqs(`1. ${requirement}`, "r1")[0], x);
-  check("without a judgment word it takes most of the subject: half of it in another spelling is not enough, a synonym is", !sure("A cost center assigned", f("Cost centre", "combobox", { options: ["Select", "CC-1200 Cost of facilities"] })) && sure("A decision timeline (not Unknown)", f("Purchase timeframe", "combobox", { options: ["Unknown", "This quarter"] })) && sure("Row level security enabled", f("RLS protection", "switch")) && sure('Competitors recorded, or "None identified"', box("None identified")));
+  check("without a judgment word a name made only of the requirement's words is enough, also in the other spelling [INV3-7]", sure("A cost center assigned", f("Cost centre", "combobox", { options: ["Select", "CC-1200 Cost of facilities"] })) && sure("A decision timeline (not Unknown)", f("Purchase timeframe", "combobox", { options: ["Unknown", "This quarter"] })) && sure("Row level security enabled", f("RLS protection", "switch")) && sure('Competitors recorded, or "None identified"', box("None identified")));
   const reviewer = reqs("1. A reviewer assigned", "r1");
   check("beside the clear field, a box that states a decision about it counts, a setting about it does not", judgmentAnsweredBy(reviewer, box("Approved by the reviewer"), [people("Reviewer")]).length === 1 && judgmentAnsweredBy(reviewer, box("Notify by mail the reviewer"), [people("Reviewer")]).length === 0);
   check("a field is a judgment field by its own words: its name, its group or its help text [S1]", asksForJudgment(f("Budget approval", "combobox")) && asksForJudgment(box("Approved", { description: "Budget" })) && asksForJudgment(text("Remark", { description: "Say who the sponsor is" })) && asksForJudgment(f("Status", "combobox", { region: "Budget" })) && !asksForJudgment(text("Cost center")));
   check("a statement is no such field: what it says is shown at approval. A box that only names the judgment is one [S1]", isStatement(box("I confirm the budget is approved")) && isStatement(box("This requisition is not split to stay under an approval limit")) && !asksForJudgment(box("I confirm the budget is approved")) && !isStatement(box("Budget confirmed")) && !isStatement(box("This quarter")) && asksForJudgment(box("Budget confirmed")) && !isStatement(f("I confirm the budget", "switch")));
   for (const [app, { fields }] of Object.entries(FORMS)) {
     const own = fields.filter(([name, role, extra]) => asksForJudgment(f(name, role, extra))).map(([name]) => name).join();
-    check(`${app}: by their own words only the CRM's two fields are judgment fields [S1]`, own === (app === "crm" ? "Decision-maker,Funding stage" : ""), own);
+    check(`${app}: by their own words only the CRM's two fields and the reviewer are judgment fields [S1, INV3-4]`, own === ({ crm: "Decision-maker,Funding stage", assistant: "Reviewer" }[app] ?? ""), own);
   }
 }
 
@@ -112,12 +112,12 @@ async function inventionCases() {
     const els = [text("Amount", { required: true }), people(name, { required: true }), CREATE];
     const p = await planned("1. A named decision-maker contact\n2. Amount entered", els);
     const left = await run(savingApp(els), p.workflow, { requirements: p.requirements, ask: nobody });
-    check(`"${name}", which no rule connects with the requirement, is asked about instead of filled [INV2-1]`, asked(left) === name && left.questions[0].fields[0].unsure === true && left.value(name) === PEOPLE[0] && !left.app.saved.length && !left.approvals.length, bindings(p.workflow) + left.shown);
+    check(`"${name}", which no rule connects with the requirement, is asked about instead of filled [INV2-1]`, asked(left) === name && Boolean(left.questions[0].fields[0].unsure) === (name !== "Approved by") && left.value(name) === PEOPLE[0] && !left.app.saved.length && !left.approvals.length, bindings(p.workflow) + left.shown);
   }
   const both = [people("Primary contact", { required: true }), people("Approved by", { required: true }), CREATE];
   const g = await planned("1. A named decision-maker contact", both);
   const weak = await run(savingApp(both), g.workflow, { requirements: g.requirements, ask: answers({ "Primary contact": HELEN }) });
-  check("so is a second one beside a field that answers the requirement only loosely [INV2-1, case G]", asked(weak) === "Primary contact,Approved by" && !weak.questions[0].fields[0].unsure && weak.questions[0].fields[1].unsure === true && weak.value("Approved by") === PEOPLE[0] && !weak.app.saved.length, weak.shown);
+  check("so is a second one beside a field that answers the requirement only loosely [INV2-1, case G]", asked(weak) === "Primary contact,Approved by" && weak.questions[0].fields.every((x) => !x.unsure) && weak.value("Approved by") === PEOPLE[0] && !weak.app.saved.length, weak.shown);
   const decided = await run(savingApp(both), g.workflow, { requirements: g.requirements, ask: answers({ "Primary contact": HELEN, "Approved by": TOM }) });
   check("answered, both go in and the run completes", decided.outcome === "completed" && rows(decided) === `Primary contact=${HELEN} (person); Approved by=${TOM} (person)`, decided.shown + rows(decided));
   for (const [scope, o] of [["Get It Done", { actor: "human", policy: { scope: "routine" } }], ["a single step", { actor: "human", policy: { steps: [g.workflow.steps[1].id] } }]] as [string, Options][]) {
@@ -213,8 +213,8 @@ async function plainNameCases() {
   const at = (region: string) => text("Signatory", { region });
   const sections = await run(savingApp([at("Legal"), NEXT], {}, (n, a) => { if (n === "Next") a.show([at("Buyer"), CREATE], FORM); }), flow(step("s1", [byKey(at("Legal")), N]), step("s2", [fill(at("Buyer"), "{{req:r1}}", { targetRegion: "Buyer" }), commit])), { requirements: [R1], ask: answers({ Signatory: "Kim" }) });
   check("on an earlier screen the field of another section is not the planned one; nothing is made up for it all the same", sections.questions[0]?.fields[0].section === "Legal" && sections.questions[0].fields[0].unsure === true && !sections.questions[1]?.fields[0].unsure, sections.shown);
-  const [here, there] = [text("Code", { region: "Legal" }), text("Code", { region: "Buyer", key: "textbox:code-2" })];
-  const other = await run(savingApp([here, there, CREATE]), flow(step("s1", [byKey(here), fill(there, "{{req:r2}}", { targetRegion: "Buyer" }), commit])), { requirements: [R1, { ...reqs("1. Code set")[0], id: "r2", judgment: false }], ask: nobody });
+  const [here, there] = [text("Code", { region: "Legal" }), text("Code", { region: "Customer", key: "textbox:code-2" })];
+  const other = await run(savingApp([here, there, CREATE]), flow(step("s1", [byKey(here), fill(there, "{{req:r2}}", { targetRegion: "Customer" }), commit])), { requirements: [R1, { ...reqs("1. Code set")[0], id: "r2", judgment: false }], ask: nobody });
   check("a field is not bound because one of its name in another section is", asked(other) === "Code" && other.questions[0].fields[0].section === "Legal", other.shown);
   const leftBefore = await run(savingApp([text("Contact"), text("Contact email"), CREATE]), flow(step("s1", [byKey(text("Contact"))])), { requirements: [], actor: "human", policy: { steps: ["s1"], leave: ["Contact"] } });
   check("a fill meant for a field that was left goes into no other field", !leftBefore.value("Contact") && !leftBefore.value("Contact email"), leftBefore.shown);
@@ -368,7 +368,7 @@ async function gateCases() {
   // [R2-C5] While the approval is open
   const during = async (first: FakeApp & { saved: Record<string, unknown>[] }, plan: Workflow, change: (a: FakeApp) => void, o: Options = TOM_SAYS) => run(first, plan, { ...o, approve: (_q, a, n) => { if (n === 1) change(a); return "granted"; } });
   const review = await during(wizard([{ label: "Decision-maker", value: TOM }]), two, (a) => a.show([CREATE], { ...FORM, definitions: [{ label: "Decision-maker", value: HELEN }] }));
-  check("a review screen that says something else by the time of the click stops it [R2-C5]", !review.app.saved.length && /no longer holds your answer/.test(review.error ?? ""), review.shown);
+  check("a review screen that says something else by the time of the click stops it [R2-C5]", !review.app.saved.length && /the screen shows something else than your answer/.test(review.error ?? ""), review.shown);
   const one = flow(step("s1", [fill(DM, "{{req:r1}}"), commit]));
   const appears = await during(savingApp([DM, CREATE]), one, (a) => a.show([...a.page.elements, { ...EB, required: true }], FORM));
   check("so does a judgment field that appeared, which is then asked about [R2-C5]", !appears.app.saved.length && asked(appears) === "Decision-maker | Economic buyer", appears.shown);
@@ -434,7 +434,7 @@ async function gateCases() {
   check("a requirement a person has answered for the first record is no statement about a form without its field", settled.approvals.length === 2 && !settled.approvals[1].statements && settled.outcome === "completed", settled.shown);
   const removed = savingApp([DM, button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([tab("Summary", true), tab("People", false), CREATE], { ...FORM, alerts: ["Decision-maker is no longer active and was removed"] }); if (n === "People") a.show([tab("Summary", false), tab("People", true), DM, CREATE], FORM); });
   const complained = await run(removed, flow(step("s1", [fill(DM, "{{req:r1}}"), save]), step("s2", [commit])), TOM_SAYS);
-  check("a message that does not say it was done leaves the answers under the gate [R2-C8]", complained.approvals.length === 1 && !complained.app.saved.length && /Decision-maker \(it no longer holds your answer\)/.test(complained.error ?? ""), complained.shown);
+  check("after a message that does not say it was done the field is asked about again, and the new answer is what is approved [R2-C8, R3-C7]", asked(complained) === "Decision-maker | Decision-maker" && complained.approvals.length === 2 && rows(complained, 1) === `Decision-maker=${TOM} (person)` && complained.app.saved.length === 1, complained.shown);
   const silentNo = savingApp([DM, text("Zip"), button("Save deal"), CREATE], {}, (n, a) => { if (n === "Save deal") a.show([a.page.fields[0], text("Zip", { invalid: true }), button("Save deal"), CREATE], FORM); }, (n, a) => { if (n === "Zip") a.show(a.page.elements.map((x) => (x.name === n ? { ...x, invalid: true } : x)), FORM); });
   const refusedSilently = await run(silentNo, flow(step("s1", [fill(DM, "{{req:r1}}"), save]), step("s2", [commit])), TOM_SAYS);
   check("a commit that only marks a field was refused: the answers stay, and nobody is asked twice", refusedSilently.questions.length === 1 && refusedSilently.app.clicked.filter((c) => c === "Save deal").length === 2, refusedSilently.shown);
@@ -442,7 +442,7 @@ async function gateCases() {
   const plan4 = flow(step("s1", [fill(DM, "{{req:r1}}"), save]), step("s2", [commit]));
   const otherDraft = await run(draft(HELEN), plan4, TOM_SAYS);
   const sameDraft = await run(draft(TOM), plan4, TOM_SAYS);
-  check("a draft that was saved and is shown with another decision before it is submitted stops the run", otherDraft.approvals.length === 1 && /no longer holds your answer/.test(otherDraft.error ?? "") && sameDraft.outcome === "completed" && !sameDraft.approvals[1].statements, otherDraft.shown + sameDraft.shown);
+  check("a draft that was saved and is shown with another decision before it is submitted stops the run", otherDraft.approvals.length === 1 && /the screen shows something else than your answer/.test(otherDraft.error ?? "") && sameDraft.outcome === "completed" && !sameDraft.approvals[1].statements, otherDraft.shown + sameDraft.shown);
 
   // Answers a review screen does not repeat are read one step back
   const withBack = (value: string, onReview: PageModel["definitions"] = [{ label: "Amount", value: "1" }]) => {
@@ -492,12 +492,16 @@ async function gateCases() {
 async function questionCases() {
   // [question-3, R2-Q1]
   const again = (how: Partial<SemanticElement>, url?: string) => savingApp([people("Decision-maker", { region: "Qualification" }), NEXT], {}, (n, a) => { if (n === "Next") a.show([{ ...a.page.fields[0], ...how }, CREATE], { ...FORM, ...(url ? { url } : {}) }); });
-  const variants: [string, Partial<SemanticElement>, string?][] = [["its section counts what is complete", { region: "Qualification (1 of 1 complete)" }], ["its section gains a count without brackets", { region: "Qualification 1 of 1 completed" }], ["its section loses its name", { region: undefined }], ["its label gains \"(required)\"", { name: "Decision-maker (required)", key: "combobox:decision-maker-required" }], ["its label gains a star", { name: "Decision-maker *", key: "combobox:decision-maker-x" }], ["the form gets an address", {}, "/app/drafts/D-1/edit"]];
+  const variants: [string, Partial<SemanticElement>, string?][] = [["its section counts what is complete", { region: "Qualification (1 of 1 complete)" }], ["its section gains a count without brackets", { region: "Qualification 1 of 1 completed" }], ["its label gains \"(required)\"", { name: "Decision-maker (required)", key: "combobox:decision-maker-required" }], ["its label gains a star", { name: "Decision-maker *", key: "combobox:decision-maker-x" }], ["the form gets an address", {}, "/app/drafts/D-1/edit"]];
   for (const [what, how, url] of variants) {
     const kept = await run(again(how, url), two, TOM_SAYS);
     const left = await run(again(how, url), two, { requirements: [R1], ask: nobody });
     const only = (r: Ran) => r.questions.length === 1;
     check(`a field is the same field when ${what}: asked once, and the run completes [question-3, R2-Q1]`, only(kept) && kept.outcome === "completed" && only(left) && left.left.length === 1, kept.shown + left.shown);
+  }
+  for (const [what, first, then] of [["gains", undefined, "Delivery"], ["loses", "Qualification", undefined]] as [string, string | undefined, string | undefined][]) {
+    const app = savingApp([people("Decision-maker", { region: first }), NEXT], {}, (n, a) => { if (n === "Next") a.show([people("Decision-maker", { region: then, value: TOM }), CREATE], FORM); });
+    check(`on the next screen a field of the same name that ${what} a section is asked about, although it holds the same value [R3-C5]`, asked(await run(app, two, TOM_SAYS)) === "Decision-maker | Decision-maker");
   }
   const second = people("Approver", { key: DM.key, region: "Qualification" });
   const other = savingApp([people("Decision-maker", { region: "Qualification" }), NEXT], {}, (n, a) => { if (n === "Next") a.show([second, CREATE], FORM); });
@@ -537,7 +541,7 @@ async function questionCases() {
   const picks = await run(savingApp([delivery, CREATE]), flow(step("s1", [fill(delivery, "{{req:r1}}"), commit])), { requirements: reqs("1. Delivery approved", "r1"), ask: answers({ "Delivery approved": "Pick-up by customer" }) });
   check("a choice that begins like an instruction is offered and taken [R2-Q3]", picks.questions[0].fields[0].options!.join() === "Pick-up by customer,Courier,Choose later" && picks.app.saved[0]["Delivery approved"] === "Pick-up by customer", picks.shown);
   const offered = (...options: string[]) => offeredOptions({ options })!.join("|");
-  check("only the first option can be an instruction, and only as a whole", ["Select", "Select…", "Select one", "Choose a contact", "Please select", "-- Select --", "Select contact", "—", ""].every((p) => offered(p, "x") === "x") && offered("Select Comfort Ltd", "x") === "Select Comfort Ltd|x" && offered("x", "Select one") === "x|Select one" && offered("x", "---") === "x");
+  check("only the first option can be an instruction, and only an unmistakable one or one the application marks as empty [R3-C11]", ["Select", "Select…", "Select one", "Choose a contact", "Please select", "-- Select --", "—", ""].every((p) => offered(p, "x") === "x") && ["Pick up", "Choose later", "Select plus", "Select contact"].every((p) => offered(p, "x") === `${p}|x`) && offeredOptions({ options: ["Select contact", "x", "None"], blankOptions: ["Select contact", "None"] })!.join("|") === "x|None" && offered("Select Comfort Ltd", "x") === "Select Comfort Ltd|x" && offered("x", "Select one") === "x|Select one" && offered("x", "---") === "x");
   const twins = f("Decision-maker", "combobox", { options: ["Select a contact", "John Smith", "John Smith"], value: "Select a contact" });
   const same = await run(savingApp([twins, CREATE]), flow(step("s1", [fill(twins, "{{req:r1}}"), commit])), { requirements: [R1], ask: answers({ "Decision-maker": "John Smith" }), context: { decisionMaker: "John Smith" }, personKeys: ["decisionMaker"] });
   check("two choices of one name cannot be told apart: the field is left, with the reason [R2-Q4]", !same.questions.length && hasTwins(twins) && usableAnswer("John Smith", twins) === null && /two of its choices have the same name/.test(same.error ?? ""), same.shown);
@@ -570,7 +574,8 @@ async function questionCases() {
     const r = await run(early, flow(step("s1", [fill(DM, "{{req:r1}}"), N]), step("s2", [action, commit])), { requirements: [R1, { ...signatory[0], id: "r2" }], ask: answers({ "Decision-maker": TOM, "Handled by": HELEN }) });
     check(`a field the plan fills on a later step is known by ${what} before that`, r.questions[0]?.fields.length === 2 && r.questions.length === 1, r.shown);
   }
-  const elsewhere = await run(savingApp([contact, CREATE]), flow(step("s1", [fill(contact, TOM), commit]), step("s2", [fill(contact, "{{req:r1}}")], { route: "/app/contract" })), { requirements: signatory, actor: "human", policy: { steps: ["s1"] } });
+  const typedContact = text("Contact");
+  const elsewhere = await run(savingApp([typedContact, CREATE]), flow(step("s1", [fill(typedContact, TOM), commit]), step("s2", [fill(typedContact, "{{req:r1}}")], { route: "/app/contract" })), { requirements: signatory, actor: "human", policy: { steps: ["s1"] } });
   check("one that the plan fills on another screen does not make its namesake here a judgment", elsewhere.ledger.some((e) => e.after?.value === TOM && e.decidedBy === "rule"), elsewhere.shown);
   const signer = people("Counterpart", { description: "The signatory" });
   const hinted = await run(savingApp([signer, CREATE]), flow(step("s1", [fill(signer, TOM), fill({ ...contact, key: "combobox:gone" }, "{{req:r1}}"), commit])), { requirements: signatory, actor: "human", policy: { steps: ["s1"] } });
@@ -713,7 +718,7 @@ async function recordCases() {
   const filter = (name: string, value: string) => { const v = new PersonValues(); v.add(name, value); return v; };
   const t = (value: string, s: string) => filter("F", value).text(s);
   for (const [value, from, to] of [
-    ["Other", "only on another screen", "only on another screen"], ["All", "Installed; call the customer", "Installed; call the customer"], ["Tom", "custom field", "custom field"], ["Tom", "Tom's deal", "[F]'s deal"], ["New", "New opportunity details", "[F] opportunity details"], ["Person", "a person", "a person"],
+    ["Other", "only on another screen", "only on another screen"], ["All", "Installed; call the customer", "Installed; call the customer"], ["Tom", "custom field", "custom field"], ["Tom", "Tom's deal", "[F]'s deal"], ["New", "New opportunity details", "[F] opportunity details"], ["Person", "a person", "a [F]"], ["Allocated", "Budget already allocated elsewhere", "Budget already [F] elsewhere"], ["reyes", "Reyes has left the company", "[F] has left the company"],
     ["Zoë Müller", `button:${slug("Create for Zoë Müller")}`, "button:create-for-[F]"], ["Reyes", "button:create-for-reyes", "button:create-for-[F]"], ["Maximiliane Konstantinopolska", `button:${slug("Create the opportunity for Maximiliane Konstantinopolska")}`, "button:create-the-opportunity-for-[F]"],
     ["52000.50", "$52,000.50 and 52000.5", "$[F] and [F]"], ["52000", "52.000,00 €", "[F] €"], ["52000", "152000 or 520001", "152000 or 520001"], ["a/b", "x=a%2Fb&y", "x=[F]&y"],
   ]) check(`filter: "${value}" in "${from}" [records-R2-4, R2-8]`, t(value, from) === to, t(value, from));

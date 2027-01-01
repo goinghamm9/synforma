@@ -410,7 +410,7 @@ export class IframeDriver {
       const labelOf = (r: HTMLInputElement) =>
         (r.id ? doc.querySelector(`label[for="${CSS.escape(r.id)}"]`)?.textContent : r.closest("label")?.textContent)?.trim().toLowerCase() ?? r.value.toLowerCase();
       const match = group.find((r) => labelOf(r) === target) ?? group.find((r) => labelOf(r).includes(target));
-      if (!match || notChangeable(match)) return false;
+      if (!match || match.disabled || notChangeable(match)) return false;
       this.click(match);
       return true;
     }

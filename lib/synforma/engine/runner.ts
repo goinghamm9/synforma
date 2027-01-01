@@ -31,7 +31,7 @@ import type {
   WorkflowStep,
 } from "../types";
 import { asField, besides, choiceKey, choicesOf, isAcceptedValue, type Choice } from "./choices";
-import { CHOOSE, hasTwins, holds, holdsChoice, JUDGMENT_STOP, LEFT, locked, namesField, namesRequirement, offeredOptions, personEntries, personEntryFor, PersonValues, requirementNumber, reviewSays, routineContext, statementText, shownFor, storedPayload, submittedText, undecidedText, usableAnswer, wordsOf } from "./judgment";
+import { CHOOSE, hasTwins, holds, holdsChoice, JUDGMENT_STOP, LEFT, locked, namesField, namesRequirement, offeredOptions, personEntries, personEntryFor, PersonValues, requirementNumber, reviewSays, routineContext, statementText, shownFor, storedPayload, submittedText, undecidedText, usableAnswer, withoutAddresses, withoutParameters, wordsOf } from "./judgment";
 import { fieldValue, keptFormOpen, makeLedgerEntry, performedControls, saysDone } from "./ledger";
 import { classifyAction, evidenceFor, policyFor, sameControlName, stepTrust } from "./trust";
 
@@ -342,22 +342,18 @@ export function shownValues(page: PageModel, fields: ApprovalField[]): ShownValu
 }
 
 /** What the person reads: the control as it is called now, the name the plan knows when that differs, and why it asks. */
-function approvalText(live: Verdict, action: Action, ctx: ClickContext): Pick<ApprovalRequest, "title" | "summary" | "control" | "plannedName" | "commit"> {
+function approvalText(live: Verdict, action: Action, ctx: ClickContext, valuesChanged: boolean): Pick<ApprovalRequest, "title" | "summary" | "control" | "plannedName" | "commit"> {
   const known = ctx.planned.targetName;
   const plannedName = known && !sameControlName(known, live.name) ? known : undefined;
   const where = live.dialog ? ` in the dialog "${live.dialog}"` : "";
   const values = ctx.commit ? " with the values shown" : "";
   const parts: string[] = [];
-  if (ctx.approvals.length) parts.push(`You approved "${ctx.approvals[ctx.approvals.length - 1].name}" a moment ago, but the screen has changed since and that approval does not cover this control.`);
+  if (valuesChanged) parts.push("You approved this a moment ago, but the form holds other values now.");
+  else if (ctx.approvals.length) parts.push(`You approved "${ctx.approvals[ctx.approvals.length - 1].name}" a moment ago, but the screen has changed since and that approval does not cover this control.`);
   if (plannedName) parts.push(`Synforma is about to activate "${live.name}"${where}${values}. When Synforma observed this step, the control was called "${plannedName}". Why it asks: ${live.why}.`);
   else if (ctx.commit) parts.push(`Synforma is about to ${action.label.toLowerCase()}${where}${values}.`);
   else parts.push(`Synforma is about to activate "${live.name}"${where} (${live.why}). It does not count as routine.`);
   return { title: plannedName ? `Click ${live.name}` : action.label, summary: parts.join(" "), control: identityOf(live), plannedName, commit: ctx.commit };
-}
-
-/** Addresses in event data are stored without identifiers and parameters: an application can put a chosen value there. */
-function withoutAddresses(data: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(data).map(([k, v]) => [k, typeof v === "string" && /url$/i.test(k) ? generalizeRoute(v) : v && typeof v === "object" && !Array.isArray(v) ? withoutAddresses(v as Record<string, unknown>) : v]));
 }
 
 /**
@@ -368,7 +364,7 @@ export async function runWorkflow(opts: RunnerOptions): Promise<RunnerResult> {
   const values = opts.values ?? new PersonValues();
   values.keep([...opts.requirements.map((r) => r.text), ...opts.workflow.steps.flatMap((s) => [s.title, ...s.actions.filter(isFill).map((a) => a.targetName)])]);
   const onEvent: RunnerHooks["onEvent"] = (type, data, stepId, message) => {
-    const safe = values.event(type, data && withoutAddresses(data), message);
+    const safe = values.event(type, data && withoutAddresses(data), message && withoutParameters(message));
     opts.hooks.onEvent(type, safe.data, stepId, safe.message);
   };
   try {
@@ -1309,9 +1305,10 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
         !(policy.leave && now.fields.some((f) => judgmentOf(f, now)?.includes(r))),
     );
   };
-  /** Fields that may be about such a requirement: one that was asked about in doubt, a filter or a search that holds something. */
+  /** Fields that may be about such a requirement: one that was asked about in doubt, a filter or a search that holds something, a list the application has filled and the run did not touch. */
+  const filledByItself = (on: PageModel) => fieldsOf(on).filter((f) => f.options && holdsSomething(f) && !metField(f, on) && ![...collected.values()].some((c) => c.key === f.key && c.name === f.name)).map((f) => f.name);
   const maybeAbout = (r: Requirement): string[] =>
-    Array.from(new Set([...met.filter((m) => m.unsure && m.requirements.includes(r)).map((m) => m.name), ...[...passedBy].filter(([, p]) => p.requirements.includes(r)).map(([name]) => name), ...(policy.leave ?? []).filter((name) => !judgmentAnsweredBy(requirements, asField(name)).length)]));
+    Array.from(new Set([...met.filter((m) => m.unsure && m.requirements.includes(r)).map((m) => m.name), ...[...passedBy].filter(([, p]) => p.requirements.includes(r)).map(([name]) => name), ...filledByItself(driver.snapshot().page), ...(policy.leave ?? []).filter((name) => !judgmentAnsweredBy(requirements, asField(name)).length)]));
   /** What the rules chose on this form, for a statement about a requirement whose field is not known. */
   const chosenByRules = (fields: ApprovalField[]) => fields.filter((f) => f.source === "rule").map((f) => ({ name: f.label, value: f.value }));
   const statementsFor = (unanswered: Requirement[], fields: ApprovalField[]) => {
@@ -1531,14 +1528,14 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       hooks.onEvent("run_abandoned", { reason: "needs approval", actionClass, control: name, why }, step.id, `Left "${name}" for you (${why})`);
       return abandon(`"${name}" is not routine: ${why}`);
     }
-    const request = approvalText(live, action, ctx);
+    const request = approvalText(live, action, ctx, ctx.approvals.some((a) => approvalCovers(a, now)) && !shown);
     // What was shown outside the run is shown again with what changed in it.
     const again = outside.length ? policy.approvedValues!.fields.filter((f) => !fields.some((x) => x.key === f.key && x.name === f.name)).map((f) => outside.find((o) => o.label === f.label) ?? f) : [];
     const rows = [...again, ...fields.map(withoutId)];
     const statements = statementsFor(unanswered, rows);
     const maybe = new Set(statements.flatMap((s) => s.maybe ?? []));
     const open = undecided().filter((u) => !maybe.has(u.name));
-    const summary = [request.summary, outside.length ? "The form has changed since you approved it." : "", ...statements.map(statementText), undecidedText(open)].filter(Boolean).join(" ");
+    const summary = [request.summary, ...statements.map(statementText), undecidedText(open)].filter(Boolean).join(" ");
     const decidedByPerson = rows.filter((f) => f.source === "person").map((f) => f.label);
     hooks.onEvent("approval_requested", { payload: storedPayload(rows), sources: Object.fromEntries(rows.map((f) => [f.label, f.source])), ...(decidedByPerson.length ? { decidedByPerson } : {}), ...(unanswered.length ? { statements: unanswered.map((r) => r.id) } : {}), ...(open.length ? { undecided: open.map((u) => u.name) } : {}), actionClass, control: live.name, why, ...(request.plannedName ? { plannedName: request.plannedName } : {}) }, step.id, `Approval requested: ${request.title}`);
     const decision = await hooks.requestApproval({ stepId: step.id, ...request, summary, payload: Object.fromEntries(rows.map((f) => [f.label, f.value])), fields: rows, ...(statements.length ? { statements } : {}), ...(open.length ? { undecided: open } : {}) });
@@ -1811,7 +1808,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
         }
         // A message that marks no field and keeps the form can still mean that it was saved: nobody can tell.
         if (!refused || !page.fields.some((f) => f.invalid)) closeRecord(beforeAction, ctx, !refused);
-      } else if (!refused && submits()) closeRecord(beforeAction, ctx, true);
+      } else if (action.kind === "click" && submits() && !(refused && (page.fields.some((f) => f.invalid) || attempts[attempts.length - 1]?.keptFormOpen))) closeRecord(beforeAction, ctx, true);
       else if (refused && !step.commit) {
         // Validation feedback after a click that did not move us on.
         hooks.onEvent("validation_error", { alerts: page.alerts }, step.id, page.alerts.join(" / "));
@@ -1835,7 +1832,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
           const marked = page.fields.filter((f) => f.invalid);
           const stayed = page.actions.some((a) => a.name === (action.targetName ?? "") || a.key === action.target) && page.url === beforeAction.url;
           if (policy.steps && refused && stayed && !news.some(saysDone) && (news.length || marked.length)) {
-            const error = `The application did not accept "${action.targetName ?? action.label}"${news.length ? `: ${news.join(" / ")}` : `: ${marked.map((f) => `"${f.name}"`).join(", ")} is marked`}`;
+            const error = `The application did not accept "${action.targetName ?? action.label}"${news.length ? `: ${news.map((a) => values.text(a)).join(" / ")}` : `: ${marked.map((f) => `"${f.name}"`).join(", ")} is marked`}`;
             hooks.onStep?.(step, "failed");
             return { outcome: "failed", requirementsMet: [], ...ending(), failedStepId: step.id, error };
           }

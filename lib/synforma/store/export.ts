@@ -16,10 +16,10 @@ export function approvalRecord(request: ApprovalRequest, values: PersonValues): 
 
 /** A ledger entry without what a person decided. An imported entry offers no Undo: its previous value is not in the file. */
 function exportedEntry(e: LedgerEntry, values: PersonValues): LedgerEntry {
-  const { liveName } = e.action;
+  const { liveName, targetName } = e.action;
   const entry: LedgerEntry = {
     ...e,
-    action: { ...e.action, label: values.sentence(e.action.label), ...(liveName ? { liveName: values.text(liveName) } : {}) },
+    action: { ...e.action, label: values.sentence(e.action.label), ...(targetName ? { targetName: values.text(targetName) } : {}), ...(liveName ? { liveName: values.text(liveName) } : {}) },
     ...(e.screens ? { screens: values.in(e.screens) } : {}),
   };
   if (e.decidedBy !== "person") return { ...entry, before: values.in(e.before), after: values.in(e.after) };

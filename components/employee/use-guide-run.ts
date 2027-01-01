@@ -216,8 +216,6 @@ export function useGuideRun(program: Program, iframeRef: RefObject<HTMLIFrameEle
       policyConstraints: program.parsed?.policyConstraints,
       hooks: {
         onEvent: (type, data, stepId, message) => {
-          // An application can repeat in its complaint what the person has just entered in a judgment field.
-          if (type === "validation_error") noteJudgmentValues(useSynforma.getState().valuesOf({ programId: program.id }), driver.snapshot().page, requirements);
           record(type, data, stepId, message);
           if (type === "step_completed" && stepId) setCompletedStepIds((prev) => (prev.includes(stepId) ? prev : [...prev, stepId]));
           if (type === "pointer_window" && data) setLastPointer(data as unknown as PointerWindow);
@@ -241,6 +239,9 @@ export function useGuideRun(program: Program, iframeRef: RefObject<HTMLIFrameEle
           }
         },
         onPage: (p) => {
+          // Called before anything else is read from a screen: an application can repeat in a complaint, also on a later
+          // screen, or in an address what the person has entered in a judgment field.
+          noteJudgmentValues(useSynforma.getState().valuesOf({ programId: program.id }), p, requirements, workflow);
           setPage((prev) => (prev && prev.url === p.url && prev.heading === p.heading && prev.fingerprint === p.fingerprint ? prev : p));
           measureFrame();
           updateOverlay(p);

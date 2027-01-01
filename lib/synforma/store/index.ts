@@ -21,7 +21,7 @@ import { DEFAULT_SETTINGS } from "../types";
 import type { DiscoveredState } from "../engine/explorer";
 import type { StimulusAnalysis } from "../analysis/stimulus";
 import { shortId } from "@/lib/utils";
-import { decidedValues, type PersonValues } from "../engine/judgment";
+import { decidedValues, withoutAddresses, withoutParameters, type PersonValues } from "../engine/judgment";
 import { approvalRecord, withoutDecidedValues } from "./export";
 import { forgetValues, valuesOf } from "./person-values";
 
@@ -138,7 +138,7 @@ export const useSynforma = create<SynformaState>()(
       addRun: (r) => set((s) => ({ runs: { ...s.runs, [r.id]: r } })),
       updateRun: (id, patch) => set((s) => (s.runs[id] ? { runs: { ...s.runs, [id]: { ...s.runs[id], ...patch } } } : {})),
       addEvent: (e) => {
-        const ev: RunEvent = { ...e, ...valuesOf(get(), e).event(e.type, e.data, e.message), id: shortId("ev"), t: e.t ?? Date.now() };
+        const ev: RunEvent = { ...e, ...valuesOf(get(), e).event(e.type, e.data && withoutAddresses(e.data), e.message && withoutParameters(e.message)), id: shortId("ev"), t: e.t ?? Date.now() };
         set((s) => {
           const events = s.events.length >= MAX_EVENTS ? [...s.events.slice(s.events.length - MAX_EVENTS + 1), ev] : [...s.events, ev];
           return { events };
@@ -146,7 +146,7 @@ export const useSynforma = create<SynformaState>()(
         return ev;
       },
       addSignal: (sg) => {
-        const signal: StruggleSignal = { ...sg, ...(sg.detail ? { detail: valuesOf(get(), sg).text(sg.detail) } : {}), ...(sg.evidence ? { evidence: valuesOf(get(), sg).in(sg.evidence) } : {}), id: shortId("sig") };
+        const signal: StruggleSignal = { ...sg, ...(sg.detail ? { detail: valuesOf(get(), sg).text(withoutParameters(sg.detail)) } : {}), ...(sg.evidence ? { evidence: valuesOf(get(), sg).in(withoutAddresses(sg.evidence)) } : {}), id: shortId("sig") };
         set((s) => ({ signals: [...s.signals, signal] }));
         return signal;
       },
@@ -154,7 +154,7 @@ export const useSynforma = create<SynformaState>()(
       upsertIntervention: (i) => set((s) => ({ interventions: { ...s.interventions, [i.id]: i } })),
       addAudit: (a) => {
         const values = valuesOf(get(), a);
-        const named = (text: string | undefined) => text && values.sentence(text);
+        const named = (text: string | undefined) => text && values.sentence(withoutParameters(text));
         const entry: AuditEntry = { ...a, action: values.sentence(a.action), ...(a.target ? { target: named(a.target) } : {}), ...(a.detail ? { detail: named(a.detail) } : {}), id: shortId("aud"), t: a.t ?? Date.now() };
         set((s) => ({ audit: [...s.audit.slice(-1999), entry] }));
         return entry;

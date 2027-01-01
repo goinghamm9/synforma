@@ -3,7 +3,7 @@ import * as React from "react";
 import { ShieldCheck } from "lucide-react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui";
 import { ApprovalControl, SOURCE_ORDER, SOURCE_TEXT } from "@/components/trust";
-import { requirementNumber, statementReason, statementText } from "@/lib/synforma/engine/judgment";
+import { requirementNumber, statementReason, statementText, undecidedText } from "@/lib/synforma/engine/judgment";
 import { CANNOT_BE_UNDONE } from "@/lib/synforma/engine/ledger";
 import type { ApprovalRequest, ValueSource, WorkflowStep } from "@/lib/synforma/types";
 import { cn } from "@/lib/utils";
@@ -32,8 +32,8 @@ function rowsOf(request: ApprovalRequest): Row[] {
   return rows.sort((a, b) => SOURCE_ORDER.indexOf(a.source!) - SOURCE_ORDER.indexOf(b.source!));
 }
 
-/** The summary without the statements, which the table lists. */
-const summaryOf = (request: ApprovalRequest) => (request.statements ?? []).reduce((text, s) => text.replace(statementText(s), "").trim(), request.summary);
+/** The summary without the statements, which the table lists, and without the fields nobody decided, which stand below it. */
+const summaryOf = (request: ApprovalRequest) => (request.statements ?? []).reduce((text, s) => text.replace(statementText(s), "").trim(), request.summary.replace(undecidedText(request.undecided ?? []), "").trim());
 
 /**
  * Approval gate for commits and for clicks of unknown effect in Act mode. The runner waits on this
@@ -96,6 +96,11 @@ export function ApprovalDialog({ request, step, onDecide }: Props) {
                 </tbody>
               </table>
             </div>
+            {request.undecided?.length ? (
+              <p className="rounded-md border border-amber/20 bg-amber-soft px-3 py-2 text-sm text-ink" data-testid="approval-undecided">
+                {undecidedText(request.undecided)}
+              </p>
+            ) : null}
           </div>
         ) : null}
         <div className="-mx-4 space-y-1 border-t border-line px-4 pt-3 text-xs sm:-mx-6 sm:px-6">
