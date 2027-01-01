@@ -86,7 +86,7 @@ function recognitionCases() {
   for (const [x, yes] of [[stage("Funding stage"), true], [stage("Budget confirmation"), true], [stage("Status"), false], [stage("Budget holder"), false], [box("I confirm the budget is approved"), false]] as [SemanticElement, boolean][])
     check(`"${x.name}" ${yes ? "is" : "is not"} without doubt the field for "${R2.text}"`, clearlyAnswers(R2, x) === yes);
   const sure = (requirement: string, x: SemanticElement) => clearlyAnswers(reqs(`1. ${requirement}`, "r1")[0], x);
-  check("without a judgment word it takes most of the subject: half of it in another spelling is not enough, a synonym is", !sure("A cost center assigned", f("Cost centre", "combobox")) && sure("A decision timeline (not Unknown)", f("Purchase timeframe", "combobox", { options: ["Unknown", "This quarter"] })) && sure("Row level security enabled", f("RLS protection", "switch")) && sure('Competitors recorded, or "None identified"', box("None identified")));
+  check("without a judgment word it takes most of the subject: half of it in another spelling is not enough, a synonym is", !sure("A cost center assigned", f("Cost centre", "combobox", { options: ["Select", "CC-1200 Cost of facilities"] })) && sure("A decision timeline (not Unknown)", f("Purchase timeframe", "combobox", { options: ["Unknown", "This quarter"] })) && sure("Row level security enabled", f("RLS protection", "switch")) && sure('Competitors recorded, or "None identified"', box("None identified")));
   const reviewer = reqs("1. A reviewer assigned", "r1");
   check("beside the clear field, a box that states a decision about it counts, a setting about it does not", judgmentAnsweredBy(reviewer, box("Approved by the reviewer"), [people("Reviewer")]).length === 1 && judgmentAnsweredBy(reviewer, box("Notify by mail the reviewer"), [people("Reviewer")]).length === 0);
   check("what cannot be a person is not asked about for one; a date answers only what speaks of time", !couldAnswer(R1, text("Seats", { inputType: "number" })) && !couldAnswer(R1, box("Send a copy")) && !couldAnswer(R1, text("Contact email")) && couldAnswer(R1, people("Signatory")) && couldAnswer(R2, box("Ready")) && !couldAnswer(R2, text("Close date")) && couldAnswer(reqs("1. Timeline agreed", "r1")[0], text("Close date")));
@@ -123,9 +123,9 @@ async function inventionCases() {
   const fromContext = (personKeys: string[]) => run(savingApp([signer, CREATE]), flow(step("s1", [byKey(signer), commit])), { requirements: [R1], context: { signatory: TOM }, personKeys, ask: nobody });
   const [mine, suggestion] = [await fromContext(["signatory"]), await fromContext([])];
   check("what a person wrote for the field goes in; what Synforma suggested for it is asked about like a made-up value", asked(mine) === "" && mine.app.saved[0]?.Signatory === TOM && asked(suggestion) === "Signatory" && !suggestion.app.saved.length, mine.shown + suggestion.shown);
-  const title = text("Title", { required: true, value: "Lead 7" });
+  const title = text("Subject line", { required: true, value: "Lead 7" });
   const prefilled = await run(savingApp([title, CREATE]), flow(step("s1", [byKey(title), commit])), { requirements: [R1], ask: nobody });
-  check("what the form already held stays without a question", asked(prefilled) === "" && prefilled.app.saved[0]?.Title === "Lead 7", prefilled.shown);
+  check("what the form already held stays without a question", asked(prefilled) === "" && prefilled.app.saved[0]?.["Subject line"] === "Lead 7", prefilled.shown);
   const clear = [DM, people("Escalation owner", { required: true }), CREATE];
   const c = await run(savingApp(clear), flow(step("s1", [byKey(clear[1]), fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: BOTH });
   check("with a field that is clearly the one, the routine ones are filled as before", asked(c) === "Decision-maker" && c.app.saved[0]["Escalation owner"] === TOM, c.shown);
@@ -181,7 +181,7 @@ async function choiceCases() {
     const app = () => savingApp(view("Requested"), {}, (n, a) => { if (n === "Requested" || n === "Approved") a.show(view(n), FORM); });
     const lost = flow(step("s1", [byKey(text("Cost note")), commit]));
     const r = await run(app(), lost, { requirements: [R2], ask: nobody });
-    check(`${kind} that hold a judgment are asked about as one field and not opened to look for another [INV2-3]`, asked(r) === "Budget status" && r.questions[0].fields[0].options!.join() === "Requested,Approved" && r.questions[0].fields[0].current === "Requested" && !r.events.some((e) => e.data?.notEntered) && !r.app.clicked.length && !r.approvals.length, r.shown);
+    check(`${kind} that hold a judgment are asked about as one field and not opened to look for another [INV2-3]`, asked(r) === "Budget status" && r.questions[0].fields[0].options!.join() === "Requested,Approved" && r.questions[0].fields[0].current === "Requested" && !r.events.some((e) => e.data?.notEntered || e.data?.notActivated) && !r.app.clicked.length && !r.approvals.length, r.shown);
     const given = await run(app(), lost, { requirements: [R2], ask: answers({ "Budget status": "Approved" }) });
     check(`${kind}: the person's choice is clicked, marked as theirs, and submitted`, given.app.clicked.join() === "Approved,Create opportunity" && rows(given) === "Budget status=Approved (person)" && given.ledger.some((e) => e.decidedBy === "person"), given.shown + rows(given));
   }
@@ -255,6 +255,7 @@ async function gateCases() {
   const ref = text("Internal reference", { required: true });
   const passed = await run(tabbed({ Main: [DM], People: [EB], Notes: [ref] }, "Main"), flow(step("s1", [fill(DM, "{{req:r1}}"), byKey(ref), commit])), TOM_SAYS);
   check("a judgment field the run uncovers while it looks for another is asked about [R2-C3]", asked(passed).split(/,| \| /).sort().join() === "Decision-maker,Economic buyer" && !passed.approvals.length && /Economic buyer/.test(passed.error ?? ""), passed.shown);
+  check("the plan's fill has led to its field already; it is not the old name of another one", passed.questions.flatMap((q) => q.fields).every((x) => !x.plannedName), JSON.stringify(passed.questions));
   const atGate = await run(tabbed({ Summary: [], People: [DM, EB] }, "Summary", [DM, NEXT]), two, TOM_SAYS);
   check("so is one that the gate itself uncovers [R2-C3]", asked(atGate) === "Decision-maker | Economic buyer" && !atGate.approvals.length, atGate.shown);
   const unasked = await run(tabbed({ Main: [text("Amount")], Approval: [stage("Budget status")] }, "Main"), flow(step("s1", [commit])), { requirements: [R2], ask: nobody });
@@ -338,6 +339,9 @@ async function gateCases() {
   const removed = savingApp([DM, button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([tab("Summary", true), tab("People", false), CREATE], { ...FORM, alerts: ["Decision-maker is no longer active and was removed"] }); if (n === "People") a.show([tab("Summary", false), tab("People", true), DM, CREATE], FORM); });
   const complained = await run(removed, flow(step("s1", [fill(DM, "{{req:r1}}"), save]), step("s2", [commit])), TOM_SAYS);
   check("a message that does not say it was done leaves the answers under the gate [R2-C8]", complained.approvals.length === 1 && !complained.app.saved.length && /Decision-maker \(it no longer holds your answer\)/.test(complained.error ?? ""), complained.shown);
+  const silentNo = savingApp([DM, text("Zip"), button("Save deal"), CREATE], {}, (n, a) => { if (n === "Save deal") a.show([a.page.fields[0], text("Zip", { invalid: true }), button("Save deal"), CREATE], FORM); }, (n, a) => { if (n === "Zip") a.show(a.page.elements.map((x) => (x.name === n ? { ...x, invalid: true } : x)), FORM); });
+  const refusedSilently = await run(silentNo, flow(step("s1", [fill(DM, "{{req:r1}}"), save]), step("s2", [commit])), TOM_SAYS);
+  check("a commit that only marks a field was refused: the answers stay, and nobody is asked twice", refusedSilently.questions.length === 1 && refusedSilently.app.clicked.filter((c) => c === "Save deal").length === 2, refusedSilently.shown);
   const draft = (value: string) => savingApp([DM, button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([CREATE], { ...FORM, definitions: [{ label: "Decision-maker", value }] }); });
   const plan4 = flow(step("s1", [fill(DM, "{{req:r1}}"), save]), step("s2", [commit]));
   const otherDraft = await run(draft(HELEN), plan4, TOM_SAYS);
@@ -419,6 +423,13 @@ async function questionCases() {
     const refusing = savingApp([text("Amount"), button(name)], {}, (_n, a) => a.show([text("Amount"), { ...late, value: a.page.fields[1]?.value ?? PEOPLE[0] }, button(name)], { ...FORM, alerts: ["This decision-maker has left"] }));
     const no = await run(refusing, flow(step("s1", [fill(text("Amount"), "5"), press])), { requirements: [R1], ask: answers({ "Decision-maker": TOM }) });
     check(`where the application does not take the answer either, the run ends and says so, ${what}`, no.app.clicked.length === 2 && /did not accept your answer/.test(no.error ?? ""), no.shown);
+  }
+  for (const name of ["Save deal", "Next"]) {
+    // Most forms keep a field marked until they are submitted again.
+    const marked = { ...DM, required: true, invalid: true };
+    const app = savingApp([text("Amount"), button(name)], {}, (_n, a) => { const dm = a.page.fields.find((x) => x.name === "Decision-maker"); if (dm?.value === TOM) a.show([CREATE], { url: SAVED, heading: "Created", definitions: [{ label: "Decision-maker", value: TOM }] }); else a.show([text("Amount"), marked, button(name)], { ...FORM, alerts: ["Choose a decision-maker"] }); }, (n, a) => { if (n === "Decision-maker") a.show(a.page.elements.map((x) => (x.name === n ? { ...x, invalid: true } : x)), { ...FORM, alerts: a.page.alerts }); });
+    const r = await run(app, flow(step("s1", [fill(text("Amount"), "5"), click(name, { targetCommit: name !== "Next" })])), { requirements: [R1], ask: answers({ "Decision-maker": TOM }) });
+    check(`a field that stays marked until the next try is no refusal of the answer, "${name}"`, r.app.page.url === SAVED && r.app.clicked.length === 2, r.shown);
   }
   const moves = savingApp([text("Amount"), NEXT], { heading: "A", headings: ["A"] }, (n, a) => { if (n !== "Next") return; const dm = a.page.fields.find((x) => x.name === "Decision-maker"); if (!a.page.fields.length) return; if (a.clicked.length === 1) a.show([text("Zip"), NEXT], { ...FORM, heading: "A", headings: ["A"] }); else if (!dm) a.show([...a.page.elements, { ...DM, invalid: true }], { ...FORM, heading: "A", headings: ["A"], alerts: ["Choose a decision-maker"] }); else if (dm.value === TOM) a.show([CREATE], { ...FORM, heading: "C", headings: ["C"], definitions: [{ label: "Decision-maker", value: TOM }] }); });
   const plan = flow(step("s1", [fill(text("Amount"), "5"), N], { anchor: { heading: "A" } }), step("s2", [commit], { anchor: { heading: "C" } }));
@@ -588,6 +599,11 @@ async function sourceCases() {
   const owner = f("Escalation owner", "combobox", { options: PEOPLE, value: PEOPLE[0], required: true });
   const suggested = await run(savingApp([DM, owner, CREATE]), flow(step("s1", [byKey(owner), fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], context: { r1: HELEN }, ask: BOTH });
   check("a suggestion stored under a judgment requirement is no value for a routine field either", suggested.app.saved[0]?.["Escalation owner"] === TOM, suggested.shown);
+  const whom = text("Handled by whom", { required: true });
+  const handler = people("Handled by");
+  const handling = [{ ...reqs("1. The signatory", "r1")[0] }, { ...reqs("1. Handled by whom noted", "none")[0], id: "r2" }];
+  const plannedOnly = await run(savingApp([whom, handler, CREATE]), flow(step("s1", [fill(whom, "{{req:r2}}"), fill(handler, "{{req:r1}}"), commit])), { requirements: handling, context: { handledBy: "Kim" }, ask: answers({ "Handled by": TOM }) });
+  check("nor is one under the name of a judgment field the plan still has to fill", plannedOnly.app.saved[0]?.["Handled by whom"] === "Confirmed", plannedOnly.shown);
   const email = text("Contact email", { required: true });
   const metOnly = await run(savingApp([people("Contact", { description: "The signatory" }), email, CREATE]), flow(step("s1", [fill(people("Counterpart", { key: "combobox:gone" }), "{{req:r1}}"), byKey(email), commit])), { requirements: reqs("1. The signatory", "r1"), context: { contact: TOM }, personKeys: [], ask: answers({ Contact: HELEN }) });
   check("nor is one under the live name of a judgment field", metOnly.app.saved[0]?.["Contact email"] === "Synforma", metOnly.shown);
@@ -615,8 +631,8 @@ async function recordCases() {
   check("filter: the name it puts in is not searched, nor changed when a text passes twice", cross.text("Ready, Kim") === "[Notes for Kim], [Owner]" && cross.text(cross.text("Ready, Kim")) === "[Notes for Kim], [Owner]", cross.text("Ready, Kim"));
   const person = filter("Buyer type", "Person");
   check("filter: Synforma's own words stay, the application's in quotes do not [records-R2-4]", person.sentence("A person decided: Buyer type") === "A person decided: Buyer type" && filter("Buyer type", "person").sentence('A person decided "person"') === 'A person decided "[Buyer type]"' && filter("S", "Open").sentence("Open tab Notes") === "Open tab Notes");
-  const safe = filter("Buyer type", "person").event("run_abandoned", { reason: JUDGMENT_STOP, decidedByPerson: ["Buyer type"], sources: { "Buyer type": "person" }, kind: "person", payload: { "for person": "a person" }, control: "Create for person" }, "Left for you: x");
-  check("filter: codes, sources and property names stay as they are; names and values of fields do not [records-R2-4]", JSON.stringify(safe.data) === JSON.stringify({ reason: JUDGMENT_STOP, decidedByPerson: ["Buyer type"], sources: { "Buyer type": "person" }, kind: "person", payload: { "for [Buyer type]": "a [Buyer type]" }, control: "Create for [Buyer type]" }), JSON.stringify(safe.data));
+  const safe = filter("Buyer type", "person").event("run_abandoned", { reason: JUDGMENT_STOP, decidedByPerson: ["Buyer type"], sources: { "Buyer type": "person" }, kind: "person", payload: { "for person": "a person" }, control: "Create for person", person: true }, "Left for you: x");
+  check("filter: codes, sources and property names stay as they are; names and values of fields do not [records-R2-4]", JSON.stringify(safe.data) === JSON.stringify({ reason: JUDGMENT_STOP, decidedByPerson: ["Buyer type"], sources: { "Buyer type": "person" }, kind: "person", payload: { "for [Buyer type]": "a [Buyer type]" }, control: "Create for [Buyer type]", person: true }), JSON.stringify(safe.data));
   check("filter: a validation message is the application's own", filter("S", "open").event("validation_error", {}, "open is not allowed").message === "[S] is not allowed");
 
   const type = f("Buyer type", "combobox", { options: ["Select", "Person", "Company"], value: "Select" });
@@ -694,6 +710,18 @@ async function recordCases() {
   forgetValues();
   s().addAudit({ actor: "human", action: "approval requested", target: "Click Create for Tom Reyes", detail: "the box is checked", runId: "r", programId: "p" });
   check("after a reload the values come from the ledger; that a box is checked is no value", s().audit.at(-1)?.target === "Click Create for [Decision-maker]" && s().audit.at(-1)?.detail === "the box is checked", JSON.stringify(s().audit.at(-1)));
+  s().addAudit({ actor: "agent", action: "Run failed", detail: "Tom Reyes blocks the way", runId: "r", programId: "p" });
+  check("the audit filters its details as well", s().audit.at(-1)?.detail === "[Decision-maker] blocks the way", s().audit.at(-1)?.detail);
+  begin();
+  record("note", {}, "s1", "first");
+  s().addLedger(entry1[0]);
+  record("validation_error", {}, "s1", "Tom Reyes");
+  check("an entry that reaches the ledger is known from then on", s().events.at(-1)?.message === "[Decision-maker]", s().events.at(-1)?.message);
+  begin({ context: { decisionMaker: TOM }, personKeys: ["decisionMaker"] });
+  record("validation_error", {}, "s1", "Tom Reyes");
+  check("so is an entry of the work context with which a person answered, before any run", !/Tom/.test(s().events.at(-1)?.message ?? "Tom"), s().events.at(-1)?.message);
+  begin();
+  for (const e of entry1) s().addLedger(e);
   const routine = entry1[0];
   s().addLedger({ ...routine, id: "l2", decidedBy: "rule", action: { ...routine.action, targetName: "Notes", label: "Fill Notes for Tom Reyes", liveName: undefined }, before: undefined, after: { key: "n", value: "x" } });
   const file = JSON.parse(s().exportJSON());
@@ -702,7 +730,8 @@ async function recordCases() {
   s().addLedger({ ...routine, id: "l3", action: { ...routine.action, targetName: "Economic buyer", liveName: undefined } });
   check("export: an entry under the name of a field an earlier run decided is left out", JSON.stringify(JSON.parse(s().exportJSON()).programs.p.context) === '{"amount":"5"}', JSON.stringify(JSON.parse(s().exportJSON()).programs.p.context));
   s().deleteProgram("p");
-  begin();
+  s().upsertProgram(program());
+  s().addRun({ id: "r", programId: "p", workflowId: "w", actor: "human", mode: "guide", startedAt: 0, interventionIds: [], requirementsMet: [], regroundings: 0 });
   record("validation_error", {}, "s1", "Tom Reyes");
   check("a deleted program takes its filter with it", s().events.at(-1)?.message === "Tom Reyes");
 
