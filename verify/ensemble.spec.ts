@@ -1812,7 +1812,7 @@ async function judgmentRule() {
   const unasked = parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Crimson is never used", { kind: "policy" }), reqOf("r3", "Crimson goods leave", { kind: "outcome" }));
   const shown = [el("public", "Public", "checkbox", { checked: false }), el("paint", "Paint", "combobox", SHADES)];
   for (const id of ["r2", "r3"]) {
-    const beyond = await mapped(unasked, {}, { models: [], decider: flagging(id) }, [stateOf("g", ORDER, "Goods", [text("item", "Item code")], [NEXT]), stateOf("e", ORDER, "Finish", shown, [CREATE], "g", { depth: 1, revealed: { Public: ["paint"] } })]);
+    const beyond = await mapped(unasked, {}, { models: [], decider: deciderOf({ assessJudgment: async () => [{ id: "r1", judgment: 0 }, { id, judgment: 0.95 }] }) }, [stateOf("g", ORDER, "Goods", [text("item", "Item code")], [NEXT]), stateOf("e", ORDER, "Finish", shown, [CREATE], "g", { depth: 1, revealed: { Public: ["paint"] } })]);
     check(`a flag of the decision model for a requirement it is not asked about changes nothing: ${id}`, unchanged(beyond) && same(beyond.report.judgment, []) && !beyond.item(`judgment:${id}`), items(beyond));
   }
   const whole = await mapped(late, { [idA]: given(["r2", "g", "notes"]) }, {}, shop());
