@@ -10,7 +10,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ReadersSection } from "../components/demo/readers/readers-section";
 import { hasRulings, Rulings, type RulingsProps } from "../components/demo/readers/rulings";
-import { budgetLine, consequences, countsLine, itemGroups, jobWords, readingLine, whyAPerson, whyUnmet } from "../components/demo/readers/words";
+import { budgetLine, consequences, countsLine, flaggedBefore, itemGroups, jobWords, readingLine, whyAPerson, whyUnmet } from "../components/demo/readers/words";
+import { UnderstandPanel } from "../components/demo/phases/understand-panel";
+import { plannerLabelFor } from "../components/demo/session/helpers";
 import { ModelActivityPanel } from "../components/models/model-activity-panel";
 import { Readers } from "../components/settings/planner-section";
 import { PlannerWaitLine } from "../components/planner/planner-wait-line";
@@ -231,6 +233,78 @@ async function block() {
   check("3 what a ruling changed besides", consequences("left to the person") === null && consequences("ruled by you") === null && consequences("Amount is required and now takes a default; the commit step fills it, the flag is in the report") === "Amount is required and now takes a default" && whyUnmet(undefined) === "the plan could not follow it");
 }
 
+// ─────────────── What the page says is so for the program as it is stored ───────────────
+
+async function asStored() {
+  const c = await planned("crm");
+  const done = await ruled(c, "mapping:r2", "Funding stage");
+  const own = done.program.rulings![0];
+  const line = (p: Program) => { const r = readingLine(p)!; return `${r.text} # ${r.counts ?? ""}`; };
+  const states: [string, Program, boolean][] = [
+    ["settled", done.program, true],
+    ["an imported ruling", { ...done.program, rulings: [{ ...own, imported: true }] }, false],
+    ["a ruling not on record", { ...done.program, rulings: [] }, false],
+    ["a damaged ruling", { ...done.program, rulings: [{ ...own, at: "x" } as never] }, false],
+    ["a ruling that is not followed", { ...done.program, rulings: [own, { ...own, itemId: "mapping:r9", about: "Gone" }] }, true],
+  ];
+  for (const [what, program, isRuled] of states) {
+    const text = line(program);
+    check(`honesty-r2-3: ${what}: nothing needs a ruling only where nothing is open, and a person ruled only where a ruling is followed`, /Nothing needs your ruling/.test(text) === (what === "settled") && /a person ruled on 1/.test(text) === isRuled && /not on record as yours on 1/.test(text) === !isRuled, text);
+  }
+  const lost = { ...c.program, ensemble: { ...c.program.ensemble!, disputes: [{ itemId: "mapping:r2" }] as never } };
+  check("honesty-r2-3: nor beside a question that cannot be read", !/Nothing needs your ruling/.test(line(lost)), line(lost));
+
+  // One number of items (honesty-r2-12).
+  for (const target of DISCOVERED_TARGETS) {
+    const p = await planned(target, { a: { reads: { title: "Another title" } } });
+    const [said, total] = [/Of (\d+) items/.exec(line(p.program))?.[1], reportOf(p).items.length];
+    check(`honesty-r2-12: ${target}: the line and the Readers section count the same items`, said === String(total) && countsLine(reportOf(p)).includes(`· ${total} items`), `${said} ${total}`);
+  }
+
+  // A list that models wrote is no agreement with the rules (honesty-r2-13).
+  const search = { reads: { requirements: [{ id: "z", text: "Search", kind: "field" as const, keywords: [], judgment: false }] } };
+  const three = await planned("crm", { a: search, b: search, d: search }, "Find the people we work with before we call them.");
+  check("honesty-r2-13: where the whole list is the models', nobody is said to agree, and that they wrote it is said", !/ agree/.test(line(three.program)) && /3 readers placed nothing, and the plan uses what they wrote or flagged/.test(line(three.program)), line(three.program));
+  const section = (p: Program) => textOf(renderToStaticMarkup(createElement(ReadersSection, { program: p, states: c.found.states })));
+
+  // Who was asked (honesty-r2-7).
+  const report = reportOf(c);
+  const withDecider = { ...report, members: [...report.members, { id: "decision", kind: "decision" as const, jobs: { mapFields: { status: "answered" as const } } }] };
+  check("honesty-r2-7: the budget says whose calls it counts, and that the decision model was asked besides", /0 of 10 calls to planning models/.test(budgetLine(report) ?? "") && !/decision/.test(budgetLine(report) ?? "") && /The decision model was asked as well; its calls and tokens are not counted here/.test(budgetLine(withDecider) ?? ""), budgetLine(withDecider) ?? "");
+  const settings = (decider: string | null) => textOf(renderToStaticMarkup(createElement(Readers, { status: { configured: false, provider: "heuristic" }, decider })));
+  check("honesty-r2-7: so do the Settings", /questions to the decision model are not counted in this/.test(settings("Jev")) && !/not counted/.test(settings(null)));
+
+  // Another workflow than the one the readers reported on (honesty-r2-8).
+  const shown: Program = { ...done.program, workflow: { ...done.program.workflow!, id: "wf_demonstrated", origin: "demonstration" } };
+  const markup = renderToStaticMarkup(createElement(ReadersSection, { program: shown, states: c.found.states }));
+  check("honesty-r2-8: the table of a plan that was replaced says so and claims nothing to be in force", /This is about an earlier plan/.test(textOf(markup)) && !/In force/.test(textOf(markup)) && /In force/.test(section(done.program)) && !/earlier plan/.test(section(done.program)), textOf(markup).slice(0, 400));
+  check("honesty-r2-8: and the label is that of a demonstration", plannerLabelFor("ensemble", null, shown) === "Demonstrated by a person" && plannerLabelFor("claude", { configured: true, provider: "claude" }, { ...shown, planner: "claude", ensemble: undefined }) === "Claude planner");
+  check("honesty-r2-10: what a person rules on is said of where a requirement goes and of the form, and not of every row", /About where a requirement goes and which form is meant,.*where they differ you rule\. Of a title.*the first model’s are shown.*the most careful answer holds/.test(section(c.program).replace(/&#x2019;|&rsquo;/g, "’")), section(c.program).slice(0, 700));
+
+  // Every button that has a plan made says who is asked, and cannot be pressed when nobody can be (rules-r2-6, honesty-r2-2).
+  const file = (p: Program): Case => ({ ...done, program: { ...p, rulings: p.rulings!.map((r) => ({ ...r, imported: true as const })) } });
+  const imported = file(done.program);
+  const asks = html(imported, { asksAgain: ["local · a"] });
+  check("rules-r2-6, honesty-r2-2: beside an imported ruling the block says who reads again when it is removed", /once more to local · a/.test(textOf(asks)), textOf(asks));
+  const off = html(imported, { blocked: "Nobody can be asked." });
+  const disabled = (m: string, label: string) => new RegExp(`<button[^>]*disabled=""[^>]*aria-label="${label}|<button[^>]*aria-label="${label}[^>]*disabled=""`).test(m);
+  check("rules-r2-6: and with a reader gone it cannot be removed, while renewing what the plan follows asks nobody", off.includes("Nobody can be asked.") && disabled(off, "Remove this ruling") && !disabled(off, "Make it my ruling"), off.slice(-900));
+  const idle = { ...done, program: { ...done.program, ensemble: undefined, planner: "heuristic" as const, rulings: [{ ...own, about: "Gone" }] } };
+  check("rules-r2-6: where no button has a plan made, nothing is said of it", !html(idle, { asksAgain: ["local · a"] }).includes("rulings-asks") && !html(idle, { blocked: "No." }).includes("rulings-blocked"));
+  const replaced = (asksForNewPlan: string[] | null) => textOf(html({ ...done, program: shown }, { asksForNewPlan }));
+  check("honesty-r2-2: “Plan again” says whom it asks", /sends the objective and the field names to local · a\./.test(replaced(["local · a"])) && /makes a new plan\. No model is asked/.test(replaced([])) && /does not know yet which/.test(replaced(null)), replaced(["local · a"]));
+  check("rules-r2-2: a ruling whose requirement is gone: no step runs by itself, and the block says so", /no step runs by itself/.test(textOf(html(idle))), textOf(html(idle)));
+
+  // A model's words are shown as a model's (honesty-r2-4).
+  const panel = (p: Program) => textOf(renderToStaticMarkup(createElement(UnderstandPanel, { program: p, plannerLabel: "x", plannerName: "x", states: c.found.states, rulings: { busy: null, planning: false, asksAgain: "nobody", asksForNewPlan: [], onRule: () => true, onWithdraw: () => true, onRenew: () => true, onSetAside: () => true, onPlanAgain: () => {} }, onReviewEvidence: () => {}, onApprove: () => {}, onEdit: () => {}, onDiscover: () => {} })));
+  const wrote = await planned("crm", { a: { reads: { ...search.reads, title: "Call lists", population: "Callers", policyConstraints: ["Find the people before we call them"] } } }, "Find the people we work with before we call them.");
+  const page = panel(wrote.program);
+  check("honesty-r2-4: the page names who listed a requirement and who worded title, population and constraint", /Listed by local · a, in the words of local · a\. The objective has no list\./.test(page) && /The title above is worded by local · a\./.test(page) && /Callers \(as local · a words it\)/.test(page) && /Find the people before we call them \(as local · a words it\)/.test(page), page.slice(0, 1500));
+  check("honesty-r2-4: and nobody where the words are the rules' own", !/Listed by|words it|is worded by/.test(panel(c.program)));
+  const kept = { ...c.program, parsed: { ...c.program.parsed!, requirements: c.program.parsed!.requirements.map((r) => (r.id === "r5" ? { ...r, judgment: true, flaggedBefore: { by: ["local · a"], at: 7 } } : r)) }, planner: "heuristic" as const, ensemble: undefined };
+  check("honesty-r2-6: a requirement that is a judgment because of an earlier plan says whose word that is", /called a judgment by local · a in an earlier plan of this objective/.test(panel(kept)) && /in the line “A”, which this plan does not have/.test(flaggedBefore({ by: ["x"], at: 1, for: ["A"] })));
+}
+
 // ─────────────── 4 The waiting line, the activity table and Settings ───────────────
 
 function around() {
@@ -266,6 +340,7 @@ function around() {
   await measured();
   await table();
   await block();
+  await asStored();
   around();
   console.log(failed ? `\n${failed} check(s) failed` : "\nALL PASS");
   process.exit(failed ? 1 : 0);
