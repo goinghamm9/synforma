@@ -60,8 +60,7 @@ function throughAbbreviations(list: Phrase[], other: Phrase[]): Set<number>[] | 
  */
 export function align(list: string[], other: string[]): Map<number, number> {
   const [own, theirs] = [list.map(phraseOf), other.map(phraseOf)];
-  const words = (p: Phrase) => new Set(p.tokens);
-  const [ownWords, theirWords] = [own.map(words), theirs.map(words)];
+  const [ownWords, theirWords] = [own.map((p) => p.words), theirs.map((p) => p.words)];
   const holders = new Map<string, number[]>();
   theirWords.forEach((set, j) => set.forEach((w) => void (holders.get(w)?.push(j) ?? holders.set(w, [j]))));
   const special = throughAbbreviations(own, theirs);
