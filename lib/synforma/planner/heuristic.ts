@@ -365,6 +365,10 @@ export class HeuristicPlanner implements Planner {
       const reveals: string[] = [];
       /** The requirement a switch or a box that shows other fields is mapped to. */
       const mappedTo = (key: string) => reqsHere.find((r) => best!.mapping.get(r.id)?.field.key === key);
+      const reveal = (name: string) => {
+        const action = revealAction(s, name, mappedTo);
+        if (!actions.some((a) => a.kind === "check" && a.target === action.target && a.value === action.value)) actions.push(action);
+      };
       const revealedByName = (key: string) => Object.entries(s.revealed).find(([, keys]) => keys.includes(key))?.[0];
       // Required fields not tied to a requirement still need values to advance.
       const judgedHere = new Set<Requirement>(reqsHere.filter((r) => r.judgment));
@@ -373,7 +377,7 @@ export class HeuristicPlanner implements Planner {
         const rev = revealedByName(f.key);
         if (rev && !reveals.includes(rev)) {
           reveals.push(rev);
-          actions.push(revealAction(s, rev, mappedTo));
+          reveal(rev);
         }
         // Every field that answers a judgment requirement is bound to it, not only the one the requirement is mapped to.
         const judged = judgmentAnsweredBy(judgments, f, s.page.heading)[0];
@@ -385,7 +389,7 @@ export class HeuristicPlanner implements Planner {
         const rev = revealedByName(m.field.key);
         if (rev && !reveals.includes(rev)) {
           reveals.push(rev);
-          actions.push(revealAction(s, rev, mappedTo));
+          reveal(rev);
         }
         if (!actions.some((a) => a.target === m.field.key && a.value === `{{req:${r.id}}}`)) actions.push({ ...fillAction(m.field, `{{req:${r.id}}}`, `${m.field.name} ← requirement ${r.id.replace("r", "")}`) });
         // A requirement with a date expectation mapped to a non-date field: fill the companion date field too.
@@ -395,7 +399,7 @@ export class HeuristicPlanner implements Planner {
             const crev = revealedByName(companion.key);
             if (crev && !reveals.includes(crev)) {
               reveals.push(crev);
-              actions.push(revealAction(s, crev, mappedTo));
+              reveal(crev);
             }
             actions.push({ ...fillAction(companion, `{{req:${r.id}:date}}`, `${companion.name} ← requirement ${r.id.replace("r", "")} (date)`) });
             upsertEdge(graph, nodeId("field", s.route, companion.key), nodeId("requirement", r.id), "fulfills", "date", m.score);
@@ -417,7 +421,7 @@ export class HeuristicPlanner implements Planner {
             const rev = revealedByName(f.key);
             if (rev && !reveals.includes(rev)) {
               reveals.push(rev);
-              actions.push(revealAction(s, rev, mappedTo));
+              reveal(rev);
             }
             if (r.judgment) judgedHere.add(r);
             actions.push(r.judgment ? fillAction(f, `{{req:${r.id}}}`, `${f.name} ← requirement ${r.id.replace("r", "")}`) : fillAction(f, opt, `${f.name} ← requirement ${r.id.replace("r", "")} (${opt})`));

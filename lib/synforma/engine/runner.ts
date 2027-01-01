@@ -537,6 +537,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     if (r.ok && live) lastClicked = live;
     if (r.ok && (action.kind === "click" || action.kind === "press" || action.kind === "navigate") && !ctx?.person && live?.model?.role !== "tab" && live?.model?.expanded === undefined) {
       screen += 1;
+      // It can also have changed what stands behind a tab.
+      seenOpen.clear();
       if (r.page && (r.page.url !== before.url || !before.fields.some((f) => r.page!.fields.some((x) => x.key === f.key)))) ways.push(action.kind === "click" && WIZARD_NAV_RE.test(live?.name ?? ""));
     }
     if (r.refused) hooks.onEvent("note", isFill(action) || ctx?.guarded ? { notEntered: target?.name ?? action.targetName, reason: r.error } : { notActivated: live?.name ?? action.targetName, planned: ctx?.planned.targetName ?? null, reason: r.error }, step.id, r.error);
@@ -584,7 +586,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       approval: live && consequential && ctx?.approvals.some((a) => approvalCovers(a, live)) ? "granted" : "not_required",
       result: r.ok ? "ok" : "failed",
       choice: Boolean(choice),
-      ...(r.ok && entry && entry.source !== "changed" && isFill(action) ? { source: entry.source } : {}),
+      ...(r.ok && entry && isFill(action) ? { source: entry.source } : {}),
       regrounded: Boolean(r.regrounded) || Boolean(ctx?.decided),
     });
     attempts.push(written);
@@ -1489,10 +1491,10 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     page = driver.snapshot().page;
   };
 
-  /** Looks behind the closed tabs and sections: before the run says that a requirement has no field behind all of them, otherwise behind those it has not seen open. */
-  const lookBehind = async (step: WorkflowStep, all: boolean): Promise<void> => {
+  /** Looks behind the closed tabs and sections the run has not seen open since it last entered something or moved on. */
+  const lookBehind = async (step: WorkflowStep): Promise<void> => {
     const view = viewNow();
-    await openEach(step, () => false, all ? undefined : seenOpen);
+    await openEach(step, () => false, seenOpen);
     await putBack(view, step);
   };
 
@@ -1510,7 +1512,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
         break;
       }
       lookAround(step);
-      await lookBehind(step, unansweredRequirements().length > 0);
+      await lookBehind(step);
       putWaiting(true);
       broken = await brokenAnswers(step);
       if (!met.some((m) => m.state === "open" || (m.state === "boxed" && !ticksAtApproval(m)))) break;
@@ -1801,7 +1803,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const outside = ctx.shown ? [] : changedOutside();
     const ownEntry = (f: ApprovalField & { id: string }) => !collected.get(f.id)!.kept;
     const seenOutside = (f: ApprovalField) => policy.ticked?.includes(f.name) || policy.approvedValues?.fields.some((x) => x.name === f.name && x.value === f.value);
-    const shown = simulated || (ctx.shown ? fields.every((f) => !ownEntry(f) || ctx.shown!.get(f.id) === f.value) : !outside.length && fields.every((f) => !ownEntry(f) || seenOutside(f)));
+    const shown = simulated || (ctx.shown ? fields.every((f) => !ownEntry(f) || (ctx.shown!.get(f.id) === f.value && !(f.unread && ctx.visible!.has(f.id)))) : !outside.length && fields.every((f) => !ownEntry(f) || seenOutside(f)));
     if (!requireApproval || (ctx.approvals.some((a) => approvalCovers(a, now)) && shown && !boxes.length && (stated || !wholeAgentRun))) {
       ctx.passed = identityOf(now);
       return null;
@@ -1820,6 +1822,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const summary = [request.summary, ...statements.map(statementText), undecidedText(open)].filter(Boolean).join(" ");
     const decidedByPerson = rows.filter(byPerson).map((f) => f.label);
     hooks.onEvent("approval_requested", { payload: storedPayload(rows), sources: Object.fromEntries(rows.map((f) => [f.label, f.source])), ...(decidedByPerson.length ? { decidedByPerson } : {}), ...(unanswered.length ? { statements: unanswered.map((r) => r.id) } : {}), ...(boxes.length ? { boxes: boxes.map((b) => b.name) } : {}), ...(open.length ? { undecided: open.map((u) => u.name) } : {}), actionClass, control: live.name, why, ...(request.plannedName ? { plannedName: request.plannedName } : {}) }, step.id, `Approval requested: ${request.title}`);
+    const visible = new Set([...collected.values()].filter((c) => heldNow(c, page) !== undefined).map((c) => c.id));
     const given = await hooks.requestApproval({ stepId: step.id, ...request, summary, payload: Object.fromEntries(rows.map((f) => [f.label, f.value])), fields: rows, ...(statements.length ? { statements } : {}), ...(open.length ? { undecided: open } : {}), ...(boxes.length ? { boxes } : {}) });
     if (given === "denied") {
       hooks.onEvent("approval_denied", {}, step.id, "Approval denied");
@@ -1830,8 +1833,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     ctx.approvals.push(identityOf(live));
     ctx.passed = identityOf(live);
     ctx.stated = unanswered.map((r) => r.id);
-    page = driver.snapshot().page;
-    ctx.visible = new Set([...collected.values()].filter((c) => heldNow(c, page) !== undefined).map((c) => c.id));
+    ctx.visible = visible;
     ctx.shown = new Map(fields.map((f) => [f.id, f.value]));
     return tickBoxes(boxes, typeof given === "object" ? given.ticked : [], step, ctx, name);
   };
@@ -1853,7 +1855,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
 
   /** Before the run leaves a screen: what is open on it is settled. Where a person is at it themselves, also what stands behind a closed tab is named. */
   const leaveScreen = async (step: WorkflowStep, next?: Action): Promise<void> => {
-    if (!simulated && !policy.leave && !wholeAgentRun && (step.commit || stepActions.some(isFill))) await lookBehind(step, false);
+    if (!simulated && !policy.leave && !wholeAgentRun && (step.commit || stepActions.some(isFill))) await lookBehind(step);
     await askJudgment(step, next);
   };
 
@@ -1983,7 +1985,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       }
       if (routineOnly && step.commit && isCommitAction(action, step)) {
         if (!simulated) {
-          if (unansweredRequirements().length) await lookBehind(step, true);
+          await lookBehind(step);
           await askJudgment(step, action, true);
         }
         page = driver.snapshot().page;
