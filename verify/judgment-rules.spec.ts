@@ -438,7 +438,7 @@ async function gateCases() {
   const RLS = { need: { ...reqs("1. Row level security enabled")[0], id: "n9", judgment: false, expectation: { acceptedValues: ["true"] } } as Requirement, fill: fill(f("Row level security", "switch"), "{{req:n9}}") };
   const states = box("I understand new tables must keep row level security on");
   const stated = await run(savingApp([states, CREATE]), flow(step("s1", [RLS.fill, commit])), { requirements: [RLS.need], ask: nobody, approve: () => "granted" });
-  check("no fill of the plan goes into a box that states something for whoever ticks it, however alike the names are", stated.value(states.name) !== "true", stated.shown);
+  check("no fill of the plan goes into a box that states something for whoever ticks it, however alike the names are", !stated.ledger.some((e) => e.action.kind === "check") && stated.app.saved[0]?.[states.name] !== "true", stated.shown);
   check("a field that is called a search is asked about like any other [V5, INV4-10, R4-C7]", asked(named) === "Search decision-maker" && !named.app.saved.length, named.shown);
   const searches = await run(savingApp([text("Amount"), ...["Search committee approval", "Filter change approved", "Search firm"].map((n) => f(n, "combobox", { options: ["Approved", "Refused"], value: "Approved", required: true, inputType: "search" })), CREATE]), flow(step("s1", [AMOUNT.fill, commit])), { requirements: [AMOUNT.need], ask: nobody });
   check("whatever its words or its type are [V5, R4-C7]", asked(searches) === "Search committee approval,Filter change approved,Search firm" && !searches.app.saved.length, searches.shown);

@@ -326,6 +326,13 @@ async function discoveryCases() {
   const wrong: string[] = [];
   for (const to of INTO) for (const [i, d] of (await turned(to)).entries()) if (d.clicked.includes(to)) wrong.push(`${i}: ${to}`);
   check(`whatever a control turns into between reading and clicking, discovery does not activate that (${INTO.length * 6})`, !wrong.length, wrong.join(" | "));
+  // The same control by its key and its name, and no longer what it was
+  const left = [
+    await discover({ pages: { "/app": () => [element("Newsletter", "checkbox", { checked: false })] }, between: (show) => show([element("Newsletter", "checkbox", { checked: false, inForm: false })]) }),
+    await discover({ pages: { "/app": () => [seats(), element("Next", "button")] }, between: (show, now) => show([{ ...now.fields[0], inForm: false }, element("Next", "button", { pressed: false })]) }),
+    await discover({ pages: { "/app": () => [element("Notes", "button", { expanded: false })] }, between: (show) => show([element("Notes", "button", { expanded: false, commit: true })]) }),
+  ];
+  check("nor does it where the same control has left its form, holds a value now or has become a commit", left.every((d) => !d.clicked.length && !d.log.some((l) => l.startsWith("enter"))), left.map((d) => d.shown).join(" | "));
   const renamed = await discover({ pages: { "/app": () => [seats(), element("Next", "button")] }, onEntry: (_n, show, now) => show([now.fields[0], element("Continue", "button")]) });
   check("a step that is still a step under its new name is read again and taken", renamed.clicked.length > 0 && renamed.clicked.every((c) => c === "Continue"), renamed.shown);
   const replaced = await discover({ pages: { "/app": () => [element("Newsletter", "checkbox", { checked: false })] }, onEntry: (_n, show) => show([element("Share my data", "checkbox", { checked: true })]) });
@@ -400,6 +407,9 @@ async function runCases() {
     const r = await run(app, [click(name)], { answer: () => "denied" });
     check(`"${name}"${extra.dialogName ? ` in "${extra.dialogName}"` : ""} that says it ${"popup" in sign ? "opens a menu" : "is closed"} ${asks ? "asks" : "opens"}`, (r.asked.length === 1) === asks && (app.clicked.length === 0) === asks, r.shown);
   }
+  const inSetup = fakeApp(pageWith([element("Rename", "button", { dialogName: "Setup" })]));
+  const vouched = await run(inSetup, [click("Rename", "button", { targetDialog: "Setup", evidence: "navigates", evidenceRoute: "/app" })], { answer: () => "denied" });
+  check("nothing discovery saw speaks for a control in a dialog, because it answers none", vouched.asked.length === 1 && !inSetup.clicked.length, vouched.shown);
   const plannedEvidence = { evidence: "navigates" as const, evidenceRoute: "/app" };
   for (const name of ["OK", "Upgrade $49", "Close tab"]) check(`nor does what discovery saw speak for "${name}"`, classifyAction(click(name, "menuitem", plannedEvidence)) === "C_consequential_write" && classifyAction(click("Duplicate", "menuitem", plannedEvidence)) === "A_read");
 
