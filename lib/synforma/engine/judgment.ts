@@ -36,6 +36,15 @@ export function endText(result: { outcome: string; error?: string; consequential
   return `${why && !/[.!?]$/.test(why) ? `${why}.` : why} ${submittedText(done)}`.trim();
 }
 
+/**
+ * Whether a run of single steps did what was asked: it went through its actions, and the application did not answer the
+ * last consequential click by keeping the form open. `submits`: the step is a commit, so something must have been performed.
+ */
+export function finished(result: { outcome: string; consequential: { keptFormOpen: boolean }[] }, submits = false): boolean {
+  const last = result.consequential.at(-1);
+  return result.outcome === "completed" && (last ? !last.keptFormOpen : !submits);
+}
+
 const fieldHintOf = (r: Requirement) => r.expectation?.fieldHint ?? r.text;
 
 /** Below this length a value is too common a string to be taken out of other text. */

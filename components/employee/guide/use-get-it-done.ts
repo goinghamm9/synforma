@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
-import { endText } from "@/lib/synforma/engine/judgment";
+import { endText, finished } from "@/lib/synforma/engine/judgment";
 import { performedControls } from "@/lib/synforma/engine/ledger";
 import { liveCommit, runWorkflow } from "@/lib/synforma/engine/runner";
 import { sameControlName } from "@/lib/synforma/engine/trust";
@@ -135,8 +135,7 @@ export function useGetItDone({
       });
       const run = currentRun();
       if (run && result.regroundings) useSynforma.getState().updateRun(run.id, { regroundings: run.regroundings + result.regroundings });
-      const last = result.consequential.at(-1);
-      if (result.outcome !== "completed" || !last || last.keptFormOpen) stopped(endText(result, performedControls(ledgerRef.current)));
+      if (!finished(result, true)) stopped(endText(result, performedControls(ledgerRef.current)));
       else {
         record("note", { via: "get_it_done", committed: step.title }, step.id, `Synforma committed "${step.title}" after approval`);
         useSynforma.getState().addAudit({ actor: "synforma", action: "get it done committed", target: g.targetName, runId: id, programId: program.id });

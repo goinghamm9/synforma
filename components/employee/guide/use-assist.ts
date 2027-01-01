@@ -2,7 +2,7 @@
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
-import { endText } from "@/lib/synforma/engine/judgment";
+import { endText, finished } from "@/lib/synforma/engine/judgment";
 import { performedControls } from "@/lib/synforma/engine/ledger";
 import { runWorkflow } from "@/lib/synforma/engine/runner";
 import { useSynforma } from "@/lib/synforma/store";
@@ -83,16 +83,15 @@ export function useAssist({
             requestApproval: (req) => requestApproval(req),
           },
         });
-        // A click the application answered by keeping its form open did not finish the step, although every action was performed.
-        const finished = result.outcome === "completed" && !result.consequential.at(-1)?.keptFormOpen;
+        const done = finished(result);
         const left = (result.leftForYou ?? []).map((l) => l.name);
         const ended = endText(result, performedControls(ledgerRef.current));
-        const outcome = finished ? "completed" : result.outcome === "completed" ? "failed" : result.outcome;
-        record("assist_completed", { via: "assist", outcome, regroundings: result.regroundings, error: finished ? null : ended }, stepId, finished ? `Synforma did "${step.title}"${left.length ? `. Left for you: ${left.join(", ")}` : ""}` : `Synforma could not finish "${step.title}": ${ended}`);
+        const outcome = done ? "completed" : result.outcome === "completed" ? "failed" : result.outcome;
+        record("assist_completed", { via: "assist", outcome, regroundings: result.regroundings, error: done ? null : ended }, stepId, done ? `Synforma did "${step.title}"${left.length ? `. Left for you: ${left.join(", ")}` : ""}` : `Synforma could not finish "${step.title}": ${ended}`);
         const run = currentRun();
         if (run && result.regroundings) useSynforma.getState().updateRun(run.id, { regroundings: run.regroundings + result.regroundings });
         useSynforma.getState().addAudit({ actor: "synforma", action: "assist completed", target: step.title, detail: `${outcome}${result.regroundings ? ` · ${result.regroundings} re-grounding${result.regroundings === 1 ? "" : "s"}` : ""}`, runId: id, programId });
-        if (!finished) toast.error(`Synforma could not finish "${step.title}"`, { description: ended });
+        if (!done) toast.error(`Synforma could not finish "${step.title}"`, { description: ended });
         else if (interventionRef.current?.stepId === stepId) dismissIntervention("resolved");
       } catch (e) {
         const message = endText({ outcome: "failed", error: e instanceof Error ? e.message : String(e), consequential: [] }, performedControls(ledgerRef.current));
