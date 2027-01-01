@@ -1,10 +1,12 @@
 import type { ApprovalRequest, LedgerEntry, Program, Run } from "../types";
-import { decidedValues, personKeysOf, PersonValues, storedApproval } from "../engine/judgment";
-import { decidedKeys } from "./person-values";
+import { decidedValues, PersonValues, storedApproval } from "../engine/judgment";
+import { generalizeRoute } from "../interaction/snapshot";
+import { writtenEntries } from "./person-values";
 
 /**
- * What leaves this browser in an export, and what is kept of an approval. A value a person decided in a judgment field
- * lives in the ledger only, for Undo; everything written elsewhere says that a person decided and not what.
+ * What leaves this browser in an export, and what is kept of an approval. A value a person decided lives in the ledger
+ * only, for Undo, and what they wrote in the work context in their own browser; everything written elsewhere says that a
+ * person decided and not what.
  */
 
 /** The record of an approval request. The dialog that asks keeps the request itself. */
@@ -20,18 +22,17 @@ function exportedEntry(e: LedgerEntry, values: PersonValues): LedgerEntry {
   const entry: LedgerEntry = {
     ...e,
     action: { ...e.action, label: values.sentence(e.action.label), ...(targetName ? { targetName: values.text(targetName) } : {}), ...(liveName ? { liveName: values.text(liveName) } : {}) },
-    ...(e.screens ? { screens: values.in(e.screens) } : {}),
+    ...(e.screens ? { screens: { before: values.text(generalizeRoute(e.screens.before)), after: values.text(generalizeRoute(e.screens.after)) } } : {}),
   };
   if (e.decidedBy !== "person") return { ...entry, before: values.in(e.before), after: values.in(e.after) };
   return { ...entry, before: undefined, after: undefined, rollback: { possible: false, method: "none", reason: "a person decided this value; it is not part of an export" } };
 }
 
-/** A program without the entries of the work context with which a person answered a judgment field. */
-function exportedProgram(program: Program, entries: LedgerEntry[]): Program {
-  const decided = decidedKeys(program, entries);
-  if (!decided.length) return program;
-  const context = Object.fromEntries(Object.entries(program.context!).filter(([key]) => !decided.includes(key)));
-  return { ...program, context, personKeys: personKeysOf(program).filter((k) => k in context) };
+/** A program without what a person wrote in its work context. Any field can be theirs to answer, and whoever imports the file is asked. */
+function exportedProgram(program: Program): Program {
+  const written = writtenEntries(program);
+  const { personKeys: _theirs, ...rest } = program;
+  return program.context ? { ...rest, context: Object.fromEntries(Object.entries(program.context).filter(([key]) => !(key in written))) } : rest;
 }
 
 /** The slices of an export that can hold a person's decision, without it. */
@@ -40,7 +41,7 @@ export function withoutDecidedValues(s: { programs: Record<string, Program>; run
   const values = new Map(Array.from(new Set(s.ledger.map((e) => e.programId))).map((id) => [id, decidedValues(entriesOf(id))]));
   const mapped = <T,>(all: Record<string, T>, f: (x: T) => T) => Object.fromEntries(Object.entries(all).map(([k, x]) => [k, f(x)]));
   return {
-    programs: mapped(s.programs, (p) => exportedProgram(p, entriesOf(p.id))),
+    programs: mapped(s.programs, exportedProgram),
     approvals: mapped(s.approvals, (a) => approvalRecord(a, decidedValues(entriesOf(s.runs[a.runId]?.programId)))),
     ledger: s.ledger.map((e) => exportedEntry(e, values.get(e.programId)!)),
   };

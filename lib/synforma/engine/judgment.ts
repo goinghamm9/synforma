@@ -1,4 +1,4 @@
-import type { ApprovalField, ApprovalRequest, LedgerEntry, Program, Requirement, SemanticElement } from "../types";
+import type { ApprovalDecision, ApprovalField, ApprovalRequest, LedgerEntry, Program, Requirement, SemanticElement } from "../types";
 import { generalizeRoute } from "../interaction/snapshot";
 import { slug, SLUG_LENGTH } from "../interaction/text";
 
@@ -419,6 +419,9 @@ export function decidedValues(entries: LedgerEntry[], values = new PersonValues(
   for (const e of entries) if (e.decidedBy === "person" && e.action.kind !== "check" && e.after) values.add(e.action.liveName ?? e.action.targetName ?? "judgment field", e.after.value);
   return values;
 }
+
+/** Granted or denied, without what was ticked. */
+export const outcomeOf = (d: ApprovalDecision): "granted" | "denied" => (typeof d === "object" ? d.decision : d);
 
 /** Whether a value is a person's own: an answer, or an entry they wrote for that field. */
 export const byPerson = (f: Pick<ApprovalField, "source">) => f.source === "person" || f.source === "context";

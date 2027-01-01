@@ -8,8 +8,9 @@
 import { afterLeavingTheForm, formStillOpen, makeLedgerEntry, performedControls, rollbackEntries, stepCannotBeUndone, undoScope } from "../lib/synforma/engine/ledger";
 import { runWorkflow } from "../lib/synforma/engine/runner";
 import type { Decider } from "../lib/synforma/decisions/types";
+import { parseRequirements } from "../lib/synforma/planner/heuristic";
 import { element, fakeApp, pageWith, type FakeApp } from "./fixtures/fake-app";
-import type { Action, ActionClass, LedgerEntry, SemanticElement, WorkflowStep } from "../lib/synforma/types";
+import type { Action, ActionClass, LedgerEntry, Requirement, SemanticElement, WorkflowStep } from "../lib/synforma/types";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = "") {
@@ -51,17 +52,19 @@ const type = (name: string, value: string): Action => ({ kind: "type", target: `
 const press = (name: string, targetCommit = false): Action => ({ kind: "click", target: `button:${name.toLowerCase().replace(/ /g, "-")}`, targetName: name, targetRole: "button", targetCommit, label: `Click ${name}` });
 const created = (app: FakeApp) => app.show([], { url: "/app/opportunities/O-1", definitions: [{ label: "Name", value: "Ada" }, { label: "Stage", value: "New" }, { label: "Owner", value: "You" }] });
 const FORM = { url: "/app/new?lead=L-1" };
+/** What binds the field: an agent enters nothing else. */
+const NAME: Requirement = { ...parseRequirements("1. Name")[0], id: "n1", judgment: false, expectation: { fieldHint: "Name", acceptedValues: ["Ada"] } };
 
 async function run(app: FakeApp, actions: Action[], o: { deny?: boolean; decider?: Decider } = {}) {
   const ledger: LedgerEntry[] = [];
   const s = { id: "s1", index: 0, title: "Create", route: "/app/new?lead=:v", actions, requirementIds: [], mode: "act", modeRationale: "", commit: true, judgment: false, anchor: {} } as unknown as WorkflowStep;
-  const r = await runWorkflow({ driver: app.driver, workflow: { id: "w", title: "W", startUrl: "/app", steps: [s], successCriteria: [], confidence: 0.9 }, requirements: [], context: {}, actor: "agent", decider: o.decider, ledger: { runId: "r", programId: "p" }, hooks: { onEvent: () => {}, requestApproval: async () => (o.deny ? "denied" : "granted"), onLedger: (e) => ledger.push(e) } });
+  const r = await runWorkflow({ driver: app.driver, workflow: { id: "w", title: "W", startUrl: "/app", steps: [s], successCriteria: [], confidence: 0.9 }, requirements: [NAME], context: {}, actor: "agent", decider: o.decider, ledger: { runId: "r", programId: "p" }, hooks: { onEvent: () => {}, requestApproval: async (q) => (o.deny ? "denied" : { decision: "granted", ticked: (q.boxes ?? []).map((b) => b.key) }), onLedger: (e) => ledger.push(e) } });
   const scope = undoScope(ledger);
   return { r, ledger, scope, rows: ledger.map((e) => `${e.action.label}:${e.result}:${e.actionClass[0]}:${e.approval}${e.keptFormOpen ? ":kept open" : ""}`).join(" | ") };
 }
 
 void (async () => {
-  const plan = [type("Name", "Ada"), press(CREATE, true)];
+  const plan = [type("Name", "{{req:n1}}"), press(CREATE, true)];
   const normal = await run(fakeApp(pageWith(form(), FORM), (_n, app) => created(app)), plan);
   check("runner: a plain commit → nothing restorable, the commit reported", normal.r.outcome === "completed" && normal.scope.restorable.length === 0 && names(normal.scope.consequential) === CREATE, normal.rows);
 
@@ -75,8 +78,8 @@ void (async () => {
   const last = decided.ledger[decided.ledger.length - 1];
   check("runner: a commit the decision model found counts as performed, under the planned name and the live one", decided.r.outcome === "completed" && last.result === "ok" && last.approval === "granted" && last.regrounded === true && last.action.targetName === CREATE && last.action.liveName === save.name && decided.scope.restorable.length === 0, `${decided.rows} on ${last.action.liveName}`);
 
-  const box = (extra: Partial<SemanticElement> = {}) => element("I confirm the terms", "checkbox", extra);
-  const repaired = await run(fakeApp(pageWith(form([box(), element(CREATE, "button")]), FORM), (_n, app) => { if (app.page.fields[1].checked) created(app); else app.show(form([box({ invalid: true }), element(CREATE, "button")], "Ada"), { alerts: ["Confirm the terms"] }); }), plan);
+  const box = (extra: Partial<SemanticElement> = {}) => element("Keep a copy", "checkbox", extra);
+  const repaired = await run(fakeApp(pageWith(form([box(), element(CREATE, "button")]), FORM), (_n, app) => { if (app.page.fields[1].checked) created(app); else app.show(form([box({ invalid: true }), element(CREATE, "button")], "Ada"), { alerts: ["Keep a copy"] }); }), plan);
   check("runner: rejected, repaired, committed: every attempt is in the ledger and the second commit counts", repaired.ledger.length === 4 && repaired.ledger[1].keptFormOpen === true && repaired.ledger[2].action.kind === "check" && repaired.ledger[3].result === "ok" && !repaired.ledger[3].keptFormOpen && repaired.scope.restorable.length === 0 && repaired.scope.consequential.length === 1 && repaired.scope.keptOpen.length === 0, repaired.rows);
 
   const stay = (alert: string) => (_n: string, app: FakeApp) => { app.page = { ...app.page, alerts: [alert] }; };

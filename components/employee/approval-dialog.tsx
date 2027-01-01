@@ -1,15 +1,16 @@
 "use client";
 import { Lock } from "lucide-react";
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui";
-import { ApprovalControl, sourceText } from "@/components/trust";
+import { ApprovalBoxes, ApprovalControl, sourceText, useApprovalBoxes } from "@/components/trust";
 import { CANNOT_BE_UNDONE } from "@/lib/synforma/engine/ledger";
-import type { ValueSource } from "@/lib/synforma/types";
+import type { ApprovalDecision, ApprovalField } from "@/lib/synforma/types";
 import type { PendingApproval } from "./use-guide-run";
 
 /** Commits, and clicks of unknown effect, are approval-gated: the person sees exactly what will be written. */
-export function ApprovalDialog({ approval, onDecide }: { approval: PendingApproval | null; onDecide: (d: "granted" | "denied") => void }) {
-  const entries: { label: string; value: string; source?: ValueSource; requirementIds?: string[] }[] = approval ? (approval.fields ?? Object.entries(approval.payload).map(([label, value]) => ({ label, value }))) : [];
+export function ApprovalDialog({ approval, onDecide }: { approval: PendingApproval | null; onDecide: (d: ApprovalDecision) => void }) {
+  const entries: (Pick<ApprovalField, "label" | "value"> & Partial<ApprovalField>)[] = approval ? (approval.fields ?? Object.entries(approval.payload).map(([label, value]) => ({ label, value }))) : [];
   const left = approval?.leftForYou ?? [];
+  const choice = useApprovalBoxes(approval);
   return (
     <Dialog open={Boolean(approval)} onOpenChange={(open) => (!open && approval ? onDecide("denied") : undefined)}>
       <DialogContent aria-describedby={undefined} data-testid="approval-dialog">
@@ -21,12 +22,12 @@ export function ApprovalDialog({ approval, onDecide }: { approval: PendingApprov
         {approval ? <ApprovalControl request={approval} /> : null}
         {entries.length ? (
           <dl className="mt-4 max-h-64 divide-y divide-line overflow-y-auto rounded-md border border-line text-[13px]">
-            {entries.map(({ label: k, value: v, source, requirementIds }) => (
+            {entries.map(({ label: k, value: v, source, requirementIds, on, unread }) => (
               <div key={k} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-3 px-3 py-1.5">
                 <dt className="truncate text-slate">{k}</dt>
                 <dd className="min-w-0" title={v}>
                   <span className="mono-data block truncate text-ink">{v || "—"}</span>
-                  {source ? <span className="block text-[11px] text-slate">{sourceText({ source, requirementIds })}</span> : null}
+                  {source ? <span className="block text-[11px] text-slate">{sourceText({ source, requirementIds, on, unread })}</span> : null}
                 </dd>
               </div>
             ))}
@@ -44,6 +45,7 @@ export function ApprovalDialog({ approval, onDecide }: { approval: PendingApprov
             ))}
           </div>
         ) : null}
+        <ApprovalBoxes {...choice} />
         <p className="mt-3 text-[12px] text-graphite" data-testid="approval-no-undo">
           {CANNOT_BE_UNDONE}
         </p>
@@ -51,7 +53,7 @@ export function ApprovalDialog({ approval, onDecide }: { approval: PendingApprov
           <Button variant="outline" onClick={() => onDecide("denied")} data-testid="deny-commit">
             {approval?.denyLabel ?? "Deny"}
           </Button>
-          <Button onClick={() => onDecide("granted")} data-testid="approve-commit">
+          <Button onClick={() => onDecide(choice.granted)} disabled={choice.missing} data-testid="approve-commit">
             {approval?.commit === false ? "Approve" : "Approve and commit"}
           </Button>
         </DialogFooter>

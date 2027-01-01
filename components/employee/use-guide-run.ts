@@ -10,7 +10,7 @@ import { fetchPlannerStatus, resolvePlannerKind } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import { contextFor, targetForProgram } from "@/lib/synforma/targets";
 import { useSynforma } from "@/lib/synforma/store";
-import { noteJudgmentValues } from "@/lib/synforma/store/person-values";
+import { noteTypedValues } from "@/lib/synforma/store/person-values";
 import type { AssistancePreference, FrictionInference, KeyboardWindow, PageModel, PlannerKind, PointerWindow, Program, Run } from "@/lib/synforma/types";
 import { shortId } from "@/lib/utils";
 import { useGuideRefs, type CurrentRun, type RecordEvent } from "./guide/shared";
@@ -240,8 +240,8 @@ export function useGuideRun(program: Program, iframeRef: RefObject<HTMLIFrameEle
         },
         onPage: (p) => {
           // Called before anything else is read from a screen: an application can repeat in a complaint, also on a later
-          // screen, or in an address what the person has entered in a judgment field.
-          noteJudgmentValues(useSynforma.getState().valuesOf({ programId: program.id }), p, requirements, workflow);
+          // screen, or in an address what the person has entered.
+          noteTypedValues(useSynforma.getState().valuesOf({ programId: program.id }), p, requirements, workflow, refs.ledgerRef.current);
           setPage((prev) => (prev && prev.url === p.url && prev.heading === p.heading && prev.fingerprint === p.fingerprint ? prev : p));
           measureFrame();
           updateOverlay(p);
