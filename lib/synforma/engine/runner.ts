@@ -617,6 +617,10 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   /** The actions of the current step, and those of them that are still to come. */
   let stepActions: Action[] = [];
   let queue: Action[] = [];
+  /** The one that is being performed. */
+  let handling: Action | null = null;
+  /** Whether a click of the plan still stands between this screen and an action: what it is meant for may not be here yet. */
+  const beyond = (a: Action) => Boolean(handling && handling !== a && isActivation(handling)) || queue.slice(0, Math.max(0, queue.indexOf(a))).some(isActivation);
   const met: MetField[] = [];
   /** The answers of forms that were submitted in this run; a later screen may still show that record. */
   const submittedAnswers: MetField[] = [];
@@ -699,7 +703,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     plannedJudgment.filter((p) => {
       if (met.some((m) => m.key && m.planned === p.action)) return false; // it has led to its field already
       if (p.route && p.route !== generalizeRoute(on.url)) return false;
-      if (stepActions.includes(p.action)) return findField(on, p.action, FULL_CAPABILITIES, requirements)?.key === f.key;
+      if (stepActions.includes(p.action) && !beyond(p.action)) return findField(on, p.action, FULL_CAPABILITIES, requirements)?.key === f.key;
       return (p.action.target === f.key || sameControlName(p.action.targetName, f.name)) && (!p.action.targetRegion || p.action.targetRegion === f.region);
     });
 
@@ -881,13 +885,16 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     const forward = page.actions.some((a) => a.role === "button" && WIZARD_NAV_RE.test(a.name));
     const isForm = step.commit || step.actions.some((a) => isFill(a) || (forward && a.kind === "click" && WIZARD_NAV_RE.test(a.targetName ?? ""))) || (!page.tables.length && (forward || generalizeRoute(page.url) === formRoute));
     for (const a of page.actions) if (a.expanded) seenOpen.add(a.key);
+    // A fill before the next click that the rules find no field for may still be placed by the decision model: a field it may be for waits until then.
+    const next = queue.findIndex(isActivation);
+    const unplaced = Boolean(opts.decider) && [...(handling ? [handling] : []), ...(next < 0 ? queue : queue.slice(0, next))].some((a) => isFill(a) && requirementIdOfAction(a) && !judgmentOfAction(a).length && !page.fields.some((f) => leadsTo(a, f, page)));
     for (const f of fieldsOf(page)) {
       const m = metField(f, page);
       if (m) see(m, f, page);
       if (m) continue;
       const answers = judgmentOf(f, page);
       if (!answers) {
-        if (f.required && !isSearch(f) && !locked(f) && isPersons(f, page)) putToPerson(f, page);
+        if (f.required && !isSearch(f) && !locked(f) && !unplaced && isPersons(f, page)) putToPerson(f, page);
         continue;
       }
       if (isSearch(f) || !(isForm || f.inForm || f.required)) {
@@ -1690,16 +1697,15 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     stepActions = [...carriedHere, ...step.actions];
     queue = [...stepActions];
     known = new WeakMap(); // what the plan leads to differs from step to step
-    let handled: Action | null = null;
     const done = () => {
-      if (handled) finishedFills.add(handled);
-      handled = null;
+      if (handling) finishedFills.add(handling);
+      handling = null;
       known = new WeakMap();
     };
     while (queue.length) {
       done();
       const raw = queue.shift()!;
-      handled = raw;
+      handling = raw;
       let action: Action = { ...raw };
       const ctx: ClickContext = { planned: raw, commit: false, approvals: policy.approved ? [policy.approved] : [], alertsBefore: page.alerts, decided: false };
       const needed = judgmentOfAction(action);
@@ -1745,7 +1751,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
         let field = await lookUp(action, step, ctx, false);
         if (!field && met.some((m) => m.state === "open") && (await askJudgment(step)).length) field = await lookUp(action, step, ctx, false);
         if (!field && canComeLater(step)) {
-          handled = null;
+          handling = null;
           carried.push({ action: raw, route: step.route });
           hooks.onEvent("note", { deferred: action.targetName, reason: "not on this screen" }, step.id, `"${action.targetName}" is not on this screen; Synforma will look for it on the next screens of this form`);
           continue;

@@ -49,6 +49,12 @@ const attr = (page, testId, name) => page.evaluate(([t, n]) => document.querySel
 const count = (page, testId) => page.getByTestId(testId).count();
 const stepState = (page, id) => attr(page, `step-${id}`, "data-state");
 
+/** What the person enters on the first screen of the form: no requirement asks for these. */
+const fillBasics = async (frame) => {
+  await frame.getByLabel("Amount").fill("61000");
+  await frame.getByLabel("Expected close date").fill(new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
+};
+
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
@@ -104,6 +110,14 @@ const stepState = (page, id) => attr(page, `step-${id}`, "data-state");
   const assistBtn = page.getByTestId("assist-step");
   await assistBtn.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
   check("'Do this step for me' offered on the assist-mode step", (await assistBtn.count()) === 1);
+  // The form needs a judgment: what no requirement asks for is the person's, and the step is not done without it.
+  await assistBtn.click();
+  const endedOnce = (n) => page.waitForFunction((n) => (JSON.parse(localStorage.getItem("synforma-store-v1") || "{}").state?.events ?? []).filter((e) => e.type === "assist_completed" && e.stepId === "s3").length >= n, n, { timeout: 30000 }).catch(() => {});
+  await endedOnce(1);
+  const unaided = (await readStore(page)).events.filter((e) => e.runId === runId && e.stepId === "s3");
+  const ending = unaided.filter((e) => e.type === "assist_completed").pop();
+  check("'Do this step for me' makes nothing up on such a form: it names the amount and the date and says that it is not done", ending?.data.outcome === "abandoned" && /Amount/.test(ending.message) && /Expected close date/.test(ending.message) && !unaided.some((e) => e.type === "action_executed" && ["type", "select", "check"].includes(e.data?.action?.kind)), ending?.message);
+  await fillBasics(f);
   await assistBtn.click();
   await page.waitForFunction(() => document.querySelector('[data-testid="assist-step"]')?.hasAttribute("disabled"), null, { timeout: 3000 }).catch(() => {});
   const cursorSeen = (async () => {
@@ -119,7 +133,7 @@ const stepState = (page, id) => attr(page, `step-${id}`, "data-state");
   const sawCursor = await cursorSeen;
   await page.waitForFunction(() => document.querySelector('[data-testid="step-s4"]')?.dataset.state === "current", null, { timeout: 10000 }).catch(() => {});
   // The observer marks the step done from the page before the runner resolves: wait for the assist_completed record.
-  await page.waitForFunction(() => (JSON.parse(localStorage.getItem("synforma-store-v1") || "{}").state?.events ?? []).some((e) => e.type === "assist_completed" && e.stepId === "s3"), null, { timeout: 15000 }).catch(() => {});
+  await endedOnce(2);
   const stA = await readStore(page);
   const assistEvents = stA.events.filter((e) => e.runId === runId && e.stepId === "s3" && (e.type === "assist_requested" || e.type === "assist_completed"));
   check("assist completes the step (s3 done, s4 current)", (await stepState(page, "s3")) === "done" && (await stepState(page, "s4")) === "current", `s3=${await stepState(page, "s3")} s4=${await stepState(page, "s4")}`);
@@ -251,6 +265,7 @@ const stepState = (page, id) => attr(page, `step-${id}`, "data-state");
       await end.getByTestId("approve-commit").click();
       await reach(end, "s3");
       await assisted(end, "s2");
+      await fillBasics(ef);
       await end.getByTestId("assist-step").click();
       await reach(end, "s4");
       await assisted(end, "s3");
@@ -288,6 +303,56 @@ const stepState = (page, id) => attr(page, `step-${id}`, "data-state");
     await shot(end, "08-gid-after-one-commit");
   });
 
+  // The person finishes first and changes a value Synforma had entered: the approval shows what the form holds by then, and
+  // what they typed is stored nowhere.
+  {
+    const PRIVATE = "Ask Maria Lopez about her leave";
+    const ctxEdit = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const ed = await ctxEdit.newPage();
+    try {
+      await seedStore(ed);
+      const ef = await startIn(ed);
+      await ef.getByRole("button", { name: "Actions" }).click();
+      await ef.getByRole("menuitem", { name: "Convert to opportunity" }).click();
+      await reach(ed, "s3");
+      await fillBasics(ef);
+      await ef.getByRole("button", { name: "Next", exact: true }).click();
+      await reach(ed, "s4");
+      await ed.getByTestId("get-it-done").click();
+      const ask = ed.getByTestId("approval-dialog");
+      await ask.waitFor({ timeout: 60000 });
+      const row = async () => (await ask.locator("dl > div").filter({ has: ed.locator("dt", { hasText: /^Next step$/ }) }).innerText().catch(() => "")).replace(/\s+/g, " ");
+      check("Get It Done: the value it entered is shown with its source and its requirement", /^Next step .+ Suggested by Synforma in the work context · requirement 5$/.test(await row()), await row());
+      check("Get It Done: the request names what was left", /Left for you: Decision-maker, Funding stage\./.test(await ask.innerText()), (await ask.innerText()).replace(/\s+/g, " ").slice(0, 300));
+      await ed.getByTestId("deny-commit").click();
+      await ef.getByRole("button", { name: "Back", exact: true }).click();
+      await ef.getByLabel("Decision-maker").selectOption({ index: 1 });
+      await ef.getByLabel("Funding stage").selectOption({ label: "Approved" });
+      const next = ef.getByLabel("Next step", { exact: true });
+      if (!(await next.isVisible().catch(() => false))) await ef.getByRole("button", { name: "Advanced qualification" }).click();
+      await next.fill(PRIVATE);
+      await ed.getByTestId("reopen-approval").click();
+      await ask.waitFor({ timeout: 15000 });
+      check("the approval opened again on the screen of the field shows the value it holds now, and does not say who changed it [records-R3-2]", (await row()) === `Next step ${PRIVATE} Changed since Synforma filled it · requirement 5`, await row());
+      await ed.getByTestId("deny-commit").click();
+      await ef.getByRole("button", { name: "Next", exact: true }).click();
+      await ef.getByRole("button", { name: "I understand" }).click();
+      await ed.getByTestId("reopen-approval").click();
+      await ask.waitFor({ timeout: 15000 });
+      check("so does the one opened on the review screen, which only repeats the value [records-R3-1]", (await row()) === `Next step ${PRIVATE} Changed since Synforma filled it · requirement 5`, await row());
+      await ed.getByTestId("approve-commit").click();
+      await ed.getByTestId("completion-card").waitFor({ timeout: 45000 });
+      const saved = await ed.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem("meridian-crm-db") || "{}").opportunities || []));
+      check("what was approved is what was saved", saved.includes(PRIVATE), saved.slice(-400));
+      const s = await readStore(ed);
+      check("what the person typed is in no event, signal, audit entry or approval record [records-R3-2]", !JSON.stringify([s.events, s.signals, s.audit, s.approvals]).includes("Maria"), /.{200}Maria.{40}/.exec(JSON.stringify([s.events, s.signals, s.audit, s.approvals]))?.[0]);
+    } catch (e) {
+      check("edit after Get It Done script", false, e.stack || String(e));
+      await shot(ed, "99-edit");
+    }
+    await ctxEdit.close();
+  }
+
   // A person's entry in the work context answers the judgment field of the same name here too; without a record nobody wrote it.
   const HELEN = "Helen Marsh — VP Operations";
   for (const personKeys of [["decisionMaker"], undefined]) {
@@ -304,8 +369,7 @@ const stepState = (page, id) => attr(page, `step-${id}`, "data-state");
       await of.getByRole("button", { name: "Actions" }).click();
       await of.getByRole("menuitem", { name: "Convert to opportunity" }).click();
       await reach(own, "s3");
-      await of.getByLabel("Amount").fill("61000");
-      await of.getByLabel("Expected close date").fill(new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
+      await fillBasics(of);
       await of.getByRole("button", { name: "Next", exact: true }).click();
       await reach(own, "s4");
       await own.getByTestId("assist-step").click();

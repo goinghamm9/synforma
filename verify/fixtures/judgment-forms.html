@@ -41,7 +41,7 @@
     "a group with a label": TITLE + `<div role="group" aria-label="Economic buyer">${needed("group", "Assigned to", WHO)}</div>` + SUBMIT,
     "a section": TITLE + `<section><h2>Funding</h2>${needed("group", "Level", ["Secured", "Unsecured"])}</section>` + SUBMIT,
     approver: needed("ma", "Manager approval", ["Pending", "Approved"]) + needed("approver", "Approver", WHO) + text("d", "Approval date", 'type="date" required') + SUBMIT,
-    "approver, renamed": needed("ma", "Field A", ["Pending", "Approved"]) + needed("approver", "Box 7", WHO) + text("d", "Item Q", 'type="date" required') + SUBMIT,
+    "approver, renamed": TITLE + needed("ma", "Field A", ["Pending", "Approved"]) + needed("approver", "Box 7", WHO) + text("d", "Item Q", 'type="date" required') + SUBMIT,
     "buyer segment": TITLE + needed("seg", "Buyer segment", ["SMB", "Enterprise"]) + needed("sig", "Signatory", WHO) + SUBMIT,
     plain: DM + SUBMIT,
     "first radio disabled": DM + radios(["Not reviewed"]) + SUBMIT,

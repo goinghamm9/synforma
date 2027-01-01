@@ -141,10 +141,11 @@ const NEW = "/judgment-fixture/new";
     const route = await run("a fieldset beside a route", { objective: "1. Manager approval\n2. A title", planned: true, answers: { "Approval route": "Standard" } });
     check("a field beside it that shares the requirement's words does not settle it [INV3-3]", route.asked.flat().sort().join() === "Approval route,Status" && !route.sent, JSON.stringify(route));
     for (const [view, names] of [["approver", ["Manager approval", "Approver", "Approval date"]], ["approver, renamed", ["Field A", "Box 7", "Item Q"]]]) {
-      const some = await run(view, { objective: "1. Manager approval recorded with the approver and the approval date", planned: true, answers: { [names[0]]: "Pending", [names[2]]: "2027-02-01" } });
+      const objective = "1. Manager approval recorded with the approver and the approval date\n2. A title";
+      const some = await run(view, { objective, planned: true, answers: { [names[0]]: "Pending", [names[2]]: "2027-02-01" } });
       check(`${view}: every field is asked about, and nobody chooses who approved [INV3-1]`, some.asked.flat().join() === names.join() && !some.sent, JSON.stringify(some));
-      const given = await run(view, { objective: "1. Manager approval recorded with the approver and the approval date", planned: true, answers: { [names[0]]: "Pending", [names[1]]: "Helen Marsh", [names[2]]: "2027-02-01" } });
-      check(`${view}: answered, the form sends what the person said [INV3-1]`, JSON.stringify(given.sent) === JSON.stringify({ ma: "Pending", approver: "Helen Marsh", d: "2027-02-01" }), JSON.stringify(given));
+      const given = await run(view, { objective, planned: true, answers: { [names[0]]: "Pending", [names[1]]: "Helen Marsh", [names[2]]: "2027-02-01" } });
+      check(`${view}: answered, the form sends what the person said [INV3-1]`, given.sent?.ma === "Pending" && given.sent.approver === "Helen Marsh" && given.sent.d === "2027-02-01", JSON.stringify(given));
     }
     const segment = await run("buyer segment", { objective: "1. A named economic buyer\n2. A title", planned: true, answers: { "Buyer segment": "SMB" } });
     check("a segment does not answer who buys: the signatory is asked about in the same question [INV3-2]", segment.asked.length === 1 && segment.asked[0].join() === "Buyer segment,Signatory" && !segment.sent, JSON.stringify(segment));
