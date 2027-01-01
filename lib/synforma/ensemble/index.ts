@@ -22,7 +22,7 @@
  * A mapping job keeps what it gathered, so that `replan` can go through the last three stages again with other rulings,
  * asking nobody. The other two jobs of a planner go to a delegate.
  *
- * Nothing in the application imports this yet.
+ * The application builds one with `createPlanner("ensemble", …)` in ../planner, which hands it the call that reaches the server.
  */
 export { EnsemblePlanner } from "./planner";
 export { DEFAULT_ENSEMBLE_BUDGET } from "./budget";
