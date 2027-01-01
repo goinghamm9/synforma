@@ -46,6 +46,9 @@ for (const group of SYNONYM_GROUPS) {
   for (const term of group) CANONICAL.set(term, canon);
 }
 
+/** The terms of more than one word, which are looked for before a text is split. Compiled once: every comparison of two texts needs them. */
+const MULTIWORD = [...CANONICAL].filter(([term]) => /[ -]/.test(term)).map(([term, canon]) => ({ pattern: new RegExp(term.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&"), "g"), canon: canon.replace(/[\s-]+/g, "_") }));
+
 export function normalizeText(s: string): string {
   return s
     .toLowerCase()
@@ -66,12 +69,7 @@ export function slug(s: string): string {
 export function tokenize(s: string): string[] {
   let text = normalizeText(s);
   // Replace multi-word synonyms with their canonical form joined by underscore.
-  for (const [term, canon] of CANONICAL) {
-    if (term.includes(" ") || term.includes("-")) {
-      const re = new RegExp(term.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&"), "g");
-      text = text.replace(re, canon.replace(/[\s-]+/g, "_"));
-    }
-  }
+  for (const { pattern, canon } of MULTIWORD) text = text.replace(pattern, canon);
   return text
     .split(/[^a-z0-9_]+/)
     .filter((t) => t.length > 1 && !STOPWORDS.has(t))

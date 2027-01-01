@@ -1,4 +1,5 @@
 import type { ParsedObjective } from "../types";
+import type { SortedRulings } from "./decide";
 import type { HeardModel } from "./replies";
 import type { ModelMember, Roll, Usage } from "./budget";
 import { flag, judgmentItem, rulesFlag } from "./objective";
@@ -14,7 +15,19 @@ export interface JobResult {
   members: Map<string, JobEntry>;
   items: EnsembleItem[];
   disputes: Dispute[];
-  rulings: { applied: string[]; ignored: string[] };
+  rulings: SortedRulings;
+  /** Ids of the requirements that are judgment requirements after the job. */
+  judgment: string[];
+  /** Those of them that the commit step fills, which has no flag to carry. */
+  onCommit: string[];
+}
+
+const ON_COMMIT = "the commit step fills it, the flag is in the report";
+
+/** Says of a judgment requirement's item that the plan itself does not show the flag. */
+function withCommitNote(item: EnsembleItem, onCommit: string[]): EnsembleItem {
+  if ((item.kind !== "judgment" && item.kind !== "mapping") || !onCommit.includes(item.subject)) return item;
+  return { ...item, note: item.note ? `${item.note}; ${ON_COMMIT}` : ON_COMMIT };
 }
 
 /** How a job went for each model. */
@@ -58,10 +71,12 @@ export function composeReport(models: ModelMember[], hasDecider: boolean, jobs: 
   // A copy: the caller may change what it gets.
   return structuredClone({
     members,
-    items: joinItems(jobs.parseObjective?.items ?? [], mapping?.items ?? []),
+    items: joinItems(jobs.parseObjective?.items ?? [], mapping?.items ?? []).map((x) => withCommitNote(x, mapping?.onCommit ?? [])),
     disputes: mapping?.disputes ?? [],
     rulingsApplied: mapping?.rulings.applied ?? [],
     rulingsIgnored: mapping?.rulings.ignored ?? [],
+    rulingsUnmet: mapping?.rulings.unmet ?? [],
+    judgment: (mapping ?? jobs.parseObjective)?.judgment ?? [],
     budget: { limit, calls: used.calls, tokens: used.tokens, waitedMs: used.waitedMs },
   });
 }

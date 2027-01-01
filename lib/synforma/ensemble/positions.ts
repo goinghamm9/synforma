@@ -5,7 +5,8 @@ import type { SemanticElement } from "../types";
  * Positions: what the table compares when members name fields.
  *
  * A position is `<route>::<key>`. Two states with the same route show the same form, so the same key on both is one
- * position. Rows of one field are one position too: "Quantity" and "Quantity (line 2)" are the same question.
+ * position. Rows of one field in one region are one position too: "Quantity" and "Quantity (line 2)" are the same
+ * question.
  */
 
 const ROW_MARKER_RE = /\s*\((?:line|row|item)\s+(\d+)\)\s*$/i;
@@ -26,23 +27,22 @@ export interface PlacedField {
 }
 
 /**
- * The field a field shares its position with. A row goes with the field without a marker, the one in its own region if
- * there are several, else with the lowest row. Fields without a marker are one field only when nothing tells them apart,
- * neither role nor region: "City" under Billing address and "City" under Shipping address are not rows of each other.
+ * The field a field shares its position with. A row goes with the field of its region that has no marker, else with the
+ * lowest row there. A field without a marker is always one of its own: "City" under Billing address and "City" under
+ * Shipping address are not rows of each other.
  */
 function representative(field: SemanticElement, onRoute: { state: DiscoveredState; field: SemanticElement }[]) {
   const own = readName(field.name);
-  const same = onRoute.map((x) => ({ ...x, ...readName(x.field.name) })).filter((x) => x.base === own.base);
-  const inRegion = same.find((x) => x.row === null && x.field.region === field.region);
-  if (own.row === null) return same.find((x) => x.row === null && x.field.region === field.region && x.field.role === field.role);
-  const lowest = same.filter((x) => x.row !== null).sort((a, b) => a.row! - b.row!)[0];
-  return inRegion ?? same.find((x) => x.row === null) ?? lowest;
+  if (own.row === null) return undefined;
+  const rows = onRoute.map((x) => ({ ...x, ...readName(x.field.name) })).filter((x) => x.base === own.base && x.field.region === field.region);
+  return rows.find((x) => x.row === null) ?? rows.sort((a, b) => a.row! - b.row!)[0];
 }
 
 /** Every position of a set of states, looked up by route and key. */
 export class Positions {
   private readonly routes = new Map<string, Map<string, PlacedField & { actual: SemanticElement }>>();
   private readonly byPosition = new Map<string, PlacedField>();
+  private labels?: Map<string, string>;
 
   constructor(states: DiscoveredState[]) {
     const fields = new Map<string, { state: DiscoveredState; field: SemanticElement }[]>();
@@ -82,9 +82,38 @@ export class Positions {
     return [...this.routes.values()].flatMap((byKey) => [...byKey.values()].map((x) => ({ position: x.position, field: x.actual })));
   }
 
+  /** Words for a person. No two positions of these states have the same. */
   label(position: string): string {
-    const hit = this.byPosition.get(position);
-    return hit ? `${readName(hit.field.name).base} on ${hit.state.label}` : position;
+    return (this.labels ??= this.nameAll()).get(position) ?? position;
+  }
+
+  private nameAll(): Map<string, string> {
+    const named = [...this.byPosition.values()].map(({ position, field, state }) => ({ position, name: readName(field.name).base, region: field.region?.trim(), on: state.label, route: state.route }));
+    type Named = (typeof named)[number];
+    const alike = new Map<string, Named[]>();
+    for (const n of named) {
+      const words = `${n.name} on ${n.on}`;
+      alike.set(words, [...(alike.get(words) ?? []), n]);
+    }
+    // What can tell them apart, the plainest first. The region only when each has one: a bare name next to "City (Billing)" explains nothing.
+    const byRegion = (n: Named) => `${n.name} (${n.region}) on ${n.on}`;
+    const byRoute = (n: Named) => `${n.name} on ${n.on} (${n.route})`;
+    const byBoth = (n: Named) => `${n.region ? byRegion(n) : `${n.name} on ${n.on}`} (${n.route})`;
+    const labels = new Map<string, string>();
+    for (const [words, group] of alike) {
+      const ways = group.length === 1 ? [] : [...(group.every((n) => n.region) ? [byRegion] : []), byRoute, byBoth];
+      const way = ways.find((w) => new Set(group.map(w)).size === group.length) ?? (() => words);
+      for (const n of group) labels.set(n.position, way(n));
+    }
+    // Two fields that nothing tells apart are numbered, and so is one whose own name reads like another's label.
+    const used = new Set<string>();
+    for (const [position, words] of labels) {
+      let label = words;
+      for (let n = 2; used.has(label); n++) label = `${words} (${n})`;
+      used.add(label);
+      labels.set(position, label);
+    }
+    return labels;
   }
 }
 

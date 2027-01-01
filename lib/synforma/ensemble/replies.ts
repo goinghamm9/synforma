@@ -1,68 +1,59 @@
 import type { z, ZodType } from "zod";
-import { ParsedObjectiveSchema, PlannerCallMetaSchema, type PlannerRequest } from "../planner/protocol";
+import { FieldMappingSchema, ParsedObjectiveSchema, PlannerCallMetaSchema, type PlannerRequest } from "../planner/protocol";
 import { ROUTE_ERRORS } from "../planner/remote";
 import { isReportableModelId } from "../models/model-id";
 import type { ParsedObjective, PlannerCallRecord } from "../types";
 import type { ModelMember } from "./budget";
 import type { Settled } from "./gather";
+import type { FieldMapping } from "./readers";
 import type { MemberReason } from "./types";
 
 /** Reading a reply. It may be anything, so every look at it is guarded, and nothing of it is kept but what is returned here. */
 
-/** How the answers of a job are read: the protocol's schema, and what no honest answer exceeds. */
+/** How the answers of a job are read: what is refused unread, and the protocol's schema for the rest. */
 export interface Reader<T> {
   schema: ZodType<T>;
-  fits?: (answer: T) => boolean;
+  tooLarge: (result: unknown) => boolean;
 }
 
-/**
- * Entries in all the lists of a reply together. The schema collects every fault of every entry, so a reply of a million
- * bad ones would hold the job for seconds and can use up the memory. No form has nearly as many fields.
- */
-const MAX_LISTED = 60_000;
+/** Entries in one list of a reply. The schema collects every fault of every entry, so a million bad ones would use up the memory. */
+const MAX_LIST = 2_000;
+/** Entries in the lists inside the requirements, all together. The keywords of a whole objective are fewer. */
+const MAX_INSIDE = 20_000;
+/** Requirements in a reading, unless the rules themselves found more. */
+const MAX_REQUIREMENTS = 60;
+/** The protocol takes an objective of up to this many characters, and no wording of one is longer. */
+const MAX_WORDING = 8_000;
+/** Characters in all the texts of one list: what a list of two thousand lines can need, and split into words in no time. */
+const MAX_LIST_TEXT = 64_000;
 
-/** Counts without looking at more than it has to; the schema runs only on what passes. */
-function isReadable(result: unknown): boolean {
-  const open = [result];
-  const seen = new Set<unknown>();
-  let listed = 0;
-  while (open.length) {
-    const value = open.pop();
-    if (!value || typeof value !== "object" || seen.has(value)) continue;
-    seen.add(value);
-    if (Array.isArray(value) && (listed += value.length) > MAX_LISTED) return false;
-    for (const x of Object.values(value)) if (x && typeof x === "object") open.push(x);
-  }
-  return true;
-}
+const LISTS = ["requirements", "policyConstraints", "objectHints", "entryHints", "mappings", "stepModes"];
+const entries = (value: unknown): number => (Array.isArray(value) ? value.length : 0);
+const textIn = (value: unknown): number => (Array.isArray(value) ? value.reduce<number>((n, x) => n + (typeof x === "string" ? x.length : 0), 0) : 0);
+const fieldsOf = (value: unknown): Record<string, unknown> => (value && typeof value === "object" ? (value as Record<string, unknown>) : {});
+const overlong = (result: unknown): boolean => LISTS.some((list) => entries(fieldsOf(result)[list]) > MAX_LIST);
 
-/** The protocol takes an objective of up to this many characters, so what is stated in one is no longer than that. */
-const MAX_TEXT = 8_000;
-/** An objective has some dozens of entries at most, unless the rules themselves found more. */
-const MAX_ENTRIES = 60;
-/** Lists are compared entry by entry, so a very long one is taken only when it is as long as the rules' own. */
-const MAX_COMPARED = 500;
+export const MappingReader: Reader<FieldMapping> = { schema: FieldMappingSchema, tooLarge: overlong };
 
 /**
  * No larger than a reading of an objective can be, next to what the rules found in it. A larger one is refused as a
  * whole: cut short, it could lose a judgment flag or turn a constraint around, and nobody would see it.
  */
 export function objectiveReader(base: ParsedObjective): Reader<ParsedObjective> {
-  const size = (texts: string[]) => texts.reduce((n, t) => n + t.length, 0);
-  const count = (n: number, own: number) => n === own || n <= Math.min(Math.max(own, MAX_ENTRIES), MAX_COMPARED);
-  const fits = (p: ParsedObjective) => {
-    // A value in quotes stands in the hint and among the accepted values.
-    const expected = p.requirements.map(({ expectation: e }) => [e?.fieldHint, ...(e?.acceptedValues ?? []), ...(e?.rejectedValues ?? [])].join(" "));
+  const longest = Math.max(MAX_REQUIREMENTS, base.requirements.length);
+  const tooLarge = (result: unknown): boolean => {
+    const p = fieldsOf(result);
+    if (overlong(p) || entries(p.requirements) > longest) return true;
+    const requirements = (Array.isArray(p.requirements) ? p.requirements : []).map(fieldsOf);
+    const expected = requirements.map((r) => fieldsOf(r.expectation));
+    const inside = [...requirements.map((r) => r.keywords), ...expected.flatMap((e) => [e.acceptedValues, e.rejectedValues])];
     return (
-      count(p.requirements.length, base.requirements.length) &&
-      count(p.policyConstraints.length, base.policyConstraints.length) &&
-      p.objectHints.length <= MAX_ENTRIES &&
-      p.entryHints.length <= MAX_ENTRIES &&
-      size(expected) <= 2 * MAX_TEXT &&
-      [[p.title], [p.population], [p.targetBehavior], [p.successDefinition], p.policyConstraints, p.requirements.map((r) => r.text), p.objectHints, p.entryHints].every((texts) => size(texts) <= MAX_TEXT)
+      inside.reduce<number>((n, list) => n + entries(list), 0) > MAX_INSIDE ||
+      ["title", "population", "targetBehavior", "successDefinition"].some((key) => textIn([p[key]]) > MAX_WORDING) ||
+      [requirements.map((r) => r.text), expected.map((e) => e.fieldHint), inside.flat(), p.policyConstraints, p.objectHints, p.entryHints].some((texts) => textIn(texts) > MAX_LIST_TEXT || (Array.isArray(texts) && texts.some((t) => textIn([t]) > MAX_WORDING)))
     );
   };
-  return { schema: ParsedObjectiveSchema, fits };
+  return { schema: ParsedObjectiveSchema, tooLarge };
 }
 
 type CallMeta = z.infer<typeof PlannerCallMetaSchema>;
@@ -99,30 +90,27 @@ function tokensOf(request: PlannerRequest, result: unknown, meta: CallMeta | und
   return Math.ceil(chars(request) / 4) + Math.ceil(chars(result) / 4);
 }
 
-export function readReply<T>(raw: unknown, request: PlannerRequest, { schema, fits }: Reader<T>): ReadReply<T> {
+function readReply<T>(raw: unknown, request: PlannerRequest, { schema, tooLarge }: Reader<T>): ReadReply<T> {
   const reply = attempt(() => (raw && typeof raw === "object" ? { ...(raw as Record<string, unknown>) } : undefined));
   const meta = attempt(() => PlannerCallMetaSchema.safeParse(reply?.meta).data);
   const tokens = tokensOf(request, reply?.result, meta);
   if (reply?.ok !== true) return { reason: ROUTE_ERRORS.find((known) => known === reply?.error) ?? "call failed", meta, tokens };
-  if (attempt(() => isReadable(reply.result)) === false) return { reason: "answer too large", meta, tokens };
+  if (attempt(() => tooLarge(reply.result))) return { reason: "answer too large", meta, tokens };
   const parsed = attempt(() => schema.safeParse(reply.result));
-  if (!parsed?.success) return { reason: "answer did not match the schema", meta, tokens };
-  return fits && !fits(parsed.data) ? { reason: "answer too large", meta, tokens } : { answer: parsed.data, meta, tokens };
+  return parsed?.success ? { answer: parsed.data, meta, tokens } : { reason: "answer did not match the schema", meta, tokens };
 }
 
-/** A settled call as the job uses it: a call that threw or never answered is that member's failure. */
-export function heard<T>(member: ModelMember, settled: Settled<unknown>, request: PlannerRequest, reader: Reader<T>, deadlineMs: number): HeardModel<T> {
+/** A settled call as the job uses it: a call that threw or never answered is that member's failure. The time is the one measured here. */
+export function heard<T>(member: ModelMember, settled: Settled<unknown>, request: PlannerRequest, reader: Reader<T>): HeardModel<T> {
   const read: ReadReply<T> =
     settled.state === "done" ? readReply(settled.value, request, reader) : { reason: settled.state === "late" ? "no answer in time" : "call failed", tokens: tokensOf(request, undefined, undefined) };
-  // The route's own measure is the better one, but no call took longer than it was waited for.
-  const reported = read.meta?.latencyMs;
-  return { ...read, member, latencyMs: reported !== undefined && reported <= deadlineMs ? reported : settled.elapsedMs };
+  return { ...read, member, latencyMs: settled.elapsedMs };
 }
 
 /** The usual forms of an API key; some of them would pass for a model id. */
 const KEY_FORM = /^(sk-|xai-|gsk_|AIza)/;
 
-/** The member is who was asked, whatever the reply says about it. */
+/** The member is who was asked, whatever the reply says about it. Of the reply's own account, the record keeps the tokens and a plain model id. */
 export function callRecord(task: PlannerCallRecord["task"], at: number, { member, meta, latencyMs, reason }: HeardModel<unknown>): PlannerCallRecord {
   const claimed = meta?.modelReported;
   return {
@@ -130,11 +118,10 @@ export function callRecord(task: PlannerCallRecord["task"], at: number, { member
     task,
     provider: member.provider,
     model: member.model,
-    modelReported: claimed !== undefined && (claimed === member.model || (isReportableModelId(claimed) && !KEY_FORM.test(claimed))) ? claimed : undefined,
+    modelReported: claimed && (claimed === member.model || (isReportableModelId(claimed) && !KEY_FORM.test(claimed))) ? claimed : undefined,
     latencyMs,
     inputTokens: meta?.usage?.inputTokens,
     outputTokens: meta?.usage?.outputTokens,
-    attempts: meta?.attempts,
     fallbackReason: reason,
   };
 }
