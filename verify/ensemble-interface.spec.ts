@@ -8,6 +8,8 @@
  */
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ReadingQuestion, type ReadingProps } from "../components/demo/readers/reading-question";
+import { LostRulings } from "../components/demo/readers/lost-rulings";
 import { ReadersSection } from "../components/demo/readers/readers-section";
 import { hasRulings, Rulings, type RulingsProps } from "../components/demo/readers/rulings";
 import { budgetLine, consequences, countsLine, flaggedBefore, itemGroups, jobWords, readingLine, whyAPerson, whyUnmet } from "../components/demo/readers/words";
@@ -15,9 +17,12 @@ import { UnderstandPanel } from "../components/demo/phases/understand-panel";
 import { plannerLabelFor } from "../components/demo/session/helpers";
 import { ModelActivityPanel } from "../components/models/model-activity-panel";
 import { Readers } from "../components/settings/planner-section";
+import { TooltipProvider } from "../components/ui";
 import { PlannerWaitLine } from "../components/planner/planner-wait-line";
 import { disputesOf, rulingOn, storedReport, storedRulings, withRuling } from "../lib/synforma/engine/disputes";
-import { planAgain, planProgram, type PlannedProgram } from "../lib/synforma/engine/plan-program";
+import { acceptedFrom, storedProposals } from "../lib/synforma/engine/own-list";
+import { earlierReading, planAgain, planProgram, readingEnd, type PlanInput, type PlannedProgram } from "../lib/synforma/engine/plan-program";
+import type { Decider } from "../lib/synforma/decisions/types";
 import { EnsemblePlanner, type EnsembleItem, type EnsembleReport } from "../lib/synforma/ensemble";
 import { createGraph } from "../lib/synforma/graph/work-graph";
 import { buildModelMatrix } from "../lib/synforma/models/matrix";
@@ -40,10 +45,10 @@ interface Case {
   found: DiscoveredFixture;
 }
 const programOf = (plan: PlannedProgram, rulings?: StoredRuling[]): Program =>
-  JSON.parse(JSON.stringify({ id: "p", title: "t", objectiveText: plan.objectiveText, application: { name: "App", baseUrl: "/" }, parsed: plan.parsed, workflow: plan.workflow, graphId: "g", status: "understood", planner: "ensemble", ensemble: plan.report, rulings, createdAt: 1, updatedAt: 2 })) as Program;
+  JSON.parse(JSON.stringify({ id: "p", title: "t", objectiveText: plan.objectiveText, application: { name: "App", baseUrl: "/" }, parsed: plan.parsed, workflow: plan.workflow, graphId: "g", status: "understood", planner: "ensemble", ensemble: plan.report, flagged: plan.flagged, proposals: plan.proposals, accepted: plan.accepted, rulings, createdAt: 1, updatedAt: 2 })) as Program;
 
 /** Plans a practice application from its recorded discovery. A model places requirements by the name of a field. */
-async function planned(target: DiscoveredTargetId, models: Record<string, Model> = {}, objective?: string): Promise<Case> {
+async function planned(target: DiscoveredTargetId, models: Record<string, Model> = {}, objective?: string, more: Partial<PlanInput> = {}): Promise<Case> {
   const found = loadDiscovered(target);
   const empty = { title: "", population: "", targetBehavior: "", requirements: [], policyConstraints: [], successDefinition: "", objectHints: [], entryHints: [], confidence: 0.5 };
   const mappings = (request: PlannerRequest, places: Record<string, string>) =>
@@ -59,12 +64,12 @@ async function planned(target: DiscoveredTargetId, models: Record<string, Model>
       return { ok: true, result: request.task === "mapFields" ? { mappings: mappings(request, places), stepModes: [] } : { ...empty, ...reads }, meta: { usage: { inputTokens: 100, outputTokens: 20 } } };
     },
   });
-  const plan = await planProgram({ planner, objectiveText: objective ?? found.objective, appName: found.appName, states: found.states, graph: createGraph("g"), startUrl: found.startUrl });
+  const plan = await planProgram({ planner, objectiveText: objective ?? found.objective, appName: found.appName, states: found.states, graph: createGraph("g"), startUrl: found.startUrl, ...more });
   return { plan, program: programOf(plan), found };
 }
 async function ruled(c: Case, itemId: string, pick: string | null): Promise<Case> {
   const answer = pick === null ? null : disputesOf(c.program).find((d) => d.itemId === itemId)!.options.find((o) => o.label.startsWith(pick))!.answer;
-  const rulings = withRuling(storedRulings(c.program), rulingOn(c.program, itemId, answer, "you", Date.UTC(2026, 0, 1, 12))!, c.program);
+  const rulings = withRuling(storedRulings(c.program), rulingOn(c.program, itemId, answer, "you", Date.UTC(2026, 0, 1, 12))!);
   const plan = (await planAgain(c.plan, c.found.states, createGraph("g"), rulings))!;
   return { ...c, plan, program: programOf(plan, rulings) };
 }
@@ -96,19 +101,24 @@ async function measured() {
   const at = (member: string, answer: string, counted = true) => ({ member, answer, counted });
   const [a, b] = ["model:local/a", "model:local/b"];
   const item = (kind: EnsembleItem["kind"], answers: ReturnType<typeof at>[], over: Partial<EnsembleItem> = {}): EnsembleItem => ({ id: `${kind}:r1`, kind, job: "mapFields", subject: "r1", answers, outcome: "agreed", applied: answers[0]?.answer, ...over });
-  const all = item("mapping", [at("rules", "x"), at(a, "x"), at(b, "x")]);
+  // Where the plan has the two requirements: an item that said something else would contradict it.
+  const [x, y] = ["r1", "r2"].map((id) => reportOf(c).items.find((i) => i.id === `mapping:${id}`)!.answers[0].answer);
+  const all = item("mapping", [at("rules", x), at(a, x), at(b, x)]);
+  const second = (answers: ReturnType<typeof at>[], over: Partial<EnsembleItem> = {}) => item("mapping", answers, { id: "mapping:r2", subject: "r2", ...over });
   const lineOf = (items: EnsembleItem[], over: Partial<EnsembleReport> = {}) => readingLine(withItems(c, items, over))?.text ?? "";
   check("1 every reader said the same and the plan has it: they agree", lineOf([all]) === "3 readers planned this and agree" && lineOf([all, item("judgment", [], { outcome: "silent", applied: undefined })]) === "3 readers planned this and agree", lineOf([all]));
-  for (const [what, x] of [
-    ["another field that did not count", item("mapping", [at("rules", "x"), at(a, "y", false)])],
-    ["a requirement that nobody placed", item("mapping", [], { outcome: "silent", applied: undefined })],
+  check("35: two that each answered everything agree, and the third is not counted with them", lineOf([all, second([at("rules", y), at(a, y)])]) === "3 readers planned this; 2 of them had an answer to everything, and all answers are the same", lineOf([all, second([at("rules", y), at(a, y)])]));
+  check("35: where no two answered everything nobody is said to agree, although no two answers differ", !/agree|same\b.*everything/.test(lineOf([item("mapping", [at("rules", x), at(a, x)]), second([at("rules", y), at(b, y)])])) && /^3 readers planned this\. Of 2 items: the readers said the same on 2\./.test(lineOf([item("mapping", [at("rules", x), at(a, x)]), second([at("rules", y), at(b, y)])])));
+  for (const [what, other] of [
+    ["another field that did not count", second([at("rules", y), at(a, "y", false)])],
+    ["a requirement that nobody placed", second([], { outcome: "silent", applied: undefined })],
     ["a flag of one model alone", item("judgment", [at(a, "judgment")], { outcome: "single" })],
     ["a flag nobody set, kept from before", item("judgment", [], { outcome: "silent", applied: "judgment" })],
     ["a mode that one model lowered", item("mode", [at("rules", "act"), at(a, "guide")], { outcome: "cautious", applied: "guide" })],
     ["a wording of one model", item("wording", [at("rules", "Ours"), at(a, "Theirs")], { job: "parseObjective", outcome: "first", applied: "Theirs" })],
-    ["an answer the plan could not use", item("mapping", [at(a, "x")], { outcome: "single", applied: undefined })],
+    ["an answer the plan could not use", second([at(a, "x")], { outcome: "single", applied: undefined })],
     ["a reading that is not used", item("reading", [at("rules", "x"), at(a, "y", false)], { job: "parseObjective", outcome: "rejected", applied: undefined })],
-  ] as const) check(`rules-6, honesty-1: ${what} is no agreement`, /^3 readers planned this\. Of /.test(lineOf([all, x])) && /Nothing needs your ruling$/.test(lineOf([all, x])), lineOf([all, x]));
+  ] as const) check(`rules-6, honesty-1: ${what} is no agreement`, /^3 readers planned this\. Of /.test(lineOf([all, other])) && /Nothing needs your ruling$/.test(lineOf([all, other])), lineOf([all, other]));
   const dropped = reportOf(c).members.map((m) => (m.id === b ? { ...m, jobs: { ...m.jobs, mapFields: { status: "dropped" as const, reason: "budget: tokens" } } } : m));
   check("safety-4: a model that the budget kept out of a job did not plan", lineOf([all], { members: dropped }) === "2 readers planned this and agree. 1 reader had no part in placing anything", lineOf([all], { members: dropped }));
   const settled = await ruled(await planned("crm"), "mapping:r2", "Funding stage");
@@ -160,7 +170,7 @@ async function table() {
   check("2 what each reader did, with time and tokens where there are any", jobWords(member("rules:names"), "parseObjective").text === "Not its job" && jobWords(member("model:local/b"), "mapFields").text === "Failed: daily planner budget reached" && /^\d+ ms · 120 tokens$/.test(jobWords(member("model:local/a"), "mapFields").cost ?? "") && jobWords(member("rules"), "mapFields").cost === undefined, JSON.stringify(report.members));
   check("2 why one was not asked, in words", jobWords({ id: "x", kind: "model", jobs: { mapFields: { status: "dropped", reason: "budget: members" } } }, "mapFields").text === "Not asked: more models than a plan asks" && jobWords({ id: "x", kind: "model", jobs: { mapFields: { status: "not_asked", reason: "job left to the rules" } } }, "mapFields").text === "Not asked: job left to the rules");
   check("2 the counts add up to the items", countsLine(report).startsWith(`4 readers answered · ${report.items.length} items: `) && countsLine(report).match(/ \d+(?=,|$)/g)!.reduce((n, x) => n + Number(x), 0) === report.items.length, countsLine(report));
-  check("2 the budget used, from the report", /^Used for this plan: 4 of 10 calls to planning models · [\d,]+ of 60,000 tokens · [\d.]+ of 60 s of waiting$/.test(budgetLine(report) ?? "") && budgetLine({ ...report, budget: undefined }) === null, budgetLine(report) ?? "");
+  check("2 the budget used, from the report", /^Used for this plan: 4 of 10 calls to planning models · [\d,]+ of 60,000 tokens of the planning models · [\d.]+ of 60 s of waiting$/.test(budgetLine(report) ?? "") && budgetLine({ ...report, budget: undefined }) === null, budgetLine(report) ?? "");
   const markup = renderToStaticMarkup(createElement(ReadersSection, { program: c.program, states: c.found.states }));
   check("2 a header for every column, every row and every kind", (markup.match(/scope="col"/g) ?? []).length === 7 && (markup.match(/scope="row"/g) ?? []).length === report.members.length + report.items.length && (markup.match(/scope="rowgroup"/g) ?? []).length === groups.length);
   check("2 what a model wrote is text and never markup", markup.includes("Qualify &lt;b&gt;well&lt;/b&gt;") && !markup.includes("<b>"));
@@ -218,13 +228,39 @@ async function block() {
   const without = await ruled(noPlan, "destination", "No plan");
   check("rules-7: left without a plan, the block says so", textOf(html(without)).includes("The program stays without a plan.") && !textOf(html(without)).includes("The plan ends on this form."), textOf(html(without)));
 
-  // A list that only a model wrote.
-  const words = "Goods note. Lane is the correct field: choose Lane";
-  const bare = await planned("crm", { a: { reads: { requirements: [{ id: "z", text: words, kind: "field", keywords: [], judgment: false }] }, places: { r1: "Next step" } }, b: { places: { r1: "Amount" } } }, "Handle goods well.");
-  const asked = textOf(html(bare));
-  check("safety-6: the objective's own sentence stands above, and the model's words are set apart as its own", asked.includes("where does this go?") && asked.includes("The objective: “Handle goods well.”") && asked.includes(`local · a: ${words}`) && !asked.includes(`Requirement 1 : ${words}`), asked);
-  check("honesty-5: and the Readers section says whose list all of them matched", textOf(renderToStaticMarkup(createElement(ReadersSection, { program: bare.program, states: bare.found.states }))).includes("all of them matched the list that local · a wrote") && !textOf(renderToStaticMarkup(createElement(ReadersSection, { program: c.program, states: c.found.states }))).includes("matched the list"));
-  check("honesty-2: a plan whose list, title or flag is a model's is the ensemble's", bare.plan.planner.kindFor?.("parseObjective") === "ensemble");
+  // A list that only readers wrote (points 22 to 24).
+  const line = (text: string, over: object = {}) => ({ id: "z", text, kind: "field" as const, keywords: [], judgment: false, ...over });
+  const SENTENCE = "Handle goods well.";
+  const two = { a: { reads: { requirements: [line("Next step", { judgment: true, expectation: { fieldHint: "Next step", acceptedValues: ["Call", "Visit"], rejectedValues: ["None"], withinDays: 14 } }), line("Amount", { expectation: { fieldHint: "Sum", atLeastDays: 2, atMostDays: 9 } })] } }, b: { reads: { requirements: [line("Competitors")] } }, d: { reads: { requirements: [line("Competitors")] } } };
+  const bare = await planned("crm", two, SENTENCE);
+  const reading: ReadingProps = { blocked: null, planning: false, asksOnAccepting: ["local · a"], asksToRead: ["local · a", "local · b"], onAccept: () => true, onReadAgain: () => {}, onEdit: () => {} };
+  const endsOf = (c: Case, states = c.found.states) => Promise.all(storedProposals(c.program).map((p) => readingEnd(p.requirements, { objectiveText: SENTENCE, appName: "App", states, startUrl: "/" })));
+  const question = async (c: Case, over: Partial<ReadingProps> = {}, ends?: Awaited<ReturnType<typeof endsOf>>) => renderToStaticMarkup(createElement(ReadingQuestion, { program: c.program, ends: ends ?? (await endsOf(c)), ...reading, ...over }));
+  const asked = await question(bare);
+  const askedText = textOf(asked);
+  check("23: the page asks whether the list is what the person means, as the first named reader wrote it, with what it accepts and calls a judgment", askedText.includes("Is this what you mean?") && askedText.includes("“Handle goods well.”") && askedText.includes("As local · a reads your objective, a record needs: Next step accepted: Call, Visit; not accepted: None; within 14 days local · a calls this a person’s judgment Amount field: Sum; at least 2 days; at most 9 days"), askedText);
+  check("23: where a plan from it would end, and who is asked once it is accepted", /A plan from this list ends here: Create opportunity on New opportunity\./.test(askedText) && askedText.includes("to local · a."), askedText);
+  check("23: how many other readers wrote another list, each to be opened", /2 other readers wrote another list: The list of local · b As local · b reads your objective/.test(askedText) && (asked.match(/<details/g) ?? []).length === 2 && (asked.match(/>Accept this list</g) ?? []).length === 3, askedText);
+  check("22: the line says that nothing is planned yet, and the block for rulings is not there", /^Nothing is planned yet/.test(readingLine(bare.program)?.text ?? "") && readingLine(bare.program)?.counts === undefined && !hasRulings(bare.program), JSON.stringify(readingLine(bare.program)));
+  const closing = bare.found.states.map((state) => ({ ...state, page: { ...state.page, actions: state.page.actions.map((x) => (x.name === "Create opportunity" ? { ...x, name: "Close account", commitReason: undefined } : x)) } }));
+  const harm = await question(bare, {}, await endsOf(bare, closing));
+  check("23, safety-r2-1: a list whose plan ends on “Close account” is shown with the reason and has no button", !harm.includes(">Accept this list<") && /would end here: Close account on New opportunity\. Synforma does not know that button/.test(textOf(harm)), textOf(harm));
+  check("23: nor has one while nobody has worked out where it ends, and while a run is under way none can be pressed", !(await question(bare, {}, [])).includes(">Accept this list<") && ((await question(bare, { blocked: "A run is under way." })).match(/<button[^>]*disabled=""[^>]*aria-label="Accept/g) ?? []).length === 3);
+  const nothing = await question(await planned("crm", { a: { reads: { requirements: [line("Zzz qqq")] } } }, SENTENCE));
+  check("23: a list the rules can make no plan from says so, and that the form is asked about then", /The rules can make no plan from this list\..*asked whether it is the one you mean/.test(textOf(nothing)) && nothing.includes(">Accept this list<"), textOf(nothing));
+  check("nothing recommends here either", !/recommend|suggest|best|likely|most readers|majority|preferred/i.test(askedText + textOf(harm)));
+
+  const accepted = acceptedFrom(storedProposals(bare.program)[0], SENTENCE, "you", Date.UTC(2026, 0, 1, 12));
+  const own = await planned("crm", { a: { places: { r1: "Next step" } } }, SENTENCE, { accepted, earlier: earlierReading(bare.program) });
+  const ownSection = textOf(renderToStaticMarkup(createElement(ReadersSection, { program: own.program, states: own.found.states })));
+  check("35, honesty-5: accepted, the reader is named as the one who read the list, and the models as not asked to read it again", ownSection.includes("The objective has no list. local · a read one into it, you accepted it on") && /local · a Not asked: the list of an unchanged objective is kept/.test(ownSection) && !textOf(renderToStaticMarkup(createElement(ReadersSection, { program: c.program, states: c.found.states }))).includes("has no list"), ownSection.slice(0, 1500));
+  check("honesty-r2-13: and a list that a reader wrote is never agreement by itself", !/agree/.test(readingLine((await planned("crm", {}, SENTENCE, { accepted })).program)?.text ?? ""), readingLine((await planned("crm", {}, SENTENCE, { accepted })).program)?.text);
+
+  // What ends with other words, and with reading the same ones anew, is named before it does.
+  const before: Program = { ...own.program, flagged: [{ text: "Amount", by: ["local · b"], at: 5 }], rulings: [{ itemId: "mapping:r1", answer: null, among: [], by: "you", at: 5, about: "Next step" }] };
+  const losses = (program: Program, text: string) => textOf(renderToStaticMarkup(createElement(LostRulings, { program, text })));
+  check("27: the objective's page names each loss: the list, a ruling, a flag", /The list you accepted on .*, as local · a read the objective: 2 requirements “Next step”: that you do this yourself “Amount”: that local · b called it a judgment/.test(losses(before, "Handle the goods well.")) && losses(before, SENTENCE).trim() === "", losses(before, "Handle the goods well."));
+  check("27: and not what keeps its words", !/Next step/.test(losses(before, "Handle the goods.\n1. Next step")) && /Amount/.test(losses(before, "Handle the goods.\n1. Next step")));
 
   const reasons = ["needs a person: it would change what the commit step fills", "needs a person: it would be filled with less care", "needs a person: the field asks for a judgment"].map((note) => whyAPerson({ note }));
   check("3 why a person is needed is said for each of the three reasons, and only there", reasons[0] === "This would change what the final step fills. Synforma does not change that step by itself." && new Set(reasons).size === 3 && !reasons.includes(null) && whyAPerson({ note: "ruled, but the plan could not place it there" }) === null && whyAPerson({}) === null, JSON.stringify(reasons));
@@ -261,16 +297,17 @@ async function asStored() {
     check(`honesty-r2-12: ${target}: the line and the Readers section count the same items`, said === String(total) && countsLine(reportOf(p)).includes(`· ${total} items`), `${said} ${total}`);
   }
 
-  // A list that models wrote is no agreement with the rules (honesty-r2-13).
-  const search = { reads: { requirements: [{ id: "z", text: "Search", kind: "field" as const, keywords: [], judgment: false }] } };
-  const three = await planned("crm", { a: search, b: search, d: search }, "Find the people we work with before we call them.");
-  check("honesty-r2-13: where the whole list is the models', nobody is said to agree, and that they wrote it is said", !/ agree/.test(line(three.program)) && /3 readers placed nothing, and the plan uses what they wrote or flagged/.test(line(three.program)), line(three.program));
   const section = (p: Program) => textOf(renderToStaticMarkup(createElement(ReadersSection, { program: p, states: c.found.states })));
 
   // Who was asked (honesty-r2-7).
   const report = reportOf(c);
-  const withDecider = { ...report, members: [...report.members, { id: "decision", kind: "decision" as const, jobs: { mapFields: { status: "answered" as const } } }] };
-  check("honesty-r2-7: the budget says whose calls it counts, and that the decision model was asked besides", /0 of 10 calls to planning models/.test(budgetLine(report) ?? "") && !/decision/.test(budgetLine(report) ?? "") && /The decision model was asked as well; its calls and tokens are not counted here/.test(budgetLine(withDecider) ?? ""), budgetLine(withDecider) ?? "");
+  let questions = 0;
+  const answer = async () => ((questions += 1), null);
+  const decider = { name: "Jev", lastError: null, chooseField: answer, chooseControl: answer, assessCommits: answer, chooseMapping: answer, assessJudgment: answer } as unknown as Decider;
+  const found = loadDiscovered("crm");
+  const decided = await planProgram({ planner: new EnsemblePlanner({ models: [], call: async () => ({ ok: false, error: "x" }), decider }), decider, objectiveText: "Sell well.\n1. Next step\n2. Zorblax quux recorded", appName: found.appName, states: found.states, graph: createGraph("g"), startUrl: found.startUrl });
+  const spent = budgetLine(storedReport({ ensemble: decided.report })!) ?? "";
+  check("36, honesty-r2-7: the budget counts every call that was made for the plan, the decision model's by themselves", questions === 2 && /^Used for this plan: 0 of 10 calls to planning models and 2 calls to the decision model, which the limit does not count/.test(spent) && !/decision/.test(budgetLine(report) ?? ""), `${questions} ${spent}`);
   const settings = (decider: string | null) => textOf(renderToStaticMarkup(createElement(Readers, { status: { configured: false, provider: "heuristic" }, decider })));
   check("honesty-r2-7: so do the Settings", /questions to the decision model are not counted in this/.test(settings("Jev")) && !/not counted/.test(settings(null)));
 
@@ -292,17 +329,22 @@ async function asStored() {
   const idle = { ...done, program: { ...done.program, ensemble: undefined, planner: "heuristic" as const, rulings: [{ ...own, about: "Gone" }] } };
   check("rules-r2-6: where no button has a plan made, nothing is said of it", !html(idle, { asksAgain: ["local · a"] }).includes("rulings-asks") && !html(idle, { blocked: "No." }).includes("rulings-blocked"));
   const replaced = (asksForNewPlan: string[] | null) => textOf(html({ ...done, program: shown }, { asksForNewPlan }));
-  check("honesty-r2-2: “Plan again” says whom it asks", /sends the objective and the field names to local · a\./.test(replaced(["local · a"])) && /makes a new plan\. No model is asked/.test(replaced([])) && /does not know yet which/.test(replaced(null)), replaced(["local · a"]));
+  check("honesty-r2-2: “Plan again” says whom it asks", /sends the objective with its list, and the field names, to local · a\./.test(replaced(["local · a"])) && /makes a new plan\. No model is asked/.test(replaced([])) && /does not know yet which/.test(replaced(null)), replaced(["local · a"]));
   check("rules-r2-2: a ruling whose requirement is gone: no step runs by itself, and the block says so", /no step runs by itself/.test(textOf(html(idle))), textOf(html(idle)));
 
   // A model's words are shown as a model's (honesty-r2-4).
-  const panel = (p: Program) => textOf(renderToStaticMarkup(createElement(UnderstandPanel, { program: p, plannerLabel: "x", plannerName: "x", states: c.found.states, rulings: { busy: null, planning: false, asksAgain: "nobody", asksForNewPlan: [], onRule: () => true, onWithdraw: () => true, onRenew: () => true, onSetAside: () => true, onPlanAgain: () => {} }, onReviewEvidence: () => {}, onApprove: () => {}, onEdit: () => {}, onDiscover: () => {} })));
-  const wrote = await planned("crm", { a: { reads: { ...search.reads, title: "Call lists", population: "Callers", policyConstraints: ["Find the people before we call them"] } } }, "Find the people we work with before we call them.");
+  const panel = (p: Program) => textOf(renderToStaticMarkup(createElement(TooltipProvider, null, createElement(UnderstandPanel, { program: p, reading: { blocked: null, planning: false, asksOnAccepting: [], asksToRead: [], onAccept: () => true, onReadAgain: () => {} }, plannerLabel: "x", plannerName: "x", states: c.found.states, rulings: { busy: null, planning: false, asksAgain: "nobody", asksForNewPlan: [], onRule: () => true, onWithdraw: () => true, onRenew: () => true, onSetAside: () => true, onPlanAgain: () => {} }, onReviewEvidence: () => {}, onApprove: () => {}, onEdit: () => {}, onDiscover: () => {} }))));
+  const wrote = await planned("crm", { a: { reads: { title: "Call lists", population: "Callers", policyConstraints: ["Find the people before we call them"] } } }, "Find the people we work with before we call them.\n1. Search");
   const page = panel(wrote.program);
-  check("honesty-r2-4: the page names who listed a requirement and who worded title, population and constraint", /Listed by local · a, in the words of local · a\. The objective has no list\./.test(page) && /The title above is worded by local · a\./.test(page) && /Callers \(as local · a words it\)/.test(page) && /Find the people before we call them \(as local · a words it\)/.test(page), page.slice(0, 1500));
-  check("honesty-r2-4: and nobody where the words are the rules' own", !/Listed by|words it|is worded by/.test(panel(c.program)));
+  check("honesty-r2-4: the page names who worded title, population and constraint", /The title above is worded by local · a\./.test(page) && /Callers \(as local · a words it\)/.test(page) && /Find the people before we call them \(as local · a words it\)/.test(page), page.slice(0, 1500));
+  check("honesty-r2-4: and nobody where the words are the rules' own", !/words it|is worded by/.test(panel(c.program)));
   const kept = { ...c.program, parsed: { ...c.program.parsed!, requirements: c.program.parsed!.requirements.map((r) => (r.id === "r5" ? { ...r, judgment: true, flaggedBefore: { by: ["local · a"], at: 7 } } : r)) }, planner: "heuristic" as const, ensemble: undefined };
-  check("honesty-r2-6: a requirement that is a judgment because of an earlier plan says whose word that is", /called a judgment by local · a in an earlier plan of this objective/.test(panel(kept)) && /in the line “A”, which this plan does not have/.test(flaggedBefore({ by: ["x"], at: 1, for: ["A"] })));
+  check("honesty-r2-6: a requirement that is a judgment because of an earlier plan says whose word that is", /called a judgment by local · a on .*1970.*, kept/.test(panel(kept)) && flaggedBefore({ by: [], at: 0 }) === "called a judgment by a reader, kept");
+  const mine = await planned("crm", { a: { reads: { requirements: [{ id: "z", text: "Next step", kind: "field", keywords: [], judgment: false }] } } }, "Sell well.");
+  const list = acceptedFrom(storedProposals(mine.program)[0], "Sell well.", "you", Date.UTC(2026, 0, 1, 12));
+  const ownPage = panel((await planned("crm", {}, "Sell well.", { accepted: list })).program);
+  check("24: an accepted list is shown as the person's, as a reader read the objective, and never as the objective's", /Your list, as local · a read your objective; accepted by you on .*2026/.test(ownPage) && !/organization-approved from the objective/.test(ownPage) && /accepted by a person as a reader’s list/.test(ownPage) && !/accepted by a person/.test(panel(c.program)), ownPage.slice(0, 2500));
+  check("23: and a proposed one stands above the requirements, of which there are none", /Is this what you mean\?.*No observable requirements/.test(panel(mine.program)), panel(mine.program).slice(0, 1500));
 }
 
 // ─────────────── 4 The waiting line, the activity table and Settings ───────────────
@@ -316,7 +358,7 @@ function around() {
   check("the activity table has a row for the decision model, and says why the rules have none", /The decision model, as a reader of the last plan not recorded answered not recorded 42 ms for all its questions/.test(activity) && activity.includes("The three readings by the rules make no calls and have no row."), activity);
   const readers = (decider: string | null | undefined, ensemble?: PlannerStatus["ensemble"]) => textOf(renderToStaticMarkup(createElement(Readers, { status: { configured: false, provider: "heuristic", ensemble }, decider })));
   check("honesty-3: Settings say that nothing is sent only where nothing is", /nothing is sent to a model for planning/.test(readers(null)) && !/nothing is sent/.test(readers(undefined)) && !/nothing is sent/.test(readers("Jev · x")) && /Jev · x , the decision model, is one of the readers\. It gets the objective/.test(readers("Jev · x")), readers("Jev · x"));
-  check("and name who gets the objective, and whose list goes to whom", /local · a/.test(readers(null, [{ configured: true, provider: "local", model: "a" }])) && /gets the objective and the names/.test(readers(null, [{ configured: true, provider: "local", model: "a" }])) && /the list the models wrote goes to every reader/.test(readers(null)));
+  check("and name who gets the objective, and whose list goes to whom", /local · a/.test(readers(null, [{ configured: true, provider: "local", model: "a" }])) && /gets the objective and the names/.test(readers(null, [{ configured: true, provider: "local", model: "a" }])) && /the one you accept goes to every reader/.test(readers(null)));
 
   const model = (provider: string, name: string) => ({ configured: true, provider, model: name });
   const [a, b, routed] = [model("local", "a"), model("local", "b"), model("claude", "c")];

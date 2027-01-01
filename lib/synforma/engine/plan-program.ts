@@ -7,7 +7,7 @@ import type { Planner } from "../planner/types";
 import type { AcceptedReading, KeptFlag, ParsedObjective, PlannerKind, Program, ProposedReading, Requirement, StoredEnsemble, StoredRuling, WorkGraph, Workflow } from "../types";
 import { readerName, reportOf, rulingsToPlanWith, takenOn, wordsFor, type StoredReport } from "./disputes";
 import type { DiscoveredState } from "./explorer";
-import { asPlanned, storedReading } from "./own-list";
+import { asPlanned, listIn, storedReading } from "./own-list";
 
 /**
  * From an objective and a discovery to a plan, the same way wherever a program is planned. One planner has the decision
@@ -56,7 +56,7 @@ export function earlierReading(program: Pick<Program, "ensemble" | "parsed" | "o
 /** Whether a plan of this objective asks its models to read it, or goes on from the list that stands. What is done and what a page says beforehand both come from here. */
 export function readsObjective(kind: PlannerKind, program: Pick<Program, "ensemble" | "parsed" | "objectiveText" | "rulings" | "workflow" | "planner" | "accepted">): boolean {
   if (kind === "heuristic" || storedReading(program)) return false;
-  return kind !== "ensemble" || !earlierReading(program);
+  return kind !== "ensemble" || !listIn(program.objectiveText).length || !earlierReading(program);
 }
 
 export interface PlannedProgram {

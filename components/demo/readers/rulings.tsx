@@ -161,7 +161,7 @@ function AsksAgain({ who: asked, isBySeveral }: { who: RulingsProps["asksAgain"]
     <p className="text-xs leading-relaxed text-slate [overflow-wrap:anywhere]" data-testid="rulings-asks" data-asks={asked === "nobody" ? "nobody" : asked.length}>
       {asked === "nobody"
         ? "When you rule, or take a ruling back, the plan is made again from what the readers already said: nobody is asked a second time."
-        : `${isBySeveral ? "This page no longer holds what the readers said, so a ruling, or one that is taken back or renewed, makes them read again." : "This plan is not the readers’. A ruling, or one that is taken back or renewed, has a new plan made."} ${asked.length ? `That sends the objective’s list and the field names once more to ${asked.join(", ")}. If they answer differently, the plan may not follow the ruling, and the question stays open.` : "No model is asked."}`}
+        : `${isBySeveral ? "This page no longer holds what the readers said, so a ruling, or one that is taken back or renewed, makes them read again." : "This plan is not the readers’. A ruling, or one that is taken back or renewed, has a new plan made."} ${asked.length ? `That sends the objective with its list, and the field names, once more to ${asked.join(", ")}. If they answer differently, the plan may not follow the ruling, and the question stays open.` : "No model is asked."}`}
     </p>
   );
 }
@@ -346,7 +346,7 @@ function Point({ question: d, questions, program, disabled, blocked, planning, p
       </div>
       {canPlan ? (
         <p className="mt-2 [overflow-wrap:anywhere]" data-testid="plan-again-asks">
-          {!asked ? "“Plan again” asks the models the server names, and Synforma does not know yet which." : asked.length ? `“Plan again” makes a new plan and sends the objective or its list, and the field names, to ${asked.join(", ")}.` : "“Plan again” makes a new plan. No model is asked."}
+          {!asked ? "“Plan again” asks the models the server names, and Synforma does not know yet which." : asked.length ? `“Plan again” makes a new plan and sends the objective with its list, and the field names, to ${asked.join(", ")}.` : "“Plan again” makes a new plan. No model is asked."}
         </p>
       ) : null}
     </div>
