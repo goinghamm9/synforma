@@ -10,11 +10,8 @@ const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} 
 const words = (t) => t.replace(/\s+/g, " ");
 
 const NAME = "Support triage helper";
-// What each version calls the controls the person uses.
-const VERSIONS = {
-  v1: { create: "New project", next: "Next" },
-  v2: { create: "Create assistant", next: "Continue" },
-};
+/** What each version calls the button that leads to the next screen. */
+const VERSIONS = { v1: "Next", v2: "Continue" };
 
 /** A program for the assistant as Mission Control would store it: discovered and planned by the rules, on the first version. */
 async function makeProgram(page) {
@@ -58,7 +55,7 @@ async function endedText(page, n) {
 const created = (page) => page.evaluate((name) => Object.values(JSON.parse(localStorage.getItem("lumen-workspace-db") || "{}")).flatMap((v) => (Array.isArray(v) ? v : [])).filter((x) => x.name === name), NAME);
 
 async function getItDone(browser, seed, version) {
-  const { create, next } = VERSIONS[version];
+  const next = VERSIONS[version];
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   page.on("pageerror", (e) => check(`${version}: no page error`, false, e.message));
@@ -76,7 +73,7 @@ async function getItDone(browser, seed, version) {
   // The person chooses the template; the application fills in its text.
   await template.selectOption(ASSISTANT_PERSON["Instruction template"]);
   await app.getByRole("button", { name: next, exact: true }).click();
-  await app.getByRole("combobox", { name: "Data retention", exact: true }).or(app.getByRole("tab", { name: "Governance" })).first().waitFor();
+  await template.waitFor({ state: "hidden" });
   await page.waitForTimeout(800);
   await page.getByTestId("get-it-done").click();
   await dialog.waitFor({ timeout: 60000 });
