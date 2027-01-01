@@ -1,4 +1,5 @@
 import type { DiscoveredState } from "./explorer";
+import { claimsForRun, isReadersClaim } from "./disputes";
 import { similarity } from "../interaction/text";
 import { requirementFieldScore } from "../planner/heuristic";
 import { nodeId } from "../graph/work-graph";
@@ -47,8 +48,9 @@ function mk(programId: string, partial: Omit<Claim, "id" | "programId" | "contra
 
 /**
  * Derive the claim set for a program from the objective (organization-approved),
- * the observed interface (live) and the planner's mappings (inferred), then
- * detect contradictions between them.
+ * the observed interface (live), the planner's mappings (inferred) and what
+ * several readers left open or a person ruled (./disputes.ts), then detect
+ * contradictions between them.
  */
 export function claimsFromProgram(program: Program, graph: WorkGraph, states: DiscoveredState[]): Claim[] {
   const claims: Claim[] = [];
@@ -193,7 +195,7 @@ export function claimsFromProgram(program: Program, graph: WorkGraph, states: Di
     }
   }
 
-  return detectContradictions(claims, states);
+  return claimsForRun(program, detectContradictions(claims, states));
 }
 
 /**
@@ -288,8 +290,13 @@ export function truthReport(claims: Claim[]): TruthReport {
   };
 }
 
-/** A person confirms or rejects a claim. Rejected claims are retired with the reason; confirmed ones become validated. */
+/**
+ * A person confirms or rejects a claim. Rejected claims are retired with the reason; confirmed ones become validated. What
+ * readers disagree about is a question with several answers, so neither word settles it: that claim stays as it is until
+ * the person rules.
+ */
 export function validateClaim(claim: Claim, by: string, ok: boolean, note?: string): Claim {
+  if (isReadersClaim(claim)) return claim;
   return ok
     ? { ...claim, status: "validated", validatedBy: by, validatedAt: Date.now(), reason: note ?? claim.reason }
     : { ...claim, status: "retired", validatedBy: by, validatedAt: Date.now(), reason: note ?? "Rejected by a person" };

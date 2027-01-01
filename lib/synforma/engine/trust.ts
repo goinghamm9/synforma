@@ -1,5 +1,6 @@
 import type { Action, ActionClass, ActivationEvidence, AutonomyContract, AutonomyPolicy, AutonomyRule, Claim, TrustDecision, Workflow, WorkflowStep } from "../types";
 import { classifyControl } from "../interaction/vocabulary";
+import { DISPUTED } from "./disputes";
 
 /**
  * Trust + Autonomy engine.
@@ -122,14 +123,26 @@ export function decideTrust(i: TrustInput): TrustResult {
   return { decision: "act", risk, reasons: [...reasons, "Low risk and high confidence: act, with every action in the ledger."] };
 }
 
-/** Per-step trust decision for the runner and the UI. */
+/**
+ * Does the step enter something for the requirement, also where it is not the step that fulfils it? The rules can take an
+ * option from a requirement's text, or ask about it, on another step; the label of such an action names the requirement.
+ */
+const entersFor = (step: WorkflowStep, requirementId: string): boolean => {
+  const label = `← requirement ${requirementId.replace("r", "")}`;
+  return step.actions.some((a) => a.value === `{{req:${requirementId}}}` || a.value === `{{req:${requirementId}:date}}` || a.label.endsWith(label) || a.label.includes(`${label} (`));
+};
+
+/** Readers disagree about where the requirement goes, and this step enters something for it. */
+const isDisputedIn = (step: WorkflowStep, claim: Claim): boolean => claim.predicate === DISPUTED.mapping && entersFor(step, claim.subject.replace("requirement:", ""));
+
+/** Per-step trust decision for the runner and the UI. A contested claim about the workflow as a whole concerns every step. */
 export function stepTrust(step: WorkflowStep, workflow: Workflow, contract: AutonomyContract | undefined, claims: Claim[], userHistory?: number): TrustResult & { actionClass: ActionClass } {
   const actions = step.actions.length ? step.actions : [{ kind: "wait", label: "noop" } as Action];
   const classes = actions.map((a) => classifyAction(a));
   const worst = (["D_external_or_destructive", "C_consequential_write", "B_reversible_write", "A_read"] as ActionClass[]).find((c) => classes.includes(c)) ?? "A_read";
   const profile = CLASS_PROFILE[worst];
   const stepClaims = claims.filter((c) => c.status !== "retired" && (step.requirementIds.some((rid) => c.subject === `requirement:${rid}` || c.object === `requirement:${rid}`)));
-  const conflicting = stepClaims.some((c) => c.status === "contested");
+  const conflicting = stepClaims.some((c) => c.status === "contested") || claims.some((c) => c.status === "contested" && (c.subject === "workflow" || isDisputedIn(step, c)));
   const sourceConfidence = stepClaims.length ? Math.min(...stepClaims.map((c) => c.confidence)) : 0.8;
   const result = decideTrust({
     modelConfidence: workflow.confidence,

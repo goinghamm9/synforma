@@ -1,6 +1,8 @@
 import { z } from "zod";
+import type { EnsembleBudget, EnsembleItem, EnsembleJob, ItemOutcome, MemberReport } from "../ensemble/types";
 import { PLANNER_JOBS, type PlannerTask } from "../models/jobs";
 import type { PlannerCallRecord, Program, Run, RunEvent } from "../types";
+import { readerName, type StoredReport } from "./disputes";
 
 /**
  * Which model did what for a program, counted from the stored call records: those kept with the program while it was
@@ -69,17 +71,24 @@ function sumOf(values: (number | undefined)[]): number | null {
 }
 
 /**
- * The call that mapped the fields for the plan a program has now, or undefined when none is stored: the rules planned
- * it without asking, or it was planned before calls were recorded. Calls made for an earlier plan do not count: those
- * from before the version it replaced, and those from before the last crawl, which can have been interrupted after it
- * had cleared the earlier plan and its changelog.
+ * The calls that mapped the fields for the plan a program has now, one for each model that was asked: none when the rules
+ * planned it without asking, or when it was planned before calls were recorded. Calls made for an earlier plan do not
+ * count: those from before the version it replaced, and those from before the last crawl, which can have been interrupted
+ * after it had cleared the earlier plan and its changelog. A version made after a ruling asked nobody: it rests on the calls
+ * of the version before it.
  */
-export function mappingCall(program: Pick<Program, "plannerCalls" | "workflow" | "discovery">): PlannerCallRecord | undefined {
+export function mappingCalls(program: Pick<Program, "plannerCalls" | "workflow" | "discovery">): PlannerCallRecord[] {
   const versions = Array.isArray(program.workflow?.changelog) ? program.workflow.changelog : [];
   const planned = versions.findLastIndex((v) => v?.source === "discovery" || v?.source === "re-plan");
   const since = Math.max(versions[planned - 1]?.at ?? 0, program.discovery?.startedAt ?? 0);
   const calls = Array.isArray(program.plannerCalls) ? program.plannerCalls.map((c) => CallRecordSchema.safeParse(c).data) : [];
-  return calls.findLast((c) => c?.task === "mapFields" && c.at >= since);
+  return calls.filter((c) => c !== undefined).filter((c) => c.task === "mapFields" && c.at >= since);
+}
+
+/** One call to speak for them: the last that was answered, or the last when none was. */
+export function mappingCall(program: Pick<Program, "plannerCalls" | "workflow" | "discovery">): PlannerCallRecord | undefined {
+  const calls = mappingCalls(program);
+  return calls.findLast((c) => c.fallbackReason === undefined) ?? calls.at(-1);
 }
 
 /** One row per source, job, provider and model asked for: sources in ACTIVITY_SOURCES order, then jobs in PLANNER_JOBS order, then as first called. */
@@ -123,4 +132,81 @@ export function modelActivity(program: Program, runs: readonly Run[], events: re
   });
   const order = (r: ModelActivityRow) => ACTIVITY_SOURCES.indexOf(r.source) * JOB_IDS.length + JOB_IDS.indexOf(r.task);
   return rows.sort((a, b) => order(a) - order(b));
+}
+
+export interface ReaderRow {
+  id: string;
+  name: string;
+  kind: MemberReport["kind"];
+  /** What it did in each job it has an entry for. */
+  jobs: MemberReport["jobs"];
+  /** Over both jobs; null where nothing was reported. */
+  latencyMs: number | null;
+  tokens: number | null;
+  /** Items it answered, and those of them where its answer counted. */
+  items: number;
+  counted: number;
+}
+
+/** What several readers did for one plan. Every number is a count of entries in the stored report. */
+export interface ReaderCounts {
+  readers: ReaderRow[];
+  /** Readers with at least one answered job. */
+  answered: number;
+  /** Readers asked for at least one job who gave no answer that could be used in it. */
+  failed: number;
+  items: number;
+  /** In the order they first appear in the report. */
+  kinds: { kind: EnsembleItem["kind"]; items: number; outcomes: Partial<Record<ItemOutcome, number>> }[];
+  outcomes: Partial<Record<ItemOutcome, number>>;
+  /** Questions without a ruling that the plan follows, those the plan could not follow included. */
+  disputes: number;
+  ruled: number;
+  unmet: number;
+  budget?: { limit: EnsembleBudget; calls: number; tokens: number; waitedMs: number };
+}
+
+/** The objective first, then the mapping. */
+const entriesInOrder = (m: MemberReport) => (["parseObjective", "mapFields"] satisfies EnsembleJob[]).flatMap((job) => m.jobs[job] ?? []);
+
+export function readerCounts(report: StoredReport): ReaderCounts {
+  const tally = (items: EnsembleItem[]) => items.reduce<Partial<Record<ItemOutcome, number>>>((n, x) => ({ ...n, [x.outcome]: (n[x.outcome] ?? 0) + 1 }), {});
+  const readers = report.members.map((m): ReaderRow => {
+    const entries = entriesInOrder(m);
+    const own = report.items.map((x) => x.answers.filter((a) => a.member === m.id)).filter((answers) => answers.length);
+    return { id: m.id, name: readerName(m.id, report.members), kind: m.kind, jobs: m.jobs, latencyMs: sumOf(entries.map((e) => e.latencyMs)), tokens: sumOf(entries.map((e) => e.tokens)), items: own.length, counted: own.filter((answers) => answers.some((a) => a.counted)).length };
+  });
+  const having = (status: string) => report.members.filter((m) => entriesInOrder(m).some((e) => e.status === status)).length;
+  return {
+    readers,
+    answered: having("answered"),
+    failed: having("failed"),
+    items: report.items.length,
+    kinds: [...new Set(report.items.map((x) => x.kind))].map((kind) => {
+      const items = report.items.filter((x) => x.kind === kind);
+      return { kind, items: items.length, outcomes: tally(items) };
+    }),
+    outcomes: tally(report.items),
+    disputes: report.disputes.length,
+    ruled: report.rulingsApplied.length,
+    unmet: report.rulingsUnmet.length,
+    ...(report.budget && { budget: report.budget }),
+  };
+}
+
+const some = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+
+/** One line about a plan of several readers, in counts from its report, with the readers who gave no answer and why. */
+export function readingSummary(report: StoredReport): string {
+  const c = readerCounts(report);
+  const silent = report.members.flatMap((m) => {
+    const entry = entriesInOrder(m).find((e) => e.status === "failed" || e.status === "dropped");
+    return entry ? [`${readerName(m.id, report.members)} (${entry.reason ?? entry.status})`] : [];
+  });
+  return [
+    `${some(c.answered, "reader")} answered: ${some(c.items, "item")}, ${c.outcomes.agreed ?? 0} agreed`,
+    c.disputes ? `${some(c.disputes, "dispute needs", "disputes need")} a person's ruling` : "no dispute is open",
+    ...(c.ruled ? [`${some(c.ruled, "ruling")} applied`] : []),
+    ...(silent.length ? [`no usable answer in at least one job from ${silent.join(", ")}`] : []),
+  ].join("; ");
 }

@@ -15,6 +15,8 @@
  *   3. Every recommendation stores the components of its score ("Why this?").
  */
 
+import type { EnsembleReport, Ruling } from "./ensemble/types";
+
 // ───────────────────────────── Semantic page model ─────────────────────────────
 
 export type ElementRole =
@@ -350,8 +352,8 @@ export interface Workflow {
   confidence: number;
   /** Semantic version of this workflow definition ("1.0", "1.1", …). */
   version?: string;
-  /** Why this version replaced the previous one. */
-  changelog?: { version: string; at: number; reason: string; source: "discovery" | "re-plan" | "demonstration" | "ui-change" }[];
+  /** Why this version replaced the previous one. "ruling": planned again after a person ruled, from what the readers had already said. */
+  changelog?: { version: string; at: number; reason: string; source: "discovery" | "re-plan" | "ruling" | "demonstration" | "ui-change" }[];
   /** How this workflow was learned. */
   origin?: "discovery" | "demonstration";
   /** Governance lifecycle for machine-discovered process knowledge. */
@@ -396,6 +398,14 @@ export interface PlannerCallRecord {
   fallbackReason?: string;
 }
 
+/** A person's ruling as a program keeps it. */
+export interface StoredRuling extends Ruling {
+  /** The words the person ruled about: the requirement's text, or the objective where the question is which form it means. An id alone would also fit another requirement in the same place of the list. */
+  about: string;
+  /** What was chosen, in the words the person saw. Absent for "none of these". */
+  label?: string;
+}
+
 export type ProgramStatus = "draft" | "discovering" | "understood" | "active" | "paused";
 
 export interface Program {
@@ -414,6 +424,10 @@ export interface Program {
   planner: PlannerKind;
   /** Calls to the server-side planner made while planning this program (most recent last). */
   plannerCalls?: PlannerCallRecord[];
+  /** What every reader said when the ensemble made this plan. Absent when one planner made it. Read it with `storedReport` (engine/disputes.ts): it can have been imported. */
+  ensemble?: EnsembleReport;
+  /** What a person decided where the readers disagreed, kept for every later plan. Read it with `storedRulings`. */
+  rulings?: StoredRuling[];
   createdAt: number;
   updatedAt: number;
   /** Discovery statistics, from actual crawl. */
