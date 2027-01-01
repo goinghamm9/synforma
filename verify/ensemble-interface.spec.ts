@@ -148,7 +148,7 @@ async function block() {
   check("3 the option on another form is listed without a button", /Status on Leads Named by the rules by field names On another form: this plan cannot fill it No field on this list/.test(text), text);
   check("3 each button says by itself what it does", (markup.match(/aria-label="Use this field: [^"]+, for requirement \d"/g) ?? []).length === 5, String(markup.match(/aria-label="[^"]+"/g)));
   check("3 while it may not be pressed, no button can be, and the block says why", (html(c, { busy: "A run is under way." }).match(/<button[^>]*disabled=""/g) ?? []).length === 8 && html(c, { busy: "A run is under way." }).includes("A run is under way."));
-  check("3 who reads again is said before a ruling", text.includes("nobody is asked a second time") && textOf(html(c, { asksAgain: ["local · a"] })).includes("once more to local · a") && textOf(html(c, { asksAgain: [] })).includes("No planning model is asked"));
+  check("3 who reads again is said before a ruling", text.includes("nobody is asked a second time") && textOf(html(c, { asksAgain: ["local · a"] })).includes("once more to local · a") && textOf(html(c, { asksAgain: [] })).includes("No model is asked"));
   check("3 a change that is announced: the open questions, and planning", /role="status"[^>]*>3 questions need your ruling\.</.test(markup) && /role="status"[^>]*>Planning again…</.test(html(c, { planning: true })), markup.slice(0, 600));
 
   const mine = await ruled(c, "mapping:r2", null);
@@ -157,6 +157,9 @@ async function block() {
   const unmet = await ruled(c, "mapping:r3", "Next step");
   const said = textOf(html(unmet));
   check("3 a ruling the plan could not follow: still open, with the reason", /Still open\. You ruled for “Next step on New opportunity” on .*, but the plan could not follow: the field already holds another requirement\./.test(said) && said.includes("3 questions need your ruling") && said.includes("Take my ruling back"), said);
+  check("3 and the line in the Simple view counts it as open", readingLine(unmet.program)?.text === "3 disagreements need your ruling", readingLine(unmet.program)?.text);
+  const nowhere = { ...mine, program: { ...mine.program, rulings: [] } };
+  check("3 a plan that follows a ruling nobody can show is open, and says how to see the question", /Still open\. The plan follows a ruling that is not on record\. Edit the objective and plan again/.test(textOf(html(nowhere))) && readingLine(nowhere.program)?.open === 3, textOf(html(nowhere)));
   const edited = { ...c, program: { ...c.program, rulings: [{ itemId: "mapping:r3", answer: "gone", among: ["gone"], by: "you", at: 5, about: "another requirement", label: "Gone on Nowhere" }] } };
   check("3 a ruling that no longer fits is shown as that, with what was ruled", /A ruling that no longer fits You ruled for “Gone on Nowhere” on .*, about “another requirement”\./.test(textOf(html(edited))) && textOf(html(edited)).includes("3 questions need your ruling"));
   check("3 also when one planner made the plan since", hasRulings({ ...edited.program, ensemble: undefined }) && !hasRulings({ ...c.program, ensemble: undefined }));
