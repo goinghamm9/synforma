@@ -72,8 +72,9 @@ interface Agent extends Account {
   graceUp: boolean;
   stopGrace: () => void;
   /**
-   * One more turn of the timers, for a parent whose join was answered only when its own time was up. "owed" until the
-   * answer has reached the task: several timers may fire before any promise moves on.
+   * One more turn of the timers, for a parent whose join was answered only when its own time was up; one that has time
+   * left neither gains nor loses by it. "owed" until the answer has reached the task: several timers may fire before
+   * any promise moves on.
    */
   turn: "none" | "owed" | "running";
   turnSince: number;
@@ -535,17 +536,13 @@ export class Swarm<F = unknown> {
     this.turnOver(agent);
   }
 
-  /**
-   * The answer of a join has reached the task, which may have been owed a turn to use it. A parent that still has time
-   * of its own needs none: its grace period goes on counting.
-   */
+  /** The answer of a join has reached the task, which may have been owed a turn to use it. */
   private answered(agent: Agent): void {
     if (agent.turn !== "owed") return;
-    const timeUp = agent.phase === "stopping" && (agent.graceUp || this.at >= agent.graceEndAt);
-    agent.turn = timeUp ? "running" : "none";
+    agent.turn = agent.phase === "stopping" ? "running" : "none";
     agent.turnSince = this.at;
-    // Exactly at the end its own timer is still to come, and that is the turn.
-    if (timeUp && (agent.graceUp || this.at > agent.graceEndAt)) agent.stopTurn = this.after(0, () => this.turnOver(agent));
+    // A grace period with time left goes on counting: after the turn it decides again.
+    if (agent.turn === "running") agent.stopTurn = this.after(0, () => this.turnOver(agent));
   }
 
   private turnOver(agent: Agent): void {
@@ -666,7 +663,8 @@ export class Swarm<F = unknown> {
   /** Whether a cost names an amount that charge does not know. True for it would say that it was charged. */
   private asksForMore(cost: object): boolean {
     try {
-      return Object.entries(cost).some(([name, amount]) => name !== "modelCalls" && name !== "tokens" && amount !== undefined && amount !== 0);
+      const others = Object.keys(cost).filter((name) => name !== "modelCalls" && name !== "tokens");
+      return others.map((name) => read(cost, name)).some((amount) => amount !== undefined && amount !== 0);
     } catch {
       return true;
     }

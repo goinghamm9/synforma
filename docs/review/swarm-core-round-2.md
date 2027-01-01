@@ -94,3 +94,29 @@ finding below was demonstrated by running it.
 - 9,000 generated trees: every spawn is one agent or one refusal, one `ended` event for each agent, figures equal to the
   sums over the events, `seq` without a gap, the same tree twice gives the same record.
 - The repairs of round 1, except for what is listed above. Copies of everything that is given out.
+
+## What was done
+
+Grouped by cause; each cause was fixed once, with checks in `verify/swarm.spec.ts` that fail on the reviewed commit.
+
+- **Not everything that woke the swarm looked at the clock for everybody** (accounting-12, 13; liveness-r2-2, 4, 5). Each
+  part of a split timer now does first what has fallen due, and sets the next part for what is left by then. A question
+  goes the same way as any other call and is answered afterwards.
+- **A parent's extra turn was measured with a second grace period** (accounting-10, 11; liveness-r2-1; truth-r2-1). It is
+  now a moment: until the timer of 0 ms, and on the clock not more than 1 ms, which is what a host takes for such a
+  timer. A parent with time of its own left has that time and no more.
+- **What was decided in one change was acted on in another** (liveness-r2-3, 6, 7; truth-r2-2, 3, 4). Asking for a frame
+  or a lane and joining are one change each, permission included, and what the task passes is read before it. Right
+  before a function or a task starts, the swarm looks, and then checks what that look has led to.
+- **Input that only looked right was taken for right** (truth-r2-5, 6). `join` knows the handles that `spawn` gave by
+  themselves; `charge` refuses a cost that names an amount it does not know.
+- **One sum in floating point** (accounting-14). Half of a count is exact, so the estimate and its half are added.
+
+How late `run` can be: each level of parents that were waiting in a join has one turn after the one below it. Sixteen
+levels whose tasks all loop over their context ended 32 ms after the grace period on a clock that moves 1 ms with each
+call; in round 2 it was 1,616.
+
+Changed checks in `verify/swarm.spec.ts`: a question asked after the deadline aborts the signal like any other call
+(the case expected that it does not); the second parts of the grace timers are for what is left and need not be equal,
+and the order in which the agents end is checked instead; the loop after a parent's last turn may take 3 ms and not 220.
+No case of the examination changed.
