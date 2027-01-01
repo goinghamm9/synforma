@@ -206,7 +206,10 @@ export function refusal(moving: ReadonlySet<string>, judged: ReadonlySet<string>
     if (met.length) return { rule: "field taken", note: TAKEN[means]!, holders: new Set(met.map((d) => d.holder!).filter((id) => !moving.has(id))) };
   }
 
-  const onTop = added.find((d) => moves(d) && isOwn(d) && after.deeds.some((x) => x.place === d.place && x.means === "switch"));
+  // A switch or a box that holds a requirement is set to that requirement's value and turned on for nothing besides. So where
+  // the plan fills something behind it, the requirement may leave that out of reach.
+  const isNeeded = (d: Deed) => after.deeds.some((x) => x !== d && ((x.place === d.place && x.means === "switch") || (d.action.kind === "check" && x.step.screenId === d.step.screenId && positions.isBehind(d.step.screenId, d.action.target, x.action.target))));
+  const onTop = added.find((d) => moves(d) && isOwn(d) && isNeeded(d));
   if (onTop) return { rule: "changes more", note: `${TURNED}: ${nameOf(onTop, positions)}`, holders: new Set() };
 
   /** The value where the requirement goes, once unless it is a question, and the date on the same step. */

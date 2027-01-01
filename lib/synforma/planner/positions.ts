@@ -56,6 +56,8 @@ export class Positions {
   private readonly fields = new Map<string, Shown[]>();
   /** Screen → key → the element, fields and all else, as each state of the screen shows it. */
   private readonly onScreen = new Map<string, Map<string, SemanticElement[]>>();
+  /** Screen → key of a control → the keys of the fields it shows, in any state of the screen. */
+  private readonly hidden = new Map<string, Map<string, Set<string>>>();
   private labels?: Map<string, string>;
 
   constructor(states: DiscoveredState[]) {
@@ -65,6 +67,12 @@ export class Positions {
       const elements = this.onScreen.get(screenNodeId) ?? new Map<string, SemanticElement[]>();
       for (const e of new Set([...page.elements, ...page.actions, ...page.fields])) void (elements.get(e.key)?.push(e) ?? elements.set(e.key, [e]));
       this.onScreen.set(screenNodeId, elements);
+      const hidden = this.hidden.get(screenNodeId) ?? new Map<string, Set<string>>();
+      for (const [name, keys] of Object.entries(state.revealed)) {
+        // Discovery knows the control by its name only.
+        for (const e of [...page.actions, ...page.fields, ...page.elements].filter((x) => x.name === name)) hidden.set(e.key, new Set([...(hidden.get(e.key) ?? []), ...keys]));
+      }
+      this.hidden.set(screenNodeId, hidden);
       const list = fields.get(state.route) ?? [];
       list.push(...state.page.fields.map((field) => ({ state, field })));
       fields.set(state.route, list);
@@ -114,6 +122,11 @@ export class Positions {
   /** A control of a screen, field or not, as each state there shows it. */
   controls(screenId: string | undefined, key: string | undefined): SemanticElement[] {
     return (screenId !== undefined && key !== undefined && this.onScreen.get(screenId)?.get(key)) || [];
+  }
+
+  /** Whether a field of a screen shows only once this control of the screen is turned on or opened. */
+  isBehind(screenId: string | undefined, control: string | undefined, field: string | undefined): boolean {
+    return screenId !== undefined && control !== undefined && field !== undefined && Boolean(this.hidden.get(screenId)?.get(control)?.has(field));
   }
 
   /** The state and the field that stand for a position. */
