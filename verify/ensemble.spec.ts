@@ -1612,9 +1612,10 @@ async function reviewedThird() {
 
   const nobody = await mapped(parsedOf(dated("r1", "zzz qqq"), reqOf("r2", "Site visit"), reqOf("r3", "Site visit date")), { [idA]: given(["r1", "g", "visit"]) }, {}, visits());
   check("4: of several things in the way the field itself is named", quiet(nobody, "r1", HOLDS), JSON.stringify(nobody.report.items));
-  const PLACES: [string, string, string][] = [["r1", "item", "visit"], ["r2", "visit", "item"], ["r3", "date", "remarks"], ["r4", "remarks", "date"]];
-  const mixed = await mapped(parsedOf(dated("r1", "Item code"), reqOf("r2", "Site visit"), reqOf("r3", "Site visit date"), reqOf("r4", "Remarks")), { [idA]: given(...PLACES.map(([id, , to]): [string, string, string] => [id, "g", to])) }, { rulings: PLACES.map(([id, from, to]) => byHand(id, at(to), at(from))) }, visits());
-  check("24: a ring is tried by itself, without one that also waits for it", same(mixed.report.rulingsApplied, ["mapping:r3", "mapping:r4"]) && same(mixed.report.rulingsUnmet, ["mapping:r1", "mapping:r2"]), JSON.stringify(mixed.report.items));
+  // The rules themselves put r2 and r3 into one field. r1 waits for both of them, and r3 for a field that two others exchange.
+  const PLACES: [string, string, string][] = [["r1", "item", "visit"], ["r2", "visit", "item"], ["r3", "visit", "remarks"], ["r4", "remarks", "date"], ["r5", "date", "remarks"]];
+  const mixed = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Site visit"), reqOf("r3", "Site visit"), reqOf("r4", "Remarks"), reqOf("r5", "Site visit date")), { [idA]: given(...PLACES.map(([id, , to]): [string, string, string] => [id, "g", to])) }, { rulings: PLACES.map(([id, from, to]) => byHand(id, at(to), at(from))) }, visits());
+  check("24: a ring is tried by itself, without those that only wait for it", same(mixed.report.rulingsApplied, ["mapping:r4", "mapping:r5"]) && same(mixed.report.rulingsUnmet, ["mapping:r1", "mapping:r2", "mapping:r3"]), JSON.stringify(mixed.report.items));
   const inTurn = await mapped(parsedOf(dated("r1", "visit zzz"), reqOf("r2", "Item code Crimson", { expectation: { fieldHint: "Item code" } })), { [idA]: given(["r1", "g", "paint"], ["r2", "g", "date"]) }, { rulings: [byHand("r1", at("paint"), at("visit")), byHand("r2", at("date"), at("item"))] }, visits(paint("paint", "Paint")));
   check("4: a ring does not replace an option that one of its requirements names, in a field that another takes", same(entered(inTurn.rules, "paint"), ["Crimson"]) && unchanged(inTurn) && inTurn.report.rulingsUnmet.length === 2, JSON.stringify(inTurn.report.items));
 
