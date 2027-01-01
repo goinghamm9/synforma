@@ -44,13 +44,16 @@ import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, Diagnose
 const CONFIDENT_HEURISTIC = 0.5;
 
 /** The route's own error texts; only these are copied into a record, so no foreign text can reach it. */
-export const ROUTE_ERRORS = ["planner timed out", "planner provider error", "planner provider rate limited", "planner output failed validation", "planner not configured", "rate limit exceeded", "daily planner budget reached", "usage store unavailable", "request origin not allowed", "request body too large", "invalid planner request"];
+export const ROUTE_ERRORS = ["planner timed out", "planner provider error", "planner provider rate limited", "planner output failed validation", "planner not configured", "rate limit exceeded", "daily planner budget reached", "usage store unavailable", "request origin not allowed", "request body too large", "invalid planner request", "member not in the ensemble"];
+
+/** Said of a call that got no answer of the route, whatever the reason was. */
+export const UNREACHABLE = "planner API unreachable";
 
 /** Failures described in fixed words: a parser's own message can quote the text it failed on. */
 function describeFailure(e: unknown): string {
   if (e instanceof SyntaxError) return "the answer was not JSON";
   if (e instanceof ZodError) return "the answer did not match the schema";
-  return "planner API unreachable";
+  return UNREACHABLE;
 }
 
 /** A model mapping below this confidence is not used. */
@@ -172,7 +175,7 @@ export class RemotePlanner implements Planner {
 
   constructor(
     /** The vendor the server reported as configured; only used for labels and provenance. */
-    readonly kind: Exclude<PlannerKind, "heuristic">,
+    readonly kind: Exclude<PlannerKind, "heuristic" | "ensemble">,
     private readonly endpoint = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/planner`,
     private readonly deadlineMs = REMOTE_DEADLINE_MS,
     /** Which model the server gives each job; absent from an older server, and then every job is sent. */

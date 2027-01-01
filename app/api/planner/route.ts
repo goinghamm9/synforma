@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { routeDeadlineMs } from "@/lib/synforma/planner/deadlines";
 import { PlannerRequestSchema } from "@/lib/synforma/planner/protocol";
-import { credibleUsage, getProvider, MAX_OUTPUT_COUNT, ProviderError, type GenerateJSONResult, type TokenUsage } from "@/lib/synforma/planner/server";
+import { credibleUsage, getParticipant, getProvider, MAX_OUTPUT_COUNT, ProviderError, type GenerateJSONResult, type TokenUsage } from "@/lib/synforma/planner/server";
 import { checkContent } from "@/lib/synforma/planner/server/content-checks";
 import { buildTaskPrompt, correctiveInstruction, summarizeIssues } from "@/lib/synforma/planner/server/prompts";
 import { plannerBudget, refuseForeignOrigin, RequestLimiter, tokensSpent, type Refusal } from "@/lib/synforma/server/guard";
@@ -10,11 +10,12 @@ import { plannerBudget, refuseForeignOrigin, RequestLimiter, tokensSpent, type R
  * POST /api/planner — the only place an LLM is called.
  *
  * Contract (see lib/synforma/planner/protocol.ts):
- *   body   PlannerRequest (discriminated on `task`)
+ *   body   PlannerRequest (discriminated on `task`), and optionally `member`: the participant of the planning ensemble
+ *          that is to answer, as the status names it ("provider/model" or "provider")
  *   200    { result, provider, model, modelReported?, usage?, latencyMs, task, attempts }
  *                                        result validates against the task's response schema and passes the
  *                                        content checks; usage covers every attempt of this request
- *   400    { error, issues? }            malformed JSON or request
+ *   400    { error, issues? }            malformed JSON or request, or a `member` that is no participant
  *   403    { error }                     neither a same-origin browser request nor an allowed origin
  *   413    { error }                     body too large
  *   429    { error, retryAfterSeconds }  rate limit (per client, and per process), or the daily budget is used up
@@ -25,7 +26,8 @@ import { plannerBudget, refuseForeignOrigin, RequestLimiter, tokensSpent, type R
  *   504    { error }                     deadline passed (PLANNER_TIMEOUT_MS, for all attempts together)
  *   502, 504 and a 503 after a call also carry provider, model, attempts, latencyMs and usage?, so that a failed
  *   call can be accounted for.
- * Checks run in this order: origin, rate limits, body, provider, budget (lib/synforma/server/guard).
+ * Checks run in this order: origin, rate limits, body, member, provider, budget (lib/synforma/server/guard).
+ * A member's call passes all of them like any other, and a job that has no model is done by no member either.
  */
 
 export const runtime = "nodejs";
@@ -81,7 +83,12 @@ export async function POST(request: Request) {
   const parsed = PlannerRequestSchema.safeParse(body);
   if (!parsed.success) return reply(400, { error: "invalid planner request", issues: summarizeIssues(parsed.error) });
 
-  const provider = getProvider(parsed.data.task);
+  const { task } = parsed.data;
+  const { member } = body as { member?: unknown };
+  const participant = member === undefined ? null : getParticipant(task, member);
+  if (member !== undefined && !participant) return reply(400, { error: "member not in the ensemble" });
+  const jobsOwn = getProvider(task);
+  const provider = jobsOwn && (participant ?? jobsOwn);
   if (!provider) return reply(503, { error: "planner not configured" });
 
   // One deadline for everything up to the last answer: the budget read, the first attempt and the corrective retry, which
