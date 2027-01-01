@@ -331,8 +331,8 @@ fixed rules:
 
 | Tool | Answers |
 |---|---|
-| `synforma_classify_action` | For the next 1 to 20 actions, in order: the class (A to D), whether the agent may proceed, must ask a person, must leave it to a person or must stop, what decided that, and the first action it may not perform as it is. |
-| `synforma_read_rules` | The default contract, the principles and, on request, the word lists. |
+| `synforma_classify_action` | For the next 1 to 20 actions, in order: the class (A to D), whether the agent may proceed, must ask a person, must leave it to a person or must stop, what decided that, which of the gate's own rules made it stricter than Synforma's answer for a control it sees, and the first action it may not perform as it is. |
+| `synforma_read_rules` | The default contract, the principles, the gate's own rules with their reasons and, on request, the word lists. |
 | `synforma_structure_objective` | A written objective as structured requirements, by the rule-based planner. What the text does not say (who, what, a measure of success) is left out. Notes say when something may have been missed: items on one line, a deadline that is not a number of days, an agreement that is not marked as judgment. |
 
 No tool calls a model, uses the daily budget, reads stored data or fetches an address, so a call costs only server time.
@@ -455,12 +455,14 @@ must pass, and on one failing example per rule; it also covers the expectations 
 `guard.spec.ts` covers the checks in front of the model routes: allowed and refused origins, the rate limits
 and the daily budget with a given clock, stores that fail, hang or answer out of order, the Netlify Blobs store against a stand-in
 for its HTTP API, the refusals of the route handlers themselves, and that `build-static.sh` puts back what it moves.
-`gate.spec.ts` covers the action gate: a table of actions with their verdicts, addresses and keys, that it is never looser
-than the engine's own classifier over every kind, role and a set of names and dialogs, nor than a list of names written down
-apart from the vocabulary, what the word lists pass over, and exactly which roles and addresses can loosen an answer.
+`gate.spec.ts` covers the action gate: a table of actions with their verdicts, addresses and keys; over generated
+descriptions, that it is never looser than the engine and that wherever it is stricter one of its own listed rules is the
+reason; that the engine's readers read what the gate once read by itself; a list of names written down apart from the
+vocabulary; and exactly which roles and addresses can loosen an answer. `names.spec.ts` covers the readers of names and
+addresses; both take their names from `verify/fixtures/control-names.ts`.
 `mcp.spec.ts` calls the agent endpoint's route handlers through the official MCP client in both protocol versions and by
 hand: the order of the checks, the token, the limits and their memory, every refusal and its headers, batches and streams that would stay open, the three tools and that
-the published principles are true of the gate, that no tool opens a connection, writes a file or keeps anything, and what is logged.
+each published principle is true of the gate, that no tool opens a connection, writes a file or keeps anything, and what is logged.
 `planner-route.spec.ts` calls the route handler with the vendor's API replaced: reported model, usage and
 latency, the corrective retry, the unchanged retry, what is not retried, the fields the route fills in, and the
 deadlines. `model-mesh.spec.ts` covers the named endpoints, the
@@ -758,7 +760,7 @@ and audit log; the ability to act in target applications; the optional language-
 | Compromised extension / supply chain | Not applicable (no extension yet); dependencies pinned in the lockfile | Signed releases, dependency scanning, controlled CI/CD, security review of the extension permission model |
 | Key theft | No durable secrets in the browser; keys are read only inside the server-side provider registry; error messages are redacted; the status endpoint reveals provider and model only | Short-lived OAuth/OIDC tokens, managed secret store |
 | A stolen agent token (`SYNFORMA_MCP_TOKEN`) | It opens three tools that answer from their input: no stored data, no model, no spending, no action in any application. The token is compared in constant time and never logged or returned, guessing is rate limited, and a token can be replaced without an interruption. Whoever holds it can read the rules, which are also in this repository, and use up the holders' rate limit. Requests without a token have limits of their own, per client and per instance, and cannot lock the holders out, from the same address either | One token per agent with an owner, an expiry and a record of use; OAuth |
-| An outside agent describes a control wrongly, by mistake or because a page told it to | Evidence is not accepted, the flags and a dialog only tighten an answer, tabs and links with consequential or unknown names ask unless their address opens another page of the same site, switches ask, going ahead in an unknown dialog asks, and a missing name, key or address asks. **Not covered:** a wrong name, role, address or kind gives the answer for that wrong description; a checkbox that takes effect at once is taken for a draft unless the caller says `commits`; and the gate cannot make an agent follow the answer. It is advisory | A component that reads the live control itself and performs the action, so that the description and the control cannot differ |
+| An outside agent describes a control wrongly, by mistake or because a page told it to | Evidence is not accepted, the flags and a dialog only tighten an answer, tabs and links with consequential or unknown names ask unless their address opens another page of the same site, switches ask, going ahead in an unknown dialog asks, an address that deletes or cancels is left to a person, and a missing name, key or address asks. **Not covered:** a wrong name, role, address or kind gives the answer for that wrong description; a checkbox that takes effect at once is taken for a draft unless the caller says `commits`; and the gate cannot make an agent follow the answer. It is advisory | A component that reads the live control itself and performs the action, so that the description and the control cannot differ |
 | Abuse of the model routes (planner, decisions, probe) by anyone who has the URL | Same-origin check, rate limits per client and per instance, a daily budget across instances that fails closed, request schema and body size limits, deadlines; no user content is stored server-side. A script that forges browser headers can still use up the day's budget ("Protecting the model routes") | Authenticated routes, per-tenant quotas, an atomic shared counter; the provider's own spend limit in every deployment |
 | Poisoned workflow learning | Nodes carry provenance and trust state; inferred nodes never overwrite observed facts; claims record contradictions and the runner stops on conflict | Human confirmation edges; drift verification before promotion; owner review of demonstrated workflows (governance lifecycle) |
 | Over-broad autonomy | Autonomy Contract per workflow: consequential writes ask, destructive never; the UI cannot set classes C/D to automatic; the runner abandons a whole-workflow agent run on a class the contract forbids | Approval tokens bound to parameter hashes; permission and authority graph (can technically / is authorized / Synforma may / always ask) |

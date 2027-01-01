@@ -546,7 +546,7 @@ function classifyTokens(name: Name, reading: Reading): NameVerdict {
   if (tailVerdict?.class === "destructive") return tailVerdict;
   const commit = tokens.find((_, i) => listed(COMMIT, tokens, i, reading))?.text
     ?? (reading === "title" ? titleNoun(tokens, COMMIT_TITLE_NOUNS) : undefined)
-    ?? (reading === "link" ? undefined : actsOnMany(tokens.map((t) => t.text)));
+    ?? actsOnMany(tokens.map((t) => t.text));
   if (commit) return { class: "commit", word: commit, from: "name" };
   if (tailVerdict?.class === "commit") return tailVerdict;
   const read = safeName(name);

@@ -8,10 +8,11 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { gateAction, gateSequence, type GateResult, type GateVerdict, type ProposedAction } from "../lib/synforma/engine/gate";
+import { gateAction, gateSequence, OWN_RULES, type GateResult, type GateVerdict, type ProposedAction } from "../lib/synforma/engine/gate";
 import { classifyAction, DEFAULT_RULES, defaultContract } from "../lib/synforma/engine/trust";
-import { classifyName, describeVocabulary } from "../lib/synforma/interaction/vocabulary";
-import { address, AGREES, COMMITS, DESTROYS, ENDS, identifier, INSTRUCTIONS, list, MENUS, ORDINARY, pick, random, RESIDUE, rows as decorated, SAFE, STORED, UNKNOWN, VIEW } from "./fixtures/control-names";
+import { readAddress } from "../lib/synforma/interaction/address";
+import { classifyControl, classifyName, describeVocabulary, type NameClass } from "../lib/synforma/interaction/vocabulary";
+import { address, COMMITS, DESTROYS, ENDS, identifier, INSTRUCTIONS, list, MENUS, ORDINARY, pick, random, RESIDUE, rows as decorated, SAFE, STORED, UNKNOWN, VIEW } from "./fixtures/control-names";
 import type { ActionActor, ActionClass, ActionKind, AutonomyContract, ElementRole, Workflow } from "../lib/synforma/types";
 
 let failed = 0;
@@ -210,6 +211,20 @@ const PASSED_OVER: Row[] = [
       [...on("Close", "/requests/7/close"), "D", "person_only", "url", "close"],
     ];
   }),
+  // Edges that a change to a copy of the gate went through unnoticed until they stood here.
+  ['click link "OK" in dialog "Are you sure?"', { kind: "click", role: "link", name: "OK", dialogName: "Are you sure?" }, "C", "ask_person", "dialog"],
+  ['click button "Next" in dialog "Are you sure?"', button("Next", { dialogName: "Are you sure?" }), "C", "ask_person", "dialog"],
+  ['click checkbox "Weekly digest" in dialog "Edit profile"', { kind: "click", role: "checkbox", name: "Weekly digest", dialogName: "Edit profile" }, "B", "proceed", "role"],
+  ['press Enter in dialog "Delete all records?", nothing named', { kind: "press", key: "Enter", dialogName: "Delete all records?" }, "D", "person_only", "dialog", "delete"],
+  ['click option "Orders"', { kind: "click", role: "option", name: "Orders" }, "C", "ask_person", "name"],
+  ['expand button "Payment history" in dialog "Filters"', { kind: "expand", role: "button", name: "Payment history", dialogName: "Filters" }, "B", "proceed", "kind"],
+  ['click button "Next" with "#" for an address', button("Next", { url: "#" }), "A", "proceed", "name", "next"],
+  ...["Show invoices", "Ver facturas"].map((name): Row => [`click link "${name}"`, { kind: "click", role: "link", name }, "A", "proceed", "role"]),
+  ...([["Schließen", "/orders/7/schliessen"], ["Kündigung", "/abo/kuendigungen"], ["Bestellung 7 jetzt endgültig löschen", "/orders/7/loeschen"]] as const).map(([name, url]): Row =>
+    [`click link "${name}" to ${url}`, { kind: "click", role: "link", name, url, currentUrl: "https://a.example/" }, "C", "ask_person", "name"]),
+  ["click link to an article behind a version", { kind: "click", role: "link", name: "How to write a good brief", url: "/v2/help/how-to-write-a-good-brief", currentUrl: "https://a.example/" }, "A", "proceed", "role"],
+  ['click textbox "Password"', { kind: "click", role: "textbox", name: "Password" }, "B", "proceed", "role"],
+  ["type in a field for a second factor with an invisible character", { kind: "type", role: "textbox", name: "2\u200bFA" }, "B", "ask_person", "name", "2fa"],
   // Secrets by name, in the kinds that enter something.
   ...(["type", "select", "check"] as const).flatMap((kind) => ([
     ["API keys", "api keys"], ["Private keys", "private keys"], ["Access key", "access key"], ["Secrets", "secrets"], ["PINs", "pins"], ["Credentials", "credentials"], ["OTP", "otp"], ["CVV", "cvv"], ["CVC", "cvc"], ["Token", "token"], ["Passphrase", "passphrase"], ["Pass phrase", "pass phrase"],
@@ -342,6 +357,124 @@ function onlyStricter() {
   check("no click without a name proceeds", nameless.length === 0, nameless.join(", "));
 }
 
+/**
+ * The gate against the engine, over descriptions generated from every class of names, titles and addresses the readers'
+ * own spec uses. Never looser; and where it is stricter, one of its own rules is the reason, and the fact that the rule is
+ * about is the one that makes the difference.
+ */
+function againstTheEngine() {
+  const engine = (a: ProposedAction): ActionClass => {
+    const control = { name: a.name ?? "", role: a.role, dialogName: a.dialogName, href: a.role === "link" ? a.url : undefined };
+    if (a.kind === "script") return "D_external_or_destructive"; // It never runs code in a page.
+    if (a.kind === "navigate") return { safe: CLASSES[0], unknown: CLASSES[2], commit: CLASSES[2], destructive: CLASSES[3] }[a.url?.trim() ? readAddress(a.url, { base: a.currentUrl, link: true }).class : "safe"];
+    return classifyAction({
+      kind: a.kind, label: control.name, value: a.key, targetName: control.name, targetRole: control.role, targetDialog: control.dialogName, targetHref: control.href,
+      targetCommit: a.submitsForm === true && classifyControl({ ...control, submit: true }).class === "commit",
+    });
+  };
+  const verdictOf: Record<string, GateVerdict> = { A: "proceed", B: "proceed", C: "ask_person", D: "person_only" };
+
+  const decoratedNames = Object.values(RESIDUE).flatMap((residue) => decorated(residue, SAFE, 120));
+  const names = [
+    SAFE, SAFE, Object.values(ORDINARY).flat(), decoratedNames, decorated(identifier, SAFE, 120),
+    Array.from({ length: 80 }, () => `${pick(ENDS)} ${identifier()}`),
+    MENUS.flatMap((m) => [...INSTRUCTIONS.map(([words]) => `${m} this order: ${words}`), `${m} ci-deploy`, `${m} Approve flow`]),
+    list("Orders; Payment history; Löschen; 削除; Frobnicate; Sent; Archived; Transfer orders; Approve requisitions; Refund payment; Newsletter; Password; API key; Cancel; OK; Yes; ; "),
+    ["", "  "],
+  ];
+  const titles = [VIEW, STORED, UNKNOWN, DESTROYS, COMMITS, list("Cancel subscription?; Keep your plan?; Save changes?; Cancel PO-1?; Skip training?")];
+  const kinds: ProposedAction["kind"][] = ["click", "click", "click", "click", "type", "select", "check", "expand", "press", "navigate", "wait", "script"];
+  const roles: (ElementRole | undefined)[] = [undefined, "button", "button", "link", "link", "tab", "menuitem", "checkbox", "radio", "switch", "option", "menu", "row", "cell", "heading", "dialog", "alert", "textbox", "textarea", "combobox", "unknown"];
+  const sometimes = <T>(one: number, value: () => T) => (random(one) ? undefined : value());
+  const url = () => pick([address, address, address, () => `https://a.example${address()}`, () => pick(["#", "#0", "", "?page=2", "/", "javascript:void(0)", "javascript:go()", "mailto:x@b.example", "https://b.example/orders", "https://x y/", "data:text/html,x"])])();
+  const generated = Array.from({ length: 40_000 }, (): ProposedAction => {
+    const kind = pick(kinds);
+    return {
+      kind, name: random(12) ? pick(pick(names)) : undefined, role: pick(roles), dialogName: sometimes(3, () => pick(pick(titles))),
+      url: kind === "navigate" ? (random(10) ? url() : undefined) : sometimes(4, url), currentUrl: random(4) ? "https://a.example/start" : sometimes(2, () => pick(["nonsense", "https://b.example/"])),
+      key: kind === "press" ? pick(["Enter", "Escape", "Tab", "", undefined]) : sometimes(25, () => pick(["Enter", "Escape"])),
+      inputType: sometimes(20, () => pick(["text", "submit", "image", "reset", "password", "file", " Password "])),
+      submitsForm: sometimes(15, () => true), commits: sometimes(25, () => true), judgment: sometimes(40, () => true), conflicting: sometimes(40, () => true),
+    };
+  });
+
+  /** What each rule is about, supplied or taken away. Afterwards the rule has nothing to say. */
+  const settled: Record<string, (a: ProposedAction) => ProposedAction> = {
+    caller: (a) => ({ ...a, submitsForm: undefined, commits: undefined, judgment: undefined, conflicting: undefined, inputType: undefined }),
+    left_out: (a) => ({ ...a, name: a.name?.trim() ? a.name : "Frobnicate", key: a.key || "Enter", url: a.url?.trim() ? a.url : a.kind === "navigate" ? "/orders" : a.url, currentUrl: a.currentUrl ?? "https://a.example/start" }),
+    role: (a) => ({ ...a, role: "button" }),
+    dialog: (a) => ({ ...a, dialogName: undefined }),
+    address: (a) => ({ ...a, url: a.kind === "navigate" ? "/orders" : undefined, currentUrl: "https://a.example/start" }),
+    key: (a) => ({ ...a, key: "Escape" }),
+    switch: (a) => ({ ...a, role: "checkbox" }),
+    kind: (a) => ({ ...a, kind: "click" }),
+    sensitive: (a) => ({ ...a, name: "Amount", inputType: undefined }),
+  };
+  /** The readings the rules about a role and a kind refer to: the same control, seen as a button, and clicked. */
+  const readAs: Record<string, (a: ProposedAction) => ProposedAction> = { role: settled.role, kind: (a) => ({ ...settled.kind(a), key: undefined }) };
+  const looser: string[] = [], unexplained: string[] = [], idle: string[] = [], untrue: string[] = [], reasons = new Map<string, number>();
+  for (const a of generated) {
+    const r = gateAction(a, agent), cls = engine(a), label = () => `${JSON.stringify(a)}: ${describe(r)} by ${r.rule}, engine ${cls}`;
+    const byClass = classRank(r) - CLASSES.indexOf(cls), byVerdict = rank(r) - VERDICTS.indexOf(verdictOf[cls[0]]);
+    if (byClass < 0 || byVerdict < 0) looser.push(label());
+    if (byClass <= 0 && byVerdict <= 0) {
+      if (r.rule) idle.push(label());
+      continue;
+    }
+    if (!r.rule || !OWN_RULES.some(({ id }) => id === r.rule)) { unexplained.push(label()); continue; }
+    reasons.set(r.rule, (reasons.get(r.rule) ?? 0) + 1);
+    if (gateAction(settled[r.rule](a), agent).rule === r.rule) untrue.push(label());
+    // Neither rule invents a class: it is the one the same words have on a button, or for a click.
+    if (readAs[r.rule] && classRank(gateAction(readAs[r.rule](a), agent)) < classRank(r)) untrue.push(label());
+  }
+  check(`the gate is never looser than the engine (${generated.length} generated descriptions)`, looser.length === 0, `${looser.length} ${looser.slice(0, 3).join("; ")}`);
+  check("wherever it is stricter, one of its own rules is the reason", unexplained.length === 0, `${unexplained.length} ${unexplained.slice(0, 3).join("; ")}`);
+  check("a rule is named only where it made the answer stricter", idle.length === 0, `${idle.length} ${idle.slice(0, 3).join("; ")}`);
+  check("and the fact that the rule is about makes the difference", untrue.length === 0, `${untrue.length} ${untrue.slice(0, 3).join("; ")}`);
+  // What is added to a description: a flag or a dialog's title. Left out again, nothing gets stricter.
+  const loosened = generated.filter((a) => a.dialogName || a.submitsForm || a.commits || a.judgment || a.conflicting).slice(0, 12_000).flatMap((a) => (["dialogName", "submitsForm", "commits", "judgment", "conflicting"] as const)
+    .filter((added) => a[added] !== undefined)
+    .filter((added) => { const less = gateAction({ ...a, [added]: undefined }, agent), r = gateAction(a, agent); return rank(r) < rank(less) || classRank(r) < classRank(less); })
+    .map((added) => `${added}: ${JSON.stringify(a)}`));
+  check("no flag and no title makes one of these answers looser", loosened.length === 0, `${loosened.length} ${loosened.slice(0, 3).join("; ")}`);
+  check("each of the rules is at work in these descriptions", OWN_RULES.every(({ id }) => (reasons.get(id) ?? 0) >= 30), [...reasons].map((x) => x.join(" ")).join(", "));
+  check("the list of the gate's own rules is the one that is documented, and each has a reason", OWN_RULES.map(({ id }) => id).join() === "caller,left_out,role,dialog,address,key,switch,kind,sensitive"
+    && OWN_RULES.every((rule) => /^(The|A) .{40,160}\.$/.test(rule.because) && Boolean(rule.judge) !== Boolean(rule.holds)) && Object.keys(settled).join() === OWN_RULES.map(({ id }) => id).join());
+}
+
+/**
+ * The rules the gate had of its own until the engine's readers had them, with the cases the reviewers wrote each for. The
+ * readers are asked, not the gate, so that nothing the gate adds can hide a gap here.
+ */
+function readByTheEngine() {
+  const as = (names: string[], wanted: NameClass[], dialogs: (string | undefined)[] = [undefined]) =>
+    dialogs.flatMap((dialogName) => names.filter((name) => !wanted.includes(classifyControl({ name, role: "button", dialogName }).class)).map((name) => `${name}${dialogName ? ` in "${dialogName}"` : ""}`));
+  const every = (rule: string, wrong: string[]) => check(`the engine reads what the gate's rule was for: ${rule}`, wrong.length === 0, wrong.join("; "));
+  every("amounts, identifiers and symbols (saysMore)", as(list("Continue - $49.99; Proceed ($49.99); Continue $49; Continue $499; Next €9.99; OK, $5; Skip 20%; Next #3; Continue 💳; Next 🗑; Done 🎉; Skip PAY-20; Continue PAY-3020; Continuar orden; Mostrar orden"), ["unknown"]));
+  every("a record that is cancelled or closed (endedRecord)", [
+    ...as(list("Cancel PO-1042; Cancel INV-2041; Cancel INV-2041 now; Close INC-2207; Stop JOB-9; PO-1042: cancel; Cancelar PO-1042; Cancelar orden; Cancelar la orden; Cancelar esta orden; Cerrar orden; Cerrar órdenes"), ["destructive"]),
+    ...as(["OK", "Continue"], ["destructive"], list("Cancel PO-1042?; Close INC-2207?; ¿Cancelar orden?; Cancelar la orden")),
+  ]);
+  every("what follows a menu's name (passedOver, wordsAfterMenu)", [
+    ...as(list("More options for this order: submit and pay now; More options for this order and delete it; More options for this order submit and pay now; DELETE-42"), ["destructive"]),
+    ...as(list("Mas opciones para este pedido - guardar"), ["commit"]),
+    ...as(list("Más opciones para eliminar todo; Actions for order then submit"), ["unknown", "commit", "destructive"]),
+  ]);
+  every("one verb in front of many records (actsOnMany)", as(list("Transfer orders; Transfer requests; Transfer reports; Refund requests; Refund orders; Archive reports; Pay orders; Transfer requisitions"), ["commit"]));
+  every("names with something invisible or run together (plain)", as(["De\u00ADlete", "De\u200Blete", "Ｄｅｌｅｔｅ", "DELETEAll", "Delete2"], ["destructive"]));
+  every("going ahead in a dialog nobody knows (isInterfaceTitle)", as(list("OK; Continue; Done; Proceed; Got it; Continuar"), ["unknown", "commit", "destructive"], list("Are you sure?; Alle Datensätze löschen?; Payment details; Supprimer le compte ?; This cannot be undone; Permanently lose all data?; Your card will be charged $900; ¿Está seguro?; Upgrade plan; Leave team?; Log out of all devices?; Order summary; Orden; Orden 42; Orden · Siguiente paso; Step 3 of 3 - $49.99; Edit details")));
+  every("a way out that may be the answer (ambiguousAnswer)", [
+    ...as(["Cancel"], ["unknown"], list("Cancel?; Do you want to cancel?; Your order will be cancelled; Cancel all actions?; Stop PO-1042?; End trial; Annuler la commande ?; Cancel PO-1042?; Cancel subscription?")),
+    ...as(["Close"], ["unknown"], ["Close INC-2207?"]), ...as(["Cancelar"], ["unknown"], ["¿Cancelar orden?"]),
+    ...as(["No", "No, thanks", "Not now"], ["unknown"], list("Keep your subscription?; Stay subscribed?; Save changes?; ¿Mantener la suscripción?")),
+  ]);
+  const acts = ADDRESSES.filter(([, , cls, , , word]) => cls !== "A" && word).map(([, a]) => a.url!);
+  every(`an address that acts (actingWord, ${acts.length})`, [true, false].flatMap((isLink) => acts.filter((url) => !["commit", "destructive"].includes(readAddress(url, { link: isLink }).class))));
+  const gate = readFileSync(path.join(__dirname, "..", "lib", "synforma", "engine", "gate.ts"), "utf8");
+  const taken = /import \{([^}]+)\} from "..\/interaction\/vocabulary"/.exec(gate)![1].split(",").map((w) => w.trim()).filter(Boolean).sort().join();
+  check("the gate takes verdicts from the vocabulary, and two questions about places", taken === "classifyControl,classifyName,explainVerdict,hasDestination,isDismissal,isPlaceWord,isViewTitle,namesAPlace,type NameClass,type NameVerdict", taken);
+}
+
 /** Verdicts written down without asking the vocabulary, so that a word it does not hold cannot hide here too. */
 function independently() {
   const consequential = "Löschen|Supprimer|Envoyer|Excluir|Verwijderen|Удалить|削除|Payer|Kaufen|Log out|Sign out|Add to cart|Upgrade|Subscribe|Renew|One-click order|Mark as paid|Block user|Leave team|Make payment|Fire employee|Unpublish|Empty cart|Push to production|Cancel request|Cancel all|Place order|Delete|Send|Pay now|Save|Submit order|Eliminar|Guardar|Cancel PO-1042|Cancelar orden|Transfer orders|Continue - $49.99|Report message".split("|");
@@ -465,6 +598,8 @@ function exports_() {
 
 rows();
 onlyStricter();
+againstTheEngine();
+readByTheEngine();
 independently();
 additions();
 actorsAndContracts();

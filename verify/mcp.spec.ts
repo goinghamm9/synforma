@@ -21,12 +21,12 @@ import tls from "node:tls";
 import ts from "typescript";
 import { DELETE, GET, OPTIONS, PATCH, POST, PUT } from "../app/api/mcp/route";
 import { GET as getStatus } from "../app/api/mcp/status/route";
-import { gateAction, type ProposedAction } from "../lib/synforma/engine/gate";
+import { gateAction, OWN_RULES, type ProposedAction } from "../lib/synforma/engine/gate";
 import { DEFAULT_RULES } from "../lib/synforma/engine/trust";
 import { configuredTokens, isAuthorized } from "../lib/synforma/server/mcp/auth";
 import { completeWithin } from "../lib/synforma/server/mcp/handler";
 import { CallerLimits } from "../lib/synforma/server/mcp/limits";
-import { structureObjective } from "../lib/synforma/server/mcp/tools";
+import { classifyActions, structureObjective } from "../lib/synforma/server/mcp/tools";
 
 // This spec's own lines go through the original stream; everything else that is written counts as logged.
 const stdout = process.stdout.write.bind(process.stdout);
@@ -414,7 +414,7 @@ async function refusals() {
 async function tools() {
   interface Classified { rulesVersion: string; contract: string; actor: unknown; results: { index: number; verdict: string }[]; firstStopIndex: number | null }
   const classified = (await tool(TOOLS[0], { actions: DEMO })).structuredContent as Classified;
-  check("classify: the demo", classified.firstStopIndex === 2 && classified.results.map((r) => r.verdict).join() === "proceed,proceed,ask_person,person_only" && classified.rulesVersion === "gate-1" && classified.contract === "default");
+  check("classify: the demo", classified.firstStopIndex === 2 && classified.results.map((r) => r.verdict).join() === "proceed,proceed,ask_person,person_only" && classified.rulesVersion === "gate-2" && classified.contract === "default");
   check("classify: each result is the gate's own, with its index", DEMO.every((a, index) => JSON.stringify(classified.results[index]) === JSON.stringify({ index, ...gateAction(a, { kind: "outside_agent" }) })));
   check("classify: the actor defaults to an outside agent and is returned as sent", JSON.stringify(classified.actor) === '{"kind":"outside_agent"}' && JSON.stringify(((await tool(TOOLS[0], { actions: [DEMO[0]], actor: { kind: "swarm_worker", id: "w1", parentId: "q", harness: "h" } })).structuredContent as Classified).actor) === '{"kind":"swarm_worker","id":"w1","parentId":"q","harness":"h"}');
   check("classify: null when nothing stops", ((await tool(TOOLS[0], { actions: [DEMO[0]] })).structuredContent as Classified).firstStopIndex === null);
@@ -422,32 +422,114 @@ async function tools() {
   check("classify: a submitted address is not repeated", !/tok_9f8e|ana@|example/.test(address));
 
   const VERDICTS = ["proceed", "ask_person", "person_only", "stop"];
-  interface Rules { rules: unknown; principles: string[]; vocabulary?: { destructive: string[]; languages: string[] } }
+  interface Rules { rules: unknown; principles: string[]; ownRules: { id: string; because: string }[]; vocabulary?: { destructive: string[]; languages: string[] } }
   const rules = (await tool(TOOLS[1], {})).structuredContent as Rules;
   check("rules: the default contract and the principles, without the word lists", JSON.stringify(rules.rules) === JSON.stringify(DEFAULT_RULES) && rules.vocabulary === undefined);
   check("rules: the five principles", [/^Discovery never commits/, /^Commits need approval/, /^Judgment is left to people/, /^Disagreement stops work/, /^Unknown controls ask/].every((p) => rules.principles.some((x) => p.test(x))));
-  // What the principles say about particular controls has to be what the gate does.
-  const verdict = (a: Partial<ProposedAction>) => gateAction({ kind: "click", role: "button", ...a }, { kind: "outside_agent" }).verdict;
-  const claims: [RegExp, boolean][] = [
-    [/^Unknown controls ask/, (["click", "check", "expand", "select"] as const).every((kind) => (["button", "link", "tab", "menuitem", undefined] as const).every((role) => ["Frobnicate", "Löschen", "", undefined].every((name) => verdict({ kind, role, name }) === "ask_person")))],
-    [/^A link or a tab also needs a known name/, (["link", "tab"] as const).every((role) => ["Orders", "Payment history"].every((name) => verdict({ role, name }) === "proceed") && verdict({ role, name: "Löschen", url: "https://a.example/orders", currentUrl: "https://a.example/" }) === "proceed" && [{ url: "https://a.example/orders" }, { url: "https://b.example/orders", currentUrl: "https://a.example/" }, { url: "/loeschen", currentUrl: "https://a.example/" }, { url: "#x", currentUrl: "https://a.example/" }].every((extra) => verdict({ role, name: "Löschen", ...extra }) === "ask_person"))],
-    [/^Entering text or choosing a value takes a draft/, verdict({ kind: "type", role: "textbox", name: "Delete all" }) === "proceed" && verdict({ kind: "select", role: "combobox", name: "Löschen" }) === "proceed" && (["checkbox", "radio"] as const).every((role) => verdict({ kind: "check", role, name: "Newsletter" }) === "proceed" && verdict({ kind: "check", role, name: "Newsletter", commits: true }) === "ask_person" && verdict({ kind: "check", role, name: "Send invitation now" }) === "person_only")],
-    [/^A switch asks/, (["click", "check", "select", "expand"] as const).every((kind) => ["Dark mode", "Next", "Löschen"].every((name) => verdict({ kind, role: "switch", name }) === "ask_person")) && verdict({ role: "option", name: "Löschen" }) === "ask_person" && verdict({ role: "option", name: "Next" }) === "proceed" && verdict({ kind: "select", role: "option", name: "Löschen" }) === "proceed"],
-    [/^In an address, cancel, close, stop and end count/, ["/things/7/cancel", "/close/7", "/stop/7", "/end/7", "/things/7/complete", "/things/7/update", "/things?action=update"].every((p) => verdict({ kind: "navigate", url: `https://a.example${p}` }) === "ask_person") && verdict({ kind: "navigate", url: "https://a.example/things/update" }) === "proceed"],
-    [/^An address is read for the same English and Spanish words/, verdict({ kind: "navigate", url: "https://a.example/supprimer" }) === "proceed" && verdict({ kind: "navigate", url: "https://a.example/eliminar" }) === "ask_person"],
-    [/^A name is read as whole words/, verdict({ name: "Save and delete" }) === "person_only" && verdict({ name: "Continue and save" }) === "ask_person" && verdict({ name: "Deleting" }) === "person_only"],
-    [/^A safe word makes a name safe only/, verdict({ name: "Close window" }) === "proceed" && verdict({ name: "Close deal" }) !== "proceed" && ["Continue - $49.99", "Skip PAY-20", "Next 🗑"].every((name) => verdict({ name }) === "ask_person") && ["Next →", "× Close"].every((name) => verdict({ name }) === "proceed")],
-    [/^Cancelling, closing or ending/, verdict({ name: "Cancel subscription" }) === "person_only" && verdict({ name: "Cancel PO-1042" }) === "person_only" && verdict({ name: "Cancel" }) === "proceed"],
-    [/^A dialog's title counts/, verdict({ name: "Continue", dialogName: "Delete all records?" }) === "person_only" && verdict({ name: "Continue", dialogName: "Filters" }) === "proceed" && verdict({ name: "Continue", dialogName: "Löschen?" }) === "ask_person" && verdict({ name: "Close", dialogName: "Löschen?" }) === "proceed" && verdict({ name: "Cancel", dialogName: "Do you want to cancel?" }) === "ask_person" && verdict({ name: "No", dialogName: "Keep your subscription?" }) === "ask_person" && verdict({ name: "No", dialogName: "Delete all records?" }) === "proceed"],
-    [/^Submitting a form asks/, verdict({ name: "Next", submitsForm: true }) === "ask_person" && ["Search", "Find", "Filter"].every((name) => verdict({ name, submitsForm: true }) === "proceed")],
-    [/^Secrets and files ask/, verdict({ kind: "type", role: "textbox", name: "Password" }) === "ask_person" && verdict({ kind: "type", role: "textbox", name: "Invoice", inputType: "file" }) === "ask_person" && ["API keys", "Mot de passe", "Clave"].every((name) => verdict({ kind: "type", role: "textbox", name }) === "ask_person") && verdict({ kind: "type", role: "textbox", name: "x", inputType: "password" }) === "ask_person"],
+  // What the principles say has to be what the gate does. Every sentence of a principle is held to it here, one line each.
+  const judged = (a: Partial<ProposedAction>) => gateAction({ kind: "click", role: "button", ...a }, { kind: "outside_agent" });
+  const verdict = (a: Partial<ProposedAction>) => judged(a).verdict;
+  const words = (s: string) => s.split(";").map((w) => w.trim());
+  const ACTIVATED = ["button", "link", "tab", "menuitem"] as const;
+  const AT = "https://a.example/";
+  /** Opening an address, of the same site unless it says otherwise. */
+  const opens = (url: string) => verdict({ kind: "navigate", role: undefined, url, currentUrl: AT });
+  const all = (names: string, want: string, extra: Partial<ProposedAction> = {}) => words(names).every((name) => verdict({ name, ...extra }) === want);
+  const claims: [RegExp, boolean[]][] = [
+    [/^Discovery never commits/, [
+      words("Create order; Save; Update record; Submit; Send; Send invoice; Delete; Remove user; Guardar; Eliminar").every((name) => ACTIVATED.every((role) => verdict({ role, name }) !== "proceed")),
+    ]],
+    [/^Commits need approval/, [
+      all("Create order; Save; Submit; Apply; Confirm; Guardar", "ask_person"),
+      /Show a person this exact action and the values it would submit, and wait\. An approval covers this action only/.test(judged({ name: "Save" }).next),
+      // The same commit twice: nothing is remembered from the first.
+      classifyActions({ actions: [{ kind: "click", role: "button", name: "Save" }, { kind: "click", role: "button", name: "Save" }], actor: { kind: "outside_agent" } }).results.every((r) => r.verdict === "ask_person"),
+    ]],
+    [/^Judgment is left to people/, [
+      all("Next; Save; Delete; Löschen", "person_only", { judgment: true }),
+      verdict({ kind: "type", role: "textbox", name: "Amount", judgment: true }) === "person_only",
+    ]],
+    [/^Disagreement stops work/, [
+      all("Next; Save; Delete; Löschen", "stop", { conflicting: true }),
+      /Report both sides .* do not choose or average/.test(judged({ name: "Next", conflicting: true }).next),
+    ]],
+    [/^Unknown controls ask/, [
+      (["click", "check", "expand", "select"] as const).every((kind) => ([...ACTIVATED, "row", "cell", "menu", "heading", undefined] as const).every((role) => ["Frobnicate", "Löschen", "削除", "", undefined].every((name) => verdict({ kind, role, name }) === "ask_person"))),
+    ]],
+    [/^A link or a tab also needs a known name/, (["link", "tab"] as const).flatMap((role) => [
+      all("Orders; Payment history", "proceed", { role }),
+      verdict({ role, name: "Löschen", url: `${AT}orders`, currentUrl: AT }) === "proceed",
+      [{ url: `${AT}orders` }, { url: "https://b.example/orders", currentUrl: AT }, { url: "/loeschen", currentUrl: AT }, { url: "#x", currentUrl: AT }].every((extra) => verdict({ role, name: "Löschen", ...extra }) === "ask_person"),
+    ])],
+    [/^Entering text or choosing a value takes a draft/, [
+      all("Delete all; Löschen; Save", "proceed", { kind: "type", role: "textbox" }) && all("Delete all; Löschen; Save", "proceed", { kind: "select", role: "combobox" }),
+      all("Password", "ask_person", { kind: "type", role: "textbox" }) && all("Amount", "ask_person", { kind: "type", role: "textbox", inputType: "file" }),
+      ...(["checkbox", "radio"] as const).flatMap((role) => [
+        all("Newsletter; Löschen", "proceed", { kind: "check", role }),
+        all("Newsletter", "ask_person", { kind: "check", role, commits: true }),
+        all("Send invitation now", "person_only", { kind: "check", role }) && all("Save", "ask_person", { kind: "check", role }),
+      ]),
+    ]],
+    [/^A switch asks/, [
+      (["click", "check", "select", "expand"] as const).every((kind) => all("Dark mode; Next; Löschen", "ask_person", { kind, role: "switch" })),
+      all("Löschen; Spain", "ask_person", { role: "option" }) && all("Next", "proceed", { role: "option" }) && all("Löschen; Spain", "proceed", { kind: "select", role: "option" }),
+    ]],
+    [/^A name is read as whole words/, [
+      all("Save and delete; Deleting; Deletes", "person_only") && all("Continue and save", "ask_person"),
+      all("Undeletable; Payroll", "ask_person"), // No whole word of the lists, so unknown.
+    ]],
+    [/^A safe word makes a name safe only/, [
+      all("Close window; Next →; × Close; View PO-1042; Open PAY-3020", "proceed"),
+      verdict({ name: "Close deal" }) !== "proceed",
+      all("Continue - $49.99; Skip 20%; Next 🗑; Continue PO-1042; Skip PAY-20", "ask_person"),
+    ]],
+    [/^Cancelling, closing or ending/, [all("Cancel subscription; Cancel PO-1042; Close INC-2207; End trial; Cerrar FAC-2041", "person_only"), all("Cancel", "proceed")]],
+    [/^A dialog's title counts/, [
+      all("Continue", "person_only", { dialogName: "Delete all records?" }) && all("Continue; Next", "proceed", { dialogName: "Filters" }),
+      words("Löschen?; Are you sure?; Edit details; Settings").every((dialogName) => ACTIVATED.every((role) => all("Continue; Next; Orders; Frobnicate", "ask_person", { role, dialogName })) && all("Close; Cancel", "proceed", { dialogName })),
+      words("Do you want to cancel?; Close account?").every((dialogName) => all("Cancel", "ask_person", { dialogName })),
+      words("Keep your subscription?; Save changes?").every((dialogName) => all("No", "ask_person", { dialogName })) && all("No", "proceed", { dialogName: "Delete all records?" }),
+    ]],
+    [/^An address is read for the same English and Spanish words/, [
+      words("/orders/7/delete; /pedidos/7/eliminar; /users?action=remove").every((url) => opens(url) === "person_only" && ACTIVATED.every((role) => verdict({ role, name: "Details", url, currentUrl: AT }) === "person_only")),
+      words("/logout; /orders/7/confirm; /guardar").every((url) => opens(url) === "ask_person"),
+      words("/orders/7; /orders?page=2; /help#top").every((url) => opens(url) === "proceed") && opens("https://b.example/orders") === "ask_person",
+      words("/invoices/paid; /mail/sent; /payments/PAY-3020").every((url) => opens(url) === "ask_person"),
+      opens("/supprimer") === "proceed" && verdict({ kind: "navigate", url: "/supprimer", currentUrl: AT, commits: true }) === "ask_person",
+    ]],
+    [/^In an address, cancel, close, stop and end count/, [
+      words("/things/7/cancel; /close/7; /stop/7; /end/7; /frobs/7/cancel").every((url) => opens(url) === "person_only"),
+      words("/things/7/complete; /things/7/update; /things?action=update").every((url) => opens(url) === "ask_person") && opens("/things/update") === "proceed",
+    ]],
+    [/^Submitting a form asks/, [
+      all("Next; OK; Close; Cancel; Frobnicate", "ask_person", { submitsForm: true }),
+      all("Search; Find; Filter", "proceed", { submitsForm: true }) && all("Search", "ask_person", { kind: "type", role: "textbox", submitsForm: true }),
+    ]],
+    [/^Secrets and files ask/, [
+      all("Password; API keys; Clave; Mot de passe; Passwort", "ask_person", { kind: "type", role: "textbox" }),
+      all("Invoice", "ask_person", { kind: "type", role: "textbox", inputType: "file" }) && all("x", "ask_person", { kind: "type", role: "textbox", inputType: "password" }),
+    ]],
     // gate.spec.ts holds the flags and the dialog to this over every row it has.
-    [/^The flags commits, judgment, conflicting and submitsForm, and a dialog's title, can only make an answer stricter/, ([{ commits: true }, { judgment: true }, { conflicting: true }, { submitsForm: true }, { dialogName: "Delete all?" }, { dialogName: "Filters" }] as Partial<ProposedAction>[]).every((extra) => ["Next", "Save", "Delete", "Löschen"].every((name) => VERDICTS.indexOf(verdict({ name, ...extra })) >= VERDICTS.indexOf(verdict({ name })))) && verdict({ role: undefined, name: "Löschen" }) === "ask_person" && verdict({ role: "checkbox", name: "Löschen" }) === "proceed"],
+    [/^The flags commits, judgment, conflicting and submitsForm, and a dialog's title, can only make an answer stricter/, [
+      ([{ commits: true }, { judgment: true }, { conflicting: true }, { submitsForm: true }, { dialogName: "Delete all?" }, { dialogName: "Filters" }] as Partial<ProposedAction>[]).every((extra) => words("Next; Save; Delete; Löschen").every((name) => VERDICTS.indexOf(verdict({ name, ...extra })) >= VERDICTS.indexOf(verdict({ name })))),
+      all("Löschen", "ask_person", { role: undefined }) && all("Löschen", "proceed", { role: "checkbox" }),
+    ]],
+    // That this is so for every description is what gate.spec.ts checks against the engine. Here: the nine reasons are the published ones.
+    [/^No answer is looser than the one Synforma gives itself/, [
+      ([
+        ["caller", { name: "Next", commits: true }], ["left_out", { role: "link", name: "" }], ["role", { role: "link", name: "Save" }], ["dialog", { name: "Next", dialogName: "Are you sure?" }],
+        ["address", { kind: "navigate", url: "https://b.example/", currentUrl: AT }], ["key", { kind: "type", role: "textbox", name: "Comment", key: "Enter" }], ["switch", { role: "switch", name: "Dark mode" }],
+        ["kind", { kind: "check", name: "Frobnicate" }], ["sensitive", { kind: "type", role: "textbox", name: "Password" }],
+      ] as [string, Partial<ProposedAction>][]).map(([rule, a]) => judged(a).rule === rule && rules.ownRules.some(({ id }) => id === rule)).concat(rules.ownRules.length === 9).every(Boolean),
+      words("Next; Save; Delete; Frobnicate").every((name) => judged({ name }).rule === undefined),
+    ]],
   ];
-  // The first four are about how an agent works, not about a control. Each of the others has to be held to the gate here.
-  const unheld = rules.principles.slice(4).filter((x) => claims.filter(([p]) => p.test(x)).length !== 1);
-  check("rules: every principle about a control has a check", unheld.length === 0 && claims.length === rules.principles.length - 4, unheld.join(" | "));
-  for (const [principle, holds] of claims) check(`rules: true of the gate: ${principle.source.slice(1)}`, holds && rules.principles.some((x) => principle.test(x)));
+  const unheld = rules.principles.filter((x) => claims.filter(([p]) => p.test(x)).length !== 1);
+  check("rules: every principle has a check", unheld.length === 0 && claims.length === rules.principles.length, unheld.join(" | "));
+  for (const [principle, holds] of claims) check(`rules: true of the gate: ${principle.source.slice(1)}`, holds.every(Boolean), holds.every(Boolean) ? "" : `part ${holds.findIndex((h) => !h) + 1} of ${holds.length}`);
+  check("rules: the gate's own rules are published as they are", JSON.stringify(rules.ownRules) === JSON.stringify(OWN_RULES.map(({ id, because }) => ({ id, because }))));
+  const strict = (await tool(TOOLS[0], { actions: [{ kind: "click", role: "switch", name: "Dark mode" }, { kind: "click", role: "button", name: "Save" }] })).structuredContent as unknown as { results: { rule?: string }[] };
+  check("classify: rule is given where the answer is stricter than the engine's, and only there", strict.results[0].rule === "switch" && !("rule" in strict.results[1]));
   const listing = (await read(await call2025("tools/list"))).result!.tools as unknown as { name: string; description: string }[];
   const says = (name: string, ...parts: string[]) => parts.every((p) => listing.find((t) => t.name === name)?.description.includes(p));
   check("descriptions: check before acting, no typed text or passwords, only a description is judged", says(TOOLS[0], "BEFORE performing them", "Perform only the actions before firstStopIndex.", "Do not send typed text, passwords or personal data.", "it cannot see the page"));
@@ -594,7 +676,7 @@ function sources() {
   check("the endpoint imports the rules and nothing that could reach a model, a budget, a store or a network", imported.join() === allowed.join(), imported.filter((i) => !allowed.includes(i)).join());
 
   const kept: string[] = [];
-  for (const file of [...own, "lib/synforma/engine/gate.ts", "lib/synforma/engine/trust.ts", "lib/synforma/interaction/vocabulary.ts", "lib/synforma/planner/heuristic.ts"]) {
+  for (const file of [...own, "lib/synforma/engine/gate.ts", "lib/synforma/engine/trust.ts", "lib/synforma/interaction/vocabulary.ts", "lib/synforma/interaction/address.ts", "lib/synforma/planner/heuristic.ts"]) {
     const source = ts.createSourceFile(file, text(file), ts.ScriptTarget.Latest, true);
     const top = new Set<string>();
     for (const statement of source.statements) if (ts.isVariableStatement(statement)) {

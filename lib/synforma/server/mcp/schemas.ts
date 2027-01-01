@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ParsedObjectiveSchema } from "../../planner/protocol";
 import type { ActionClass, ActionKind, AutonomyPolicy, ElementRole } from "../../types";
-import type { GateResult, GateVerdict, ProposedKind } from "../../engine/gate";
+import type { GateResult, GateRule, GateVerdict, ProposedKind } from "../../engine/gate";
 
 /**
  * What the three tools take and return. Inputs are strict: an unknown field is refused, so a caller cannot send typed
@@ -20,6 +20,8 @@ const ActionClassSchema = members<ActionClass>({ A_read: true, B_reversible_writ
 const PolicySchema = members<AutonomyPolicy>({ auto: true, ask: true, never: true });
 const VerdictSchema = members<GateVerdict>({ proceed: true, ask_person: true, person_only: true, stop: true });
 const DecidedFromSchema = members<GateResult["decidedBy"]["from"]>({ name: true, dialog: true, submit: true, role: true, kind: true, url: true, input_type: true, caller: true });
+
+const RuleSchema = members<GateRule>({ caller: true, left_out: true, role: true, dialog: true, address: true, key: true, switch: true, kind: true, sensitive: true });
 
 /** The library's own message repeats the name of the field it refuses, and a caller can put anything into a name. */
 const strict = <T extends z.ZodRawShape>(shape: T) =>
@@ -58,6 +60,7 @@ export const ClassifyOutput = z.object({
     permission: PolicySchema,
     verdict: VerdictSchema,
     decidedBy: z.object({ from: DecidedFromSchema, word: z.string().optional() }),
+    rule: RuleSchema.optional().describe("Why the answer is stricter than for a control that Synforma sees: one of ownRules in synforma_read_rules. Absent when it is not stricter."),
     reason: z.string(),
     next: z.string(),
   })),
@@ -72,6 +75,7 @@ export const RulesOutput = z.object({
   rulesVersion: z.string(),
   rules: z.array(z.object({ actionClass: ActionClassSchema, label: z.string(), human: z.boolean(), synforma: PolicySchema, rationale: z.string() })),
   principles: z.array(z.string()),
+  ownRules: z.array(z.object({ id: RuleSchema, because: z.string() })).describe("Everything in which an answer may be stricter than Synforma's own."),
   vocabulary: z.object({ destructive: z.array(z.string()), commit: z.array(z.string()), safe: z.array(z.string()), dismiss: z.array(z.string()), languages: z.array(z.string()) }).optional(),
 });
 
