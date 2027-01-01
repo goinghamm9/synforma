@@ -18,10 +18,11 @@ export interface Reader<T> {
 
 /** Entries in one list of a reply. The schema collects every fault of every entry, so a million bad ones would use up the memory. */
 const MAX_LIST = 2_000;
-/** Entries in the lists inside the requirements, all together. The keywords of a whole objective are fewer. */
-const MAX_INSIDE = 20_000;
-/** Accepted and rejected values, all together: more than an objective of MAX_WORDING characters has room to list in words. */
-const MAX_VALUES = 1_000;
+/** Keywords of the requirements, all together. The keywords of a whole objective are fewer. */
+const MAX_KEYWORDS = 20_000;
+/** Accepted values, and rejected ones, of one requirement. Each is compared with every option of a form. */
+const MAX_VALUES = 20;
+const MAX_VALUE_TEXT = 100;
 /** Requirements in a reading, unless the rules themselves found more. */
 const MAX_REQUIREMENTS = 60;
 /** The protocol takes an objective of up to this many characters, and no wording of one is longer. */
@@ -49,12 +50,12 @@ export function objectiveReader(base: ParsedObjective): Reader<ParsedObjective> 
     const requirements = (Array.isArray(p.requirements) ? p.requirements : []).map(fieldsOf);
     const expected = requirements.map((r) => fieldsOf(r.expectation));
     const values = expected.flatMap((e) => [e.acceptedValues, e.rejectedValues]);
-    const inside = [...requirements.map((r) => r.keywords), ...values];
+    const keywords = requirements.map((r) => r.keywords);
     return (
-      values.reduce<number>((n, list) => n + entries(list), 0) > MAX_VALUES ||
-      inside.reduce<number>((n, list) => n + entries(list), 0) > MAX_INSIDE ||
+      values.some((list) => entries(list) > MAX_VALUES || (Array.isArray(list) && list.some((v) => textIn([v]) > MAX_VALUE_TEXT))) ||
+      keywords.reduce<number>((n, list) => n + entries(list), 0) > MAX_KEYWORDS ||
       ["title", "population", "targetBehavior", "successDefinition"].some((key) => textIn([p[key]]) > MAX_WORDING) ||
-      [requirements.map((r) => r.text), expected.map((e) => e.fieldHint), inside.flat(), p.policyConstraints, p.objectHints, p.entryHints].some((texts) => textIn(texts) > MAX_LIST_TEXT || (Array.isArray(texts) && texts.some((t) => textIn([t]) > MAX_WORDING)))
+      [requirements.map((r) => r.text), expected.map((e) => e.fieldHint), keywords.flat(), p.policyConstraints, p.objectHints, p.entryHints].some((texts) => textIn(texts) > MAX_LIST_TEXT || (Array.isArray(texts) && texts.some((t) => textIn([t]) > MAX_WORDING)))
     );
   };
   return { schema: ParsedObjectiveSchema, tooLarge };

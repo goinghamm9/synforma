@@ -46,8 +46,8 @@ export interface Planned {
 const names = (text: string, option: string): boolean => new RegExp(`\\b${option.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text);
 
 /**
- * Does activating a control only show more? It must be a tab, or something the states show as open or closed, and in no
- * state may it hold a value or commit. A plain button is not taken for one: a toggle looks the same in a snapshot.
+ * Does expanding a control only show more? It must be a tab, or something that itself says whether it is expanded, and in
+ * no state may it hold a value or commit. A button that says nothing of the kind may be a toggle.
  */
 const onlyOpens = (shown: SemanticElement[]): boolean => shown.length > 0 && shown.every((e) => (e.role === "tab" || e.expanded !== undefined) && e.checked === undefined && !e.commit);
 
@@ -62,9 +62,8 @@ export function look(plan: Workflow, requirements: Requirement[], positions: Pos
       return { means: "option", holder: kind === "select" ? requirements.find((r) => names(r.text, value ?? ""))?.id : undefined };
     }
     const shown = positions.controls(screenId, target);
-    if (kind !== "click" && kind !== "expand" && kind !== "press") return { means: "other" };
-    if (isField || shown.some((e) => e.checked !== undefined)) return { means: "switch" };
-    return { means: kind !== "press" && onlyOpens(shown) ? "opening" : "other" };
+    if (kind === "expand") return { means: !isField && onlyOpens(shown) ? "opening" : "switch" };
+    return { means: (kind === "click" || kind === "press") && (isField || shown.some((e) => e.checked !== undefined)) ? "switch" : "other" };
   };
   const deeds = plan.steps.flatMap((step) => {
     const list = step.actions.map((action): Deed => {
@@ -141,7 +140,8 @@ export function refusal(moving: ReadonlySet<string>, before: Planned, after: Pla
   const moves = (d: Deed) => d.holder !== undefined && moving.has(d.holder);
 
   // One requirement a field. A group that changes places is no obstacle to itself.
-  const inTheWayOf = (d: Deed): Deed[] => [...after.deeds, ...removed.filter((x) => !moves(x))].filter((x) => x.place === d.place && x.holder !== undefined && x.holder !== d.holder);
+  // But an option stays its requirement's when that one moves: its text still names it.
+  const inTheWayOf = (d: Deed): Deed[] => [...after.deeds, ...removed.filter((x) => !moves(x) || x.means === "option")].filter((x) => x.place === d.place && x.holder !== undefined && x.holder !== d.holder);
   for (const means of ["value", "date", "switch"] as const) {
     const met = added.filter((d) => d.means === means).flatMap(inTheWayOf);
     if (met.length) return { rule: "field taken", note: TAKEN[means]!, holders: new Set(met.map((d) => d.holder!).filter((id) => !moving.has(id))) };
@@ -156,9 +156,10 @@ export function refusal(moving: ReadonlySet<string>, before: Planned, after: Pla
   const taken = new Set(added.filter(isMove).map((d) => d.place));
   const left = new Set(removed.filter((d) => moves(d) && d.means === "value").map((d) => d.place));
   const stop = (note: string, d: Deed): Refusal => ({ rule: "changes more", note: `${note}: ${inWords(d, positions)}`, holders: new Set() });
-  const extra = added.find((d) => !isMove(d) && d.means !== "opening" && !(isRequiredDefault(d) && left.has(d.place)));
+  // Of its own, all that the plan has counts: it may be in no second field, nor stay where it was.
+  const extra = [...added, ...after.deeds.filter((d) => moves(d) && isOwn(d))].find((d) => !isMove(d) && d.means !== "opening" && !(isRequiredDefault(d) && left.has(d.place)));
   if (extra) return stop(ADDS, extra);
-  // An option that was entered for the requirement gives way to the requirement itself.
+  // An option that was entered for the requirement gives way to the requirement itself. Any other was met above.
   const gone = removed.find((d) => !(moves(d) && (isOwn(d) || (d.means === "option" && taken.has(d.place)))) && d.means !== "opening" && !(d.means === "default" && taken.has(d.place)));
   if (gone) return { ...stop(DROPS, gone), note: gone.holder !== undefined && !moves(gone) ? TAKEN.value! : `${DROPS}: ${gone.action.label}` };
   // What brings a field up comes right before the first field that needs it, which may be another one now.

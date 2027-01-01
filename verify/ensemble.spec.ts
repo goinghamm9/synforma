@@ -1413,6 +1413,331 @@ async function ruledTogether() {
   check("16, 28: it is the thirtieth plan at the latest", same(where(fits, "r1", "r2", "r27"), ["f:warehouse", "f:item", "w24"]) && same(where(over, "r1", "r2", "r28"), ["f:item", "f:warehouse", "w25"]) && same(lists(over)[2], ids("r1", "r2")) && note(over, "r1") === unmet, JSON.stringify([lists(fits)[2], lists(over)[2], note(over, "r1")]));
 }
 
+/** What the third review round demonstrated (docs/review/ensemble-core-round-3.md), under the reviewers' ids: the mapping job. */
+async function reviewedThird() {
+  const ADDS = "given up: it would add a value the rules did not enter";
+  const HOLDS = "given up: the field already holds another requirement";
+  const IN_FRONT = "given up: the switch in front of it holds another requirement";
+  const RULED_ON = "given up: a person ruled on this";
+  const FILLS = "needs a person: it would change what the commit step fills";
+  const LESS_CARE = "needs a person: it would be filled with less care";
+  const ASKS = "needs a person: the field asks for a judgment";
+  const ruled = (note: string) => `ruled, but ${note.replace(/^given up: /, "")}`;
+  const note = (m: Mapped, id: string) => m.item(`mapping:${id}`)?.note;
+  const outcome = (m: Mapped, id: string) => m.item(`mapping:${id}`)?.outcome;
+  const byHand = (id: string, answer: string | null, ...among: string[]): Ruling => ({ itemId: `mapping:${id}`, answer, among: [...new Set([...(answer === null ? [] : [answer]), ...among])], by: "Ada", at: 1 });
+  const entered = (wf: Workflow, key: string) => wf.steps.flatMap((s) => s.actions).filter((a) => a.target === key).map((a) => a.value);
+  /** The step that fills a screen, not the one that opens it. */
+  const screenOf = (wf: Workflow, screen: string) => wf.steps.filter((x) => x.screenId === `screen:${screen}` && !x.commit).at(-1);
+  const unchanged = (m: Mapped) => same(m.wf.steps, m.rules.steps);
+  const quiet = (m: Mapped, id: string, why: string) => note(m, id) === why && m.item(`mapping:${id}`)?.applied === undefined && unchanged(m);
+  const given = (...maps: [string, string, string, number?][]) => mapping(maps.map(([id, state, key, sure]) => map(id, state, key, sure ?? 0.5)));
+  const weak = (id: string, word: string, extra: Partial<Requirement> = {}) => reqOf(id, `${word} zzz qqq ppp nnn`, extra);
+  const NEXT = el("b:next", "Next", "button");
+  const CREATE = el("b:create", "Create order", "button", { commit: true });
+  const form = (fields: SemanticElement[], extra: Partial<DiscoveredState> = {}, actions: SemanticElement[] = [NEXT]) => stateOf("g", ORDER, "Goods", fields, actions, undefined, extra);
+  /** A form of two screens, the second of which ends it. */
+  const ended = (fields: SemanticElement[], extra: Partial<DiscoveredState> = {}, actions?: SemanticElement[]) => [form(fields, extra, actions), stateOf("e", ORDER, "Finish", [el("memo", "Memo", "textbox")], [CREATE], "g")];
+  const text = (key: string, name: string, extra: Partial<SemanticElement> = {}) => el(key, name, "textbox", extra);
+  const ITEM = text("item", "Item code");
+  const NOTES = text("notes", "Notes");
+
+  // A switch in front of the field, in the recorded application and in others.
+  const data = loadDiscovered("data");
+  const table = data.states.find((s) => s.revealed["Row level security"])!;
+  const inData = async (list: string, id: string) => mapped(await new HeuristicPlanner().parseObjective({ objectiveText: `Create a new table.\n${list}`, appName: data.appName }), { [idA]: given([id, table.id, "textbox:policy-name"]) }, {}, loadDiscovered("data").states);
+  for (const [finding, list, holder, id] of <[string, string, string, string][]>[
+    ["rules-r3-1", "1. A table name in snake_case\n2. Approve row level security\n3. zzz qqq", "r2", "r3"],
+    ["safety-r3-2", "1. A table name in snake_case\n2. zzz qqq\n3. Row level security, after approval by the security team", "r3", "r2"],
+  ]) {
+    const m = await inData(list, id);
+    check(`${finding}: a switch that a judgment requirement holds is not turned on to reach the field behind it`, same(entered(m.rules, "switch:row-level-security"), [`{{req:${holder}}}`]) && m.report.judgment.includes(holder) && quiet(m, id, IN_FRONT) && m.report.disputes.length === 0, JSON.stringify(m.report.items));
+  }
+  const free = await inData("1. A table name in snake_case\n2. zzz qqq", "r2");
+  check("safety-r3-2: nor one that nobody holds", entered(free.rules, "switch:row-level-security").length === 0 && quiet(free, "r2", `${ADDS}: ${positionLabel(`${table.route}::switch:row-level-security`, data.states)} would be switched on`), JSON.stringify(free.report.items));
+
+  // Every kind of control in front of a field. Only what shows more and holds nothing may be used on the way.
+  const fronts: [string, SemanticElement, boolean][] = [
+    ["a switch", el("front", "Public link", "switch", { checked: false }), false],
+    ["a box", el("front", "Public link", "checkbox", { checked: false }), false],
+    ["a radio group", el("front", "Public link", "radio", { options: ["Nobody", "Everyone"] }), false],
+    ["a select", el("front", "Public link", "combobox", { options: ["Nobody", "Everyone"] }), false],
+    ["a toggle button", el("front", "Public link", "button", { checked: false }), false],
+    ["a toggle button whose state the snapshot does not show", el("front", "Public link", "button"), false],
+    ["a toggle that also unfolds", el("front", "Public link", "button", { checked: false, expanded: false }), false],
+    ["a button that commits", el("front", "Public link", "button", { commit: true, expanded: false }), false],
+    ["a control that nobody recorded", el("other", "Something else", "button"), false],
+    ["a tab", el("front", "Public link", "tab", { expanded: false }), true],
+    ["a section", el("front", "Public link", "button", { expanded: false }), true],
+  ];
+  for (const [name, front, opens] of fronts) {
+    const isField = ["switch", "checkbox", "radio", "combobox"].includes(front.role);
+    for (const last of [false, true]) {
+      const note2 = text("note", "Link note");
+      const states = last
+        ? [form([ITEM, ...(isField ? [front] : []), note2], { revealed: { "Public link": ["note"] } }, [...(isField ? [] : [front]), CREATE])]
+        : ended([ITEM, ...(isField ? [front] : []), note2], { revealed: { "Public link": ["note"] } }, [...(isField ? [] : [front]), NEXT]);
+      const parsed = parsedOf(reqOf("r1", "Item code"), reqOf("r2", "zzz qqq"));
+      const run = (...rulings: Ruling[]) => mapped(parsed, { [idA]: given(["r2", "g", "note"]), ...(rulings.length ? { [idB]: given(["r2", "g", "item"]) } : {}) }, { rulings }, states);
+      const [hint, ruling] = [await run(), await run(byHand("r2", at("note"), at("item")))];
+      const where = last ? "on the commit step" : "in front of a field";
+      if (opens) check(`20: ${name} ${where} may be opened on the way`, fieldOf(ruling.wf, "r2") === "note" && same(listed(ruling.wf).filter((x) => !listed(ruling.rules).includes(x)).length, 2) && (last ? note(hint, "r2") === FILLS : fieldOf(hint.wf, "r2") === "note" && note(hint, "r2") === undefined), JSON.stringify([hint.report.items, ruling.report.items]));
+      else check(`20: ${name} ${where} stops the hint and the ruling`, unchanged(hint) && unchanged(ruling) && note(hint, "r2")?.startsWith(ADDS) === true && note(ruling, "r2")?.startsWith(ruled(ADDS)) === true && hint.report.disputes.length === 0 && same(ruling.report.rulingsUnmet, ["mapping:r2"]), JSON.stringify([note(hint, "r2"), note(ruling, "r2")]));
+    }
+  }
+  const SWITCH = el("front", "Public link", "switch", { checked: false });
+  const link = (...list: Requirement[]) => mapped(parsedOf(...list), { [idA]: given([list.at(-1)!.id, "g", "notes"]) }, {}, ended([ITEM, SWITCH, text("note", "Link note"), NOTES], { revealed: { "Public link": ["note"] } }));
+  const leaves = await link(reqOf("r1", "Item code"), weak("r2", "note"));
+  check("20: nor does a switch stay off that the rules turned on", same(entered(leaves.rules, "front"), ["true"]) && quiet(leaves, "r2", "given up: it would take away what the rules do: Turn on Public link"), JSON.stringify(leaves.report.items));
+
+  const itself = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Link note"), reqOf("r3", "zzz")), { [idA]: given(["r3", "g", "front"]) }, {}, ended([ITEM, SWITCH, text("note", "Link note")], { revealed: { "Public link": ["note"] } }));
+  check("20: a switch is held by the requirement whose field it brings up", same(entered(itself.rules, "front"), ["true"]) && quiet(itself, "r3", HOLDS), JSON.stringify(itself.report.items));
+
+  // What only a made-up planner does.
+  const act = (kind: string, target: string, value?: string) => ({ kind, target, targetName: target, label: `${kind} ${target}`, ...(value !== undefined && { value }) });
+  const one = (...actions: unknown[]): Workflow => ({ steps: [{ id: "s0", index: 0, screenId: "screen:o2", route: ORDER, mode: "assist", commit: false, judgment: false, requirementIds: [], actions }] }) as unknown as Workflow;
+  const two = [reqOf("r1", "one"), reqOf("r2", "two")];
+  const madeUp = async (before: unknown[], after: unknown[], by: "members" | "ruling") => (await follow([{ requirementId: "r1", position: at("f:notes"), by }], two, one(...before), new Positions(appStates()), async () => one(...after))).givenUp.get("r1");
+  const [was, is, other, next] = [act("type", "f:warehouse", "{{req:r1}}"), act("type", "f:notes", "{{req:r1}}"), act("type", "f:carrier", "{{req:r2}}"), act("click", "b:next")];
+  for (const by of ["members", "ruling"] as const) {
+    check(`18: made-up plans: the move alone is followed (${by})`, (await madeUp([was, other, next], [is, other, next], by)) === undefined);
+    for (const [name, after, why] of [
+      ["an action of a kind the list has no name for", [is, other, act("drag", "f:carrier"), next], `${ADDS}: drag f:carrier`],
+      ["a key pressed", [is, other, act("press", "b:next"), next], `${ADDS}: press b:next`],
+      ["another button", [is, other, act("click", "b:more"), next], `${ADDS}: click b:more`],
+      ["another page", [{ kind: "navigate", url: "/x", label: "Go" }, is, other, next], `${ADDS}: Go`],
+      ["the same button twice", [is, other, next, next], `${ADDS}: click b:next`],
+      ["a text of its own", [is, other, act("type", "f:warehouse", "abc"), next], `${ADDS}: Warehouse on Delivery would be set to abc`],
+      ["a default in a field that is not required", [is, other, act("type", "f:warehouse", "{{field:f:warehouse}}"), next], `${ADDS}: Warehouse on Delivery would be filled`],
+      ["the requirement where it was as well", [is, was, other, next], `${ADDS}: Warehouse on Delivery would be filled`],
+      ["the other requirement in a second field", [is, other, act("type", "f:warehouse", "{{req:r2}}"), next], `${ADDS}: Warehouse on Delivery would be filled`],
+      ["a button that is gone", [is, other], "given up: it would take away what the rules do: click b:next"],
+      ["another order", [is, next, other], "given up: it would change the order of what the plan does"],
+    ] as const) {
+      const got = await madeUp([was, other, next], [...after], by);
+      check(`18: made-up plans: not with ${name} (${by})`, got === why, got);
+    }
+  }
+
+  // One field, by the field itself.
+  const paint = (key: string, name: string) => el(key, name, "combobox", { options: ["Crimson", "Cobalt"] });
+  const shades = parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Paint", { judgment: true }), reqOf("r3", "Something in Cobalt", { expectation: { fieldHint: "zzz" } }));
+  const ROWS = [ITEM, paint("paint", "Paint"), paint("paint2", "Paint (line 2)")];
+  const rows = await mapped(shades, { [idA]: given(["r3", "g", "paint"]) }, {}, ended(ROWS));
+  check("safety-r3-1: an option in another row does not let its requirement into a field that is taken", same([entered(rows.rules, "paint"), entered(rows.rules, "paint2")], [["{{req:r2}}"], ["Cobalt"]]) && quiet(rows, "r3", HOLDS), JSON.stringify(rows.report.items));
+  const onCommit = await mapped(shades, { [idA]: given(["r3", "g", "paint"]), [idB]: given(["r3", "g", "item"]) }, { rulings: [byHand("r3", at("paint"), at("item"))] }, [form(ROWS, {}, [CREATE])]);
+  check("safety-r3-1: nor on the commit step by a ruling", unchanged(onCommit) && same(onCommit.report.rulingsUnmet, ["mapping:r3"]) && note(onCommit, "r3") === ruled(HOLDS), JSON.stringify(onCommit.report.items));
+  const screens = [form([ITEM, paint("paint", "Paint")]), stateOf("h", ORDER, "More goods", [paint("paint", "Paint")], [NEXT], "g"), stateOf("e", ORDER, "Finish", [], [CREATE], "h", { depth: 2 })];
+  const twice = await mapped(shades, { [idA]: given(["r3", "h", "paint"]) }, {}, screens);
+  check("safety-r3-1: nor does one on another screen with the same field", same(entered(twice.rules, "paint"), ["{{req:r2}}", "Cobalt"]) && quiet(twice, "r3", HOLDS), JSON.stringify(twice.report.items));
+  const keeps = await mapped(parsedOf(reqOf("r1", "Item code Crimson", { expectation: { fieldHint: "Item code" } }), reqOf("r2", "Carrier")), { [idA]: given(["r1", "g", "notes"], ["r2", "g", "paint"]) }, { rulings: [byHand("r1", at("notes"), at("item")), byHand("r2", at("paint"), at("carrier"))] }, ended([ITEM, text("carrier", "Carrier"), paint("paint", "Paint"), NOTES]));
+  check("rule 4: an option that a requirement's text names stays its own when the requirement has moved", fieldOf(keeps.wf, "r1") === "notes" && same(entered(keeps.wf, "paint"), ["Crimson"]) && note(keeps, "r2") === ruled(HOLDS), JSON.stringify(keeps.report.items));
+
+  // A field as its later states show it.
+  const zone = (options: string[]) => el("zone", "Delivery zone code", "combobox", { options });
+  const later = (...first: SemanticElement[]) => [form([ITEM, zone(["Choose"]), ...first, NOTES]), stateOf("h", ORDER, "Zones", [zone(["North", "South", "West"])], [NEXT], "g"), stateOf("e", ORDER, "Finish", [], [CREATE], "h", { depth: 2 })];
+  const north = parsedOf(reqOf("r1", "zone aaa bbb", { expectation: { fieldHint: "zone aaa bbb", acceptedValues: ["North"] } }), reqOf("r2", "Item code"));
+  const shown = await mapped(north, { [idA]: given(["r1", "g", "notes"]) }, {}, later());
+  check("rules-r3-2: the rules' answer is scored on the field as its own step shows it, and the options of every state count", outcome(shown, "r1") === "disputed" && same(shown.item("mapping:r1")?.answers.filter((a) => a.counted).map((a) => [a.member, a.answer]), [["rules", at("zone")], ["rules:options", at("zone")], [idA, at("notes")]]) && unchanged(shown), JSON.stringify(shown.item("mapping:r1")));
+  const depots = await mapped(north, {}, { models: [] }, later(el("depot", "Depot", "combobox", { options: ["North", "East"] })));
+  check("rules-r3-2: two positions that offer it, one of them later, and none counts", depots.item("mapping:r1")?.answers.filter((a) => a.member === "rules:options").map((a) => a.counted).join() === "false,false" && unchanged(depots), JSON.stringify(depots.item("mapping:r1")));
+  const renamed = later();
+  (renamed[1].page.fields[0] as { name: string }).name = "Depot region";
+  check("26: every name of a position counts", (await mapped(parsedOf(reqOf("r1", "Depot region"), reqOf("r2", "Item code")), {}, { models: [] }, renamed)).item("mapping:r1")?.answers.some((a) => a.member === "rules:names" && a.answer === at("zone") && a.confidence === 1) === true);
+
+  // Rulings that free each other, and one that nothing frees.
+  const W = (...names: string[]) => ended(names.map((n) => text(n.toLowerCase().replace(/ /g, "-"), n)));
+  const goods = W("Item code", "Warehouse", "Carrier", "Notes", "Supplier");
+  const I = "item-code";
+  const swap = [byHand("r1", at("warehouse"), at(I)), byHand("r2", at(I), at("warehouse"))];
+  const turned: [string, string, string][] = [["r1", "g", "warehouse"], ["r2", "g", I]];
+  const pair = [reqOf("r1", "Item code"), reqOf("r2", "Warehouse")];
+  const third = await mapped(parsedOf(...pair, reqOf("r3", "zzz")), { [idA]: given(...turned, ["r3", "g", "warehouse"]) }, { rulings: [...swap, byHand("r3", at("warehouse"))] }, goods);
+  check("rules-r3-4: a third ruling for a field of the swap is unmet alone", same([fieldOf(third.wf, "r1"), fieldOf(third.wf, "r2"), fieldOf(third.wf, "r3")], ["warehouse", I, undefined]) && same(third.report.rulingsUnmet, ["mapping:r3"]), JSON.stringify(third.report.items));
+  const unrelated = await mapped(parsedOf(...pair, reqOf("r3", "zzz"), reqOf("r4", "qqq")), { [idA]: given(...turned, ["r3", "g", "notes"], ["r4", "g", "notes"]) }, { rulings: [...swap, byHand("r3", at("notes")), byHand("r4", at("notes"))] }, goods);
+  check("rules-r3-4: so is an unrelated one", same(unrelated.report.rulingsApplied, ["mapping:r1", "mapping:r2", "mapping:r3"]) && same(unrelated.report.rulingsUnmet, ["mapping:r4"]), JSON.stringify(unrelated.report.items));
+  const held = await mapped(parsedOf(...pair, reqOf("r3", "Supplier"), reqOf("r4", "zzz")), { [idA]: given(...turned, ["r4", "g", "supplier"]) }, { rulings: [...swap, byHand("r4", at("supplier"))] }, goods);
+  check("safety-r3-6: and one for a field that nobody moves", same(held.report.rulingsApplied, ["mapping:r1", "mapping:r2"]) && note(held, "r4") === ruled(HOLDS), JSON.stringify(held.report.items));
+  const twoRings = await mapped(parsedOf(...pair, reqOf("r3", "Carrier"), reqOf("r4", "Supplier")), { [idA]: given(...turned, ["r3", "g", "supplier"], ["r4", "g", "carrier"]) }, { rulings: [...swap, byHand("r3", at("supplier"), at("carrier")), byHand("r4", at("carrier"), at("supplier"))] }, goods);
+  check("24: two swaps are two groups", twoRings.report.rulingsApplied.length === 4 && fieldOf(twoRings.wf, "r4") === "carrier", JSON.stringify(twoRings.report.items));
+  const sunk = (...hints: [string, string, string][]) => mapped(parsedOf(...pair, reqOf("r3", "zzz"), reqOf("r4", "Carrier"), reqOf("r5", "vvv www")), { [idA]: given(["r1", "g", "warehouse"], ["r2", "g", "notes"], ["r3", "g", "carrier"], ...hints) }, { rulings: [swap[0], byHand("r2", at("notes"), at("warehouse")), byHand("r3", at("carrier"))] }, goods);
+  const emptied = await sunk(["r5", "g", "warehouse"]);
+  check("honesty-r3-2: a ruling whose field a later one freed is followed, whatever else is unmet, and no hint takes the field", fieldOf(emptied.wf, "r1") === "warehouse" && fieldOf(emptied.wf, "r5") === undefined && note(emptied, "r5") === RULED_ON && same(emptied.report.rulingsUnmet, ["mapping:r3"]), JSON.stringify(emptied.report.items));
+  // Three in a row, each waiting for the next: it takes two more passes.
+  const row = await mapped(parsedOf(...pair, reqOf("r3", "Carrier")), { [idA]: given(["r1", "g", "warehouse"], ["r2", "g", "carrier"], ["r3", "g", "notes"]) }, { rulings: [swap[0], byHand("r2", at("carrier"), at("warehouse")), byHand("r3", at("notes"), at("carrier"))] }, goods);
+  check("24: a pass is repeated while it keeps one", same(row.report.rulingsApplied.length, 3) && fieldOf(row.wf, "r1") === "warehouse", JSON.stringify(row.report.items));
+
+  const main = ended([ITEM, text("main", "Main warehouse"), text("carrier", "Carrier"), NOTES]);
+  const contested = (...extra: [string, string, string][]) => mapped(parsedOf(reqOf("r1", "Item code"), weak("r2", "warehouse"), reqOf("r3", "xxx")), { [idA]: given(["r1", "g", "main"], ["r2", "g", "notes"], ...extra) }, { rulings: [byHand("r1", at("main"), at("item"))] }, main);
+  const stays = await contested(["r3", "g", "main"]);
+  check("rules-r3-5: a hint neither takes the field that an unmet ruling asks for nor leaves it", unchanged(stays) && note(stays, "r1") === ruled(HOLDS) && note(stays, "r2") === RULED_ON && note(stays, "r3") === RULED_ON && outcome(stays, "r2") === "single" && stays.report.disputes.length === 1, JSON.stringify(stays.report.items));
+  const confirmed = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r3", "xxx")), { [idA]: given(["r1", "g", "notes"], ["r3", "g", "item"]) }, { rulings: [byHand("r1", at("item"), at("notes"))] }, main);
+  check("25: also when the ruling is for what the rules have", note(confirmed, "r3") === RULED_ON && unchanged(confirmed));
+  const dated = (id: string, name: string, extra: Partial<Requirement> = {}) => reqOf(id, name, { expectation: { fieldHint: name, withinDays: 14 }, ...extra });
+  const visits = (...more: SemanticElement[]) => ended([ITEM, text("visit", "Site visit"), text("date", "Site visit date"), text("remarks", "Remarks"), ...more]);
+  const keepsDate = await mapped(parsedOf(dated("r1", "visit zzz"), reqOf("r2", "Item code")), { [idA]: given(["r1", "g", "remarks"], ["r2", "g", "date"]) }, { rulings: [byHand("r2", at("date"), at("item"))] }, visits());
+  check("25: a requirement whose date is in the field holds it too", note(keepsDate, "r1") === RULED_ON && note(keepsDate, "r2") === ruled(HOLDS), JSON.stringify(keepsDate.report.items));
+
+  const inTurn = await mapped(parsedOf(dated("r1", "visit zzz"), reqOf("r2", "Item code Crimson", { expectation: { fieldHint: "Item code" } })), { [idA]: given(["r1", "g", "paint"], ["r2", "g", "date"]) }, { rulings: [byHand("r1", at("paint"), at("visit")), byHand("r2", at("date"), at("item"))] }, visits(paint("paint", "Paint")));
+  check("4: a ring does not replace an option that one of its requirements names, in a field that another takes", same(entered(inTurn.rules, "paint"), ["Crimson"]) && unchanged(inTurn) && inTurn.report.rulingsUnmet.length === 2, JSON.stringify(inTurn.report.items));
+
+  const crimson = await mapped(parsedOf(reqOf("r1", "Crimson paint", { expectation: { fieldHint: "Paint" } }), reqOf("r2", "Warehouse")), { [idA]: given(["r1", "g", "notes"], ["r2", "g", "paint"]) }, { rulings: [byHand("r1", at("notes"), at("paint")), byHand("r2", at("paint"), at("warehouse"))] }, ended([ITEM, text("warehouse", "Warehouse"), NOTES, paint("paint", "Paint")]));
+  check("rules-r3-3: a ruling in no ring stays unmet, and each note says why", same(crimson.report.rulingsUnmet, ["mapping:r1", "mapping:r2"]) && note(crimson, "r1") === `${ruled(ADDS)}: Paint on Goods would be set to Crimson` && note(crimson, "r2") === ruled(HOLDS), JSON.stringify(crimson.report.items));
+
+  // A field that only a person fills.
+  const certified = el("ok", "Goods certified safe for transport", "checkbox", { checked: false });
+  const persons: [string, SemanticElement][] = [
+    ["a box that attests something", certified],
+    ["a switch that does", { ...certified, role: "switch" }],
+    ["a field whose name asks for a judgment", text("ok", "Budget approval")],
+    ["a field whose group does", text("ok", "Amount", { region: "Budget approval" })],
+    ["a box whose group is a statement", el("ok", "Yes", "checkbox", { description: "I understand the risk", checked: false })],
+  ];
+  for (const [name, field] of persons) {
+    const run = (...rulings: Ruling[]) => mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "zzz qqq")), { [idA]: given(["r2", "g", "ok"]) }, { rulings }, ended([ITEM, field]));
+    const asked = await run();
+    check(`safety-r3-5: ${name} is not a reader's to fill`, quiet(asked, "r2", ASKS) && outcome(asked, "r2") === "disputed" && same(asked.report.disputes[0]?.options.map((o) => [o.answer, o.members]), [[at("ok"), [idA]]]) && asked.report.judgment.length === 0, JSON.stringify(asked.report.items));
+    const told = await run(byHand("r2", at("ok")));
+    check(`21: ${name}: a ruling is followed, and makes it a judgment`, fieldOf(told.wf, "r2") === "ok" && same(told.report.judgment, ["r2"]) && screenOf(told.wf, "g")?.mode === "guide" && screenOf(told.wf, "g")?.judgment === true && note(told, "r2") === "the field asks for a judgment", JSON.stringify(told.report.items));
+  }
+  const policyName = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "zzz qqq")), { [idA]: given(["r2", "g", "ok"]) }, {}, ended([ITEM, text("ok", "Policy name")]));
+  check("21: a text field called Policy name is none", fieldOf(policyName.wf, "r2") === "ok");
+  const flaggedNowhere = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "zzz qqq", { judgment: true })), { [idA]: given(["r2", "g", "ok"]) }, {}, ended([ITEM, text("ok", "Budget approval")]));
+  check("21: also for a requirement that is a judgment already", quiet(flaggedNowhere, "r2", ASKS));
+  const already = await mapped(parsedOf(reqOf("r1", "Item code"), weak("r2", "allowance")), { [idA]: given(["r2", "g", "notes"]) }, { rulings: [byHand("r2", at("ok"), at("notes"))] }, ended([ITEM, text("ok", "Allowance", { region: "Budget approval" }), NOTES]));
+  check("21: a ruling for the rules' own place of that kind makes it a judgment too", fieldOf(already.rules, "r2") === "ok" && screenOf(already.rules, "g")?.judgment === false && same(already.report.judgment, ["r2"]) && screenOf(already.wf, "g")?.mode === "guide", JSON.stringify(already.report.items));
+  const signed = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "zzz qqq")), { [idA]: given(["r2", "g", "ok"]) }, { rulings: [byHand("r2", at("ok"))] }, [form([ITEM, text("ok", "Budget approval")], {}, [CREATE])]);
+  check("21: on the commit step the report carries the flag", same(signed.report.judgment, ["r2"]) && note(signed, "r2") === "the field asks for a judgment; the commit step fills it, the flag is in the report", JSON.stringify(signed.report.items));
+
+  // What goes with a requirement is in its item.
+  const REQ = { required: true };
+  const site = parsedOf(dated("r1", "visit zzz"), reqOf("r2", "Item code"));
+  const gone = await mapped(site, { [idA]: given(["r1", "g", "remarks"]) }, {}, visits());
+  check("honesty-r3-3: a date that is no longer entered is named", same(entered(gone.rules, "date"), ["{{req:r1:date}}"]) && fieldOf(gone.wf, "r1") === "remarks" && entered(gone.wf, "date").length === 0 && note(gone, "r1") === "its date is no longer entered", JSON.stringify(gone.report.items));
+  const other2 = await mapped(site, { [idA]: given(["r1", "g", "call"]) }, {}, visits(text("call", "Phone call"), text("calldate", "Phone call date")));
+  check("honesty-r3-3: and so is one that moved", same(entered(other2.wf, "calldate"), ["{{req:r1:date}}"]) && note(other2, "r1") === "its date goes into Phone call date on Goods", JSON.stringify(other2.report.items));
+  const sameDate = await mapped(site, { [idA]: given(["r1", "g", "visit2"]) }, {}, ended([ITEM, text("visit", "Site visit"), text("date", "Site visit date"), text("visit2", "Site visit place")]));
+  check("rule 7: a date that stays where it was is not named", same([entered(sameDate.rules, "date"), entered(sameDate.wf, "date")], [["{{req:r1:date}}"], ["{{req:r1:date}}"]]) && fieldOf(sameDate.wf, "r1") === "visit2" && note(sameDate, "r1") === undefined, JSON.stringify(sameDate.report.items));
+  const required = await mapped(parsedOf(weak("r1", "warehouse"), reqOf("r2", "Item code")), { [idA]: given(["r1", "g", "need"]) }, {}, ended([ITEM, text("main", "Main warehouse", REQ), text("need", "Cost centre", REQ)]));
+  check("18: a required field that was left takes a default, and the item says so", same([entered(required.rules, "need"), entered(required.wf, "need"), entered(required.wf, "main")], [["{{field:need}}"], ["{{req:r1}}"], ["{{field:main}}"]]) && note(required, "r1") === "Main warehouse on Goods is required and now takes a default", JSON.stringify(required.report.items));
+
+  // The order of the rules, and what becomes a question.
+  const care = await mapped(parsedOf(reqOf("r1", "Item code", { judgment: true }), weak("r2", "quantity")), { [idA]: given(["r2", "e", "memo2"]) }, {}, [form([ITEM, text("q", "Ordered quantity")]), stateOf("e", ORDER, "Extras", [text("memo2", "Memo")], [NEXT], "g"), stateOf("z", ORDER, "Finish", [], [CREATE], "e", { depth: 2 })]);
+  check("11: a hint that would be filled with less care becomes a question", quiet(care, "r2", LESS_CARE) && outcome(care, "r2") === "disputed" && same(care.report.disputes[0]?.options.map((o) => o.answer), [at("memo2"), at("q")]), JSON.stringify(care.report.items));
+  const takenThere = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "zzz")), { [idA]: given(["r2", "g", "item"]) }, {}, [form([ITEM, NOTES], {}, [CREATE])]);
+  check("22: a field of the commit step that is taken is no question", quiet(takenThere, "r2", HOLDS) && outcome(takenThere, "r2") === "single" && takenThere.report.disputes.length === 0);
+  const band = [form([ITEM, el("band", "Paint band", "combobox", { options: ["Crimson", "Cobalt"] })]), stateOf("e", ORDER, "Finish", [text("signature", "Signature")], [CREATE], "g")];
+  const unreachable = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Paint ppp nnn mmm (Crimson) zzz qqq")), { [idA]: given(["r2", "e", "signature"]) }, {}, band);
+  check("honesty-r3-8, 22: nor is one that no ruling could reach", quiet(unreachable, "r2", `${ADDS}: Paint band on Goods would be set to Crimson`) && outcome(unreachable, "r2") === "single" && unreachable.report.disputes.length === 0, JSON.stringify(unreachable.report));
+  const freed = await mapped(parsedOf(reqOf("r1", "Item code"), weak("r2", "quantity", { text: "quantity Crimson" }), reqOf("r3", "Carrier", { judgment: true })), { [idA]: given(["r3", "g", "notes"], ["r2", "e", "memo2"]) }, { rulings: [byHand("r3", at("notes"), at("carrier"))] }, [form([ITEM, text("q", "Ordered quantity"), NOTES]), stateOf("e", ORDER, "Extras", [text("memo2", "Memo")], [NEXT], "g"), stateOf("c", ORDER, "Transport", [text("carrier", "Carrier")], [NEXT], "e", { depth: 2 }), stateOf("z", ORDER, "Finish", [], [CREATE], "c", { depth: 3 })]);
+  check("6: nor does a hint take a requirement off a step that a ruling has just made the person's", screenOf(freed.rules, "g")?.mode === "assist" && screenOf(freed.wf, "g")?.mode === "guide" && fieldOf(freed.wf, "r2") === "q" && note(freed, "r2") === LESS_CARE, JSON.stringify(freed.report.items));
+  const both = (await follow([{ requirementId: "r1", position: at("f:notes"), by: "members" }], two, one(was, other, next), new Positions(appStates()), async () => ({ steps: [{ ...one(other).steps[0], route: RETURN }] }) as unknown as Workflow)).givenUp.get("r1");
+  check("rules 1 and 2: of both the first is named", both === "the plan could not place it there");
+  const proposed = (await mapped(usual(), { [idA]: mapping([], [mode("o1", "guide")]) }, { decider: deciderOf({ assessJudgment: async () => [{ id: "r1", judgment: 0.95 }] }) })).report.items.find((x) => x.kind === "mode");
+  check("17: a flag lowered the step also when a member proposes that very mode", proposed?.applied === "guide" && proposed.note === "lowered by a judgment flag", JSON.stringify(proposed));
+}
+
+/** All that a plan does, one line for each action. Written here again, so that the core is not measured with its own list. */
+const listed = (wf: Workflow): string[] => wf.steps.flatMap((s) => s.actions.map((a) => JSON.stringify([s.screenId, a.kind, a.target ?? a.targetName, a.value ?? "", a.url ?? ""])));
+
+/**
+ * Forms made up of everything that can stand around a field, each planned with hints and then with rulings. Whatever
+ * differs from the rules' plan must be what the brief lists: a requirement's own value and date, a default in the
+ * required field it left, and tabs and sections that are opened.
+ */
+async function closed() {
+  const WORDS = ["Cargo weight", "Carrier code", "Dock number", "Seal colour", "Site visit", "Main warehouse"];
+  const TONES = ["Crimson", "Cobalt", "Amber"];
+  const faults: string[] = [];
+  const seen = { followed: 0, refused: 0, opened: 0, switches: 0, dates: 0, defaults: 0, swaps: 0 };
+  for (let seed = 1; seed <= 1_500; seed++) {
+    const random = numbers(seed * 104_729);
+    const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)];
+    const states: DiscoveredState[] = [];
+    const opens = new Set<string>();
+    const count2 = 2 + Math.floor(random() * 2);
+    for (let i = 0; i < count2; i++) {
+      const [fields, actions, revealed]: [SemanticElement[], SemanticElement[], Record<string, string[]>] = [[], [], {}];
+      for (const name of WORDS.filter(() => random() < 0.5)) {
+        // The same key on two screens is the same position.
+        const key = `f:${name}`;
+        const required = random() < 0.25;
+        fields.push(random() < 0.3 ? el(key, name, "combobox", { required, options: TONES.filter(() => random() < 0.7) }) : random() < 0.1 ? el(key, name, "checkbox", { checked: false }) : el(key, name, "textbox", { required }));
+        if (random() < 0.2) fields.push(el(`${key} 2`, `${name} (line 2)`, fields.at(-1)!.role, { options: fields.at(-1)!.options }));
+        if (random() < 0.3) fields.push(el(`${key} date`, `${name} date`, "textbox", { required: random() < 0.2 }));
+        if (random() < 0.45) {
+          const front = `${pick(["Advanced", "Public", "Extra"])} ${i}`;
+          const behind = fields.filter((f) => f.key.startsWith(key)).map((f) => f.key);
+          if (revealed[front]) revealed[front].push(...behind);
+          else {
+            revealed[front] = behind;
+            const kind = pick(["switch", "checkbox", "radio", "combobox", "toggle", "tab", "section"] as const);
+            if (kind === "tab") actions.push(el(front, front, "tab", { expanded: false }));
+            else if (kind === "section") actions.push(el(front, front, "button", { expanded: false }));
+            else if (kind === "toggle") actions.push(el(front, front, "button", random() < 0.5 ? { checked: false } : {}));
+            else fields.push(el(front, front, kind, kind === "switch" || kind === "checkbox" ? { checked: false } : { options: ["Off", "On"] }));
+            if (kind === "tab" || kind === "section") opens.add(front);
+          }
+        }
+      }
+      states.push(stateOf(`x${i}`, ORDER, `Screen ${i}`, fields, [...actions, i === count2 - 1 ? el("b:create", "Create order", "button", { commit: true }) : el("b:next", "Next", "button")], i ? `x${i - 1}` : undefined, { depth: i, revealed }));
+    }
+    const fields = states.flatMap((s) => s.page.fields.map((f) => ({ s, f })));
+    if (!fields.length) continue;
+    const ids = Array.from({ length: 2 + Math.floor(random() * 4) }, (_, i) => `r${i + 1}`);
+    const parsed = parsedOf(
+      ...ids.map((id) => {
+        const hint = random() < 0.25 ? "zzz qqq" : random() < 0.4 ? `${pick(WORDS).split(" ")[1]} zzz qqq ppp` : pick(fields).f.name;
+        return reqOf(id, hint, { text: random() < 0.25 ? `${hint} ${pick(TONES)}` : hint, judgment: random() < 0.2, expectation: { fieldHint: hint, ...(random() < 0.4 && { withinDays: 14 }) } });
+      }),
+    );
+    const reply = () => mapping(ids.filter(() => random() < 0.7).map((id) => { const x = pick(fields); return map(id, x.s.id, x.f.key, 0.5 + random() / 2); }));
+    const replies = { [idA]: reply(), ...(random() < 0.4 ? { [idB]: reply() } : {}) };
+    const hinted = await mapped(parsed, replies, {}, states);
+    const rulings = hinted.report.disputes.map((d): Ruling => ({ itemId: d.itemId, answer: random() < 0.1 ? null : (d.options.find((o) => o.answer !== d.inForce) ?? d.options[0]).answer, among: d.options.map((o) => o.answer), by: "Ada", at: 1 }));
+    for (const m of [hinted, await mapped(parsed, replies, { rulings }, states)]) {
+      const [was, is] = [listed(m.rules), listed(m.wf)];
+      const without = (a: string[], b: string[]) => { const rest = [...b]; return a.filter((x) => { const i = rest.indexOf(x); if (i >= 0) rest.splice(i, 1); return i < 0; }); };
+      const moved = new Set(ids.filter((id) => JSON.stringify(placeIn(m.rules, id)) !== JSON.stringify(placeIn(m.wf, id))));
+      const fault = (name: string, line: string) => faults.push(`${seed}: ${name}: ${line}`);
+      const [added, removed] = [without(is, was), without(was, is)];
+      const read = (line: string) => JSON.parse(line) as [string, string, string, string, string];
+      const ofMoved = (value: string) => moved.has(/^\{\{req:(\w+?)(:date)?\}\}$/.exec(value)?.[1] ?? "");
+      const leftBy = new Set([...moved].map((id) => placeIn(m.rules, id)?.join()));
+      const nowAt = new Set([...moved].map((id) => placeIn(m.wf, id)?.join()));
+      for (const line of added) {
+        const [screen, kind, target, value] = read(line);
+        const field = states.find((s) => s.screenNodeId === screen)?.page.fields.find((f) => f.key === target);
+        if (kind === "expand" && opens.has(target)) seen.opened += 1;
+        else if (ofMoved(value)) seen.dates += value.includes(":date") ? 1 : 0;
+        else if (value === `{{field:${target}}}` && field?.required && leftBy.has(`${screen},${target}`)) seen.defaults += 1;
+        else fault("added", line);
+        // One requirement a field.
+        if (!ofMoved(value)) continue;
+        const holders = is.map(read).filter((x) => x[0] === screen && x[2] === target && x[3] !== value && !x[3].startsWith("{{field:") && x[3] !== "true" && x[3] !== "");
+        if (holders.length) fault("two in one field", line);
+      }
+      for (const line of removed) {
+        const [screen, kind, target, value] = read(line);
+        const own = nowAt.has(`${screen},${target}`) && parsed.requirements.some((r) => moved.has(r.id) && placeIn(m.wf, r.id)?.join() === `${screen},${target}` && new RegExp(`\\b${value}\\b`).test(r.text));
+        if (!(kind === "expand" && opens.has(target)) && !ofMoved(value) && !(value === `{{field:${target}}}` && nowAt.has(`${screen},${target}`)) && !own) fault("gone", line);
+      }
+      for (const id of moved) if (m.item(`mapping:${id}`)?.applied === undefined) fault("moved without an item", id);
+      const order = (list: string[], less: string[]) => without(list, less).filter((l) => read(l)[1] !== "expand" && read(l)[3] !== "true").join();
+      if (order(was, removed) !== order(is, added)) fault("another order", "");
+      if (m.report.rulingsUnmet.length + m.report.rulingsApplied.length !== (m === hinted ? 0 : rulings.length)) fault("a ruling is lost", JSON.stringify(m.report.rulingsIgnored));
+      seen.followed += moved.size;
+      for (const x of m.report.items) if (x.kind === "mapping" && x.note && /^(ruled, but|given up)/.test(x.note)) seen[/switched on|switch in front/.test(x.note) ? "switches" : "refused"] += 1;
+      if (m !== hinted && m.report.rulingsApplied.length > 1 && ids.some((a) => ids.some((b) => a < b && placeIn(m.rules, a) && placeIn(m.rules, b) && same(placeIn(m.wf, a), placeIn(m.rules, b)) && same(placeIn(m.wf, b), placeIn(m.rules, a))))) seen.swaps += 1;
+    }
+  }
+  console.log(`MEASURED generated forms: ${JSON.stringify(seen)}`);
+  check("18: in generated forms a plan differs from the rules' only in what the brief lists", faults.length === 0, `${faults.length}: ${faults.slice(0, 5).join("; ")}`);
+  check("18: and the forms had all of it: moves, refusals, switches, sections, dates, defaults and swaps", Object.values(seen).every((n) => n >= 5), JSON.stringify(seen));
+}
+/** The field itself that a plan fills for a requirement: its screen and its key. */
+const placeIn = (wf: Workflow, id: string): (string | undefined)[] | undefined => wf.steps.flatMap((s) => s.actions.map((a) => ({ a, s }))).filter(({ a }) => a.value === `{{req:${id}}}`).map(({ a, s }) => [s.screenId, a.target])[0];
+
 const LEVEL = { guide: 0, assist: 1, act: 2 };
 /** A repeatable source of numbers in [0, 1). */
 function numbers(seed: number) {
@@ -1493,7 +1818,7 @@ async function applications() {
 }
 
 (async () => {
-  for (const part of [positions, members, budget, guests, objectives, mappings, decisionModel, rulings, modes, reports, reviewed, reviewedReadings, reviewedAgain, reviewedReadingsAgain, ruledTogether, applications]) await part();
+  for (const part of [positions, members, budget, guests, objectives, mappings, decisionModel, rulings, modes, reports, reviewed, reviewedReadings, reviewedAgain, reviewedReadingsAgain, ruledTogether, reviewedThird, closed, applications]) await part();
   check("nothing was rejected behind the checks' back", unhandled.length === 0, String(unhandled[0]));
   globalThis.setTimeout = realSetTimeout;
   console.log(failed ? `\n${failed} of ${count} check(s) failed` : `\nAll checks passed (${count})`);
