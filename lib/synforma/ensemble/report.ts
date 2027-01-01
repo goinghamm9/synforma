@@ -2,7 +2,7 @@ import type { ParsedObjective, Requirement } from "../types";
 import type { SortedRulings } from "./decide";
 import type { HeardModel } from "./replies";
 import type { ModelMember, Roll, Usage } from "./budget";
-import { expectationId, flag, judgmentItem, shown } from "./objective";
+import { expectationId, flag, judgmentItem, NOT_USED, shown, type Lead, type ProposedList } from "./objective";
 import type { Dispute, EnsembleBudget, EnsembleItem, EnsembleJob, EnsembleReport, MemberReport } from "./types";
 
 /** From what the jobs left behind to the report. Pure. */
@@ -20,6 +20,8 @@ export interface JobResult {
   judgment: string[];
   /** Those of them that the commit step fills, which has no flag to carry. */
   onCommit: string[];
+  /** Of the objective job. */
+  objective?: { readBy: string[]; leads: Lead[]; proposals: ProposedList[] };
 }
 
 const ON_COMMIT = "the commit step fills it, the flag is in the report";
@@ -73,6 +75,23 @@ export function itemsStillTrue(items: EnsembleItem[], was: ParsedObjective, is: 
     if (r?.text !== old.text) return false;
     if (x.kind === "judgment") return r.judgment === (x.applied !== undefined);
     return x.id !== expectationId(r.id) || sameValue([r.kind, r.expectation], [old.kind, old.expectation]);
+  });
+}
+
+/**
+ * What readers said of an objective in an earlier plan, for a plan that does not ask them again: the items of that job, without
+ * what the mapping job and its rulings put into them.
+ */
+export function earlierItems(items: EnsembleItem[], parsed: ParsedObjective): EnsembleItem[] {
+  const listed = new Set(parsed.requirements.map((r) => r.id));
+  return items.flatMap((x): EnsembleItem[] => {
+    if (x.job !== "parseObjective") return [];
+    if (x.kind === "reading") return [{ id: x.id, kind: x.kind, job: x.job, subject: x.subject, answers: x.answers.map((a) => ({ ...a, counted: a.member === "rules" })), outcome: "rejected", note: NOT_USED }];
+    if (x.kind !== "judgment") return x.kind !== "requirement" || x.subject === "unlisted" || listed.has(x.subject) ? [x] : [];
+    if (!listed.has(x.subject)) return [];
+    const note = (x.note ?? "").split("; ").filter((part) => part && part !== ON_COMMIT && part !== KEPT).join("; ");
+    const answers = x.answers.filter((a) => a.member !== "decision");
+    return [{ ...judgmentItem(x.subject, x.job, answers), ...(note && { applied: "judgment", note }) }];
   });
 }
 
@@ -131,6 +150,8 @@ export function composeReport(models: ModelMember[], hasDecider: boolean, jobs: 
     rulingsIgnored: mapping?.rulings.ignored ?? [],
     rulingsUnmet: mapping?.rulings.unmet ?? [],
     judgment: (mapping ?? jobs.parseObjective)?.judgment ?? [],
+    ...(jobs.parseObjective?.objective?.proposals.length && { proposals: jobs.parseObjective.objective.proposals }),
+    ...(jobs.parseObjective?.objective && { objective: { readBy: jobs.parseObjective.objective.readBy, leads: jobs.parseObjective.objective.leads } }),
     budget: { limit, calls: used.calls, tokens: used.tokens, waitedMs: used.waitedMs },
   });
 }

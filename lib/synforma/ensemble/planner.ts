@@ -15,11 +15,11 @@ import { decideMapping, givenUp, sortRulings, type MappingDecision } from "./dec
 import { decideDestination, plansOf, withLead, type Basis, type Way } from "./destination";
 import { gather, type Settled } from "./gather";
 import { leanFor } from "./lean";
-import { readObjective, wordedAsJudgment, writersIn, type Lead } from "./objective";
+import { readObjective, wordedAsJudgment, type Lead } from "./objective";
 import { decisionAnswers, isProbability, modelAnswers, namesAnswers, optionsAnswers, rulesAnswers, type Answers, type FieldMapping } from "./readers";
 import { callRecord, heard, MappingReader, objectiveReader, type HeardModel, type Reader } from "./replies";
-import { composeReport, flagItems, itemsStillTrue, modelEntries, originOf, valuesOf, type JobEntry, type JobResult } from "./report";
-import type { EnsembleBudget, EnsembleJob, EnsembleOptions, EnsembleReport, Ruling } from "./types";
+import { composeReport, earlierItems, flagItems, itemsStillTrue, modelEntries, originOf, valuesOf, type JobEntry, type JobResult } from "./report";
+import type { EnsembleBudget, EnsembleItem, EnsembleJob, EnsembleOptions, EnsembleReport, Ruling } from "./types";
 
 /** The request as it goes over the wire. Each member gets its own copy, so none can write into another's. */
 const wireCopy = (request: PlannerRequest): PlannerRequest => JSON.parse(JSON.stringify(request)) as PlannerRequest;
@@ -52,7 +52,7 @@ function untilAborted(decider: Decider, signal: AbortSignal): Decider {
 interface HandedOut {
   input: ParseObjectiveInput;
   parsed: ParsedObjective;
-  /** The same without anything of a model in it but the list itself: what the members of the mapping job are told. */
+  /** The same without anything of a model in it: what the members of the mapping job are told. */
   neutral: ParsedObjective;
   /** What models say the objective is about, where the rules say something else. */
   leads: Lead[];
@@ -87,6 +87,8 @@ interface Heard {
 }
 
 const placesOf = (states: InferWorkflowInput["states"]): string => JSON.stringify(states.map((s) => [s.id, s.route]));
+/** Why no model was asked to read an objective that has its list. */
+export const READ_BEFORE = "the list of an unchanged objective is kept";
 const OTHER_JOBS = ["diagnose", "composeAssistance"] as const;
 const isOther = (task: string): task is (typeof OTHER_JOBS)[number] => (OTHER_JOBS as readonly string[]).includes(task);
 
@@ -253,13 +255,36 @@ export class EnsemblePlanner implements Planner {
 
     const answers = read();
     const readings = answers.flatMap((a) => (a.answer ? [{ member: a.member.id, parsed: a.answer }] : []));
-    const { parsed, neutral, leads, items } = readObjective(base, readings, input.objectiveText);
+    const { parsed, neutral, leads, proposals, items } = readObjective(base, readings, input.objectiveText);
 
     const members = new Map<string, JobEntry>([["rules", { status: "answered" }], ...modelEntries(roll, answers)]);
     const judgment = parsed.requirements.filter((r) => r.judgment).map((r) => r.id);
-    const job: JobResult = { members, items, disputes: [], rulings: { applied: [], ignored: [], unmet: [] }, judgment, onCommit: [] };
+    const objective = { readBy: readings.map((r) => r.member), leads, proposals };
+    const job: JobResult = { members, items, disputes: [], rulings: { applied: [], ignored: [], unmet: [] }, judgment, onCommit: [], objective };
+    return this.handOut(input, parsed, neutral, leads, job, valuesOf(parsed) === valuesOf(base) && !proposals.length ? "heuristic" : "ensemble");
+  }
+
+  /**
+   * Goes on from a list that stands already: the objective has not changed since readers read it, or a person accepted a
+   * reading of it. No model is asked to read it again. `parsed` is what is planned from, `earlier` what the readers said of it then.
+   */
+  resume(input: ParseObjectiveInput, parsed: ParsedObjective, earlier?: { items: EnsembleItem[]; objective?: EnsembleReport["objective"] }): Promise<ParsedObjective> {
+    const given = structuredClone({ parsed, earlier });
+    return this.inTurn(async () => {
+      const items = earlierItems(given.earlier?.items ?? [], given.parsed);
+      // A flag that one of them set is the plan's from the start, as it was then.
+      const flagged = new Set(items.flatMap((x) => (x.kind === "judgment" && x.applied !== undefined ? [x.subject] : [])));
+      const neutral = { ...given.parsed, requirements: given.parsed.requirements.map((r) => ({ ...r, judgment: r.judgment || wordedAsJudgment(r) })) };
+      const all = { ...neutral, requirements: neutral.requirements.map((r) => ({ ...r, judgment: r.judgment || flagged.has(r.id) })) };
+      const members = new Map<string, JobEntry>([["rules", { status: "answered" }], ...this.models.map((m): [string, JobEntry] => [m.id, { status: "not_asked", reason: READ_BEFORE }])]);
+      const { readBy = [], leads = [] } = given.earlier?.objective ?? {};
+      const job: JobResult = { members, items, disputes: [], rulings: { applied: [], ignored: [], unmet: [] }, judgment: all.requirements.filter((r) => r.judgment).map((r) => r.id), onCommit: [], objective: { readBy, leads, proposals: [] } };
+      return this.handOut(input, all, neutral, leads, job, items.some((x) => x.kind !== "reading" && x.answers.some((a) => a.member !== "rules")) ? "ensemble" : "heuristic");
+    });
+  }
+
+  private handOut(input: ParseObjectiveInput, parsed: ParsedObjective, neutral: ParsedObjective, leads: Lead[], job: JobResult, kind: PlannerKind): ParsedObjective {
     const values = valuesOf(parsed);
-    const kind = values === valuesOf(base) ? "heuristic" : "ensemble";
     this.readings.delete(values);
     this.readings.set(values, { input: { ...input }, ...structuredClone({ parsed, neutral }), leads, job, kind });
     this.jobs.parseObjective = job;
@@ -352,25 +377,13 @@ export class EnsemblePlanner implements Planner {
 
     // The plan of reference: the rules' own from the input as it is. But another reading of what the objective is about, or
     // positions where the rules place nothing, can lead to another form, and then a person may rule for that one.
-    const among = (list: ParsedObjective["requirements"], only: Basis["only"], hints: Hints) => (only ? list.filter((r) => only.has(r.id) || hints.has(r.id)) : list);
-    const basisOf = async (parsed: ParsedObjective, hints: Hints = new Map(), only?: Basis["only"]): Promise<Basis> => ({ parsed, hints, ...(only && { only }), plan: await dryRun({ ...parsed, requirements: withHints(among(lean(input.parsed.requirements), only, hints), hints, positions) }) });
-    const all = await basisOf(input.parsed);
-    // Where the rules found no list, the one in the parse is the models'. What the rules plan from it is not their own plan,
-    // and a model's list leads to a form just as its word on what the objective is about does.
-    const writers = writersIn(background.job?.items ?? []);
-    const listedBy = (member?: string) => new Set(input.parsed.requirements.filter((r) => !writers.has(r.id) || (member !== undefined && writers.get(r.id)!.includes(member))).map((r) => r.id));
-    const rulesBasis = writers.size ? await basisOf(input.parsed, undefined, listedBy()) : all;
+    const basisOf = async (parsed: ParsedObjective, hints: Hints = new Map()): Promise<Basis> => ({ parsed, hints, plan: await dryRun({ ...parsed, requirements: withHints(lean(input.parsed.requirements), hints, positions) }) });
+    const rulesBasis = await basisOf(input.parsed);
     const ways: [Way, ...Way[]] = [{ member: "rules", basis: rulesBasis }];
     const sameHints = from && valuesOf([from.parsed.objectHints, from.parsed.entryHints]) === valuesOf([input.parsed.objectHints, input.parsed.entryHints]);
-    const leads = sameHints ? from.leads : [];
-    const lists = new Set([...writers.values()].flat());
-    for (const member of new Set([...lists, ...leads.map((l) => l.member)])) {
-      const lead = leads.find((l) => l.member === member);
-      const parsed = lead ? { ...input.parsed, objectHints: lead.objectHints, entryHints: lead.entryHints } : input.parsed;
-      ways.push({ member, ...(lead && { lead }), basis: await basisOf(parsed, undefined, lists.has(member) ? listedBy(member) : undefined) });
-    }
-    if (!all.plan.steps.length) {
-      const { decided } = decideOn(all);
+    for (const lead of sameHints ? from.leads : []) ways.push({ member: lead.member, lead, basis: await basisOf({ ...input.parsed, objectHints: lead.objectHints, entryHints: lead.entryHints }) });
+    if (!rulesBasis.plan.steps.length) {
+      const { decided } = decideOn(rulesBasis);
       const planWith = async (hints: Hints) => (await basisOf(input.parsed, hints)).plan;
       for (const { hints, plan } of await plansOf(decided.flatMap((d) => d.wanted ?? []), requirements, positions, planWith)) {
         const behind = new Set(decided.flatMap((d) => d.item.answers.filter((a) => a.counted && a.answer === hints.get(d.item.subject)).map((a) => a.member)));
@@ -379,8 +392,8 @@ export class EnsemblePlanner implements Planner {
     }
     const order = ["rules", "rules:names", "rules:options", ...this.models.map((m) => m.id), "decision"];
     ways.sort((a, b) => order.indexOf(a.member) - order.indexOf(b.member));
-    const destination = decideDestination(ways, rulings, states, writers.size ? all : undefined);
-    const { basis, lead } = destination?.way ?? { basis: all, lead: undefined };
+    const destination = decideDestination(ways, rulings, states);
+    const { basis, lead } = destination?.way ?? ways[0];
     const reference = basis.plan;
     const { rulesOwn, decided } = decideOn(basis);
 
@@ -393,7 +406,7 @@ export class EnsemblePlanner implements Planner {
     const careful = (hints: Hints) => requirements.map((r) => ({ ...r, judgment: r.judgment || personal.has(r.id) || asksFor(r.id, hints) }));
     const planned = (hints: Hints): ParsedObjective => {
       const judged = new Set(careful(hints).filter((r) => r.judgment).map((r) => r.id));
-      return { ...basis.parsed, requirements: withHints(among(short, basis.only, new Map([...basis.hints, ...hints])).map((r) => ({ ...r, judgment: judged.has(r.id) })), new Map([...basis.hints, ...hints]), positions) };
+      return { ...basis.parsed, requirements: withHints(short.map((r) => ({ ...r, judgment: judged.has(r.id) })), new Map([...basis.hints, ...hints]), positions) };
     };
     const tryOut = async (hints: Hints) => {
       const plan = await dryRun(planned(hints));

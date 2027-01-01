@@ -2,9 +2,8 @@ import type { DiscoveredState } from "../engine/explorer";
 import { look, type Deed, type Hints, type Planned } from "../planner/plan-guard";
 import type { Positions } from "../planner/positions";
 import type { ParsedObjective, Requirement, Workflow } from "../types";
-import { classifyControl } from "../interaction/vocabulary";
 import { rulingOver, type MappingDecision, type Wanted } from "./decide";
-import { destinationOf, lastStep } from "./end";
+import { destinationOf, endingWords, endsPlainly, lastStep } from "./end";
 import { shown, type Lead } from "./objective";
 import type { EnsembleItem, ItemAnswer, Ruling } from "./types";
 
@@ -14,7 +13,6 @@ import type { EnsembleItem, ItemAnswer, Ruling } from "./types";
  */
 
 export const DESTINATION = "destination";
-const NO_PLAN = "No plan: the rules place nothing";
 
 /** The plan that all else in the mapping job is held to, and what it is made from. */
 export interface Basis {
@@ -23,8 +21,6 @@ export interface Basis {
   parsed: ParsedObjective;
   /** The positions that members or a person gave, where the rules by themselves place nothing. Empty otherwise. */
   hints: Hints;
-  /** The requirements it is made from, where not from all: those that one model listed. */
-  only?: ReadonlySet<string>;
 }
 
 /** A plan that somebody's view of the objective leads to. */
@@ -35,20 +31,9 @@ export interface Way {
   lead?: Lead;
 }
 
-/** Whether a plan ends with a control that the shared vocabulary calls destructive: one that deletes, closes, sends or pays. */
-function endsInHarm(plan: Workflow): boolean {
-  const step = lastStep(plan);
-  const last = step?.commit ? step.actions.at(-1) : undefined;
-  return last !== undefined && classifyControl({ name: last.targetName ?? last.label, role: last.targetRole, dialogName: last.targetDialog, href: last.targetHref }).class === "destructive";
-}
-
 /** Words for a person, for each plan. No two destinations have the same. */
 function wordsFor(plans: Workflow[], states: DiscoveredState[]): Map<string, string> {
-  const words = plans.map((plan) => {
-    const step = lastStep(plan);
-    const on = states.find((s) => s.screenNodeId === step?.screenId && s.route === step?.route)?.label ?? step?.title;
-    return { answer: destinationOf(plan), route: step?.route, label: !step ? NO_PLAN : step.commit ? `${step.actions.at(-1)?.targetName ?? "The last button"} on ${on}` : `${on}, nothing is submitted` };
-  });
+  const words = plans.map((plan) => ({ answer: destinationOf(plan), route: lastStep(plan)?.route, label: endingWords(plan, states) }));
   const labels = new Map<string, string>();
   for (const { answer, route, label } of words) {
     const alike = words.some((w) => w.answer !== answer && w.label === label);
@@ -105,26 +90,9 @@ export interface DestinationDecision extends MappingDecision {
   way: Way;
 }
 
-/**
- * `ways`: the rules' own first, then the others in member order. With the rules' alone there is no question.
- *
- * `joined` is for an objective in which the rules found no list: the plan they make from what the models listed, all lists
- * together. It is nobody's own. The rules' own way is the plan without these lists, which mostly is none, and each model's
- * the one that its own list leads to. The joined plan is in force only where every way that leads to a form leads to that
- * one, and it ends in no harm; else a person says which form is meant, and until then the rules' own plan stands.
- */
-export function decideDestination(ways: [Way, ...Way[]], rulings: Ruling[], states: DiscoveredState[], joined?: Basis): DestinationDecision | undefined {
+/** `ways`: the rules' own first, then the others in member order. With the rules' alone there is no question. */
+export function decideDestination(ways: [Way, ...Way[]], rulings: Ruling[], states: DiscoveredState[]): DestinationDecision | undefined {
   const [own] = ways;
-  if (joined) {
-    const leading = ways.filter((w) => w.basis.plan.steps.length);
-    const end = destinationOf(joined.plan);
-    if (!leading.length) return undefined;
-    if (end && !endsInHarm(joined.plan) && leading.every((w) => destinationOf(w.basis.plan) === end)) {
-      const answers = [...new Map(ways.map((w) => [w.member, { member: w.member, answer: destinationOf(w.basis.plan), counted: w.basis.plan.steps.length > 0 }])).values()];
-      const behind = answers.filter((a) => a.counted).length;
-      return { item: { id: DESTINATION, kind: "destination", job: "mapFields", subject: DESTINATION, answers, outcome: behind > 1 ? "agreed" : "single", applied: end }, way: { member: "rules", basis: joined } };
-    }
-  }
   if (ways.length < 2) return undefined;
   const counts = (way: Way) => way === own || way.basis.plan.steps.length > 0;
   const answers: ItemAnswer[] = [];
@@ -138,7 +106,7 @@ export function decideDestination(ways: [Way, ...Way[]], rulings: Ruling[], stat
   const inForce = destinationOf(own.basis.plan);
   if (offered.length === 1) return { item: { ...item, outcome: "agreed", applied: inForce }, way: own };
   const labels = wordsFor(ways.filter(counts).map((w) => w.basis.plan), states);
-  const harmful = new Set(ways.filter((w) => counts(w) && endsInHarm(w.basis.plan)).map((w) => destinationOf(w.basis.plan)));
+  const harmful = new Set(ways.filter((w) => counts(w) && !endsPlainly(w.basis.plan, states)).map((w) => destinationOf(w.basis.plan)));
   const dispute = {
     itemId: DESTINATION,
     kind: "destination" as const,
