@@ -416,7 +416,7 @@ async function gateCases() {
   check("a list that names no known box does not say that one is not ticked [R2-C6]", !grouped("false", "All 3 selected", ["Budget approved", "Legal"]) && grouped("false", "Legal", ["Budget approved", "Legal"]) && grouped("false", "None") && grouped("true", "Legal, Budget approved") && !grouped("false", "Budget approved", ["Budget approved"]));
   const checks = { description: "Risk checks", region: "Risk checks" };
   const ticked = (value: string) => run(wizard([{ label: "Risk checks", value }], [box("Budget approved", checks), box("Legal", checks), NEXT]), flow(step("s1", [fill(box("Budget approved"), "{{req:r2}}"), N]), step("s2", [commit])), { requirements: [R2], ask: answers({ "Budget approved": "false" }) });
-  check("in a run as well: the boxes of the group are known from the form", (await ticked("Legal")).approvals[0]?.fields?.[0].unread === undefined && (await ticked("All 3 selected")).approvals[0]?.fields?.[0].unread === true);
+  check("in a run as well: the boxes of the group are known from the form", (await ticked("Legal")).approvals[0]?.fields?.[0].unread === undefined && /cannot see whether the form still holds your answer/.test((await ticked("All 3 selected")).error ?? ""));
 
   // [R2-C7] Screens the run only passes through
   const through = savingApp([people("Decision-maker", { value: HELEN }), NEXT], {}, (n, a) => { if (n === "Next") a.show([text("Amount"), CREATE], FORM); });
@@ -453,7 +453,7 @@ async function gateCases() {
     const r = await run(savingApp([DM, button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([{ ...DM, value }, CREATE], { ...FORM, alerts: ["Deal D-1 saved"] }); }), plan2, TOM_SAYS);
     check(`the form of the next record, which ${what}, is asked about again, and the second approval shows it [R2-C8]`, asked(r) === "Decision-maker | Decision-maker" && rows(r, 1) === `Decision-maker=${TOM} (person)` && r.app.saved.length === 1, r.shown);
   }
-  const noField = savingApp([DM, button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([text("Title"), CREATE], { ...FORM, alerts: ["Deal D-1 saved"] }); });
+  const noField = savingApp([DM, button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([text("Title"), CREATE], { ...FORM, alerts: ["Deal D-1 saved"], definitions: [{ label: "Decision-maker", value: TOM }] }); });
   const settled = await run(noField, flow(step("s1", [save]), step("s2", [TITLE.fill, commit])), { ...TOM_SAYS, requirements: [R1, TITLE.need] });
   check("a requirement a person has answered for the first record is no statement about a form without its field", settled.approvals.length === 2 && !settled.approvals[1].statements && settled.outcome === "completed", settled.shown);
   const removed = savingApp([DM, button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([tab("Summary", true), tab("People", false), CREATE], { ...FORM, alerts: ["Decision-maker is no longer active and was removed"] }); if (n === "People") a.show([tab("Summary", false), tab("People", true), DM, CREATE], FORM); });

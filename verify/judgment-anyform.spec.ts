@@ -223,9 +223,9 @@ async function gateCases() {
     return run(app, plan(first), { requirements: [R1, NOTE.need], ask: TOM_SAYS, ...o }).then((r) => ({ ...r, saved: app.saved }));
   };
   const saved = await two(saving, false);
-  check("a control that saves and continues ends nothing: the last approval lists the answer, as entered earlier and not visible [V6, R4-C1]", saved.approvals.length === 2 && /Decision-maker=Tom Reyes — Procurement Analyst \(person, unread r1\)/.test(rows(saved, 1)) && saved.approvals[1].fields![0].on === FORM.heading && !saved.approvals[1].statements, rows(saved, 1) + saved.shown);
+  check("a control that saves and continues ends nothing: the answer still has to be read before the last commit, and where nothing shows it the run ends [V6, X1, R4-C1]", saved.approvals.length === 1 && !saved.saved.length && /Decision-maker \(Synforma cannot see whether/.test(saved.error ?? ""), saved.shown);
   const auto = await two(saving, false, { policy: { commits: "auto" } });
-  check("where nobody approves, the run ends in front of the last click [V6, R4-C1]", !auto.saved.length && /Decision-maker \(Synforma could not read your answer back/.test(auto.error ?? ""), auto.shown);
+  check("where nobody approves, the run ends in front of the last click [V6, R4-C1]", !auto.saved.length && /Decision-maker \(Synforma cannot see whether the form still holds your answer/.test(auto.error ?? ""), auto.shown);
   const next = await two(N, true);
   check("where the form has a way back, the answer is read there, and another value stops the run [V6]", !next.saved.length && /Decision-maker \(it no longer holds your answer\)/.test(next.error ?? "") && next.app.page.fields[0].name === "Delivery note", next.shown);
 
@@ -233,7 +233,7 @@ async function gateCases() {
   for (const where of ["the same screen", "an earlier screen"]) {
     const line = button("Add line");
     const here = where === "the same screen";
-    const app = screensApp(here ? [{ els: [DM, text("Delivery note"), line, CREATE] }] : [{ els: [DM, NEXT] }, { els: [text("Delivery note"), line, CREATE] }], byWizard);
+    const app = screensApp(here ? [{ els: [DM, text("Delivery note"), line, CREATE] }] : [{ els: [DM, NEXT] }, { els: [text("Delivery note"), line, button("Back"), CREATE] }], byWizard);
     const perform = app.driver.perform.bind(app.driver);
     app.driver.perform = async (a, c) => { const r = await perform(a, c); if (r.ok && a.targetName === "Add line") { app.page = { ...app.page, alerts: ["Line added"] }; r.page = app.page; } return r; };
     const add = click("Add line", { targetCommit: false });
@@ -254,7 +254,7 @@ async function gateCases() {
   }
   // Stepping back only where a plain "Next" led on
   const noReturn = await run(screensApp([{ els: [DM, SAVE] }, { els: [text("Delivery note"), button("Back"), CREATE] }], bySave), plan(saving), { requirements: [R1, NOTE.need], ask: TOM_SAYS });
-  check("the run steps back to read only where it can come here again without submitting [V6]", !noReturn.app.clicked.includes("Back") && noReturn.outcome === "completed", noReturn.shown);
+  check("the run steps back to read only where it can come here again without submitting [V6]", !noReturn.app.clicked.includes("Back") && /Decision-maker \(Synforma cannot see whether/.test(noReturn.error ?? ""), noReturn.shown);
 
   // An answer brings up a field on a tab the run has seen [V6, R4-C9]
   const approver = people("Approver", { value: HELEN, required: true });
