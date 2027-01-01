@@ -136,3 +136,20 @@ Changed in a private copy without a failure:
 - Over 150,000 generated descriptions the gate was never looser than `classifyAction` or `readAddress`, never stricter
   without a rule, never threw and never repeated the caller's own word.
 - The endpoint: tokens, origins, methods, content types, sizes, batches, slow bodies and rate limits.
+
+## What was done, by cause
+
+- A word beside another, or a title, excused a control (names-1, 2, 3, 4, 5, 7, 11, parity-4): nothing in a dialog is safe by
+  its name, and a listed word counts wherever it stands. The functions that excused one are gone. Held by generated names,
+  titles and second titles in `verify/names.spec.ts`.
+- An agreement counted as navigation outside a marked dialog, and evidence spoke for any name (names-6, flows-7): agreement is
+  safe nowhere, and evidence speaks only for a name the reader has nothing against.
+- The verdict did not belong to the control that was clicked (flows-1, names-12): discovery checks every click and entry on the
+  live target, and what a control shows is read beside its hidden label.
+- An entry was a draft by its kind (flows-2, 4): one function says whether it is, for discovery, runs, Undo and the gate.
+- Each place had its own pattern for a step of the form (flows-3, 6): one reader.
+- A dialog's words were stored (flows-5): neither the text, nor a print of it, nor the title, nor the section and key that
+  repeat the title.
+- The gate compared itself with the classifier and not with a run (parity-1, 2, 3, 6, 7, 8, 10): it reads judgment fields and
+  statements as a run does, and generated checks repeat each published principle word for word.
+- Lists with one spelling, one language or one word order (names-8, 9, 10, parity-5, 9): completed. They only add care.
