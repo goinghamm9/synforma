@@ -328,6 +328,18 @@ const fillBasics = async (frame) => {
       await ef.getByRole("button", { name: "Back", exact: true }).click();
       await ef.getByLabel("Decision-maker").selectOption({ index: 1 });
       await ef.getByLabel("Funding stage").selectOption({ label: "Approved" });
+      // An application can repeat in a complaint what the person has just entered in a judgment field.
+      const who = (await ef.getByLabel("Decision-maker").evaluate((el) => el.selectedOptions[0].text)).split(" — ")[0];
+      await ef.locator("main").evaluate((main, text) => {
+        const alert = main.ownerDocument.createElement("div");
+        alert.setAttribute("role", "alert");
+        alert.textContent = text;
+        main.append(alert);
+        setTimeout(() => alert.remove(), 2500);
+      }, `${who} has no signing authority`);
+      await sleep(3200);
+      const complaint = (await readStore(ed)).events.filter((e) => e.type === "validation_error" && /has no signing authority/.test(JSON.stringify(e))).pop();
+      check("a complaint that repeats the person's choice is stored with the field's name in its place [records-R3-4]", Boolean(complaint) && !JSON.stringify(complaint).includes(who) && /\[Decision-maker\] has no signing authority/.test(JSON.stringify(complaint)), JSON.stringify(complaint));
       const next = ef.getByLabel("Next step", { exact: true });
       if (!(await next.isVisible().catch(() => false))) await ef.getByRole("button", { name: "Advanced qualification" }).click();
       await next.fill(PRIVATE);
@@ -343,7 +355,8 @@ const fillBasics = async (frame) => {
       await ed.getByTestId("approve-commit").click();
       await ed.getByTestId("completion-card").waitFor({ timeout: 45000 });
       const saved = await ed.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem("meridian-crm-db") || "{}").opportunities || []));
-      check("what was approved is what was saved", saved.includes(PRIVATE), saved.slice(-400));
+      const contact = await ed.evaluate(() => { const db = JSON.parse(localStorage.getItem("meridian-crm-db") || "{}"); const o = db.opportunities.find((x) => JSON.stringify(x).includes("Maria")); return { name: db.contacts.find((c) => c.id === o?.decisionMakerContactId)?.name, funding: o?.fundingStage }; });
+      check("what was approved is what was saved, with what the person entered in the fields that were left", saved.includes(PRIVATE) && contact.name === who && contact.funding === "Approved", JSON.stringify(contact));
       const s = await readStore(ed);
       check("what the person typed is in no event, signal, audit entry or approval record [records-R3-2]", !JSON.stringify([s.events, s.signals, s.audit, s.approvals]).includes("Maria"), /.{200}Maria.{40}/.exec(JSON.stringify([s.events, s.signals, s.audit, s.approvals]))?.[0]);
     } catch (e) {
