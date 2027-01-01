@@ -46,6 +46,9 @@ for (const group of SYNONYM_GROUPS) {
   for (const term of group) CANONICAL.set(term, canon);
 }
 
+/** The terms of more than one word, which are looked for before a text is split. Compiled once: every comparison of two texts needs them. */
+const MULTIWORD = [...CANONICAL].filter(([term]) => /[ -]/.test(term)).map(([term, canon]) => ({ pattern: new RegExp(term.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&"), "g"), canon: canon.replace(/[\s-]+/g, "_") }));
+
 export function normalizeText(s: string): string {
   return s
     .toLowerCase()
@@ -66,12 +69,7 @@ export function slug(s: string): string {
 export function tokenize(s: string): string[] {
   let text = normalizeText(s);
   // Replace multi-word synonyms with their canonical form joined by underscore.
-  for (const [term, canon] of CANONICAL) {
-    if (term.includes(" ") || term.includes("-")) {
-      const re = new RegExp(term.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&"), "g");
-      text = text.replace(re, canon.replace(/[\s-]+/g, "_"));
-    }
-  }
+  for (const { pattern, canon } of MULTIWORD) text = text.replace(pattern, canon);
   return text
     .split(/[^a-z0-9_]+/)
     .filter((t) => t.length > 1 && !STOPWORDS.has(t))
@@ -136,16 +134,29 @@ export function collapseAcronyms(tokens: string[], acronyms: string[]): string[]
  * ("RLS protection" ≈ "Row level security"), so a renamed control keeps its meaning.
  */
 export function similarity(a: string, b: string): number {
-  const na = normalizeText(a);
-  const nb = normalizeText(b);
+  const [na, nb] = [normalizeText(a), normalizeText(b)];
+  if (!na || !nb) return 0;
+  return na === nb ? 1 : phraseSimilarity(phraseOf(a), phraseOf(b));
+}
+
+/** A text made ready for comparing. Worth keeping when one text is compared with many: splitting it is the slow part. */
+export interface Phrase {
+  normalized: string;
+  tokens: string[];
+  acronyms: string[];
+}
+
+export function phraseOf(text: string): Phrase {
+  const normalized = normalizeText(text);
+  return { normalized, tokens: tokenize(normalized), acronyms: acronymsIn(text) };
+}
+
+/** `similarity` of two texts that are ready. */
+export function phraseSimilarity({ normalized: na, tokens: a, acronyms: acrA }: Phrase, { normalized: nb, tokens: b, acronyms: acrB }: Phrase): number {
   if (!na || !nb) return 0;
   if (na === nb) return 1;
-  let ta = tokenize(na);
-  let tb = tokenize(nb);
-  const acrA = acronymsIn(a);
-  const acrB = acronymsIn(b);
-  if (acrB.length) ta = collapseAcronyms(ta, acrB);
-  if (acrA.length) tb = collapseAcronyms(tb, acrA);
+  const ta = acrB.length ? collapseAcronyms(a, acrB) : a;
+  const tb = acrA.length ? collapseAcronyms(b, acrA) : b;
   if (!ta.length || !tb.length) return na.includes(nb) || nb.includes(na) ? 0.6 : 0;
   const ov = overlap(ta, tb);
   const jc = jaccard(ta, tb);

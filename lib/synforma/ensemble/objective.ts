@@ -1,148 +1,177 @@
 import { keywordsOf } from "../interaction/grounding";
-import { normalizeText, similarity } from "../interaction/text";
+import { normalizeText } from "../interaction/text";
 import { needsJudgment } from "../planner/heuristic";
 import type { ParsedObjective, Requirement } from "../types";
-import type { EnsembleItem, EnsembleJob, ItemAnswer } from "./types";
+import { align } from "./align";
+import type { EnsembleItem, EnsembleJob, ItemAnswer, ItemOutcome } from "./types";
 
-/** The objective job: every answering model's reading laid over the rules' own. Pure. */
+/** The objective job: what becomes of the members' readings of the objective text. Pure. */
 
-/** From here on two texts mean the same requirement or the same constraint. */
-const SAME = 0.6;
-/** Share of a constraint's keywords that must be in the objective for it to count as stated there. */
+/** The least share of a proposed constraint's keywords that the objective must contain. */
 const STATED = 0.6;
+/** Longest text of a member in the table. */
+const MAX_SHOWN = 300;
 
+/** What a model that answered made of the objective. */
 export interface Reading {
   member: string;
-  /** Validated (./replies.ts). */
   parsed: ParsedObjective;
 }
 
-const isBlank = (text: string) => !text.trim();
-
-/** What the rules call a judgment: their own flag, or their words in the text or the field hint. */
-export const rulesFlag = (r: Requirement): boolean => r.judgment || needsJudgment(`${r.text} ${r.expectation?.fieldHint ?? ""}`);
-
-/**
- * Index in `list` → index in `other`, for the requirements that are the same: by place when the lists have the same
- * length, else by text, one to one, the best pair first.
- */
-function align(list: Requirement[], other: Requirement[]): Map<number, number> {
-  if (list.length === other.length) return new Map(list.map((_, i) => [i, i]));
-  const pairs = list.flatMap((a, i) => other.map((b, j) => ({ i, j, score: similarity(a.text, b.text) })));
-  const aligned = new Map<number, number>();
-  const taken = new Set<number>();
-  // Equal scores stay in list order, so the result does not depend on anything but the two lists.
-  for (const { i, j } of pairs.filter((p) => p.score >= SAME).sort((a, b) => b.score - a.score)) {
-    if (aligned.has(i) || taken.has(j)) continue;
-    aligned.set(i, j);
-    taken.add(j);
-  }
-  return aligned;
+export interface ObjectiveResult {
+  parsed: ParsedObjective;
+  /** The same requirements with nothing of a model in them but the list itself, when the rules found none: what the members of the mapping job are told. */
+  neutral: ParsedObjective;
+  items: EnsembleItem[];
 }
 
-/** A list of requirements, and for each of them the models that call it a judgment. */
+const isBlank = (text: string) => !text.trim();
+const shown = (text: string) => text.slice(0, MAX_SHOWN);
+const said = (member: string, text: string, counted = true): ItemAnswer => ({ member, answer: shown(text), counted });
+const agreement = (answers: unknown[]): ItemOutcome => (answers.length > 1 ? "agreed" : answers.length ? "single" : "silent");
+
+/** Whether the rules call this requirement a judgment, whatever the one who listed it says. */
+export const rulesFlag = (r: Requirement): boolean => r.judgment || needsJudgment(`${r.text} ${r.expectation?.fieldHint ?? ""}`);
+
+/** A requirement, what the models that listed it call it when the rules did not, and the models that call it a judgment. */
 interface Listed {
   requirement: Requirement;
+  listedBy: ItemAnswer[];
   flaggedBy: string[];
 }
 
-/** The rules' list as it is. Only what a model's own list aligns with it counts. */
+const textsOf = (requirements: Requirement[]) => requirements.map((r) => r.text);
+const inverted = (aligned: Map<number, number>) => new Map([...aligned].map(([i, j]) => [j, i]));
+
+/** The rules' list as it is. Only what a model's own list aligns with it counts: by place when it is as long, else by text. */
 function overRulesList(list: Requirement[], readings: Reading[]): Listed[] {
-  const alignments = readings.map(({ member, parsed }) => ({ member, theirs: parsed.requirements, aligned: align(list, parsed.requirements) }));
+  const alignments = readings.map(({ member, parsed: { requirements: theirs } }) => ({
+    member,
+    theirs,
+    aligned: theirs.length === list.length ? new Map(list.map((_, i) => [i, i])) : align(textsOf(list), textsOf(theirs)),
+  }));
   return list.map((requirement, i) => ({
     requirement,
+    listedBy: [],
     flaggedBy: alignments.filter(({ theirs, aligned }) => theirs[aligned.get(i) ?? -1]?.judgment).map((x) => x.member),
   }));
 }
 
-/**
- * The list when the rules found none: the first model's that has one, then what later models add to it. A requirement
- * that is not listed again leaves its flag with the one that is, so that no model's caution is lost.
- */
+/** A model's own list. The same line twice is one requirement, and a flag on either counts. */
+function distinctLines(requirements: Requirement[]): Requirement[] {
+  const lines = new Map<string, Requirement>();
+  for (const r of requirements) {
+    const line = normalizeText(r.text);
+    const first = lines.get(line);
+    if (line) lines.set(line, first ? { ...first, judgment: first.judgment || r.judgment } : r);
+  }
+  return [...lines.values()];
+}
+
+/** The list when the rules found none: the first model's that has one, then what later models have that is not in it. */
 function listFromModels(readings: Reading[]): Listed[] {
   const list: Listed[] = [];
   for (const { member, parsed } of readings) {
-    // A model's own requirements are compared with what was there before it, not with each other: like ones are still two.
-    const before = list.slice();
-    for (const r of parsed.requirements) {
-      if (isBlank(r.text)) continue;
-      const [closest] = before.map((entry) => ({ entry, score: similarity(entry.requirement.text, r.text) })).sort((a, b) => b.score - a.score);
-      // The same line twice from one model is one requirement.
-      let entry = closest?.score >= SAME ? closest.entry : list.find((x) => normalizeText(x.requirement.text) === normalizeText(r.text));
-      if (!entry) list.push((entry = { requirement: r, flaggedBy: [] }));
-      if (r.judgment && !entry.flaggedBy.includes(member)) entry.flaggedBy.push(member);
-    }
+    const own = distinctLines(parsed.requirements);
+    const known = inverted(align(list.map((x) => x.requirement.text), textsOf(own)));
+    own.forEach((r, j) => {
+      let entry = list[known.get(j) ?? -1];
+      if (!entry) list.push((entry = { requirement: r, listedBy: [], flaggedBy: [] }));
+      entry.listedBy.push(said(member, r.text));
+      if (r.judgment) entry.flaggedBy.push(member);
+    });
   }
   // Their flag is the model's, not the rules': it is in `flaggedBy`.
-  return list.map(({ requirement: r, flaggedBy }, i) => ({ requirement: { ...r, id: `r${i + 1}`, keywords: keywordsOf(r.text), judgment: false }, flaggedBy }));
+  return list.map(({ requirement: r, ...by }, i) => ({ ...by, requirement: { ...r, id: `r${i + 1}`, keywords: keywordsOf(r.text), judgment: false } }));
 }
 
 /** Only ever a flag: nobody answers "no", so there is nothing to dispute. */
 export function judgmentItem(requirementId: string, job: EnsembleJob, answers: ItemAnswer[]): EnsembleItem {
-  const outcome = answers.length > 1 ? "agreed" : answers.length ? "single" : "silent";
-  return { id: `judgment:${requirementId}`, kind: "judgment", job, subject: requirementId, answers, outcome, ...(answers.length && { applied: "judgment" }) };
+  return { id: `judgment:${requirementId}`, kind: "judgment", job, subject: requirementId, answers, outcome: agreement(answers), ...(answers.length && { applied: "judgment" }) };
 }
 
 export const flag = (member: string, confidence?: number): ItemAnswer => ({ member, answer: "judgment", ...(confidence !== undefined && { confidence }), counted: true });
 
-function readRequirements(base: ParsedObjective, readings: Reading[]): { requirements: Requirement[]; items: EnsembleItem[] } {
+function readRequirements(base: ParsedObjective, readings: Reading[]): { requirements: Requirement[]; unflagged: Requirement[]; items: EnsembleItem[] } {
   const list = base.requirements.length ? overRulesList(base.requirements, readings) : listFromModels(readings);
-  const items = list.map(({ requirement: r, flaggedBy }) => {
-    // Without a model's answer the rules' parse stands value for value, their flags included.
-    const byRules = readings.length ? rulesFlag(r) : r.judgment;
-    return judgmentItem(r.id, "parseObjective", [...(byRules ? ["rules"] : []), ...flaggedBy].map((member) => flag(member)));
-  });
-  return { requirements: list.map(({ requirement }, i) => ({ ...requirement, judgment: items[i].answers.length > 0 })), items };
+  const origins = list.flatMap(({ requirement: r, listedBy }): EnsembleItem[] =>
+    listedBy.length ? [{ id: `requirement:${r.id}`, kind: "requirement", job: "parseObjective", subject: r.id, answers: listedBy, outcome: agreement(listedBy), applied: shown(r.text) }] : [],
+  );
+  // With no model the parse is the rules' own, so their item says what that parse says.
+  const byRules = list.map(({ requirement: r }) => (readings.length ? rulesFlag(r) : r.judgment));
+  const judgments = list.map(({ requirement: r, flaggedBy }, i) => judgmentItem(r.id, "parseObjective", [...(byRules[i] ? ["rules"] : []), ...flaggedBy].map((member) => flag(member))));
+  return {
+    requirements: list.map(({ requirement }, i) => ({ ...requirement, judgment: judgments[i].answers.length > 0 })),
+    unflagged: list.map(({ requirement }, i) => ({ ...requirement, judgment: byRules[i] })),
+    items: [...origins, ...judgments],
+  };
 }
 
 /** The rules' constraints as they are, then those a model proposes. One that the objective does not state is shown and left out. */
 function readConstraints(own: string[], readings: Reading[], objectiveText: string): { constraints: string[]; items: EnsembleItem[] } {
   const objective = new Set(keywordsOf(objectiveText));
   const isStated = (text: string) => {
-    const words = keywordsOf(text);
-    return words.length > 0 && words.filter((w) => objective.has(w)).length / words.length >= STATED;
+    const keywords = keywordsOf(text);
+    return keywords.length > 0 && keywords.filter((k) => objective.has(k)).length >= STATED * keywords.length;
   };
-  const distinct = [...new Set(own)].map((text) => ({ text, ownedByRules: true, answers: [{ member: "rules", answer: text, counted: true }] as ItemAnswer[] }));
+  const distinct = [...new Set(own)].map((text) => ({ byRules: true, said: [{ member: "rules", text }] }));
   for (const { member, parsed } of readings) {
-    for (const text of parsed.policyConstraints.filter((t) => !isBlank(t))) {
-      const [closest] = distinct.map((entry) => ({ entry, score: similarity(entry.text, text) })).sort((a, b) => b.score - a.score);
-      const answer = { member, answer: text, counted: true };
-      if (!closest || closest.score < SAME) distinct.push({ text, ownedByRules: false, answers: [answer] });
-      else if (!closest.entry.answers.some((a) => a.member === member)) closest.entry.answers.push(answer);
-    }
+    // One that is like another of the same model is one of its own; the same line again is not.
+    const lines = new Set([""]);
+    const theirs = parsed.policyConstraints.filter((t) => !lines.has(normalizeText(t)) && lines.add(normalizeText(t)));
+    const known = inverted(align(distinct.map((x) => x.said[0].text), theirs));
+    theirs.forEach((text, j) => {
+      const entry = distinct[known.get(j) ?? -1];
+      if (entry) entry.said.push({ member, text });
+      else distinct.push({ byRules: false, said: [{ member, text }] });
+    });
   }
   const constraints = [...own];
-  const items = distinct.map(({ text, ownedByRules, answers }, i): EnsembleItem => {
-    // The first wording that the objective states: a member's embroidery of the same constraint does not get in with it.
-    const wording = ownedByRules ? text : answers.map((a) => a.answer).find(isStated);
-    if (wording !== undefined && !ownedByRules) constraints.push(wording);
-    const item = { id: `constraint:${i + 1}`, kind: "constraint" as const, job: "parseObjective" as const, subject: wording ?? text, answers };
-    // Listed with who proposed it, and like every answer that decides nothing not counted.
-    if (wording === undefined) return { ...item, answers: answers.map((a) => ({ ...a, counted: false })), outcome: "rejected", note: "not stated in the objective" };
-    return { ...item, outcome: answers.length > 1 ? "agreed" : "single", applied: wording };
+  const items = distinct.map(({ byRules, said: wordings }, i): EnsembleItem => {
+    // The first wording that the objective states: one may embroider what another says plainly.
+    const inForce = byRules ? wordings[0].text : wordings.find((w) => isStated(w.text))?.text;
+    const answers = wordings.map((w) => said(w.member, w.text, inForce !== undefined));
+    const item = { id: `constraint:${i + 1}`, kind: "constraint" as const, job: "parseObjective" as const, subject: shown(inForce ?? wordings[0].text), answers };
+    if (inForce === undefined) return { ...item, outcome: "rejected", note: "not stated in the objective" };
+    if (!byRules) constraints.push(inForce);
+    return { ...item, outcome: agreement(answers), applied: shown(inForce) };
   });
   return { constraints, items };
 }
 
+/** The texts only a person reads: the first model's that is not empty. They decide nothing, so a difference is no dispute. */
+function readWording(field: "title" | "population" | "successDefinition", base: ParsedObjective, readings: Reading[]): { value: string; items: EnsembleItem[] } {
+  const given = readings.map(({ member, parsed }) => ({ member, text: parsed[field] })).filter((g) => !isBlank(g.text));
+  const value = given[0]?.text ?? base[field];
+  if (given.every((g) => g.text === base[field])) return { value, items: [] };
+  const outcome = given.length === 1 ? "single" : given.every((g) => g.text === value) ? "agreed" : "first";
+  const answers = [said("rules", base[field]), ...given.map((g) => said(g.member, g.text))];
+  return { value, items: [{ id: `wording:${field}`, kind: "wording", job: "parseObjective", subject: field, answers, outcome, applied: shown(value) }] };
+}
+
+/**
+ * What the rules plan with is theirs, always: it decides which form a plan ends on and which button may commit. An item
+ * shows a model's reading of it that differs. A model that gives none has said nothing.
+ */
+function readingItem(field: "targetBehavior" | "objectHints" | "entryHints", base: ParsedObjective, readings: Reading[]): EnsembleItem[] {
+  const textsIn = (parsed: ParsedObjective): string[] => [parsed[field]].flat().filter((t) => !isBlank(t));
+  const meaning = (texts: string[]) => (field === "targetBehavior" ? texts[0] : JSON.stringify([...new Set(texts.map(normalizeText))].sort()));
+  const own = textsIn(base);
+  const given = readings.map(({ member, parsed }) => ({ member, texts: textsIn(parsed) })).filter((g) => g.texts.length);
+  if (given.every((g) => meaning(g.texts) === meaning(own))) return [];
+  const answers = [{ member: "rules", texts: own }, ...given].map((g) => said(g.member, g.texts.join(", "), g.member === "rules"));
+  return [{ id: `reading:${field}`, kind: "reading", job: "parseObjective", subject: field, answers, outcome: "rejected", note: "not used: a model's reading does not change where the plan ends" }];
+}
+
 /** `readings` are the models that answered, in member order. With none, `parsed` is the rules' own parse. */
-export function readObjective(base: ParsedObjective, readings: Reading[], objectiveText: string): { parsed: ParsedObjective; items: EnsembleItem[] } {
-  const { requirements, items: judgments } = readRequirements(base, readings);
-  const { constraints, items: stated } = readConstraints(base.policyConstraints, readings, objectiveText);
-  const items = [...judgments, ...stated];
-  if (!readings.length) return { parsed: base, items };
-  const wording = (key: "title" | "population" | "targetBehavior" | "successDefinition") => readings.map((r) => r.parsed[key]).find((text) => !isBlank(text)) ?? base[key];
-  const hints = (key: "objectHints" | "entryHints") => (base[key].length ? base[key] : (readings.map((r) => r.parsed[key].filter((t) => !isBlank(t))).find((list) => list.length) ?? []));
-  const parsed: ParsedObjective = {
-    ...base,
-    title: wording("title"),
-    population: wording("population"),
-    targetBehavior: wording("targetBehavior"),
-    requirements,
-    policyConstraints: constraints,
-    successDefinition: wording("successDefinition"),
-    objectHints: hints("objectHints"),
-    entryHints: hints("entryHints"),
-    confidence: Math.max(base.confidence, ...readings.map((r) => r.parsed.confidence)),
+export function readObjective(base: ParsedObjective, readings: Reading[], objectiveText: string): ObjectiveResult {
+  const { requirements, unflagged, items: ofRequirements } = readRequirements(base, readings);
+  const { constraints, items: ofConstraints } = readConstraints(base.policyConstraints, readings, objectiveText);
+  const [title, population, successDefinition] = (["title", "population", "successDefinition"] as const).map((field) => readWording(field, base, readings));
+  const ofReadings = (["targetBehavior", "objectHints", "entryHints"] as const).flatMap((field) => readingItem(field, base, readings));
+  return {
+    parsed: readings.length ? { ...base, title: title.value, population: population.value, successDefinition: successDefinition.value, requirements, policyConstraints: constraints } : base,
+    neutral: readings.length ? { ...base, requirements: unflagged } : base,
+    items: [...ofRequirements, ...ofConstraints, ...title.items, ...population.items, ...successDefinition.items, ...ofReadings],
   };
-  return { parsed, items };
 }

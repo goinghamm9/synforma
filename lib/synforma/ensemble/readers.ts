@@ -4,7 +4,7 @@ import { normalizeText, similarity } from "../interaction/text";
 import { requirementFieldScore } from "../planner/heuristic";
 import type { FieldMappingSchema } from "../planner/protocol";
 import type { DiscoveredState } from "../engine/explorer";
-import type { Requirement, SemanticElement, Workflow } from "../types";
+import type { Requirement, SemanticElement, Workflow, WorkflowStep } from "../types";
 import type { Positions } from "./positions";
 import type { ItemAnswer } from "./types";
 
@@ -26,8 +26,7 @@ const ROUNDING = 1e-9;
 /** The decision model is a guest too: what it calls a probability may be none. */
 export const isProbability = (p: number): boolean => p >= 0 && p <= 1;
 
-/** `commit`: the field is on the step that commits. */
-export type Placements = Map<string, { position: string; field: SemanticElement; commit: boolean }>;
+export type Placements = Map<string, { position: string; field: SemanticElement; step: WorkflowStep }>;
 
 /** Requirement id → where a plan fills it, for the requirements it places. */
 export function placementsIn(plan: Workflow, requirements: Requirement[], positions: Positions): Placements {
@@ -37,7 +36,7 @@ export function placementsIn(plan: Workflow, requirements: Requirement[], positi
     for (const action of step.actions) {
       const id = wanted.get(action.value ?? "");
       const hit = positions.at(step.route, action.target);
-      if (id !== undefined && hit && !placed.has(id)) placed.set(id, { ...hit, commit: step.commit });
+      if (id !== undefined && hit && !placed.has(id)) placed.set(id, { ...hit, step });
     }
   }
   return placed;
