@@ -19,7 +19,7 @@ import { HeuristicPlanner, requirementFieldScore } from "../lib/synforma/planner
 import type { PlannerRequest } from "../lib/synforma/planner/protocol";
 import { applyMappings, mergeParsed, RemotePlanner } from "../lib/synforma/planner/remote";
 import type { PlannerWait } from "../lib/synforma/planner/types";
-import type { PageModel, ParsedObjective, SemanticElement, Workflow } from "../lib/synforma/types";
+import type { PageModel, ParsedObjective, Requirement, SemanticElement, Workflow } from "../lib/synforma/types";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = "") {
@@ -141,6 +141,24 @@ function mockFetch(answer: (req: PlannerRequest) => { result: unknown; delayMs?:
   check("a model that kept the rules' ids is read by id, in whatever order it answers", pair.requirements.map((r) => r.judgment).join() === "false,false" && reversed.requirements.map((r) => `${r.id} ${r.judgment}`).join() === "r1 false,r2 true", reversed.requirements.map((r) => `${r.id} ${r.judgment}`).join());
   const otherIds = mergeParsed(pair, llmParsed({ requirements: [{ ...pair.requirements[0], id: "a", judgment: false }, { ...pair.requirements[1], id: "a", judgment: true }] }));
   check("and by position when it did not", otherIds.requirements.map((r) => `${r.id} ${r.judgment}`).join() === "r1 false,r2 true");
+  // In truth a model numbers its own list and never sees the rules' ids: the three cases above hold because the texts
+  // are the rules' own. A flag is read by the text it stands beside, whatever the line's id or place in the list.
+  const flagsOf = (p: ParsedObjective) => p.requirements.map((r) => `${r.text} ${r.judgment}`).join();
+  const line = (id: string, text: string, judgment: boolean): Requirement => ({ id, text, kind: "field", keywords: [], judgment });
+  const [note, shelfLine] = pair.requirements;
+  const lineMore = mergeParsed(pair, llmParsed({ requirements: [line("r1", "Clerks finish the form", false), { ...note, id: "r2", judgment: true }, { ...shelfLine, id: "r3", judgment: false }] }));
+  check("a model whose list has one line more at the top still flags the requirement it meant", flagsOf(lineMore) === `${note.text} true,${shelfLine.text} false`, flagsOf(lineMore));
+  const ownOrder = mergeParsed(pair, llmParsed({ requirements: [{ ...shelfLine, id: "r1", judgment: true }, { ...note, id: "r2", judgment: false }] }));
+  check("and so does one that numbers its list in an order of its own", flagsOf(ownOrder) === `${note.text} false,${shelfLine.text} true`, flagsOf(ownOrder));
+  const stray = mergeParsed(pair, llmParsed({ requirements: [line("r1", "Zzz qqq", true), { ...note, id: "r2", judgment: false }] }));
+  check("a flag on a line that matches none is not lost: every requirement the model's list matched no line to is treated as a judgment", flagsOf(stray) === `${note.text} false,${shelfLine.text} true`, flagsOf(stray));
+  const strayPlain = mergeParsed(pair, llmParsed({ requirements: [line("r1", "Zzz qqq", false), { ...note, id: "r2", judgment: false }] }));
+  check("a line that matches none and is not flagged flags nothing", flagsOf(strayPlain) === `${note.text} false,${shelfLine.text} false`, flagsOf(strayPlain));
+  const twice = mergeParsed(pair, llmParsed({ requirements: [{ ...shelfLine, id: "r1", judgment: true }, { ...shelfLine, id: "r2", judgment: false }, { ...note, id: "r3", judgment: false }] }));
+  check("the same line twice counts once, the first", flagsOf(twice) === `${note.text} false,${shelfLine.text} true`, flagsOf(twice));
+  const flagged = await heuristic.parseObjective({ objectiveText: "I want clerks to finish the form.\n1. Budget approved by the owner\n2. Shelf", appName: "Test CRM" });
+  const saidNo = mergeParsed(flagged, llmParsed({ requirements: flagged.requirements.map((r) => ({ ...r, judgment: false })).reverse() }));
+  check("no answer of a model takes a flag of the rules away", flagged.requirements[0].judgment && flagsOf(saidNo) === flagsOf(flagged), flagsOf(saidNo));
 
   // 3. Mappings: the model fills gaps and never overrides a confident heuristic choice.
   const mapped = applyMappings(
@@ -332,6 +350,25 @@ function mockFetch(answer: (req: PlannerRequest) => { result: unknown; delayMs?:
   const storage = { ...stateOf("g2", "/app/goods/new?step=2", "Step 2 of 2 · Storage", [el("f:wh", "Warehouse", "textbox")], [el("a:create", "Create goods", "button", commit)], 2, "g1"), route: "/app/goods/new" };
   const unpainted = await mapBy("I want clerks to record the goods.\n1. Item code\n2. Warehouse holding Crimson stock\n3. Zzz qqq", [goods, storage], [["r3", "g1", "f:paint"]]);
   check("a mapping does not take away a value the rules entered for another requirement", unpainted.answered && valuesOf(unpainted.rulesPlan) === "Item code={{req:r1}}, Paint=Crimson, Warehouse={{req:r2}}" && unpainted.same, valuesOf(unpainted.plan));
+  // Everything else a plan does stays as it is too. A control that holds a value is not turned to reach a field; an
+  // opening that holds none (a tab, a section that says whether it is expanded) may be expanded.
+  const behind = (revealer: SemanticElement) => {
+    const isField = revealer.role === "switch" || revealer.role === "checkbox";
+    const link = { ...stateOf("k1", "/app/links/new", "Step 1 of 2 · Link", [el("f:item", "Item code", "textbox"), ...(isField ? [revealer] : []), el("f:lnote", "Link note", "textbox")], [...(isField ? [] : [revealer]), el("a:next", "Next", "button")], 1), route: "/app/links/new", revealed: { [revealer.name]: ["f:lnote"] } };
+    const linkEnd = { ...stateOf("k2", "/app/links/new?step=2", "Step 2 of 2 · Review", [], [el("a:create", "Create link", "button", commit)], 2, "k1"), route: "/app/links/new" };
+    return mapBy("I want clerks to share a link.\n1. Item code\n2. Zzz qqq", [link, linkEnd], [["r2", "k1", "f:lnote"]]);
+  };
+  const turns = (w: Workflow) => w.steps.flatMap((x) => x.actions.filter((a) => a.kind === "expand" || a.kind === "check").map((a) => `${a.kind} ${a.targetName}`)).join();
+  const bySwitch = await behind(el("f:public", "Public link", "switch"));
+  check("a mapping onto a field behind a switch does not turn the switch on", bySwitch.answered && turns(bySwitch.rulesPlan) === "" && bySwitch.same, turns(bySwitch.plan));
+  const byBox = await behind(el("f:share", "Share outside the team", "checkbox"));
+  check("nor tick a box", byBox.answered && turns(byBox.rulesPlan) === "" && byBox.same, turns(byBox.plan));
+  const byToggle = await behind(el("a:public", "Public link", "button"));
+  check("nor press a button that does not say it only opens something", byToggle.answered && turns(byToggle.rulesPlan) === "" && byToggle.same, turns(byToggle.plan));
+  const bySection = await behind(el("a:more", "More details", "button", { expanded: false }));
+  check("a section that only opens is expanded to reach the field", bySection.answered && turns(bySection.plan) === "expand More details" && bySection.where("r2") === "assist Link note", `${turns(bySection.plan)} | ${bySection.where("r2")}`);
+  const byTab = await behind(el("a:tab", "Details", "tab"));
+  check("and so is a tab", byTab.answered && turns(byTab.plan) === "expand Details" && byTab.where("r2") === "assist Link note", `${turns(byTab.plan)} | ${byTab.where("r2")}`);
 
   // Where the rules have no plan at all there is nothing of theirs to move: the model's mappings make the plan.
   const onlyModel = await mapBy("I want clerks to finish the form.\n1. Zebra", [shelfForm], [["r1", "h1", "f:shelf"]]);
