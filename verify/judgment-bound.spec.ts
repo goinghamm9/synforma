@@ -180,6 +180,7 @@ async function boundCases() {
   const boxes = [text("Amount", { required: true }), box("I confirm the terms", { required: true }), box("Priority handling", { required: true }), f("Express", "switch", { checked: false, required: true }), CREATE];
   const b = await planned("1. An amount entered", boxes);
   const ticked = await run(savingApp(boxes), b.workflow, { requirements: b.requirements });
+  check("the plan confirms a statement and gives the other boxes no requirement they do not have", b.workflow.steps.flatMap((s) => s.actions).filter((a) => a.kind === "check").map((a) => a.value).join() === "true,{{field:checkbox:priority-handling}},{{field:switch:express}}", JSON.stringify(b.workflow.steps.flatMap((s) => s.actions).map((a) => a.value)));
   check("a required box Synforma ticks is shown as its rules' choice, and a statement as one; the application is not named as its author [INV3-8, records-R3-5]", rows(ticked).split("; ").sort().join("; ") === "Amount=Confirmed (rule); Express=true (rule); I confirm the terms=true (statement); Priority handling=true (rule)", rows(ticked));
 }
 

@@ -19,7 +19,7 @@ export function GetItDoneButton({ disabled, onClick }: { disabled: boolean; onCl
         <Zap /> I need this done now
       </Button>
       <p className="min-w-0 flex-1 text-[11px] leading-snug text-slate">
-        Synforma fills the routine fields from here, leaves the judgment fields to you and stops before the commit. <kbd className="mono-data rounded border border-line bg-surface-2 px-1 text-[10px] text-graphite">{SHORTCUT}</kbd>
+        Synforma fills the routine fields from here, leaves the ones that are yours to decide and stops before the commit. <kbd className="mono-data rounded border border-line bg-surface-2 px-1 text-[10px] text-graphite">{SHORTCUT}</kbd>
       </p>
     </div>
   );
@@ -78,7 +78,7 @@ export function GetItDoneStatus({ state, steps, currentIndex, approvalOpen, onRe
                     <span className={ok ? "text-graphite" : "text-ink"}>{s.title}</span>
                     {s.judgment ? (
                       <span className="inline-flex items-center gap-1 text-[11px] text-slate">
-                        <Lock className="h-3 w-3" aria-hidden="true" /> judgment fields left for you
+                        <Lock className="h-3 w-3" aria-hidden="true" /> some fields left for you
                       </span>
                     ) : null}
                     {s.commit ? <span className="text-[11px] text-slate">stops before the commit</span> : null}

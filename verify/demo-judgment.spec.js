@@ -161,6 +161,7 @@ async function endInFront(page, version, before, names, label) {
 
       // Left on the first screen, the run goes on to nothing the person would have to look for.
       await toFirstQuestion(page, "v1");
+      await page.screenshot({ path: path.join(OUT, "demo-judgment-first-screen.png") });
       await page.getByTestId("judgment-keep").first().click();
       check("v1 question on the first screen: what the form holds can be kept with one click, and only with one", (await page.getByTestId("judgment-text").first().inputValue()) === CRM_BASICS["Opportunity name"] && /1 of 3 answered/.test(await page.getByTestId("judgment-progress").innerText()));
       await page.keyboard.press("Escape");
@@ -376,13 +377,15 @@ async function endInFront(page, version, before, names, label) {
       await reopen(page);
       const suggestedNow = await page.evaluate(() => { const d = new Date(); d.setDate(d.getDate() + 14); return d.toISOString().slice(0, 10); });
       await page.getByTestId("simple-run").click();
+      // The screen before it holds a field no requirement asks for.
+      await answerQuestion(page, { Description: "Standing desks for the Berlin office" });
       const q = await readQuestion(page);
       const date = q.fields.find((f) => /delivery date/i.test(f.name));
       check("three days later: the date suggested when the program was planned is asked about, and nothing is entered", saved < suggestedNow && date && !date.text, JSON.stringify({ saved, suggestedNow, fields: q.fields.map((f) => f.name) }));
       await page.keyboard.press("Escape");
       await result(page).waitFor({ timeout: 120000 });
       const s = await store(page);
-      check("three days later: the run ends in front of the commit, and nothing is recorded as a person's decision", (await result(page).getAttribute("data-outcome")) === "abandoned" && !s.ledger.some((e) => e.decidedBy === "person") && !s.ledger.some((e) => e.after?.value === saved) && Object.keys(s.approvals).length === 0, words(await result(page).innerText()));
+      check("three days later: the run ends in front of the commit, and nothing is recorded as a person's decision", (await result(page).getAttribute("data-outcome")) === "abandoned" && !s.ledger.some((e) => e.decidedBy === "person" && e.reliedOn.length) && !s.ledger.some((e) => e.after?.value === saved) && Object.keys(s.approvals).length === 0, words(await result(page).innerText()));
     } catch (e) {
       check("E script", false, e.stack || String(e));
       await page.screenshot({ path: path.join(OUT, "demo-judgment-99-e.png") }).catch(() => {});

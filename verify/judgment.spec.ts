@@ -647,7 +647,7 @@ async function recordCases() {
   check("the end is told from everything done before, not from the last call alone", (endText(stopped, performedControls(twice.ledger)).match(/submitted|performed/g) ?? []).join() === "performed", endText(stopped, performedControls(twice.ledger)));
   const event = (type: RunEvent["type"], data: Record<string, unknown>, message = ""): RunEvent => ({ id: "e", runId: "r", t: 0, type, data, message });
   const recap = composeRecap([event("action_executed", { ok: true }, "Fill Amount"), event("action_executed", { ok: true, decidedByPerson: true }, "Decision-maker, a person's decision"), event("note", { skippedJudgment: "Funding stage" }), event("note", { skippedJudgment: "Funding stage" })], "r");
-  check("the recap says what was left, once, and claims no decision", recap.text === "Synforma handled 1 routine action and left 1 judgment field to you." && recap.left.join() === "Funding stage", recap.text);
+  check("the recap says what was left, once, and claims no decision", recap.text === "Synforma handled 1 routine action and left 1 field to you." && recap.left.join() === "Funding stage", recap.text);
 }
 
 void (async () => {

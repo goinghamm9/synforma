@@ -30,4 +30,4 @@ export function useWorkContext(context: Record<string, string>, personKeys: read
   return { values, personKeys: Array.from(new Set([...before, ...edited])), edit };
 }
 
-export const PERSON_ENTRY_NOTE = "What you write here yourself is used for the judgment field of the same name; Synforma asks about every other one.";
+export const PERSON_ENTRY_NOTE = "What you write here yourself is used for the field of the same name. Where a form needs your judgment, Synforma asks about every other field no requirement covers.";

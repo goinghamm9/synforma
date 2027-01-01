@@ -1366,7 +1366,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     return requirements.filter(
       (r) =>
         r.judgment &&
-        !plannedJudgment.some((p) => p.requirements.includes(r)) &&
+        (!plannedJudgment.some((p) => p.requirements.includes(r)) || [...unclear].some((m) => m.requirements.includes(r))) &&
         ![...met, ...submittedAnswers.filter((m) => !unclear.has(m))].some((m) => m.requirements.includes(r)) &&
         !left.some((f) => judgmentAnsweredBy([r], f).length) &&
         !(policy.leave && now.fields.some((f) => judgmentOf(f, now)?.includes(r))),

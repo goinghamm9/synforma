@@ -121,7 +121,7 @@ async function reviewCases() {
   check("after the look one step back the answer behind the tab still counts as read", both.app.saved[0]?.["Funding stage"] === "Allocated" && both.app.clicked.includes("Back"), both.shown);
   const Q = reqs("1. Policy name and role reviewed", "r1");
   const [policy, role] = [text("Policy name"), text("Policy role")];
-  const moved = screensApp([{ els: [text("Delivery note"), NEXT] }, { els: [policy, role, button("Back"), CREATE] }], byWizard);
+  const moved = screensApp([{ els: [text("Delivery note"), NEXT] }, { els: [tab("Summary", true), tab("Policies", false), button("Back"), CREATE] }, { els: [tab("Summary", false), tab("Policies", true), policy, role, button("Back"), CREATE] }], (n, at) => ({ Next: 1, Back: 0, Summary: 1, Policies: 2 })[n] ?? at);
   const expected = await run(moved, flow(step("s1", [NOTE.fill, fill(policy, "{{req:r1}}"), fill(role, "{{req:r1}}"), N]), step("s2", [commit])), { requirements: [...Q, NOTE.need], ask: everyone("given") });
   check("two fields of one requirement that the updated form shows on a later screen are found there, and none stays 'not yet reached'", expected.app.saved.length === 1 && asked(expected) === "Policy name,Policy role", expected.shown);
 
@@ -170,6 +170,15 @@ async function recordCases() {
     const r = await run(again(alert, keeps), inOneStep, { requirements: [R1, TITLE.need], ask: answers({ "Decision-maker": TOM }) });
     check(`after "Save and add another" the form of the next record, which ${what}, is asked about again [R3-C7]`, asked(r) === "Decision-maker | Decision-maker" && r.app.saved.length === 2 && !/no longer holds/.test(r.error ?? ""), r.shown);
   }
+  const byEntry = await run(again("Opportunity created", false), inOneStep, { requirements: [R1, TITLE.need], context: { decisionMaker: TOM }, personKeys: ["decisionMaker"], ask: answers({ "Decision-maker": HELEN }) });
+  check("an entry of the work context stands for the first record only [INV3-11]", asked(byEntry) === "Decision-maker" && byEntry.app.saved.map((x) => x["Decision-maker"]).join() === `${TOM},${HELEN}`, byEntry.shown);
+  // The next form has no field for the requirement.
+  const thenTitle = (extra: Partial<PageModel>) => savingApp([DM, text("Amount"), button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([text("Title"), CREATE], { ...FORM, alerts: ["Deal D-1 is on its way"], ...extra }); });
+  const plan = (route: string) => flow(step("s1", [fill(DM, "{{req:r1}}"), AMOUNT.fill, click("Save deal", { targetCommit: true })]), step("s2", [TITLE.fill, commit], { route }));
+  const needs = { requirements: [R1, AMOUNT.need, TITLE.need], ask: answers({ "Decision-maker": TOM }) };
+  const [unclear, moved] = [await run(thenTitle({}), plan(FORM.url), needs), await run(thenTitle({ url: "/app/titles/new" }), plan("/app/titles/new"), needs)];
+  check("where the application does not say that the record was taken, the requirement is stated again for the next click that submits [R3-C7]", unclear.approvals.length === 2 && unclear.approvals[1].statements?.[0].requirementId === "r1", unclear.shown + JSON.stringify(unclear.approvals[1]?.statements));
+  check("another address says it: nothing of the first record is in the next approval [R3-C7]", moved.approvals.length === 2 && !moved.approvals[1].statements && rows(moved, 1) === "Title=Confirmed (rule)", rows(moved, 1) + moved.shown);
 }
 
 // ─────────────── clauses no spec held [R3-C13] ───────────────
@@ -186,9 +195,10 @@ async function clauseCases() {
   const elsewhere = await run(moved, flow(step("s1", [fill(DM, "{{req:r1}}"), click("Save deal", { targetCommit: true })]), step("s2", [commit], { route: "/app/contract/new" })), TOM_SAYS);
   check("4: a commit that leads to another address ends the record, whatever its message says", asked(elsewhere) === "Decision-maker | Decision-maker", elsewhere.shown);
   const wants = { ...DM, required: true, invalid: true };
-  const late = savingApp([text("Amount"), button("Save deal")], {}, (_n, a) => a.show([...a.page.elements.filter((x) => x.name !== "Decision-maker"), wants], { ...FORM, alerts: ["Choose a decision-maker"] }));
+  const terms = box("I accept the terms", { invalid: true });
+  const late = savingApp([text("Amount"), button("Save deal")], {}, (_n, a) => a.show([...a.page.elements.filter((x) => x.name !== "Decision-maker"), wants, terms], { ...FORM, alerts: ["Choose a decision-maker"] }));
   const waits = await run(late, flow(step("s1", [AMOUNT.fill, click("Save deal", { targetCommit: true })])), { requirements: [R1, AMOUNT.need], ask: nobody });
-  check("5: a refused commit that waits for a judgment field is not repaired around it", waits.app.clicked.length === 1 && /Decision-maker/.test(waits.error ?? "") && !/Amount/.test(waits.error ?? ""), waits.shown);
+  check("5: a refused commit that waits for a judgment field is not repaired around it", waits.app.clicked.length === 1 && waits.value(terms.name) === "false" && /Decision-maker/.test(waits.error ?? "") && !/Amount/.test(waits.error ?? ""), waits.shown);
   const at = (heading: string) => ({ heading, headings: [heading] });
   const jump = savingApp([text("Amount"), NEXT], at("A"), (n, a) => { if (n !== "Next") return; if (a.clicked.length === 1) a.show([text("Zip"), NEXT], { ...FORM, ...at("A") }); else a.show([text("Zip"), wants, NEXT], { ...FORM, ...at("A"), alerts: ["Choose a decision-maker"] }); });
   const forward = await run(jump, flow(step("s1", [AMOUNT.fill, N], { anchor: { heading: "A" } }), step("s2", [commit], { anchor: { heading: "C" } })), { requirements: [R1, AMOUNT.need], ask: nobody });
@@ -202,8 +212,14 @@ async function clauseCases() {
   const half = await run(savingApp([people("Box 7", { required: true }), fixed, CREATE]), flow(step("s1", [commit])), { requirements: [REQS[1]], ask: everyone(TOM) });
   check("9: an answer in a field that no requirement could be put to settles none that a fixed field has", !half.approvals.length && /Budget status \(the form does not let it be changed\)/.test(half.error ?? ""), half.shown);
   const twoRounds = screensApp([{ els: [tab("Main", true), tab("People", false), text("Delivery note"), CREATE] }, { els: [tab("Main", false), tab("People", true), DM, CREATE] }], byTabs("Main", "People"));
-  const changed = await run(twoRounds, flow(step("s1", [NOTE.fill, fill(DM, "{{req:r1}}"), commit])), { requirements: [R1, NOTE.need], ask: answers({ "Decision-maker": TOM }), approve: (_q, a, n) => { if (n === 1) a.show([tab("Main", false), tab("People", true), { ...DM, value: HELEN }, CREATE], FORM); return "granted"; } });
-  check("10: an answer that was read back once is read again when the form shows its field", !changed.app.saved.length && /no longer holds/.test(changed.error ?? ""), changed.shown);
+  const changed = await run(twoRounds, flow(step("s1", [fill(DM, "{{req:r1}}"), expand("Main"), NOTE.fill, commit])), { requirements: [R1, NOTE.need], ask: answers({ "Decision-maker": TOM }), approve: (_q, a, n) => {
+    if (n > 1) return "denied";
+    // Meanwhile the application changes the field behind the tab, and the button is another one.
+    twoRounds.change(DM.key, { value: HELEN });
+    a.show([tab("Main", true), tab("People", false), text("Delivery note", { value: "Confirmed" }), button("Create opportunity now")], FORM);
+    return "granted";
+  } });
+  check("10: an answer that was read behind a tab is read there again for the next request", !changed.app.saved.length && /no longer holds/.test(changed.error ?? ""), changed.shown);
   const twice = await run(savingApp([people("Economic buyer"), CREATE]), flow(step("s1", [fill(text("Zzz"), "{{req:r1}}"), commit])), TOM_SAYS);
   check("11: a planned field under a name nobody finds is the one that takes its requirement", asked(twice) === "Economic buyer" && !/Zzz/.test(twice.error ?? ""), twice.shown);
   const ac = new AbortController();
