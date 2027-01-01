@@ -37,6 +37,7 @@ const MANIFEST = [
   { name: "employee-guide", file: "employee-guide.spec.js", minutes: 2 },
   { name: "ensemble-planning", file: "ensemble-planning.spec.js", minutes: 2, expect: [/^ALL PASS/m] },
   { name: "ensemble-rulings", file: "ensemble-rulings.spec.js", minutes: 10, expect: [/^ALL PASS/m] },
+  { name: "ensemble-open", file: "ensemble-open.spec.js", minutes: 8, expect: [/^ALL PASS/m] },
   { name: "engine", file: "engine.spec.js", minutes: 2, expect: [/ACT V2 \{"outcome":"completed"/, /^ALL PASS/m], forbid: [/\[pageerror\]/] },
   { name: "hazard", file: "hazard.spec.js", minutes: 1, expect: [/^ALL PASS/m] },
   { name: "judgment-forms", file: "judgment-forms.spec.js", minutes: 2, expect: [/^ALL PASS/m] },
