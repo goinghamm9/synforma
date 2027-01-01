@@ -33,11 +33,15 @@ class Clock {
   /** The swarm's own timers, counted apart from those of the tasks. */
   swarmTimers = new Set<unknown>();
   longest = 0;
+  /** How long a timer of the swarm really takes: one of a host can be early, or late. */
+  takes = (ms: number) => ms;
   /** What the next readings say; the clock stands at the last of them afterwards. */
   readings: number[] = [];
   /** How far the clock moves on by itself at a reading. */
   tick = () => 0;
-  now = () => (this.t = this.readings.shift() ?? this.t + this.tick());
+  /** How far what the clock says is behind what its timers count. */
+  behind = 0;
+  now = () => (this.t = this.readings.shift() ?? this.t + this.tick()) - this.behind;
   set = (fn: () => void, ms: number) => {
     const id = this.next++;
     this.waiting.set(id, { at: this.t + Math.max(0, ms), fn });
@@ -46,7 +50,7 @@ class Clock {
   timers: Timers = {
     set: (fn, ms) => {
       this.longest = Math.max(this.longest, ms);
-      const id = this.set(() => (this.swarmTimers.delete(id), fn()), ms);
+      const id = this.set(() => (this.swarmTimers.delete(id), fn()), this.takes(ms));
       this.swarmTimers.add(id);
       return id;
     },
@@ -220,8 +224,8 @@ async function grafts() {
   check("a charge by a role without models is reported once for each dimension", same(kinds(c.events, "budget").map((e) => e.data), [{ dimension: "tokens" }, { dimension: "modelCalls" }]), show(kinds(c.events, "budget")));
 
   // A deadline noticed late, on a clock that ticks at every reading while the timers count from one moment, as in
-  // Node. Every grace timer counts from one reading, in two parts, the second for what is left by then. The deepest
-  // agent has the least; once it is abandoned the others have their answers and need no second part.
+  // Node. Every grace timer counts from one reading. Its first part is over at once, so that the second, for what is
+  // left by then, is set after the task was told. The deepest agent has the least.
   const k = new Clock();
   let ticks = 0;
   const waits: number[] = [];
@@ -237,7 +241,7 @@ async function grafts() {
   } });
   await k.advance(3_000);
   const ended = ticking.record().agents;
-  check("grace periods that start together end children first on a ticking clock", waits.length === 9 && waits.slice(4, 8).every((ms, i) => ms > (i ? waits[3 + i] : 0)) && waits[8] > 0 && waits[8] <= waits[4] && same(ended.map((x) => x.reason), ["budget: time", "budget: time", "budget: time", "no end in time"]) && same(ends, ["a0.1.1.1", "a0.1.1", "a0.1", "a0"]), show([waits, ended.map((x) => x.reason)]));
+  check("grace periods that start together end children first on a ticking clock", waits.length === 12 && waits.slice(4, 8).every((ms) => ms === 0) && waits.slice(8).every((ms, i) => ms > (i ? waits[7 + i] : 0)) && same(ended.map((x) => x.reason), ["budget: time", "budget: time", "budget: time", "no end in time"]) && same(ends, ["a0.1.1.1", "a0.1.1", "a0.1", "a0"]), show([waits, ended.map((x) => x.reason)]));
 
   // A clock with fractions, such as performance.now.
   const f = setup();
@@ -1481,6 +1485,200 @@ async function takenLiterally() {
   check("of an object given as a label, a goal or a reason nothing is stored", !/secret|typed/.test(JSON.stringify([or.record, o.events])) && or.agent("a0.1").reason === "cancelled", show([or.record, o.events]));
 }
 
+// ── What review round 3 showed, by cause ──
+
+/** A timer that fires is no proof that the time is over, and the very end of a grace period is still in it. */
+async function timersOnlyWake() {
+  for (const by of [1, 2, 5]) for (const how of ["timers that are early", "a clock that is behind"] as const) {
+    const shift = (w: World) => { if (how === "timers that are early") w.clock.takes = (ms) => Math.max(0, ms - by); else w.clock.behind = by; };
+    const own = how === "timers that are early" ? 0 : by;
+    const d = setup({ limits: SHORT });
+    const dr = await runRoot(d, coordinator(async (ctx) => { shift(d); await aborted(ctx); return ctx.remaining().wallClockMs; }));
+    check(`${how} by ${by} ms: nobody is stopped before the deadline on the clock`, same([dr.outcome, dr.record.endedAt], [{ id: "a0", status: "stopped", reason: "budget: time", result: 0 }, 2_000]), show([dr.outcome, dr.record.endedAt]));
+    const grace = async (ms: number) => {
+      const g = setup({ limits: SHORT });
+      const gr = await runRoot(g, coordinator(async (ctx) => { await aborted(ctx); await g.clock.sleep(ms + own); return "kept"; }), async () => { g.swarm.cancel("stop"); shift(g); });
+      return [(gr.outcome as { result?: unknown }).result, gr.record.endedAt];
+    };
+    const ends = [await grace(99), await grace(100), await grace(5_000)];
+    check(`${how} by ${by} ms: nobody is given up before the grace period is over on the clock, nor later`, same(ends, [["kept", 1_099], ["kept", 1_100], [undefined, 1_100]]), show(ends));
+  }
+  // What is further behind was set back, and one that stands still will not get there: the timers decide.
+  const b = setup({ limits: SHORT });
+  const br = await runRoot(b, coordinator(async () => { b.clock.behind = 300; return never(); }));
+  check("a clock set back before the deadline makes neither the deadline nor the grace period later", br.at === 2_100 && br.record.endedAt === 1_800, show([br.at, br.record.endedAt]));
+  const s = setup({ limits: SHORT });
+  s.clock.tick = () => ((s.clock.behind = Math.max(0, s.clock.t - 1_990)), 0);
+  const sr = await runRoot(s, coordinator(never));
+  check("a clock that stands still just before the deadline does not hold the run", sr.at > 2_000 && sr.at <= 2_200, String(sr.at));
+
+  const last = async (limits: Limits, sleeps: number[]) => {
+    const w = setup({ limits: { ...SHORT, ...limits } });
+    const depth = limits.maxDepth ?? 0;
+    const task = async (ctx: AgentContext): Promise<unknown> => {
+      if (ctx.depth < depth) return ctx.join(handlesOf([ctx.spawn(agent("explorer", task, { steps: 0 }))]));
+      await aborted(ctx);
+      for (const ms of sleeps) await w.clock.sleep(ms);
+      return "just";
+    };
+    const r = await runRoot(w, { role: "explorer", goal: "x", task }, async () => w.swarm.cancel("stop"));
+    return [r.record.agents[depth].reason, r.record.agents[depth].endedAt! - 1_000, w.clock.swarmTimers.size];
+  };
+  const inTime: [Limits, number[]][] = [
+    [{ maxDepth: 0, graceMs: 50 }, [50]], [{ maxDepth: 0, graceMs: 50 }, [25, 25]], [{ maxDepth: 0, graceMs: 50 }, [49, 1]], [{ maxDepth: 0, graceMs: 50 }, [10, 20, 20]],
+    [{ maxDepth: 0, graceMs: 1 }, [1]], [{ maxDepth: 3, graceMs: 4 }, [1]], [{ maxDepth: 3, graceMs: 50 }, [5, 7]], [{ maxDepth: 0, graceMs: 0 }, [0]],
+  ];
+  for (const [limits, sleeps] of inTime) {
+    const sum = sleeps.reduce((a, ms) => a + ms, 0);
+    const got = [await last(limits, sleeps), await last(limits, [...sleeps, 1])];
+    check(`of ${limits.graceMs} ms at depth ${limits.maxDepth}: a task that sleeps ${sleeps.join(" and ")} ends in time, 1 ms more is too late`, same(got, [["stop", sum, 0], ["no end in time", sum, 0]]), show(got));
+  }
+
+  // The same moment for a task that lets no timer run: at it a call is in time, and the first reading after it is not.
+  for (const [name, call] of [["step", (x: AgentContext) => x.step("x")], ["remaining", (x: AgentContext) => x.remaining()]] as const) {
+    const w = setup({ limits: { ...SHORT, maxDepth: 0 } });
+    w.clock.tick = () => 1;
+    let over = 0;
+    void w.swarm.run(coordinator(async (ctx) => { for (let i = 0; i < 3_000 && !over; i++) { call(ctx); await null; } })).then((x) => (over = x.record.endedAt!));
+    for (let i = 0; i < 20 && !over; i++) await settle();
+    const { deadlineAt } = w.swarm.record().agents[0];
+    check(`a loop over ${name} ends at the first reading of the clock after the grace period`, over === deadlineAt + 101, show([over, deadlineAt]));
+  }
+
+  // A hidden tab: timers fire on whole seconds only. A share of a second is then enough to outlast a child.
+  let lost = 0;
+  let late = 0;
+  for (let at = 0; at < 1_000; at += 50) {
+    const w = setup({ limits: { graceMs: 4_000 } });
+    w.clock.takes = (ms) => Math.ceil((w.clock.t + ms) / 1_000) * 1_000 - w.clock.t;
+    const down = async (ctx: AgentContext): Promise<unknown> => { const h = ctx.spawn(agent("explorer", down, { steps: 0 })); return h ? ctx.join([h]) : never(); };
+    const r = await runRoot(w, { role: "explorer", goal: "x", task: down }, async () => { await w.clock.advance(at); w.swarm.cancel("stop"); });
+    lost += r.record.agents.filter((a) => a.reason === "no end in time").length - 1;
+    if (r.at > 1_000 + at + 4_000) late += 1;
+  }
+  check("no parent is lost with its child when timers are as coarse as one share", lost === 0 && late === 0, show([lost, late]));
+}
+
+/** What is stored of a task's own values is a text it gave as one, whole characters of it. */
+async function onlyItsWords() {
+  const typed = "secret typed";
+  const reasonOf = async (thrown: unknown) => { const w = setup(); const r = await runRoot(w, coordinator(async () => { throw thrown; })); return [(r.outcome as { reason: string }).reason, JSON.stringify([r.record, w.events])]; };
+  class Own { toString() { return typed; } }
+  const things: [string, unknown][] = [
+    ["an array", [typed]], ["an object with its own toString", { toString: () => typed }], ["one of a class", new Own()], ["one that becomes a text another way", { [Symbol.toPrimitive]: () => typed }],
+    ["a function", () => "secret typed"], ["a symbol", Symbol(typed)], ["an object whose message is no text", { message: [typed] }],
+  ];
+  for (const [name, thing] of things) {
+    const [reason, all] = await reasonOf(thing);
+    check(`of ${name} that is thrown nothing is stored`, /^failed: ./.test(reason) && !/secret|typed/.test(all), reason);
+  }
+  const plain = [await reasonOf("a text"), await reasonOf(7), await reasonOf(false), await reasonOf(new Error("a message"))].map((x) => x[0]);
+  check("a thrown text, number or truth value is its own reason, an error gives its message", same(plain, ["failed: a text", "failed: 7", "failed: false", "failed: a message"]), show(plain));
+
+  // A pair of code units is one character: here the cut would fall between the two.
+  const face = "\u{1F600}";
+  const long = (max: number) => "a".repeat(max - 1) + face;
+  const w = setup();
+  const r = await runRoot(w, { role: "coordinator", goal: long(200), area: long(200), task: async (ctx) => {
+    ctx.step(long(120));
+    const { current } = w.swarm.record().agents[0];
+    ctx.spawn(agent("reader", never, { steps: -1 }, long(200)));
+    ctx.spawn(agent("reader", never, { steps: -1 }, long(120)));
+    ctx.observe(long(120), "v"); ctx.observe(long(120), "w");
+    const h = ctx.spawn(agent("reader", aborted));
+    w.swarm.cancel(long(200), "a0.1");
+    await ctx.join([h!]);
+    check("the current label is cut the same way", current === "a".repeat(119), current);
+    throw new Error("a".repeat(191) + face);
+  } });
+  // Half a character is written as an escape by JSON.stringify, a whole one is not.
+  const stored = JSON.stringify([r.outcome, r.record, w.events]);
+  check("a text is never cut inside a character", !/\\ud[89a-f]/i.test(stored) && r.agent("a0").goal === "a".repeat(199) && r.agent("a0.1").reason === "a".repeat(199) && r.agent("a0").reason === `failed: ${"a".repeat(191)}`, stored.match(/.{30}\\ud[89a-f].{5}/i)?.[0]);
+  const fits = setup();
+  check("and a character that fits stays", (await runRoot(fits, { role: "reader", goal: "a".repeat(198) + face, task: async () => 1 })).agent("a0").goal === "a".repeat(198) + face);
+
+  class Cost { tokens = 5; }
+  const costs: [string, unknown, boolean][] = [
+    ["a map", new Map([["tokens", 5]]), false], ["an inherited amount it does not know", Object.create({ token: 5 }), false], ["an inherited amount it knows", Object.create({ tokens: 5 }), false],
+    ["an amount that is not listed", Object.defineProperty({}, "token", { value: 5 }), false], ["an amount named by a symbol", { [Symbol("token")]: 5 }, false], ["an array", [], false], ["an object of a class", new Cost(), false],
+    ["an object that hides its prototype", new Proxy({}, { getPrototypeOf() { throw new Error("no"); } }), false], ["a plain object", { tokens: 5 }, true], ["one without a prototype", Object.assign(Object.create(null), { tokens: 5 }), true],
+  ];
+  for (const [name, cost, charged] of costs) {
+    const c = setup();
+    const cr = await runRoot(c, { role: "planner", goal: "x", task: async (ctx) => ctx.charge(cost as never) });
+    check(`a charge with ${name} is ${charged ? "charged" : "refused whole"}`, same([(cr.outcome as { result: unknown }).result, cr.agent("a0").spent.tokens, kinds(c.events, "budget").length], [charged, charged ? 5 : 0, 0]), show([cr.outcome, cr.agent("a0").spent]));
+  }
+}
+
+/** A question is answered for the clock as it is when its own look, callbacks included, is over. */
+async function askedAgain() {
+  const jumps = new Map([["a0.1", 1_300], ["a0.2", 2_060]]);
+  const w = setup({ limits: { ...SHORT, budget: { wallClockMs: 1_000 } }, onEvent: (e) => { if (e.kind === "ended") w.clock.t = Math.max(w.clock.t, jumps.get(e.agentId) ?? 0); } });
+  let said: unknown;
+  await runRoot(w, coordinator(async (ctx) => {
+    for (const wallClockMs of [10, 100]) ctx.spawn(agent("reader", never, { steps: 1, wallClockMs }));
+    ctx.spawn(agent("reader", never, { steps: 1 }));
+    await never();
+  }), async () => { w.clock.t = 1_086; said = w.swarm.record().agents.map((a) => a.status); });
+  check("a record shows nobody running whom the clock ended during the callbacks of the same look", same(said, ["running", "stopped", "stopped", "running"]) && w.events.filter((e) => e.kind === "ended")[1].t === 1_300, show([said, kinds(w.events, "ended")]));
+}
+
+/** Rules that held but that nothing here would have missed. */
+async function notHeldBefore() {
+  // The first look comes after the deadline and after the grace period.
+  const a = setup({ limits: { maxDepth: 0, graceMs: 10, budget: { wallClockMs: 100 } } });
+  let signal: AbortSignal | undefined;
+  await runRoot(a, coordinator(async (ctx) => { signal = ctx.signal; return never(); }), async () => { a.clock.t += 500; a.swarm.record(); });
+  check("an agent that is told and given up in one look still has its signal aborted", signal?.aborted === true && signal.reason === "budget: time", String(signal?.reason));
+
+  // A has the lane and is given up in the same look that finds the deadline of B, who waits for it.
+  const b = setup({ limits: { maxDepth: 1, graceMs: 100 } });
+  await runRoot(b, coordinator(async (ctx) => ctx.join(handlesOf([
+    ctx.spawn(agent("reader", (c) => c.exclusive("L", never))),
+    ctx.spawn(agent("reader", (c) => c.exclusive("L", async () => 1), { steps: 1, wallClockMs: 200 })),
+  ]))), async () => { b.swarm.cancel("one", "a0.1"); await settle(); b.clock.t += 210; b.swarm.record(); });
+  check("every deadline is noticed before a lane is freed: a waiter past its own gets none", same(b.events.filter((e) => e.agentId === "a0.2" && /^lane/.test(e.kind)).map((e) => e.kind), ["lane_wait", "lane_failed"]), show(b.events));
+
+  const c = setup();
+  await runRoot(c, coordinator(async (ctx) => { for (let i = 0; i < 50; i++) await ctx.exclusive(`lane ${i}`, async () => 1); }));
+  check("a lane nobody uses is forgotten", (c.swarm as unknown as { lanes: Map<string, unknown> }).lanes.size === 0);
+
+  const r = setup({ limits: SHORT });
+  const rr = await runRoot(r, coordinator(aborted), async () => r.swarm.cancel("by id", "a0"));
+  check("a cancel of the root by its id is a cancel of the run", rr.record.cancelled === "by id", show(rr.record.cancelled));
+  check("a stopped agent whose task returned nothing has no result at all", same(Object.keys(rr.outcome), ["id", "status", "reason"]), show(Object.keys(rr.outcome)));
+
+  const h = setup({ frames: new Frames() });
+  let held: unknown;
+  await runRoot(h, { role: "explorer", goal: "x", task: (ctx) => ctx.withFrame(() => ctx.exclusive("l", async () => { await h.clock.sleep(40); held = h.swarm.record().agents[0].frameHeldMs; })) });
+  check("a hold is counted while its agent is inside a lane too", held === 40, String(held));
+
+  // Set back during a wait and during a hold.
+  const n = setup({ frames: new Frames(), limits: { concurrency: 1 } });
+  const live: number[] = [];
+  const nr = await runRoot(n, coordinator(async (ctx) => ctx.join(handlesOf([1, 2].map(() => ctx.spawn(agent("explorer", (x) => x.withFrame(async () => { await n.clock.sleep(10); n.clock.behind += 500; live.push(...n.swarm.record().agents.flatMap((y) => [y.frameHeldMs, y.frameWaitMs])); }))))))));
+  check("no wait and no hold is less than nothing when the clock is set back", [...live, ...nr.record.agents.flatMap((y) => [y.frameHeldMs, y.frameWaitMs]), ...n.events.map((e) => e.durationMs ?? 0)].every((ms) => ms >= 0) && live.length === 12, show([live, n.events.map((e) => e.durationMs)]));
+
+  // onEvent changes the swarm before the copy that belongs to its event is given out.
+  const copies: SwarmRecord[] = [];
+  const o = setup({ onRecord: (x) => void copies.push(x), onEvent: (e, swarm) => { if (e.agentId === "a0.1" && e.kind === "spawned") swarm.cancel("at once", "a0.1"); if (e.kind === "ended" && e.agentId === "a0.1") later?.step("after it"); } });
+  let later: AgentContext | undefined;
+  await runRoot(o, coordinator(async (ctx) => { later = ctx; await ctx.join([ctx.spawn(agent("reader", async () => 1))!]); }));
+  check("a copy for onRecord is of the change it belongs to, not of what came after", same(copies.map((x) => x.agents[0].spent.steps), [0, 0, 0, 1]), show(copies.map((x) => x.agents.map((y) => [y.status, y.spent.steps]))));
+
+  // A creation that hangs. It counts for the next in the queue, and holds it until the provider gives up.
+  let giveUp: (e: Error) => void = noopFn;
+  const frames = new Frames((i, make) => (i === 0 ? new Promise<Frame>((_res, reject) => (giveUp = reject)) : make()));
+  const f = setup({ limits: { ...SHORT, concurrency: 3 }, frames });
+  f.clock.set(() => giveUp(new Error("too slow")), 300);
+  const fr = await runRoot(f, coordinator(async (ctx) => (await ctx.join(handlesOf([1, 2].map(() => ctx.spawn(agent("explorer", (x) => x.withFrame(async () => { const at = f.clock.t - 1_000; await f.clock.sleep(600); return at; }))))))).map((x) => (x as { result: unknown }).result)));
+  check("a creation that hangs holds the next in the queue no longer than its provider does", same([(fr.outcome as { result: unknown }).result, frames.asked], [[0, 300], [0, 1, 2]]), show([fr.outcome, frames.asked]));
+
+  const p = setup({ limits: SHORT });
+  const pr = await runRoot(p, coordinator(async (ctx) => { ctx.spawn(agent("reader", async (x) => { await aborted(x); await p.clock.sleep(20); })); await p.clock.sleep(40); return 1; }, { wallClockMs: 50 }));
+  check("a child stopped because its parent returned keeps that reason when the parent's deadline passes", same(pr.record.agents.map((x) => [x.status, x.reason, x.endedAt]), [["stopped", "budget: time", 1_060], ["stopped", "parent ended", 1_060]]), show(pr.record.agents));
+}
+
 function handoff() {
   const limits: SwarmLimits = { ...DEFAULT_SWARM_LIMITS, concurrency: 3, maxAgents: 6 };
   const items = (...n: number[]) => n.map((estimateSteps, i) => ({ key: `i${i}`, estimateSteps }));
@@ -1505,6 +1703,8 @@ function handoff() {
   is("no budget at all", at(5 + 29), ["i0", "", "i1,i2", "no budget for a split"]);
   const budget = plan(at(67)).give[0].budget;
   check("handoff: a group's budget is its steps and its share of the rest", same(budget, { steps: 32, modelCalls: 4, tokens: 477, wallClockMs: 77 }), show(budget));
+  const second = plan(at(67)).give[1].budget;
+  check("handoff: also of the second group, a share of what the agent had at the start", same(second, { steps: 30, modelCalls: 4, tokens: 447, wallClockMs: 77 }), show(second));
   for (const bad of [-1, 1.5, NaN, Infinity, "3" as unknown as number]) {
     let error: unknown;
     try { plan({ items: items(bad) }); } catch (e) { error = e; }
@@ -1545,9 +1745,10 @@ function seeded(seed: number) {
 }
 const ROLES = ["coordinator", "explorer", "explorer", "explorer", "explorer", "verifier", "planner", "reader"] as const;
 
-/** "jumps": the clock runs ahead of the timers at times. "ticks": it also moves between two readings. */
-async function schedule(seed: number, clock: "timers" | "jumps" | "ticks" = "timers") {
-  const jumps = clock !== "timers";
+/** "jumps": the clock runs ahead of the timers at times. "ticks": it also moves between two readings.
+ * "early": the timers of the swarm fire some milliseconds before their time. */
+async function schedule(seed: number, clock: "timers" | "jumps" | "ticks" | "early" = "timers") {
+  const jumps = clock === "jumps" || clock === "ticks";
   const ticks = clock === "ticks";
   const wrong: string[] = [];
   const must = (ok: boolean, what: string) => { if (!ok) wrong.push(what); };
@@ -1573,6 +1774,7 @@ async function schedule(seed: number, clock: "timers" | "jumps" | "ticks" = "tim
   });
   const ticker = seeded(seed + 4_000_000);
   if (ticks) w.clock.tick = () => (ticker.chance(0.1) ? 1 + ticker.upTo(4) : 0);
+  if (clock === "early") w.clock.takes = (ms) => Math.max(0, ms - 1 - (seed % 5));
   const phaseOf = (id: string) => (w.swarm as unknown as { agents: Map<string, { phase: string }> }).agents.get(id)?.phase;
   const inFrame = new Map<Frame, string>();
   const inLane = new Map<string, string>();
@@ -1720,6 +1922,7 @@ async function schedule(seed: number, clock: "timers" | "jumps" | "ticks" = "tim
     must(agents.every((a) => a.endedAt! <= a.deadlineAt + graceOf(a.depth, limits) && a.deadlineAt <= deadline), "an agent outlived its deadline and grace");
   }
   must(agents.every((a) => a.status === "stopped" || a.endedAt! < a.deadlineAt), "done or failed after its deadline");
+  must(agents.every((a) => a.reason !== "budget: time" || a.endedAt! >= a.deadlineAt), "stopped for time that was not over");
   // 6. Order and ids.
   for (const a of agents) must(a.children.every((id, i) => id === `${a.id}.${i + 1}`) && same(a.children.map((id) => byId.get(id)!.goal), wanted.get(a.id) ?? []), "ids do not follow the spawns");
   must(w.events.every((e, i) => e.seq === i + 1 && (i === 0 || e.t >= w.events[i - 1].t)), "events out of order");
@@ -1749,6 +1952,7 @@ async function schedules() {
     const mode = seed % 2 === 0 ? "jumps" : "ticks";
     const jumped = await schedule(seed, mode);
     bad.push(...jumped.wrong.map((x) => `seed ${seed}, a clock that ${mode}: ${x}`));
+    bad.push(...(await schedule(seed, "early")).wrong.map((x) => `seed ${seed}, timers that are early: ${x}`));
     for (const e of [...s.events, ...jumped.events]) if (/^lane/.test(e.kind)) note(e.kind);
     for (const a of s.record.agents) { note(a.status); if (a.reason) note(a.reason); if (a.parentId) note(`depth ${a.depth}`); }
     for (const x of s.record.refusals) note(`refused ${x.reason}`);
@@ -1790,6 +1994,10 @@ async function schedules() {
   await failuresStay();
   await settledIsEnded();
   await takenLiterally();
+  await timersOnlyWake();
+  await onlyItsWords();
+  await askedAgain();
+  await notHeldBefore();
   handoff();
   await schedules();
   await settle();
