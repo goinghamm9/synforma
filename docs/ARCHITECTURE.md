@@ -199,7 +199,9 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `engine/adoption.ts` | Diagnose → score techniques (DO_NOTHING included) → compose → cohort assignment → evaluate |
 | `engine/proficiency.ts` | Fading, skill status with decay and staleness after workflow change, intervention budget, modes, teach-after recap |
 | `engine/metrics.ts` | Intent-to-Outcome Rate, per-step friction, cohorts; computed from events only |
-| `engine/model-activity.ts` | Which model did what for a program: counts per source, job and model from the stored call records |
+| `engine/model-activity.ts` | Which model did what for a program: counts per source, job and model from the stored call records, and per reader from the report of a plan |
+| `engine/plan-program.ts` | From an objective and a discovery to a plan, with one planner or several readers, and again after a ruling |
+| `engine/disputes.ts` | Where readers disagree: the stored report and rulings, what is open, and the claims that stop a run |
 | `engine/recommend.ts` | System-vs-human diagnosis for administrators |
 | `engine/synthetic.ts` | Synthetic personas: the runner with capabilities switched off |
 | `engine/evidence.ts` | Claims (source, authority, freshness, confidence, scope, validator, contradictions), belief resolution, truth report |
@@ -220,7 +222,7 @@ and row-level security added):
 
 | Collection | Table (future) | Notes |
 |---|---|---|
-| `programs` | `programs` | objective, parsed program, workflow, work context and which entries of it a person wrote (`personKeys`), planner kind, planner call records, discovery stats |
+| `programs` | `programs` | objective, parsed program, workflow, work context and which entries of it a person wrote (`personKeys`), planner kind, planner call records, the report of several readers and a person's rulings, discovery stats |
 | `graphs` | `work_graph_nodes`, `work_graph_edges` | typed nodes with confidence, status and provenance |
 | `discoveries` | `application_states` | serialized PageModels + replay paths |
 | `runs` | `runs` | actor (agent / human / synthetic), mode, cohort, uiVariant, requirementsMet, regroundings, preference, getItDone |
