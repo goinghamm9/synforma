@@ -367,18 +367,20 @@ export class Swarm<F = unknown> {
       stopped.push(a);
     };
     visit(agent);
+    // One reading of the clock for all: a tick in between would let a parent's grace period end before its child's.
+    const now = this.now();
     // Only now that all of them are marked: a place one of them gives up must not go to another of them.
     for (const a of stopped) {
       this.dropWaits(a);
-      if (a.phase === "stopping") a.stopGrace = this.after(this.graceFor(a), () => this.graceOver(a));
+      if (a.phase === "stopping") a.stopGrace = this.after(this.graceFor(a, now), () => this.graceOver(a));
       this.calls.push(() => a.controller.abort(reason));
     }
     return stopped.includes(agent);
   }
 
   /** The grace period counts from the deadline when that was noticed late, so that lateness does not add up. */
-  private graceFor(agent: Agent): number {
-    const late = Math.max(0, this.now() - agent.deadlineAt);
+  private graceFor(agent: Agent, now: number): number {
+    const late = Math.max(0, now - agent.deadlineAt);
     return Math.max(0, this.limits.graceMs - late);
   }
 
@@ -782,13 +784,9 @@ export class Swarm<F = unknown> {
   }
 
   private frameMade(slot: Slot<F>, frame: F): void {
-    const madeFor = slot.use;
-    slot.use = null;
     slot.frame = frame;
     this.moveSlot(slot, "made");
-    // When an earlier one takes this frame, the one it was made for waits on that one's frame instead.
-    const other = this.slots.find((s) => s.state === "making" && s.use !== null && s.use === this.frameQueue[0]);
-    if (other && madeFor) other.use = madeFor;
+    // It goes to whoever asked first, which need not be the one it was made for.
     this.serveFrames();
   }
 

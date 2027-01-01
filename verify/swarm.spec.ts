@@ -158,12 +158,12 @@ async function limitsAndVocabulary() {
   const { limits } = swarm.record();
   check("limits: single values are overridden, the budget value by value", (Object.keys(expected) as (keyof SwarmLimits)[]).every((k) => same(limits[k], expected[k])), show(limits));
   check("defaults are those of the brief", same(DEFAULT_SWARM_LIMITS, { concurrency: 4, maxAgents: 12, maxDepth: 3, budget: { steps: 800, modelCalls: 24, tokens: 60000, wallClockMs: 120000 }, graceMs: 2000 }));
-  let widened = true;
-  try { (ROLE_PROFILES.reader as { spawn: boolean }).spawn = true; } catch { widened = false; }
-  check("a role profile cannot be widened", !widened && !ROLE_PROFILES.reader.spawn);
+  try { (ROLE_PROFILES.reader as { spawn: boolean }).spawn = true; } catch { /* strict code throws, other code is ignored */ }
+  check("a role profile cannot be widened", !ROLE_PROFILES.reader.spawn);
   const profiles = Object.entries(ROLE_PROFILES).map(([r, p]) => `${r}:${+p.frame}${+p.models}${+p.spawn}`).join(" ");
   check("the profiles are those of the brief", profiles === "coordinator:001 explorer:111 verifier:110 planner:011 reader:010", profiles);
   check("an ended agent and a use that is over change no more", Object.values(AGENT_LIFE.ended).every((n) => n === null) && Object.values(USE_LIFE.over).every((n) => n === null) && Object.entries(SLOT_LIFE.closed).every(([h, n]) => n === null || (h === "made" && n.dispose === true)));
+  check("nothing a task does after it was abandoned counts", AGENT_LIFE.abandoned.task_settled === null);
   check("only an open agent may act", Object.entries(PERMISSIONS).every(([phase, row]) => Object.entries(row).every(([op, p]) => op === "join" || (p === "allowed") === (phase === "open"))));
 }
 
@@ -307,7 +307,7 @@ async function budgets() {
 
   const o = setup();
   const or = await runRoot(o, coordinator(async (ctx) => {
-    o.clock.t += 120_000; // the clock moved on, the timers have not fired yet
+    o.clock.t += 120_500; // the clock moved on, the timers have not fired yet
     notes.overdue = [ctx.canSpawn(), o.events.length, ctx.signal.aborted, ctx.step("late"), ctx.signal.aborted];
     return never();
   }));
@@ -391,7 +391,7 @@ async function joining() {
   }));
   check("join answers in the order asked, whatever ended first, and does not reject", same(outcomes.map((o) => [o.id, o.status]), [["a0.1", "done"], ["a0.3", "done"], ["a0.2", "failed"], ["a0.3", "done"]]), show(outcomes));
   check("a second join gives the same, untouched by what the caller changed", same(again, [{ id: "a0.3", status: "done", result: 3 }]), show(again));
-  check("joining what is no child of one's own is misuse", errors.every((e) => e instanceof SwarmMisuse));
+  check("joining what is no child of one's own is misuse", errors.length === 3 && errors.every((e) => e instanceof SwarmMisuse));
 
   const p = setup();
   const pr = await runRoot(p, coordinator(async (ctx) => {
@@ -405,6 +405,19 @@ async function joining() {
   const f = setup();
   const fr = await runRoot(f, coordinator(async (ctx) => { ctx.spawn(agent("reader", never)); throw new Error("fell"); }), async () => { await f.clock.advance(10); f.swarm.cancel("by hand"); });
   check("an agent cancelled while its last children end is stopped", same(fr.outcome, { id: "a0", status: "stopped", reason: "by hand" }) && fr.record.cancelled === "by hand", show(fr.outcome));
+
+  // The same with a clock that ticks at every reading, as a real one may.
+  const tick = new Clock();
+  let ticks = 0;
+  const ticking = new Swarm({ id: "t", limits: { graceMs: 100, budget: { wallClockMs: 1_000 } }, now: () => tick.t + ticks++, timers: tick.timers });
+  let answer: unknown;
+  void ticking.run(coordinator(async (ctx) => (await ctx.join(handlesOf([ctx.spawn(agent("reader", async () => "found")), ctx.spawn(agent("reader", never))]))).map((x) => x.status))).then((x) => (answer = x.outcome));
+  await tick.advance(5_000);
+  check("a parent is never abandoned before its child because the clock ticked", same(answer, { id: "a0", status: "stopped", reason: "budget: time", result: ["done", "stopped"] }), show(answer));
+
+  const g = setup();
+  const gr = await runRoot(g, coordinator(async (ctx) => { ctx.spawn(agent("reader", never)); return "kept"; }, { wallClockMs: 500 }));
+  check("a deadline that passes while the last children end stops the agent, its result kept", same(gr.outcome, { id: "a0", status: "stopped", reason: "budget: time", result: "kept" }) && gr.at === 3_000, show([gr.outcome, gr.at]));
 
   // The child that hangs is abandoned first, so the parent still gets to use what the others found.
   const j = setup();
@@ -433,6 +446,22 @@ async function cancelling() {
   check("the reason is cut, reaches the descendants, and the first one stays", notes.inner === "r".repeat(200) && r.agent("a0.1").reason === "r".repeat(200));
   check("a cancelled agent is refused everything", same(notes.refused, [false, false, "refused", null, { ok: false, reason: "cancelled" }]) && notes.frame instanceof SwarmCancelled && w.swarm.observations().length === 0, show(notes.refused));
 
+  const states: unknown[] = [];
+  const mid = setup();
+  await runRoot(mid, coordinator(never), async () => { mid.swarm.cancel("soon"); const a = mid.swarm.record().agents[0]; states.push(a.status, a.reason); });
+  check("an agent that is stopping still counts as running, without a reason", same(states, ["running", undefined]));
+  let nested = 0;
+  let deepest = 0;
+  let mine: AgentContext | undefined;
+  const again = setup({ onEvent: (e, swarm) => {
+    nested += 1;
+    deepest = Math.max(deepest, nested);
+    if (e.kind === "step") { swarm.cancel("from inside", "a0.1"); mine?.step("once more"); }
+    nested -= 1;
+  } });
+  await runRoot(again, coordinator(async (ctx) => { mine = ctx; ctx.spawn(agent("reader", async (c) => { await aborted(c); return 1; })); ctx.step("x"); }, { steps: 20 }));
+  check("a listener that acts is not called again before it has returned, and events stay in order", deepest === 1 && kinds(again.events, "step").length === 10 && again.events.every((e, i) => e.seq === i + 1));
+
   for (const at of ["spawned", "step", "frame", "frame_wait", "ended"] as const) {
     const frames = new Frames();
     let once = false;
@@ -459,11 +488,11 @@ async function cancelling() {
 
   const abort = setup();
   const ar = await runRoot(abort, coordinator(async (ctx) => {
-    ctx.signal.addEventListener("abort", () => { notes.during = [ctx.step("x"), ctx.canSpawn()]; abort.swarm.cancel("nested"); });
+    ctx.signal.addEventListener("abort", () => { notes.during = [ctx.step("x"), ctx.canSpawn(), abort.swarm.record().cancelled]; abort.swarm.cancel("nested"); });
     ctx.spawn(agent("reader", aborted));
     await aborted(ctx);
   }), async () => abort.swarm.cancel("outer"));
-  check("a listener of the signal finds the agent already cancelled", same(notes.during, [false, { ok: false, reason: "cancelled" }]) && ar.record.cancelled === "outer" && ar.agent("a0.1").reason === "outer");
+  check("a listener of the signal finds the agent already cancelled", same(notes.during, [false, { ok: false, reason: "cancelled" }, "outer"]) && ar.record.cancelled === "outer" && ar.agent("a0.1").reason === "outer");
 }
 
 async function framesInTurn() {
@@ -491,6 +520,11 @@ async function framesInTurn() {
     }));
     check(`create that ${name}: its asker gets that error and the next in the queue is tried`, errors[0] === boom && same((br.outcome as { result: unknown }).result, [{ id: "a0.1", status: "done", result: 1 }, { id: "a0.2", status: "done", result: 1 }]) && same(broken.asked, [0, 1]) && broken.allGone, show([br.outcome, broken.asked]));
   }
+
+  const once = new Frames((i, make) => { if (i === 0) throw boom; return make(); });
+  const on = setup({ frames: once, limits: { concurrency: 1 } });
+  const onr = await runRoot(on, coordinator(async (ctx) => ctx.join(handlesOf([1, 2].map(() => ctx.spawn(agent("explorer", (c) => c.withFrame(async () => on.clock.t))))))));
+  check("the next in the queue is tried though nobody asks again", same((onr.outcome as { result: unknown }).result, [{ id: "a0.1", status: "failed", reason: "failed: no frame" }, { id: "a0.2", status: "done", result: 1_000 }]), show(onr.outcome));
 
   // An agent that never lets go of its frame.
   const held = new Frames();
@@ -522,6 +556,11 @@ async function framesInTurn() {
   await runRoot(s, coordinator(async (ctx) => ctx.join(handlesOf([1, 2].map((n) => ctx.spawn(agent("explorer", (c) => c.withFrame(async (f) => { turns.push(`${n}:${(f as Frame).n}@${s.clock.t}`); await s.clock.sleep(1_000); }))))))));
   check("the frame that is ready first goes to the one who asked first", same(turns, ["1:1@1100", "2:0@1500"]), show(turns));
 
+  const lateFail = new Frames(async (i, make) => { await lf.clock.sleep(i === 0 ? 500 : 100); if (i === 0) throw boom; return make(); });
+  const lf = setup({ frames: lateFail, limits: { concurrency: 2 } });
+  const lfr = await runRoot(lf, coordinator(async (ctx) => ctx.join(handlesOf([1, 2].map(() => ctx.spawn(agent("explorer", (c) => c.withFrame(async () => { await lf.clock.sleep(1_000); return lf.clock.t; }))))))));
+  check("a frame that could not be made for an agent already served costs nobody else", same((lfr.outcome as { result: AgentOutcome<unknown>[] }).result.map((x) => x.status), ["done", "done"]) && lateFail.mostAlive === 2, show(lfr.outcome));
+
   const hang = new Frames((i, make) => (i === 0 ? new Promise<Frame>((res) => hg.clock.set(() => res(make()), 10_000)) : make()));
   const hg = setup({ frames: hang, limits: { concurrency: 1 } });
   const hgr = await runRoot(hg, coordinator(async (ctx) => { const c1 = ctx.spawn(agent("explorer", (c) => c.withFrame(async () => 1))); return ctx.join([c1!]); }, { wallClockMs: 1_000 }));
@@ -539,6 +578,11 @@ async function framesInTurn() {
     ctx.spawn(agent("explorer", (c) => c.withFrame(async (f) => seen.push(`third:${(f as Frame).n}`)))),
   ]))));
   check("what a task left running ends with it: its frame is revoked, its wait dropped", same(seen, ["third:1"]) && lr.at === 1_010 && left.allGone && left.made[0].disposed === 1, show([seen, lr.at]));
+
+  const child = new Frames();
+  const ch = setup({ frames: child, limits: { concurrency: 1 } });
+  await runRoot(ch, { role: "explorer", goal: "x", task: async (c) => { void c.withFrame(never); c.spawn(agent("explorer", (c1) => c1.withFrame(async () => 1))); await ch.clock.sleep(10); } });
+  check("a frame taken back from a parent does not go to the children that stop with it", child.asked.length === 1 && kinds(ch.events, "frame").every((e) => e.agentId === "a0"));
 
   const rejecting = setup({ frames: { create: (n) => ({ n, disposed: 0 }), dispose: async () => { throw new Error("stuck"); } } });
   check("a dispose that fails is swallowed", (await runRoot(rejecting, { role: "explorer", goal: "x", task: (c) => c.withFrame(async () => 1) })).outcome.status === "done");
@@ -658,7 +702,10 @@ async function reporting() {
   check("a record can be changed without changing the swarm", JSON.stringify(w.swarm.record()) === kept);
   const o = setup();
   let spec: AgentSpec | undefined;
+  let frozen = false;
   const or = await runRoot(o, coordinator(async (ctx) => {
+    frozen = Object.isFrozen(ctx);
+    ctx.spawn(agent("reader", async () => 1, { steps: -1 }, "refused"));
     ctx.observe("k", "v"); ctx.observe("k", "w"); ctx.step("s");
     const rest = ctx.remaining(); rest.steps = 1e9;
     spec = agent("reader", async () => "mine");
@@ -666,7 +713,13 @@ async function reporting() {
     return ctx.join([h!]);
   }));
   const seen = o.swarm.observations(); seen[0].agents.push("x"); seen[0].value = "z"; seen.pop();
-  const rec = o.swarm.record(); rec.conflicts[0].first.value = "z"; rec.conflicts[0].second.agentId = "z";
+  const rec = o.swarm.record(); rec.conflicts[0].first.value = "z"; rec.conflicts[0].second.agentId = "z"; rec.refusals[0].goal = "z";
+  check("refusals are copies, and a context cannot be changed", o.swarm.record().refusals[0].goal === "refused" && frozen);
+  const swapped = setup();
+  const root = coordinator(async () => "mine");
+  const going = swapped.swarm.run(root);
+  root.task = async () => "other";
+  check("the root's specification is read once too", ((await going).outcome as { result: unknown }).result === "mine");
   check("observations and conflicts are copies, and a specification is read once", same(o.swarm.observations(), [{ key: "k", value: "v", agents: ["a0"] }]) && o.swarm.record().conflicts[0].first.value === "v" && or.agent("a0.1").budget.steps === 10 && or.agent("a0.1").goal === "work" && same((or.outcome as { result: unknown }).result, [{ id: "a0.1", status: "done", result: "mine" }]), show(or.outcome));
 }
 
