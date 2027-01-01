@@ -65,21 +65,10 @@ const ending = ({ plan }: Planned) => JSON.stringify([endOf(plan), plan.steps.fi
 /** All that the commit step does. */
 const commits = ({ plan }: Planned) => JSON.stringify(plan.steps.filter((s) => s.commit).map((s) => [s.requirementIds, s.actions]));
 
-/**
- * The requirements that stand in the way of those moving: one that holds a position which now takes something for two
- * (unless the plan of reference makes all those very entries there), and one that lost what was entered for it.
- */
-function inTheWay(moving: ReadonlySet<string>, reference: Planned, before: Planned, after: Planned): { crowded: boolean; holders: Set<string> } {
-  const at = new Map<string, Entry[]>();
-  for (const e of after.entries) if (e.holder !== undefined) at.set(e.position, [...(at.get(e.position) ?? []), e]);
-  const twoInOne = [...at.values()].filter((held) => held.some((e) => e.holder !== held[0].holder) && held.some((e) => !reference.has.has(e.id))).flat();
-  // A switch that is no longer turned on holds nothing any more: what it revealed has moved.
-  const pushedOut = before.entries.filter((e) => e.holder !== undefined && e.means !== "switch" && !moving.has(e.holder) && !after.has.has(e.id));
-  return { crowded: twoInOne.length + pushedOut.length > 0, holders: new Set([...twoInOne, ...pushedOut].flatMap((e) => (moving.has(e.holder!) ? [] : [e.holder!]))) };
-}
-
 const ENDS_ELSEWHERE = "given up: it would change where the plan ends";
 const HOLDS_ANOTHER = "given up: the field already holds another requirement";
+const BRINGS_ANOTHER = "given up: a field that comes with it already holds another requirement";
+const TURNED_ON = "given up: the plan turns the field on by itself";
 const NEW_VALUE = "given up: it would add a value the rules did not enter";
 const RULED_FOR_ANOTHER = "given up: a person ruled the field for another requirement";
 
@@ -89,6 +78,25 @@ interface Stop {
   /** What would have to change before it is worth another try: these requirements move, or something is put at these positions. */
   holders?: ReadonlySet<string>;
   positions?: ReadonlySet<string>;
+}
+
+/**
+ * What those that move meet at the fields the plan fills for them: another requirement, one that lost what was entered
+ * for it, or a box that the plan turns on by itself (to reach a required field, or because the form ends with it).
+ * What the plan of reference does in full is the rules' own affair. Undefined when nothing is in the way.
+ */
+function inTheWay(moving: ReadonlyMap<string, string>, reference: Planned, before: Planned, after: Planned): Stop | undefined {
+  const at = new Map<string, Entry[]>();
+  for (const e of after.entries) if (e.holder !== undefined || e.means === "switch") at.set(e.position, [...(at.get(e.position) ?? []), e]);
+  const shared = [...at.values()].filter((held) => held.some((e) => e.holder !== held[0].holder || (e.means === "switch") !== (held[0].means === "switch")) && held.some((e) => !reference.has.has(e.id)));
+  // A switch that is no longer turned on holds nothing any more: what it revealed has moved.
+  const pushedOut = before.entries.filter((e) => e.holder !== undefined && e.means !== "switch" && !moving.has(e.holder) && !after.has.has(e.id));
+  const met = [...shared.flat(), ...pushedOut];
+  if (!met.length) return undefined;
+  const holders = new Set(met.flatMap((e) => (e.holder === undefined || moving.has(e.holder) ? [] : [e.holder])));
+  const wanted = new Set(moving.values());
+  if (!pushedOut.length && shared.every((held) => new Set(held.flatMap((e) => e.holder ?? [])).size < 2)) return { note: TURNED_ON, holders };
+  return { note: met.some((e) => wanted.has(e.position)) ? HOLDS_ANOTHER : BRINGS_ANOTHER, holders };
 }
 
 interface Trial {
@@ -117,8 +125,8 @@ function broken({ added, kept, requirements, asked, reference, before, after }: 
   const ruled = new Set(all.filter((w) => w.by === "ruling").map((w) => w.requirementId));
   const leaves = (r: Requirement) => reference.placed.has(r.id) && reference.placed.get(r.id)!.step.screenId !== after.placed.get(r.id)?.step.screenId;
   if (requirements.some((r) => r.judgment && !ruled.has(r.id) && leaves(r))) return { note: "given up: it would move a judgment requirement" };
-  const { crowded, holders } = inTheWay(new Set(added.map((w) => w.requirementId)), reference, before, after);
-  if (crowded) return { note: HOLDS_ANOTHER, holders };
+  const met = inTheWay(new Map(added.map((w) => [w.requirementId, w.position])), reference, before, after);
+  if (met) return met;
   if (fresh.some((e) => byMembers.has(e.holder ?? "") && asked.has(e.position))) return { note: RULED_FOR_ANOTHER };
   const values = fresh.filter((e) => e.means === "option" || e.means === "switch");
   if (values.length) return { note: NEW_VALUE, positions: new Set(values.map((e) => e.position)) };

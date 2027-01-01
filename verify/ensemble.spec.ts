@@ -1031,6 +1031,8 @@ async function reviewedReadings() {
 /** What the second review round demonstrated (docs/review/ensemble-core-round-2.md), under the reviewers' ids: the mapping job. */
 async function reviewedAgain() {
   const HOLDS = "given up: the field already holds another requirement";
+  /** The same of a field that no one named: the date goes there. */
+  const BRINGS = "given up: a field that comes with it already holds another requirement";
   const note = (m: Mapped, id: string) => m.item(`mapping:${id}`)?.note;
   const byHand = (itemId: string, answer: string | null, ...among: string[]): Ruling => ({ itemId, answer, among, by: "Ada", at: 1 });
   /** What a plan enters in a field, in order. */
@@ -1046,9 +1048,9 @@ async function reviewedAgain() {
   };
   const [STEP, DATE] = ["textbox:next-step", "textbox:next-step-date"];
   const called = await inCrm("Create an opportunity from a lead.\n1. The next step date confirmed with the buyer\n2. An agreed callback within 14 days", [["r2", STEP, 0.5]]);
-  check("safety-r2-1: a hint does not put its date into the field of a judgment requirement", same(entered(called.rules, DATE), ["{{req:r1}}"]) && called.report.judgment.includes("r1") && quiet(called, "r2", HOLDS), JSON.stringify(called.report.items));
+  check("safety-r2-1: a hint does not put its date into the field of a judgment requirement", same(entered(called.rules, DATE), ["{{req:r1}}"]) && called.report.judgment.includes("r1") && quiet(called, "r2", BRINGS), JSON.stringify(called.report.items));
   const arranged = await inCrm("Create an opportunity.\n1. Budget status (confirmed or estimated)\n2. Next step date approved by the manager\n3. Reference arranged within 14 days", [["r3", STEP]]);
-  check("honesty-1: nor into that of any other", same(entered(arranged.wf, DATE), ["{{req:r2}}"]) && quiet(arranged, "r3", HOLDS));
+  check("honesty-1: nor into that of any other", same(entered(arranged.wf, DATE), ["{{req:r2}}"]) && quiet(arranged, "r3", BRINGS));
   const dated = (...ruling: Ruling[]) => inCrm(crm.objective, [["r1", DATE]], { rulings: ruling });
   const open = await dated();
   check("the recorded objective: one requirement fills the step and its date", entered(open.rules, DATE).length === 1 && /^\{\{req:r\d:date\}\}$/.test(entered(open.rules, DATE)[0] ?? "") && open.item("mapping:r1")?.outcome === "disputed");
@@ -1059,7 +1061,7 @@ async function reviewedAgain() {
   const visits = (commit = false) => [stateOf("v", ORDER, "Visits", [el("supplier", "Supplier", "textbox"), el("visit", "Site visit", "textbox"), el("date", "Site visit date", "textbox")], [commit ? el("b:create", "Create order", "button", { commit: true }) : el("b:next", "Next", "button")])];
   for (const [how, list] of [["before", [callback("r1"), reqOf("r2", "Site visit date", { judgment: true })]], ["after", [reqOf("r1", "Site visit date", { judgment: true }), callback("r2")]]] as const) {
     const id = how === "before" ? "r1" : "r2";
-    check(`rules-10: also when the requirement stands ${how} the one that has the field`, quiet(await mapped(parsedOf(...list), { [idA]: mapping([map(id, "v", "visit", 0.5)]) }, {}, visits()), id, HOLDS));
+    check(`rules-10: also when the requirement stands ${how} the one that has the field`, quiet(await mapped(parsedOf(...list), { [idA]: mapping([map(id, "v", "visit", 0.5)]) }, {}, visits()), id, BRINGS));
   }
   const ruledDate = await mapped(parsedOf(reqOf("r1", "Site visit date"), callback("r2")), { [idA]: mapping([map("r2", "v", "visit")]), [idB]: mapping([map("r2", "v", "supplier")]) }, { rulings: [byHand("mapping:r2", at("visit"), at("visit"), at("supplier"))] }, visits(true));
   check("honesty-1: nor does a ruling fill a field of the commit step twice", same(ruledDate.report.rulingsUnmet, ["mapping:r2"]) && same(ruledDate.wf.steps, ruledDate.rules.steps));
