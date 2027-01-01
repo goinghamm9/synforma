@@ -127,7 +127,7 @@ async function agree(browser, rulesPlan) {
   record("the waiting line says how many readers are awaited, for which job, and until when", /^status Waiting for 2 readers to read the objective/.test(waits) && /Waiting for 2 readers to match the requirements to fields/.test(waits) && /goes on with those that have answered, after 28 s at the latest/.test(waits), waits);
   const program = await programOf(page);
   record("two models that agree with the rules: the plan is the rules' plan", deeds(program) === rulesPlan && asked.length === 4, asked.join());
-  record("the Simple view says it in one line", (await text(page.getByTestId("reading-line"))) === "5 readers planned this and agree", await text(page.getByTestId("reading-line")));
+  record("the Simple view says it in one line", /^4 readers planned this\. Of 6 items: the readers said the same on 2, .*they differed and the rules' plan stands on 3\. Nothing needs your ruling$/.test(await text(page.getByTestId("reading-line"))), await text(page.getByTestId("reading-line")));
   await view(page, "Advanced");
   await page.getByRole("button", { name: /Understand/ }).first().click();
   const readers = page.getByTestId("readers-section");
@@ -137,7 +137,7 @@ async function agree(browser, rulesPlan) {
   const items = program.ensemble.items;
   const n = (o) => items.filter((x) => x.outcome === o).length;
   const counts = await text(page.getByTestId("readers-counts"));
-  record("its counts are those of the stored report", counts.startsWith(`5 readers answered · ${items.length} items: agreed ${n("agreed")}, one reader ${n("single")}`) && (await readers.getByTestId("item-row").count()) === items.length, counts);
+  record("its counts are those of the stored report", counts.startsWith(`5 readers answered · ${items.length} items: agreed ${n("agreed")}, one answer counted ${n("single")}`) && (await readers.getByTestId("item-row").count()) === items.length, counts);
   record("and so is the budget", /Used for this plan: 4 of 10 model calls · 480 of 60,000 tokens · [\d.]+ of 60 s of waiting/.test(await text(page.getByTestId("readers-budget"))), await text(page.getByTestId("readers-budget")));
   record("there is nothing to rule on", (await page.getByTestId("rulings").count()) === 0);
   record("the run reaches the approval", await toApproval(page));
@@ -168,10 +168,10 @@ async function byKeyboard(browser) {
   await radios.first().waitFor();
   await radios.first().focus();
   for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
-  record("Settings: Several readers can be chosen with the keyboard, with what it does and costs", (await page.getByRole("radio", { name: /Several readers/ }).isChecked()) && /one call for each model/.test(await text(page.locator("#planner"))) && /Ensemble planner · 3 readers/.test(await text(page.locator("#planner"))) && /The server names none/.test(await text(page.getByTestId("settings-readers"))));
+  record("Settings: Several readers can be chosen with the keyboard, with what it does and costs", (await page.getByRole("radio", { name: /Several readers/ }).isChecked()) && /one call for each planning model that is asked/.test(await text(page.locator("#planner"))) && /Ensemble planner · 3 readers/.test(await text(page.locator("#planner"))) && /The server names no planning model/.test(await text(page.getByTestId("settings-readers"))));
   await plan(page);
   const before = await programOf(page);
-  record("the Simple view says that a ruling is needed", (await text(page.getByTestId("reading-line"))) === "1 disagreement needs your ruling");
+  record("the Simple view says that a ruling is needed", (await text(page.getByTestId("reading-line-open"))) === "1 disagreement needs your ruling" && /^1 disagreement needs your ruling 3 readers planned this\. Of \d+ items: /.test(await text(page.getByTestId("reading-line"))), await text(page.getByTestId("reading-line")));
 
   await start(page);
   await approveAll(page, page.getByTestId("trust-stop"));
@@ -186,7 +186,7 @@ async function byKeyboard(browser) {
   record("the line leads to the questions, and so does the focus", (await focused(page)) === "rulings", await focused(page));
   const block = question(page, "mapping:r2");
   const offered = await options(block);
-  record("the option on another form is listed with its readers and without a button", offered.length === 2 && offered[0].label === "Funding stage on New opportunity" && offered[0].button === "Use this field" && /As planned now/.test(offered[0].words) && offered[1].button === null && /Status on Leads Named by the rules by field names On another form: this plan cannot fill it/.test(offered[1].words), JSON.stringify(offered.map((o) => o.words)));
+  record("the option on another form is listed with its readers and without a button", offered.length === 2 && offered[0].label === "Funding stage on New opportunity" && offered[0].button === "Use this field" && !/planned/.test(offered[0].words) && /The plan has this requirement here now: Funding stage on New opportunity\./.test(await text(block.getByTestId("dispute-now"))) && offered[1].button === null && /Status on Leads Named by the rules by field names On another form: this plan cannot fill it/.test(offered[1].words), JSON.stringify(offered.map((o) => o.words)));
   const contested = page.getByTestId("contested-claims");
   record("the contested claim has no button that would decide nothing", /You rule on it under/.test(await text(contested)) && (await contested.getByRole("button").count()) === 0);
 
@@ -201,7 +201,7 @@ async function byKeyboard(browser) {
   await settledAs(page, "mapping:r2", "open");
   record("Change my ruling brings the question back", (await options(block)).length === 2 && (await programOf(page)).rulings.length === 0 && (await focused(page)) === "dispute mapping:r2");
 
-  await block.getByRole("button", { name: "None of these: I do this myself" }).click();
+  await block.getByRole("button", { name: /^None of these: I do this myself, for requirement 2$/ }).click();
   await settledAs(page, "mapping:r2", "ruled");
   const mine = await programOf(page);
   record("None of these is a ruling too, and the requirement is the person's", /none of these, a person does this/.test(await text(block)) && mine.parsed.requirements.find((r) => r.id === "r2").judgment === true && mine.rulings[0].answer === null);
@@ -213,7 +213,7 @@ async function byKeyboard(browser) {
   const audit = (await stored(page)).audit.filter((a) => /^Ruling/.test(a.action)).map((a) => a.action);
   record("each ruling and each one taken back is in the audit", audit.length === 5 && audit.filter((a) => a === "Ruling given").length === 3, audit.join());
   await view(page, "Simple");
-  record("the Simple view says that it is settled", (await text(page.getByTestId("reading-line"))) === "3 readers planned this; 1 disagreement settled by a ruling", await text(page.getByTestId("reading-line")));
+  record("the Simple view says that it is settled", /^3 readers planned this\. .*a person ruled on 1\. Nothing needs your ruling$/.test(await text(page.getByTestId("reading-line"))), await text(page.getByTestId("reading-line")));
   record("the run reaches the approval", await toApproval(page));
   record("no model was asked", sent.length === 0);
   const said = before.ensemble.disputes.map((d) => `${d.itemId}: ${d.options.map((o) => `${o.label} (${o.members.join("+")})`).join(" | ")}`);
@@ -245,7 +245,7 @@ async function disagree(browser) {
   await r3.getByRole("button", { name: /^Use this field: Next step/ }).click();
   await settledAs(page, "mapping:r3", "unmet");
   const unmet = await text(r3);
-  record("a ruling the plan cannot follow is shown as still open, with the reason", /Still open\. You ruled for “Next step on New opportunity” on .*but the plan could not follow: the field already holds another requirement/.test(unmet) && (await text(page.getByTestId("rulings-state"))) === "1 question needs your ruling; 2 questions ruled.", unmet);
+  record("a ruling the plan cannot follow is shown as still open, with the reason", /Still open\. You ruled for “Next step on New opportunity” on .*but the plan could not follow: the field already holds another requirement/.test(unmet) && (await text(page.getByTestId("rulings-state"))) === "1 question needs your ruling; 2 questions ruled; the plan could not follow your ruling on requirement 3.", unmet);
   await r3.getByRole("button", { name: /^Use this field: Decision timeline/ }).click();
   await settledAs(page, "mapping:r3", "ruled");
   record("the run reaches the approval", await toApproval(page));
@@ -262,9 +262,9 @@ async function disagree(browser) {
   // A ruling about other words, as after an edit of the objective.
   await page.evaluate(() => { const s = JSON.parse(localStorage.getItem("synforma-store-v1")); const p = Object.values(s.state.programs)[0]; p.rulings.find((r) => r.itemId === "mapping:r2").about = "Another requirement"; localStorage.setItem("synforma-store-v1", JSON.stringify(s)); });
   await page.reload({ waitUntil: "networkidle" });
-  const stale = page.getByTestId("stale-ruling");
+  const stale = page.locator('[data-testid="open-point"][data-status="unfollowed"]');
   await stale.waitFor();
-  record("a ruling that no longer fits is shown as that and not applied", /A ruling that no longer fits You ruled for “Funding stage on New opportunity”.*about “Another requirement”/.test(await text(stale)) && (await question(page, "mapping:r2").getAttribute("data-status")) !== "ruled", await text(stale));
+  record("a ruling that the plan does not follow is shown as that, with the reason", /A ruling that this plan does not follow You ruled for “Funding stage on New opportunity”.*about “Another requirement”\. No requirement of the plan has these words now/.test(await text(stale)) && (await question(page, "mapping:r2").getAttribute("data-status")) !== "ruled", await text(stale));
   await stale.getByRole("button").click();
   await stale.waitFor({ state: "detached" });
   record("it can be removed, and the focus goes to the questions", (await programOf(page)).rulings.length === 1 && (await focused(page)) === "rulings");
@@ -281,7 +281,7 @@ async function silent(browser) {
   const program = await programOf(page);
   const waited = program.ensemble.budget.waitedMs;
   record("a model that fails and then hangs: the plan is made from the others, and the wait ends on time", program.workflow.steps.length > 0 && asked.length === 4 && waited >= 27000 && waited < 32000, `${waited} ms`);
-  record("the line says that one gave nothing", (await text(page.getByTestId("reading-line"))) === "4 readers planned this and agree. 1 reader gave no usable answer in at least one job", await text(page.getByTestId("reading-line")));
+  record("the line says that one gave nothing", (await text(page.getByTestId("reading-line"))) === "3 readers planned this. Of 6 items: the readers said the same on 2, one reader's answer was used on 1, they differed and the rules' plan stands on 3. Nothing needs your ruling. 1 reader gave no usable answer in at least one job", await text(page.getByTestId("reading-line")));
   await view(page, "Advanced");
   await page.getByRole("button", { name: /Understand/ }).first().click();
   const row = await text(page.locator('[data-testid="reader-row"][data-reader="model:local/a"]'));

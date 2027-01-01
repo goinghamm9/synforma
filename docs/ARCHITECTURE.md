@@ -126,11 +126,11 @@ the heuristic planner.
   "Discover and plan", which runs discovery and planning together. Run offers "Run it" (execution with
   a question, "Your call", for the judgment fields and the approval gate), Undo when the last run left fills that can still be put back (never for a submitted
   record; the card says so), and "Vendor update" plus "Run again" to show self-healing. A one-line
-  trust summary shows claims, contested count and contract status, a line says whether several readers agree on the plan, and a "Details" link opens the
+  trust summary shows claims, contested count and contract status, a line says what several readers made of the plan and what is open about it, and a "Details" link opens the
   advanced view.
 - **Advanced** is the five-phase layout: Connect, Understand, Act, Guide & Observe, Adapt, Measure, with
   the evidence panel, the Autonomy Contract, trust decisions, the ledger and the demonstration panel.
-  Where several readers planned, Understand also has their disagreements, which a person rules on, and the Readers table
+  Where several readers planned, Understand also has what is open about the plan, which a person settles, and the Readers table
   (`components/demo/readers/`). The phase panels live in `components/demo/phases/`; the trust-layer components in `components/trust/`.
 
 Both views drive the same engine and store; the simple view hides panels, it does not skip gates.
@@ -203,6 +203,7 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `engine/proficiency.ts` | Fading, skill status with decay and staleness after workflow change, intervention budget, modes, teach-after recap |
 | `engine/metrics.ts` | Intent-to-Outcome Rate, per-step friction, cohorts; computed from events only |
 | `engine/model-activity.ts` | Which model did what for a program: counts per source, job and model from the stored call records, and per reader from the report of a plan |
+| `engine/run-program.ts` | The one door to the runner for everything that runs a program's workflow: what is open about the plan stops it |
 | `engine/plan-program.ts` | From an objective and a discovery to a plan, with one planner or several readers, and again after a ruling |
 | `engine/disputes.ts` | Where readers disagree: the stored report and rulings, what is open, and the claims that stop a run |
 | `engine/recommend.ts` | System-vs-human diagnosis for administrators |
@@ -225,7 +226,7 @@ and row-level security added):
 
 | Collection | Table (future) | Notes |
 |---|---|---|
-| `programs` | `programs` | objective, parsed program, workflow, work context and which entries of it a person wrote (`personKeys`), planner kind, planner call records, the report of several readers and a person's rulings, discovery stats |
+| `programs` | `programs` | objective, parsed program, workflow, work context and which entries of it a person wrote (`personKeys`), planner kind, planner call records, the report of several readers, a person's rulings, the words readers called a judgment, discovery stats |
 | `graphs` | `work_graph_nodes`, `work_graph_edges` | typed nodes with confidence, status and provenance |
 | `discoveries` | `application_states` | serialized PageModels + replay paths |
 | `runs` | `runs` | actor (agent / human / synthetic), mode, cohort, uiVariant, requirementsMet, regroundings, preference, getItDone |

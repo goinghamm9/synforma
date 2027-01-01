@@ -238,8 +238,9 @@ side for the two jobs that decide what a run does: reading the objective, and ma
 unless the server names models for it or a person chooses "Several readers" in Settings.
 
 **Readers.** The rules as they are; the rules by field names only; the rules by offered options only; each model the server
-names, at most five; and the decision model, when there is one. Each reads alone and once: no reader sees another's answer, and every
-model gets the same request.
+names, at most five; and the decision model, when there is one. Within each of the two jobs every reader answers once and alone, and every
+model gets the same request. Between the jobs one thing is passed on: where the rules find no list in the objective, the list the models wrote is in
+the second job's request to every reader, and the Readers section of that plan says whose it is.
 
 **Items.** One table holds every question with every reader's answer and whether the answer counts (a model below 0.5 does not, nor does a
 name two fields fit almost equally well):
@@ -251,13 +252,16 @@ name two fields fit almost equally well):
 | whether it needs a person's judgment | any reader's flag is enough, and none is ever taken away |
 | how much of a step Synforma does | the most careful mode said, never more than the rules give |
 | requirements, constraints, title and other words | the rules' list stands where they found one; a constraint the objective does not state is left out; words only a person reads come from the first model that gave any |
+| what a requirement accepts, when only models listed it | what the models gave and the objective says in the same words; what cannot hold together (a value one accepts and another does not, two that accept different values, two numbers of days) is left out, and the requirement needs a person's judgment |
 
 **What a reader cannot do.** There is no vote: two readers against one is a dispute and not a decision. No answer moves a
 requirement onto or off the last step, moves one that needs a judgment, puts one where Synforma would do more by itself, turns a switch or
 changes where the plan ends. What a person may allow of this becomes a dispute, with the reason; the rest is given up, and the
-item's note says why (`planner/plan-guard.ts` is the one list of what may change, for a single model too).
+item's note says why (`planner/plan-guard.ts` is the one list of what may change, for a single model too). A form whose last button
+destroys, closes, sends or pays is named as a place where the plan could end and cannot be ruled for, unless the rules' own plan ends there.
 
-**Budget.** At most 5 models, 10 calls, 60,000 tokens and 60 s of waiting a plan. A reader that is late, fails or answers in
+**Budget.** At most 5 models, 10 calls, 60,000 tokens and 60 s of waiting a plan. Every model that is asked has an equal share of the tokens, and one
+that has used its share up is not asked again; the others are. What a model reports of itself counts up to what its request and its answer could hold. A reader that is late, fails or answers in
 a wrong shape is out of that job with the reason, and the plan is made from the others. Without any model the three readings by the rules are left.
 
 What it does not do: it does not say which reader is right, it measures no reader, and readers that agree can all be wrong. It
@@ -276,7 +280,7 @@ A run is governed by a **RunPolicy**, one object instead of a pile of flags:
 | `leave` | field names, optional | the fields an earlier run left to the person (the commit step of Get It Done). Given, even empty, the run enters nothing in any judgment field and asks nothing |
 | `ticked` | names of boxes, optional | the boxes the person ticked in that approval: the run ticks these and no other |
 | `approvedValues` | what the approval given outside the run showed (`shownValues`), optional | when the form holds another value by the time of the click, the request is shown again |
-| `trust` | `{ contract?, claims }`, optional | the Autonomy Contract and evidence that gate autonomy. Omitted for simulations and for what the guide does for a person, which other contested claims never block. A simulation gets it when readers disagree (§10), with those claims only; the guide's calls do not pass it yet |
+| `trust` | `{ contract?, claims }`, optional | the Autonomy Contract and evidence that gate autonomy. Nothing that runs a program's workflow sets it: `runProgram` does (§10). Simulations and what the guide does for a person are held only to what is open about the plan, and no other contested claim blocks them |
 
 `DEFAULT_POLICY = { commits: "ask", scope: "all" }`; callers pass a `Partial<RunPolicy>` that is merged over it.
 
@@ -655,39 +659,61 @@ naming claim with a live observation. People can validate or reject claims.
 ### Where readers disagree (`disputes.ts`)
 
 When the planning ensemble makes a plan, its report is stored with the program (`program.ensemble`): every reader, every
-item with each reader's answer, and the disputes. The rules' own plan stands for a requirement in dispute until a person
-rules. A dispute is a contested claim, so the trust engine stops a run there (§11):
+item with each reader's answer, the disputes, and the id of the workflow it was made with. The rules' own plan stands for a requirement
+in dispute until a person rules.
 
-- about `requirement:<id>` with the predicate `placement_disputed`: the step that fulfils the requirement does not run by
-  itself, and neither does any other step that enters something for it;
-- about `workflow` with the predicate `destination_disputed`: readers lead to different forms, and no step runs by itself.
+**A program has open questions, or it has none. While it has one, no agent commits.** Open is everything that is not plainly settled:
 
-The statement names every option with the readers behind it. The options come by label, never by the number of readers,
+| what is open | its status |
+|---|---|
+| a dispute nobody ruled on, or whose ruling the plan could not follow | `open`, `unmet` |
+| a ruling on record that the plan does not follow, for whatever reason: the options changed, its readers did not answer, one planner made the plan | `unfollowed` |
+| a plan that follows a ruling nobody has on record | `unfounded` |
+| a ruling that came with an imported file | `imported` |
+| a report, a question in it or a ruling that is there and cannot be read | `unreadable` |
+| a report about another workflow than the program has now (a demonstration was adopted) | `replaced` |
+
+Each is a contested claim, and the trust engine stops a run on it (§11). In any kind of run the step that commits does not run
+by itself, so a question about a requirement that the plan places nowhere stops the record from being submitted. A question about
+`requirement:<id>` (`placement_disputed`) also stops every step that enters something for it. One about the `workflow`
+(`destination_disputed`, and `plan_in_question` where the report cannot be read, because nobody can say that the lost question was not
+about the form) stops every step.
+
+**One door.** `runProgram(program, options)` (`engine/run-program.ts`) is how everything runs a program's workflow: Mission Control, "Do this step
+for me", Get It Done, the simulated users, the harness. It reads what is open from the program at that moment, not from the
+claims stored with it, which are derived later and can have been imported. A check holds that nothing under `components/` or `app/` calls the runner itself.
+
+The statement of a dispute names every option with the readers behind it. The options come by label, never by the number of readers,
 and nothing recommends one. Confirming or rejecting such a claim changes nothing. Only a ruling settles it.
 
-A ruling is stored with the program (`program.rulings`): the item, the answer (null is "none of these, I do this myself",
-which makes the requirement a judgment requirement), everything that was on offer, who ruled and when, and the words it was
-about. It is given to every later plan. It is applied only while the same options are on offer and the words are the same,
-because an id like `mapping:r3` says only where a requirement stands in the list. A ruling the plan follows is a validated
-claim (`placement_ruled`, `destination_ruled`). One the plan could not follow leaves the dispute open, with the reason. A
-plan that follows a ruling nobody can show (it was taken back, or the program was imported without it) counts as open
-until it is planned again.
+**What a person decided stands until the person changes it.** A ruling is stored with the program (`program.rulings`): the
+item, the answer, everything that was on offer, who ruled and when, and the words it was about.
+
+- "None of these: I do this myself" (`answer: null`) is about the person and not about the options. It makes every requirement with these
+  words a judgment requirement (`requirement.takenOn` says who and when), before every plan, whoever plans, until the person takes it back or rewords the requirement.
+- Any other ruling is followed while the same options are on offer and the words are the same, because an id like `mapping:r3` says only
+  where a requirement stands in the list. A plan that has it that way anyway follows it too, whoever made it. Otherwise it is open.
+- A ruling the plan follows is a validated claim (`placement_ruled`, `destination_ruled`). What is shown of it comes from its answer, not from the words stored beside it.
+- The rulings of an imported program are not this person's. No plan follows them until they are renewed.
+- Planning the same objective again keeps the rulings and every flag a reader gave (`program.flagged`). Another wording ends those
+  whose words are gone, and the one about the form, and the page says so before it is planned.
 
 After a ruling the program is planned again from what its readers had already said, and nobody is asked. That needs
-the planner of the last plan, which the page keeps in memory; after a reload a ruling plans in full and the readers
-are asked again. The program's requirements take every judgment flag of the report, whoever set it.
+the planner of the last plan, which the page keeps in memory. After a reload a ruling plans in full and the readers
+are asked again, so it can be given only when every reader that answered can be asked: not while the server's models are not known, not with the
+ensemble switched off. Then the buttons are disabled, the block says why, and the plan and its questions stay. The program's requirements take every judgment flag of the report, whoever set it.
 
 **In Mission Control** the questions stand in the Understand phase, above the contested claims, the one about the form first
-(`components/demo/readers/rulings.tsx`). Every option has the same button and the names of its readers; one on another form is listed
-without a button, because this plan cannot fill it. "None of these: I do this myself" stands among the choices. The block says
-before a ruling whether anyone is asked again, and whom. A ruled question shows what was ruled, by whom and when, with "Change
-my ruling"; one the plan could not follow stays open and says why; one that no longer fits is listed and can be removed. The
-Simple view has one line, "3 readers planned this and agree" or "1 disagreement needs your ruling", with the way there. It says "agree" only
-where nothing in the report was left unused or answered differently. The Readers table below the evidence shows who did
+(`components/demo/readers/rulings.tsx`). Every option has the same button and the names of its readers; one that nobody can rule for has no button and says why.
+"None of these: I do this myself" stands among the choices. Where the plan has the requirement now is one line below the options. The block says
+before a ruling whether anyone is asked again, and whom. Where only a model worded a requirement, the objective's own words stand above and the model's are quoted with its name.
+A ruled question shows what was ruled, by whom and when, with "Change my ruling". What is open without options says what it is and has what settles it: remove a ruling, renew
+an imported one, plan again, or keep a plan that replaced the readers'.
+The Simple view has one line with the way there. It says "3 readers planned this and agree" only
+when every reader gave the same answer for every item, the plan has it, and no reader alone changed anything; otherwise it counts the items where they
+said the same, where one reader's answer was used, where they differed and the rules' plan stands, and what needs a ruling. A
+reader that said nothing, or that the budget kept out of a job, is not counted as one that planned. The Readers table below the evidence shows who did
 what, and every item with every answer and note.
-
-Runs are held to what the program says at that moment (`claimsForRun`), not to the claims stored with it, which are
-derived later and can have been imported. Report and rulings are read through a schema; an entry that does not fit is ignored.
 
 ## 11. Trust and autonomy engine (`trust.ts`)
 
@@ -703,6 +729,8 @@ D never. Trust decision per step: conflicting sources → **stop**; contract "ne
 **guide**; confidence < 0.5 → **ask**; risk = 0.55·consequence + 0.25·(1 − reversibility) +
 0.2·external + 0.3·exception probability: ≥ 0.8 → guide, ≥ 0.45 or policy "ask" → **prepare + ask**,
 otherwise **act**. The runner records every decision and abandons a run whose evidence conflicts.
+Which contested claims stop a step: one about a requirement the step fulfils; one about the workflow as a whole; and any open question about the plan
+(§10) when the step commits, or enters something for the requirement it is about. The reasons then name what is open.
 
 ### The action gate for outside agents (`gate.ts`, rules version `gate-1`)
 
@@ -1289,13 +1317,15 @@ after planning and after each Act run's re-groundings; store with `setClaims(pro
 
 ### Disputes and rulings — `@/lib/synforma/engine/disputes`, `.../plan-program`
 
-`planProgram({ planner, objectiveText, appName, states, graph, startUrl, decider?, rulings? })` → `PlannedProgram`: the objective read, the
-fields mapped, and for an ensemble the `report`; `planAgain(plan, states, graph, rulings)` is the same plan with other rulings, asking nobody.
-`storedReport(program)` and `storedRulings(program)` read what is stored. `disputesOf(program)` → each question with `status`
-(`open`, `unmet`, `ruled`, `unfounded`), its options by label with the readers' names, `elsewhere` and `asPlanned`, the ensemble's note and the ruling;
-`rulingsThatNoLongerFit(program)` → the rest of the rulings. `rulingOn(program, itemId, answer, by)` → the ruling to store, or null when it is no choice;
-`withRuling(rulings, ruling)`. `claimsForRun(program, claims)` and `trustWhereReadersDisagree(program)` are what a run is given; the second is
-undefined when nothing is open. In Mission Control `discovery.rule(itemId, answer)` and `discovery.withdrawRuling(itemId)` do all of it.
+`planProgram({ planner, objectiveText, appName, states, graph, startUrl, decider?, rulings?, flagged? })` → `PlannedProgram`: the objective read, the
+fields mapped, the `flagged` words to keep with the program, and for an ensemble the `report` with its `workflowId`; `planAgain(plan, states, graph, rulings)` is the same plan with other rulings, asking nobody.
+`storedReport(program)` and `storedRulings(program)` read what is stored; `rulingEntries(program)` is everything stored as a ruling, readable or not.
+`disputesOf(program, states?)` → each question with its `key`, its `status` (§10), its options by label with the readers' names and why one is `barred`, where the
+plan has it `now`, the ensemble's note and the ruling; `openQuestions(program)` → all but the settled ones. `rulingOn(program, itemId, answer, by)` → the ruling to store, or null when it is no choice;
+`withRuling(entries, ruling)`; `rulingsAfterEdit(program, objectiveText, texts)` → what another wording keeps and ends. `claimsForRun(program, claims)` and `trustWhereReadersDisagree(program)` are
+what `runProgram(program, { driver, context, actor, hooks, policy?, evidence?, onlyActions? })` (`.../run-program`) gives the runner; the second is
+undefined when nothing is open. In Mission Control `discovery.rule(itemId, answer)`, `withdrawRuling(key)`, `renewRuling(key)` and `setReportAside()` do all of it,
+and `whyNoRuling(program, readers)` (`components/demo/session/can-rule.ts`) says when a ruling could not take effect.
 
 ## Trust — `@/lib/synforma/engine/trust`
 

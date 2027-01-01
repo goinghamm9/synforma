@@ -54,8 +54,8 @@ carried forward to later screens of the same form), not per application.
   on a fixed task set, so the matrix says "Not measured" everywhere; routes for the
   decision model.
 - Several readers of one objective: the rules and the models the operator names plan side by side, their
-  disagreements stop a run, and a person rules. Not built yet: the employee guide ("Do this step for me", Get
-  It Done) does not stop at a disagreement; no measurement says whether several readers plan better than one.
+  disagreements stop every kind of run, and a person rules. Not built yet: no measurement says whether several
+  readers plan better than one.
 - Node runtime hosting on Netlify so the planner route works in production.
 - Jev (TypeSafe's System One model) behind one `DecisionProvider` abstraction with two transports, a
   probe endpoint, a Settings section, and the runner's use of a calibrated choice for a field the rules

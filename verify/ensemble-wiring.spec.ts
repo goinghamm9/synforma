@@ -574,6 +574,17 @@ async function settings() {
     check(`6 settings stored earlier with "${stored}" load as before`, s.plannerPreference === wanted && s.hesitationThresholdMs === 3_000 && s.decisionPreference === "auto");
   }
   check("6 and so do settings without a preference", (await load({ hesitationThresholdMs: 3_000 })).plannerPreference === "auto");
+
+  // Whoever ruled in an exported program is not the person who imports it.
+  const ruling = { itemId: "mapping:r1", answer: null, among: [], by: "you", at: 5, about: "x" };
+  const store = () => useSynforma.getState();
+  store().upsertProgram({ id: "p", title: "t", objectiveText: "o", rulings: [ruling, 7] } as unknown as Program);
+  store().upsertProgram({ id: "q", title: "t", objectiveText: "o" } as unknown as Program);
+  const file = store().exportJSON();
+  check("7 in this browser a ruling stays the person's", !/imported/.test(file));
+  store().importJSON(file);
+  check("7 after an import every ruling is marked as the file's, and one that cannot be read stays there", same(store().programs.p.rulings, [{ ...ruling, imported: true }, 7]) && store().programs.q.rulings === undefined, JSON.stringify(store().programs.p.rulings));
+  store().resetAll();
 }
 
 (async () => {
