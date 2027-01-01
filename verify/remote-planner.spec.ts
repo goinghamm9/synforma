@@ -325,6 +325,22 @@ function mockFetch(answer: (req: PlannerRequest) => { result: unknown; delayMs?:
   const freed = await mapBy("I want clerks to book the freight.\n1. Budget status confirmed (Approved)\n2. Quantity and band size of freight", [band, status, done], [["r2", "b1", "f:ledger"]]);
   const literals = (w: Workflow) => w.steps.flatMap((x) => x.actions.filter((a) => a.kind === "select" && a.value && !a.value.startsWith("{{")).map((a) => `${a.targetName}=${a.value}`)).join();
   check("a mapping does not make the rules enter a value named in a judgment requirement's text", freed.answered && freed.where("r2", freed.rulesPlan) === "assist Money band" && literals(freed.rulesPlan) === "" && literals(freed.plan) === "" && freed.same, `${freed.where("r2")} | ${literals(freed.plan)}`);
+  // The date that goes with a requirement is a value of that requirement: it must not land in a field that holds another's.
+  const valuesOf = (w: Workflow) => w.steps.flatMap((x) => x.actions.filter((a) => a.value !== undefined).map((a) => `${a.targetName}=${a.value}`)).join(", ");
+  const visit = { ...stateOf("v1", "/app/visits/new", "Step 1 of 2 · Visit", [el("f:sup", "Supplier", "textbox"), el("f:vdate", "Site visit date", "textbox", { inputType: "date" } as Partial<SemanticElement>), el("f:visit", "Site visit", "textbox")], [el("a:next", "Next", "button")], 1), route: "/app/visits/new" };
+  const visitEnd = { ...stateOf("v2", "/app/visits/new?step=2", "Step 2 of 2 · Review", [], [el("a:create", "Create visit", "button", commit)], 2, "v1"), route: "/app/visits/new" };
+  const dated = await mapBy("I want buyers to book a supplier visit.\n1. An inspection arranged within 30 days\n2. Site visit date agreed with the budget owner", [visit, visitEnd], [["r1", "v1", "f:visit"]]);
+  check("a mapping does not put a requirement's date into a field that holds a judgment requirement", dated.answered && valuesOf(dated.rulesPlan) === "Site visit date={{req:r2}}" && dated.same, valuesOf(dated.plan));
+  const ontoDate = await mapBy("I want buyers to book a supplier visit.\n1. A site visit arranged within 30 days\n2. Zzz qqq", [visit, visitEnd], [["r2", "v1", "f:vdate"]]);
+  check("nor another requirement into the field that holds a requirement's date", ontoDate.answered && valuesOf(ontoDate.rulesPlan) === "Site visit={{req:r1}}, Site visit date={{req:r1:date}}" && ontoDate.same, `${valuesOf(ontoDate.rulesPlan)} | ${valuesOf(ontoDate.plan)}`);
+  const ownDate = await mapBy("I want buyers to book a supplier visit.\n1. An inspection arranged within 30 days", [visit, visitEnd], [["r1", "v1", "f:visit"]]);
+  check("where the rules have no plan, a mapping brings the requirement's own date with it, into a free field", ownDate.answered && ownDate.rulesPlan.steps.length === 0 && valuesOf(ownDate.plan) === "Site visit={{req:r1}}, Site visit date={{req:r1:date}}", valuesOf(ownDate.plan));
+  // A mapping onto a choice field must not take away the option the rules had entered there for another requirement.
+  const goods = { ...stateOf("g1", "/app/goods/new", "Step 1 of 2 · Goods", [el("f:item", "Item code", "textbox"), el("f:paint", "Paint", "combobox", { options: ["Select", "Crimson", "Cobalt"] })], [el("a:next", "Next", "button")], 1), route: "/app/goods/new" };
+  const storage = { ...stateOf("g2", "/app/goods/new?step=2", "Step 2 of 2 · Storage", [el("f:wh", "Warehouse", "textbox")], [el("a:create", "Create goods", "button", commit)], 2, "g1"), route: "/app/goods/new" };
+  const unpainted = await mapBy("I want clerks to record the goods.\n1. Item code\n2. Warehouse holding Crimson stock\n3. Zzz qqq", [goods, storage], [["r3", "g1", "f:paint"]]);
+  check("a mapping does not take away a value the rules entered for another requirement", unpainted.answered && valuesOf(unpainted.rulesPlan) === "Item code={{req:r1}}, Paint=Crimson, Warehouse={{req:r2}}" && unpainted.same, valuesOf(unpainted.plan));
+
   // Where the rules have no plan at all there is nothing of theirs to move: the model's mappings make the plan.
   const onlyModel = await mapBy("I want clerks to finish the form.\n1. Zebra", [shelfForm], [["r1", "h1", "f:shelf"]]);
   check("where the rules have no plan, a model's mappings make one", onlyModel.answered && onlyModel.rulesPlan.steps.length === 0 && endOf(onlyModel.plan) === "/app/returns/new » Submit return" && onlyModel.where("r1") === "commit Shelf", `${endOf(onlyModel.plan)} | ${onlyModel.where("r1")}`);
