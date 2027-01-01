@@ -79,8 +79,8 @@ function broken({ added, kept, requirements, positions, reference, before, after
   if (!hinted.length) return undefined;
   if (commits(after) !== commits(before)) return { note: `${NEEDS_A_PERSON}it would change what the commit step fills` };
   const automates = (p: Planned, id: string) => AUTOMATION[p.placed.get(id)!.step.mode];
-  // A ruling may just have made the step it is on the person's.
-  const lessCare = (id: string) => [reference, before].some((p) => p.placed.has(id) && automates(after, id) > automates(p, id));
+  // The plan before, because a ruling may just have made the step the person's. It never automates more than the plan of reference.
+  const lessCare = (id: string) => before.placed.has(id) && automates(after, id) > automates(before, id);
   if (hinted.some(lessCare)) return { note: `${NEEDS_A_PERSON}it would be filled with less care` };
   if (hinted.some((id) => fillsAPersonsField(after, id))) return { note: `${NEEDS_A_PERSON}the field asks for a judgment` };
   return undefined;
@@ -180,7 +180,7 @@ function ringsIn(rulings: Wanted[], stopped: ReadonlyMap<string, Stop>): Wanted[
   const seen = new Set<string>();
   for (const { requirementId: id } of rulings) {
     const ring = seen.has(id) ? undefined : reach(id);
-    if (!ring?.has(id) || ![...ring].every((x) => reach(x)?.has(id))) continue;
+    if (!ring || ![...ring].every((x) => reach(x)?.has(id))) continue;
     for (const x of ring) seen.add(x);
     rings.push(rulings.filter((w) => ring.has(w.requirementId)));
   }
