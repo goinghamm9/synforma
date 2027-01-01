@@ -95,10 +95,15 @@ function attempt<T>(look: () => T): T | undefined {
 
 const chars = (value: unknown): number => attempt(() => JSON.stringify(value ?? "")?.length) ?? 0;
 
-/** As reported when both counts are there, else about four characters to a token. */
+const bytes = (value: unknown): number => attempt(() => new TextEncoder().encode(JSON.stringify(value ?? "")).length) ?? 0;
+
+/**
+ * As reported when both counts are there, else about four characters to a token. What a model reports about itself is cut to
+ * what its request and its answer could hold: no token is shorter than a byte.
+ */
 function tokensOf(request: PlannerRequest, result: unknown, meta: CallMeta | undefined): number {
   const { inputTokens, outputTokens } = meta?.usage ?? {};
-  if (inputTokens !== undefined && outputTokens !== undefined) return inputTokens + outputTokens;
+  if (inputTokens !== undefined && outputTokens !== undefined) return Math.min(inputTokens, bytes(request)) + Math.min(outputTokens, bytes(result));
   return Math.ceil(chars(request) / 4) + Math.ceil(chars(result) / 4);
 }
 

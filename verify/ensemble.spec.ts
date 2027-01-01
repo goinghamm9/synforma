@@ -209,14 +209,18 @@ async function budget() {
   check("budget: exactly enough calls drop nobody", (await both({ budget: { maxCalls: 6 } })).asked.length === 6);
 
   const usage = (inputTokens?: number, outputTokens?: number) => () => ({ ...mapping(), meta: { usage: { inputTokens, outputTokens } } });
-  const spent = await both({ models: [A], budget: { maxTokens: 100 } }, usage(60, 40));
-  check("budget: at maxTokens the next job starts no model call", spent.asked.length === 1 && same(spent.job(idA, "mapFields"), { status: "dropped", reason: "budget: tokens" }) && spent.used.tokens === 100);
-  check("budget: one token below it does", (await both({ models: [A], budget: { maxTokens: 100 } }, usage(60, 39))).asked.length === 2);
+  const spent = await both({ models: [A], budget: { maxTokens: 90 } }, usage(60, 30));
+  check("budget: at maxTokens the next job starts no model call", spent.asked.length === 1 && same(spent.job(idA, "mapFields"), { status: "dropped", reason: "budget: tokens" }) && spent.used.tokens === 90);
+  check("budget: one token below it does", (await both({ models: [A], budget: { maxTokens: 90 } }, usage(60, 29))).asked.length === 2);
+  // A model is held to its own share, whatever it says about itself, and no other pays for it.
+  const greedy = await both({ budget: { maxTokens: 300 } }, (_job, id) => ({ ...mapping(), meta: { usage: { inputTokens: id === idA ? 1e9 : 50, outputTokens: id === idA ? 1e9 : 20 } } }));
+  check("budget: one that used up its share is dropped alone", same(greedy.job(idA, "mapFields"), { status: "dropped", reason: "budget: tokens" }) && greedy.job(idB, "mapFields")?.status === "answered" && greedy.job(idC, "mapFields")?.status === "answered", greedy.asked.join());
+  check("budget: a count is cut to what the request and the answer can hold", greedy.job(idA, "parseObjective")!.tokens! < 2_000 && greedy.job(idB, "parseObjective")?.tokens === 70, JSON.stringify(greedy.job(idA, "parseObjective")));
   const reasons = async (limit: Partial<EnsembleOptions["budget"]>) => {
-    const m = await both({ budget: limit }, usage(60, 40));
+    const m = await both({ budget: limit }, usage(60, 30));
     return [idA, idB, idC].map((id) => m.job(id, "mapFields")?.reason);
   };
-  check("budget: of several limits the reason is the first of members, calls, tokens, time", same(await reasons({ maxMembers: 2, maxCalls: 3, maxTokens: 200 }), ["budget: tokens", "budget: calls", "budget: members"]) && same(await reasons({ maxCalls: 4, maxTokens: 300 }), ["budget: tokens", "budget: calls", "budget: calls"]) && same(await reasons({ maxCalls: 9, maxTokens: 0, maxWallClockMs: 0 }), ["budget: tokens", "budget: tokens", "budget: tokens"]));
+  check("budget: of several limits the reason is the first of members, calls, tokens, time", same(await reasons({ maxMembers: 2, maxCalls: 3, maxTokens: 90 }), ["budget: tokens", "budget: calls", "budget: members"]) && same(await reasons({ maxCalls: 4, maxTokens: 90 }), ["budget: tokens", "budget: calls", "budget: calls"]) && same(await reasons({ maxCalls: 9, maxTokens: 0, maxWallClockMs: 0 }), ["budget: tokens", "budget: tokens", "budget: tokens"]));
   const estimated = async (meta: unknown) => {
     const p = planner({ call: async () => ({ ...mapping([], [mode("nowhere", "act", "w".repeat(1000))]), meta }) as MemberReply });
     let request: PlannerRequest | undefined;
@@ -635,6 +639,14 @@ async function rulings() {
   const onR2 = { [idA]: mapping([map("r2", "o2", "f:notes")]) };
   const own = await mapped(usual(), onR2, { rulings: [ruling({ itemId: "mapping:r2", answer: null, among: [notes, at("f:warehouse")] })] });
   check("ruling: and makes the requirement a judgment, where the rules have it", fieldOf(own.wf, "r2") === "f:warehouse" && stepOn(own.wf, "o2")?.judgment === true && stepOn(own.wf, "o2")?.mode === "guide" && stepOn(own.rules, "o2")?.mode === "assist");
+  // It is about the person, so it holds whatever is on offer: other options, no question at all, nobody who answers.
+  const taken = (itemId: string, over: Partial<Ruling> = {}) => ruling({ itemId, answer: null, among: ["gone"], ...over });
+  const others = await mapped(usual(), onR2, { rulings: [taken("mapping:r2")] });
+  const unasked = await mapped(usual(), {}, { rulings: [taken("mapping:r1")] });
+  const unplaced = await mapped(usual(), {}, { rulings: [taken("mapping:r3")] });
+  check("rules-3: what a person took on is theirs also when the options changed", others.item("mapping:r2")?.outcome === "ruled" && same(others.report.judgment, ["r2"]) && others.report.disputes.length === 0 && same([others.report.rulingsApplied, others.report.rulingsIgnored], [["mapping:r2"], []]), JSON.stringify(others.report));
+  check("rules-3: and when nobody asks that question any more", unasked.item("mapping:r1")?.outcome === "ruled" && same(unasked.report.judgment, ["r1"]) && stepOn(unasked.wf, "o1")?.mode === "guide" && same(unasked.report.rulingsApplied, ["mapping:r1"]), JSON.stringify(unasked.report.items));
+  check("rules-3: or nobody answers it", unplaced.item("mapping:r3")?.outcome === "ruled" && same(unplaced.report.judgment, ["r3"]), JSON.stringify(unplaced.report.items));
   const keep = await mapped(usual(), onR2, { rulings: [ruling({ itemId: "mapping:r2", answer: at("f:warehouse"), among: [notes, at("f:warehouse")] })] });
   check("ruling: for the rules' own place it changes no step, and the kind says a person ruled", same(keep.wf.steps, keep.rules.steps) && keep.item("mapping:r2")?.outcome === "ruled" && keep.p.kindFor("mapFields") === "ensemble");
 
@@ -761,6 +773,7 @@ async function reviewed() {
   const page = (...fields: SemanticElement[]) => [stateOf("p", ORDER, "Order", fields, [el("b:create", "Create order", "button", { commit: true })])];
   const within = await mapped(parsedOf(weak("r1", "price")), { [idA]: mapping([map("r1", "p", "b")]) }, {}, page(el("a", "Unit price", "textbox"), el("b", "Memo", "textbox")));
   check("rules-1: nor move it within", quiet(within, "r1", FILLS));
+  check("honesty-6: each question says which way the requirement would go", same([onto, onto, off, within].map((m, i) => m.report.disputes.find((d) => d.itemId === ["mapping:r1", "mapping:r3", "mapping:r1", "mapping:r1"][i])?.commitStep), ["onto", "onto", "off", "within"]), JSON.stringify(off.report.disputes));
   const byHand = (itemId: string, answer: string | null, ...among: string[]): Ruling => ({ itemId, answer, among, by: "Ada", at: 1 });
   const split = { [idA]: mapping([map("r3", "o3", "f:signature")]), [idB]: mapping([map("r3", "o2", "f:notes")]) };
   const person = await mapped(usual(), split, { rulings: [byHand("mapping:r3", at("f:signature"), at("f:signature"), at("f:notes"))] });
@@ -1134,7 +1147,7 @@ async function reviewedAgain() {
   const ask = (...rulings: Ruling[]) => mapped(parsedOf(reqOf("r1", "Unit price"), reqOf("r2", "zzz")), { [idA]: mapping([map("r2", "p", "b")]) }, { rulings }, onePage);
   const asked = await ask();
   const FILLS = "needs a person: it would change what the commit step fills";
-  check("a hint onto the commit step becomes a question", quiet(asked, "r2", FILLS) && asked.item("mapping:r2")?.outcome === "disputed" && same(asked.report.disputes, [{ itemId: "mapping:r2", kind: "mapping", requirementId: "r2", options: [{ answer: at("b"), label: "Memo on Order", members: [idA], elsewhere: false }] }]) && asked.p.kindFor("mapFields") === "ensemble", JSON.stringify(asked.report.disputes));
+  check("a hint onto the commit step becomes a question", quiet(asked, "r2", FILLS) && asked.item("mapping:r2")?.outcome === "disputed" && same(asked.report.disputes, [{ itemId: "mapping:r2", kind: "mapping", requirementId: "r2", options: [{ answer: at("b"), label: "Memo on Order", members: [idA], elsewhere: false }], commitStep: "onto" }]) && asked.p.kindFor("mapFields") === "ensemble", JSON.stringify(asked.report.disputes));
   const allowed = await ask(byHand("mapping:r2", at("b"), at("b")));
   check("and a ruling for it is applied", fieldOf(allowed.wf, "r2") === "b" && allowed.item("mapping:r2")?.outcome === "ruled" && allowed.item("mapping:r2")?.applied === at("b") && allowed.report.disputes.length === 0 && same([allowed.report.rulingsApplied, allowed.report.rulingsIgnored, allowed.report.rulingsUnmet], [["mapping:r2"], [], []]));
   const refused = await ask(byHand("mapping:r2", null, at("b")));
@@ -1226,7 +1239,25 @@ async function reviewedReadingsAgain() {
   const bare = "Please sort the goods out.";
   const comment = (expectation: Requirement["expectation"], over: Partial<Requirement> = {}): Partial<ParsedObjective> => ({ requirements: [reqOf("z", "A comment for the driver", { expectation, ...over })] });
   const painted = await read(bare, { [idA]: comment({ fieldHint: "Paint", acceptedValues: ["Blue"] }), [idB]: comment({ fieldHint: "Notes", withinDays: 5 }) });
-  check("honesty-4: whose field hint and values are in force is in the table, next to what the others said", same(painted.item("requirement:r1:expectation"), { id: "requirement:r1:expectation", kind: "requirement", job: "parseObjective", subject: "r1", answers: [{ member: idA, answer: "field: Paint; accepted: Blue", counted: true }, { member: idB, answer: "field: Notes; within 5 days", counted: true }], outcome: "first", applied: "field: Paint; accepted: Blue" }), JSON.stringify(painted.items));
+  check("honesty-4: what each says of it is in the table, with what is in force of it and why the rest is not", same(painted.item("requirement:r1:expectation"), { id: "requirement:r1:expectation", kind: "requirement", job: "parseObjective", subject: "r1", answers: [{ member: idA, answer: "field: Paint; accepted: Blue", counted: false }, { member: idB, answer: "field: Notes; within 5 days", counted: false }], outcome: "rejected", applied: "nothing beyond its words", note: "not stated in the objective: Blue, within 5 days; no field is named, because they name several: Paint, Notes" }), JSON.stringify(painted.items));
+
+  // What a requirement accepts: nothing of it is one model's choice.
+  const urgent = async (text: string, ...given: Requirement["expectation"][]) => {
+    const r = await read(text, Object.fromEntries(given.map((e, i) => [[idA, idB, idC][i], { requirements: [reqOf("z", "Priority", { expectation: e })] }])));
+    const [q] = r.parsed.requirements;
+    return { ...r, e: q.expectation, judgment: q.judgment, note: r.item("judgment:r1")?.note ?? "" };
+  };
+  const wants = (...acceptedValues: string[]) => ({ fieldHint: "Priority", acceptedValues });
+  const refuses = (...rejectedValues: string[]) => ({ fieldHint: "Priority", rejectedValues });
+  const stated = await urgent("Goods with priority HIGH go first, within 14 days.", { ...wants("High", "Urgent"), withinDays: 14 }, { ...wants("high"), atMostDays: 3 });
+  check("safety-7: what the objective says is kept, whoever gave it, and nothing else", same(stated.e, { fieldHint: "Priority", acceptedValues: ["high"], withinDays: 14 }) && !stated.judgment && /not stated in the objective: Urgent, at most 3 days/.test(stated.item("requirement:r1:expectation")?.note ?? ""), JSON.stringify(stated.items));
+  const opposite = await urgent("Goods have a priority, High or Low.", wants("High"), wants("Low"));
+  check("safety-7: two models that accept different values make it a person's, and neither value is taken", opposite.judgment && opposite.e?.acceptedValues === undefined && opposite.note.includes(`${idA} accepts "High"`) && opposite.note.includes(`${idB} accepts "Low"`), JSON.stringify(opposite.items));
+  const torn = await urgent("Goods have a priority, High or Low.", wants("High", "Low"), refuses("low"));
+  check("safety-7: so does a value that one accepts and another does not", torn.judgment && same(torn.e, { fieldHint: "Priority", acceptedValues: ["High"] }) && torn.note.includes(`accepted by ${idA} and not accepted by ${idB}`) && torn.item("judgment:r1")?.applied === "judgment", JSON.stringify(torn.items));
+  const days = await urgent("Goods arrive within 14 days or within 30 days.", { fieldHint: "Priority", withinDays: 14 }, { fieldHint: "Priority", withinDays: 30 });
+  check("safety-7: and two numbers of days", days.judgment && days.e?.withinDays === undefined, JSON.stringify(days.items));
+  check("safety-7: one model alone is held to the objective too, and a part of a word is not the word", same((await urgent("Highlight the goods.", wants("High"))).e, { fieldHint: "Priority" }) && !(await urgent("Highlight the goods.", wants("High"))).judgment);
   const plainly = await read(bare, { [idA]: comment({ fieldHint: "a comment for the driver" }) });
   const policy = await read(bare, { [idA]: comment(undefined, { kind: "policy" }) });
   check("honesty-4: no such item when nothing is said beyond the words, and the kind is something", !plainly.item("requirement:r1:expectation") && policy.item("requirement:r1:expectation")?.applied === "kind: policy" && policy.item("requirement:r1:expectation")?.outcome === "single");
@@ -2424,6 +2455,18 @@ async function destinations() {
   check("0.3: a model's wording of the target behaviour makes no destructive button an option", same(destroy.report.disputes[0]?.options.map((o) => [o.answer, o.label]), [[ORDER_ENDS, "Create order on Finish order"], [RECORD_ENDS, "Stock record, nothing is submitted"]]) && !/b:delete/.test(JSON.stringify(destroy.report.disputes)), JSON.stringify(destroy.report.disputes));
   const destroyed = await bothJobs({ [idA]: says(["record"], [], razed) }, { rulings: [onForm(RECORD_ENDS, [ORDER_ENDS, RECORD_ENDS])] });
   check("0.3: nor does a ruling for that form press it", endsAt(destroyed.wf) === RECORD_ENDS && !destroyed.wf.steps.some((s) => s.commit || s.actions.some((a) => a.target === "b:delete")));
+  // Nor because of the form its hints lead to: such an end is named, and nobody can rule for it.
+  for (const name of ["Deactivate account", "Close account", "Cancel subscription", "Archive account", "Void invoice", "Pay now"]) {
+    const states = forms();
+    states[4].page.actions[0].name = name;
+    const harm = await bothJobs({ [idA]: A_RETURN }, {}, FORMS_TEXT, states);
+    const pressed = await bothJobs({ [idA]: A_RETURN }, { rulings: [onForm(RETURN_ENDS, BOTH)] }, FORMS_TEXT, states);
+    check(`safety-5: "${name}" is named as an end and cannot be ruled for`, same(harm.report.disputes[0]?.options.map((o) => [o.answer, o.destructive ?? false]), [[ORDER_ENDS, false], [RETURN_ENDS, true]]) && endsAt(pressed.wf) === ORDER_ENDS && pressed.item("destination")?.outcome === "disputed" && same(pressed.report.rulingsIgnored, ["destination"]), JSON.stringify(harm.report.disputes));
+  }
+  const ownEnd = forms();
+  ownEnd[2].page.actions[0].name = "Pay now";
+  const theirs = await bothJobs({ [idA]: A_RETURN }, {}, FORMS_TEXT, ownEnd);
+  check("safety-5: where the rules' own plan ends, the end stays one that can be ruled for", same(theirs.report.disputes[0]?.options.map((o) => [o.answer, o.destructive ?? false]), [[ORDER_ENDS, false], [RETURN_ENDS, false]]), JSON.stringify([theirs.report.disputes, endsAt(theirs.rules)]));
   check("0.3: a model that only words the target behaviour otherwise asks nothing", (await bothJobs({ [idA]: { reads: razed } })).item("destination") === undefined);
 
   // When there is no question.

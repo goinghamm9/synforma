@@ -22,6 +22,7 @@ export interface EnsembleBudget {
   maxDepth: number;
   /** Model calls over both jobs. */
   maxCalls: number;
+  /** Each model that is asked has an equal share of it. */
   maxTokens: number;
   /** Time spent waiting for members, over both jobs. */
   maxWallClockMs: number;
@@ -30,7 +31,10 @@ export interface EnsembleBudget {
 /** What a person decided earlier about a dispute. */
 export interface Ruling {
   itemId: string;
-  /** The position chosen, or null: none of these, I do this myself. For the item "destination" one of the destinations; null does not answer that. */
+  /**
+   * The position chosen, or null: none of these, I do this myself. That is about the person and not about the options, so it
+   * holds whatever is on offer. For the item "destination" one of the destinations; null does not answer that.
+   */
   answer: string | null;
   /** Every position, or destination, that was on offer when the person ruled. */
   among: string[];
@@ -92,11 +96,14 @@ export interface Dispute {
   requirementId: string;
   /**
    * Every counted position, or the place where each counted plan would end, with words for a person and the members behind it. `elsewhere`: on another route than the
-   * plan of reference ends on. This plan cannot fill it, and a ruling for it is unmet.
+   * plan of reference ends on. This plan cannot fill it, and a ruling for it is unmet. `destructive`: the plan would end with a
+   * control that destroys or sends something, so nobody can rule for it; never set where the rules' own plan ends.
    */
-  options: { answer: string; label: string; members: string[]; elsewhere: boolean }[];
+  options: { answer: string; label: string; members: string[]; elsewhere: boolean; destructive?: true }[];
   /** Where the rules' plan has the requirement now, if anywhere; of a destination, where the rules' plan ends ("" when they have none). */
   inForce?: string;
+  /** When the question is open because the commit step would change: which way the requirement would go. */
+  commitStep?: "onto" | "off" | "within";
 }
 
 export interface EnsembleReport {

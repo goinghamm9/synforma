@@ -30,11 +30,16 @@ export interface Standing {
   endsOn?: string;
 }
 
-/** Does a ruling answer this question? The same answers must be on offer, and the choice must be one of them. "None of these" answers where a requirement goes, not where a plan ends. */
+/**
+ * Does a ruling answer this question? "None of these, I do this myself" answers where a requirement goes, whatever is on
+ * offer, and never where a plan ends. For any other the same answers must be on offer, and the choice must be one of them.
+ */
 function fits(ruling: Ruling, itemId: string, offered: string[]): boolean {
-  if (ruling?.itemId !== itemId || !Array.isArray(ruling.among)) return false;
+  if (ruling?.itemId !== itemId) return false;
+  if (ruling.answer === null) return itemId.startsWith("mapping:");
+  if (!Array.isArray(ruling.among)) return false;
   const among = new Set(ruling.among);
-  return among.size === offered.length && offered.every((p) => among.has(p)) && (ruling.answer === null ? itemId.startsWith("mapping:") : among.has(ruling.answer));
+  return among.size === offered.length && offered.every((p) => among.has(p)) && among.has(ruling.answer);
 }
 
 /** The newest ruling that fits; of two with the same time, the later in the list. */
@@ -54,6 +59,10 @@ function disputeOver(r: Requirement, options: { answer: string; members: string[
 }
 
 const offeredIn = (dispute: Dispute): string[] => dispute.options.map((o) => o.answer);
+/** The same for a question: nobody can rule for an option that destroys something. */
+const answersIt = (ruling: Ruling, dispute: Dispute): boolean => fits(ruling, dispute.itemId, offeredIn(dispute)) && !dispute.options.some((o) => o.destructive && o.answer === ruling.answer);
+/** The newest ruling that answers a question. */
+export const rulingOver = (rulings: Ruling[], dispute: Dispute): Ruling | undefined => rulingFor(rulings.filter((r) => answersIt(r, dispute)), dispute.itemId, offeredIn(dispute));
 
 /**
  * A ruling is read before anything is planned, so it is the positions on offer that say whether it fits. One counted
@@ -66,15 +75,19 @@ export function decideMapping(r: Requirement, answers: ItemAnswer[], standing: S
   const counted = answers.filter((a) => a.counted);
   const options = [...new Set(counted.map((a) => a.answer))].map((answer) => ({ answer, members: counted.filter((a) => a.answer === answer).map((a) => a.member) }));
   const at = (position: string, by: Wanted["by"]) => ({ applied: position, ...(position !== inForce && { wanted: { requirementId: r.id, position, by } }) });
-  if (!options.length) return { item: { ...item, outcome: "silent" } };
+  const taken = { item: { ...item, outcome: "ruled" as const, note: "left to the person" }, personal: true };
+  // What a person took on is theirs also when nobody asks about it any more.
+  const isTaken = rulings.filter((x) => x?.itemId === item.id).reduce<Ruling | undefined>((newest, x) => (newest && newest.at > x.at ? newest : x), undefined)?.answer === null;
+  if (!options.length) return isTaken ? taken : { item: { ...item, outcome: "silent" } };
   const agreed = options.length === 1 ? at(options[0].answer, "members") : undefined;
   const outcome = counted.length > 1 ? "agreed" : "single";
+  if (agreed && !agreed.wanted && isTaken) return taken;
   if (agreed && !agreed.wanted) return { item: { ...item, outcome, applied: agreed.applied } };
 
   if (agreed && inForce !== undefined) options.push({ answer: inForce, members: ["rules"] });
   const dispute = disputeOver(r, options, standing, positions);
   const ruling = rulingFor(rulings, item.id, offeredIn(dispute));
-  if (ruling?.answer === null) return { item: { ...item, outcome: "ruled", note: "left to the person" }, personal: true };
+  if (ruling?.answer === null) return taken;
   if (ruling) {
     const { applied, wanted } = at(ruling.answer!, "ruling");
     return { item: { ...item, outcome: "ruled", applied }, wanted, dispute };
@@ -89,12 +102,12 @@ const unmet = (note: string) => `ruled, but ${note.replace(/^given up: /, "")}`;
  * The decision when the plan could not follow it. What a person ruled is then still open, and so is what only a person
  * may allow; anything else the members want has no effect.
  */
-export function givenUp(decision: MappingDecision, note: string): MappingDecision {
+export function givenUp(decision: MappingDecision, note: string, commitStep?: Dispute["commitStep"]): MappingDecision {
   const item = { ...decision.item, note };
   delete item.applied;
   const { dispute, wanted } = decision;
   if (wanted?.by === "ruling") return { item: { ...item, outcome: "disputed", note: unmet(note) }, dispute, unmet: true };
-  return note.startsWith(NEEDS_A_PERSON) ? { item: { ...item, outcome: "disputed" }, dispute } : { item };
+  return note.startsWith(NEEDS_A_PERSON) ? { item: { ...item, outcome: "disputed" }, dispute: dispute && { ...dispute, ...(commitStep && { commitStep }) } } : { item };
 }
 
 export interface SortedRulings {
@@ -112,7 +125,7 @@ export function sortRulings(rulings: Ruling[], decisions: MappingDecision[]): So
   const ignored = rulings.filter((r) => {
     const decision = byItem.get(r?.itemId);
     if (decision?.item.outcome === "ruled") return false;
-    return !(decision?.item.outcome === "disputed" && decision.dispute && fits(r, decision.item.id, offeredIn(decision.dispute)));
+    return !(decision?.item.outcome === "disputed" && decision.dispute && answersIt(r, decision.dispute));
   });
   return {
     applied: decisions.filter((d) => d.item.outcome === "ruled").map((d) => d.item.id),

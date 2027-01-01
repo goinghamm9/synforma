@@ -47,6 +47,8 @@ export function modelMembers(models: readonly ModelStatus[]): ModelMember[] {
 export interface Usage {
   calls: number;
   tokens: number;
+  /** The same for each model. What one reports about itself counts against its own share only. */
+  tokensBy: Map<string, number>;
   waitedMs: number;
 }
 
@@ -55,16 +57,20 @@ export interface Roll {
   refused: { member: ModelMember; status: MemberStatus; reason: MemberReason }[];
 }
 
-/** Splits the models into those asked for a job and those that are not, each with the reason. */
+/**
+ * Splits the models into those asked for a job and those that are not, each with the reason. The tokens are shared out evenly
+ * among those that could be asked, so a model that used up its share is not asked again and costs no other its turn.
+ */
 export function callRoll(members: readonly ModelMember[], limit: EnsembleBudget, used: Usage, leftToRules: boolean): Roll {
   const roll: Roll = { asked: [], refused: [] };
+  const share = limit.maxTokens / Math.max(1, Math.min(members.length, limit.maxMembers, limit.maxCalls - used.calls));
   members.forEach((member, i) => {
     const drop = (reason: MemberReason) => roll.refused.push({ member, status: "dropped", reason });
     if (leftToRules) roll.refused.push({ member, status: "not_asked", reason: "job left to the rules" });
     else if (i >= limit.maxMembers) drop("budget: members");
     // By its place in the roll, so that the reason is the same whether or not another limit keeps those before it out.
     else if (used.calls + i >= limit.maxCalls) drop("budget: calls");
-    else if (used.tokens >= limit.maxTokens) drop("budget: tokens");
+    else if ((used.tokensBy.get(member.id) ?? 0) >= share) drop("budget: tokens");
     else if (used.waitedMs >= limit.maxWallClockMs) drop("budget: time");
     else roll.asked.push(member);
   });

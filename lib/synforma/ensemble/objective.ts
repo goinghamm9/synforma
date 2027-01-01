@@ -52,8 +52,10 @@ interface Listed {
   flaggedBy: string[];
   /** Of those, the ones that may mean another: a line they flagged matched no requirement, and the number of lines they flagged. */
   perhaps?: { member: string; lines: number }[];
-  /** What each of those models says about it beyond its words; the first one's is in force. */
-  expected?: ItemAnswer[];
+  /** The same requirement as each of those models gave it. */
+  given?: { member: string; requirement: Requirement }[];
+  /** What of what they say beyond its words is in force, and why the rest is not. */
+  settled?: Expected;
 }
 
 export const expectationId = (requirementId: string): string => `requirement:${requirementId}:expectation`;
@@ -76,6 +78,62 @@ function expectationOf({ text, kind, expectation: e }: Requirement): string {
     ...days("at most", e?.atMostDays),
   ];
   return parts.join("; ") || ITS_WORDS;
+}
+
+/** What becomes of what models say a requirement accepts. */
+interface Expected {
+  /** What they say of it that cannot hold together, in words: then it is a judgment. */
+  conflicts: string[];
+  /** What the objective does not say. */
+  unstated: string[];
+  /** The fields they name for it, when there are several. */
+  named: string[];
+}
+
+/** Words in a row, whatever stands between them: " net 30 days ". */
+const wordsIn = (text: string): string => ` ${(text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ")} `;
+
+/**
+ * A requirement that only models listed. Nothing in it is one model's choice but its wording, which a person reads. What it
+ * accepts is what the models gave, as far as the objective says it in the same words. Where they say what cannot hold
+ * together nobody chooses for the person: it is a judgment requirement, and that part is left out.
+ */
+function settle(given: { member: string; requirement: Requirement }[], objective: string): { requirement: Requirement; settled: Expected } {
+  const [{ requirement: first }] = given;
+  const all = given.map(({ member, requirement: r }) => ({ member, e: r.expectation }));
+  const conflicts: string[] = [];
+  const unstated = new Set<string>();
+  const key = (value: string) => wordsIn(value).trim() || value.trim().toLowerCase();
+  const says = (value: string) => wordsIn(value).trim() !== "" && objective.includes(wordsIn(value));
+  const whoSays = (test: (e: NonNullable<Requirement["expectation"]>) => boolean) => all.filter((x) => x.e && test(x.e)).map((x) => x.member).join(", ");
+  const has = (list: string[] | undefined, value: string) => (list ?? []).some((v) => key(v) === key(value));
+
+  const distinct = (pick: "acceptedValues" | "rejectedValues") => [...new Map(all.flatMap((x) => x.e?.[pick] ?? []).filter((v) => !isBlank(v)).map((v) => [key(v), v])).values()];
+  const [accepted, rejected] = [distinct("acceptedValues"), distinct("rejectedValues")];
+  const torn = accepted.filter((v) => has(rejected, v));
+  for (const v of torn) conflicts.push(`"${v}" is accepted by ${whoSays((e) => has(e.acceptedValues, v))} and not accepted by ${whoSays((e) => has(e.rejectedValues, v))}`);
+  // Two that accept values and have none in common.
+  const choices = all.filter((x) => x.e?.acceptedValues?.some((v) => !isBlank(v)));
+  const apart = choices.some((a) => choices.some((b) => !a.e!.acceptedValues!.some((v) => has(b.e!.acceptedValues, v))));
+  if (apart && !torn.length) conflicts.push(choices.map((x) => `${x.member} accepts ${x.e!.acceptedValues!.map((v) => `"${v}"`).join(", ")}`).join("; "));
+  const kept = (values: string[]) => values.filter((v) => !has(torn, v) && (says(v) || !unstated.add(v)));
+  const [acceptedValues, rejectedValues] = [apart ? [] : kept(accepted), kept(rejected)];
+
+  const days: Partial<Record<"withinDays" | "atLeastDays" | "atMostDays", number>> = {};
+  for (const [pick, words] of [["withinDays", "within"], ["atLeastDays", "at least"], ["atMostDays", "at most"]] as const) {
+    const numbers = [...new Set(all.flatMap((x) => x.e?.[pick] || []))];
+    if (numbers.length > 1) conflicts.push(numbers.map((n) => `${words} ${n} days (${whoSays((e) => e[pick] === n)})`).join(" or "));
+    else if (numbers.length && !new RegExp(` ${numbers[0]} (?:\\p{L}+ )?days? `, "u").test(objective)) unstated.add(`${words} ${numbers[0]} days`);
+    else if (numbers.length) days[pick] = numbers[0];
+  }
+
+  // Of several names for its field none is taken: its own words say where it goes.
+  const hints = [...new Map(all.flatMap((x) => (x.e?.fieldHint && !isBlank(x.e.fieldHint) ? [x.e.fieldHint] : [])).map((h) => [normalizeText(h), h])).values()];
+  const expectation = { fieldHint: hints.length === 1 ? hints[0] : first.text, ...(acceptedValues.length && { acceptedValues }), ...(rejectedValues.length && { rejectedValues }), ...days };
+  const kinds = new Set(given.map((x) => x.requirement.kind));
+  const kind = kinds.has("field") ? "field" : first.kind;
+  const requirement = { ...first, kind, expectation: all.some((x) => x.e) ? expectation : undefined };
+  return { requirement, settled: { conflicts, unstated: [...unstated], named: hints.length > 1 ? hints : [] } };
 }
 
 const textsOf = (requirements: Requirement[]) => requirements.map((r) => r.text);
@@ -126,31 +184,38 @@ function distinctLines(requirements: Requirement[]): Requirement[] {
 }
 
 /** The list when the rules found none: the first model's that has one, then what later models have that is not in it. */
-function listFromModels(readings: Reading[]): Listed[] {
-  const list: (Listed & { expected: ItemAnswer[] })[] = [];
+function listFromModels(readings: Reading[], objectiveText: string): Listed[] {
+  const list: (Listed & { given: { member: string; requirement: Requirement }[] })[] = [];
   for (const { member, parsed } of readings) {
     const own = distinctLines(parsed.requirements);
     const known = inverted(align(list.map((x) => x.requirement.text), textsOf(own)));
     own.forEach((r, j) => {
       let entry = list[known.get(j) ?? -1];
-      if (!entry) list.push((entry = { requirement: r, listedBy: [], flaggedBy: [], expected: [] }));
+      if (!entry) list.push((entry = { requirement: r, listedBy: [], flaggedBy: [], given: [] }));
       entry.listedBy.push(said(member, r.text));
-      entry.expected.push(said(member, expectationOf(r)));
+      entry.given.push({ member, requirement: r });
       if (r.judgment) entry.flaggedBy.push(member);
     });
   }
   // Their flag is the model's, not the rules': it is in `flaggedBy`.
-  return list.map(({ requirement: r, ...by }, i) => ({ ...by, requirement: { ...r, id: `r${i + 1}`, keywords: keywordsOf(r.text), judgment: false } }));
+  const objective = wordsIn(objectiveText);
+  return list.map((by, i) => {
+    const { requirement: r, settled } = settle(by.given, objective);
+    return { ...by, settled, requirement: { ...r, id: `r${i + 1}`, keywords: keywordsOf(r.text), judgment: false } };
+  });
 }
 
 /** The items of a requirement the rules did not list: who listed it, and what in it beyond its words is in force. */
-function originItems({ requirement: r, listedBy, expected = [] }: Listed): EnsembleItem[] {
+function originItems({ requirement: r, listedBy, given = [], settled }: Listed): EnsembleItem[] {
   if (!listedBy.length) return [];
   const origin: EnsembleItem = { id: `requirement:${r.id}`, kind: "requirement", job: "parseObjective", subject: r.id, answers: listedBy, outcome: agreement(listedBy), applied: shown(r.text) };
+  const expected = given.map((x) => said(x.member, expectationOf(x.requirement)));
   if (expected.every((x) => x.answer === ITS_WORDS)) return [origin];
-  const inForce = expected[0].answer;
-  const outcome = expected.every((x) => x.answer === inForce) ? agreement(expected) : "first";
-  return [origin, { ...origin, id: expectationId(r.id), answers: expected, outcome, applied: inForce }];
+  const inForce = shown(expectationOf(r));
+  const answers = expected.map((x) => ({ ...x, counted: x.answer === inForce || inForce !== ITS_WORDS }));
+  const outcome = answers.every((x) => x.answer === inForce) ? agreement(answers) : inForce === ITS_WORDS ? "rejected" : "cautious";
+  const notes = [...(settled?.conflicts ?? []), ...(settled?.unstated.length ? [`not stated in the objective: ${settled.unstated.join(", ")}`] : []), ...(settled?.named.length ? [`no field is named, because they name several: ${settled.named.join(", ")}`] : [])];
+  return [origin, { ...origin, id: expectationId(r.id), answers, outcome, applied: inForce, ...(notes.length && { note: shown(notes.join("; ")) }) }];
 }
 
 const unlistedItem = (answers: ItemAnswer[]): EnsembleItem => ({
@@ -170,17 +235,18 @@ export function judgmentItem(requirementId: string, job: EnsembleJob, answers: I
 
 export const flag = (member: string, confidence?: number): ItemAnswer => ({ member, answer: "judgment", ...(confidence !== undefined && { confidence }), counted: true });
 
-function readRequirements(base: ParsedObjective, readings: Reading[]): { requirements: Requirement[]; unflagged: Requirement[]; items: EnsembleItem[] } {
-  const { list, unlisted } = base.requirements.length ? overRulesList(base.requirements, readings) : { list: listFromModels(readings), unlisted: [] };
+function readRequirements(base: ParsedObjective, readings: Reading[], objectiveText: string): { requirements: Requirement[]; unflagged: Requirement[]; items: EnsembleItem[] } {
+  const { list, unlisted } = base.requirements.length ? overRulesList(base.requirements, readings) : { list: listFromModels(readings, objectiveText), unlisted: [] };
   const origins = [...list.flatMap(originItems), ...(unlisted.length ? [unlistedItem(unlisted)] : [])];
   // With no model the parse is the rules' own, so their item says what that parse says.
   const byRules = list.map(({ requirement: r }) => (readings.length ? rulesFlag(r) : r.judgment));
-  const judgments = list.map(({ requirement: r, flaggedBy, perhaps = [] }, i): EnsembleItem => {
-    const notes = perhaps.map(({ member, lines }) => `${perhaps.length > 1 ? `${member}: ` : ""}one of ${lines} lines this member called a judgment matched no requirement; it may be this one`);
-    return { ...judgmentItem(r.id, "parseObjective", [...(byRules[i] ? ["rules"] : []), ...flaggedBy].map((member) => flag(member))), ...(notes.length && { note: notes.join("; ") }) };
+  const judgments = list.map(({ requirement: r, flaggedBy, perhaps = [], settled }, i): EnsembleItem => {
+    const torn = settled?.conflicts.length ? [`readers say what cannot hold together: ${shown(settled.conflicts.join("; "))}`] : [];
+    const notes = [...torn, ...perhaps.map(({ member, lines }) => `${perhaps.length > 1 ? `${member}: ` : ""}one of ${lines} lines this member called a judgment matched no requirement; it may be this one`)];
+    return { ...judgmentItem(r.id, "parseObjective", [...(byRules[i] ? ["rules"] : []), ...flaggedBy].map((member) => flag(member))), ...(torn.length && { applied: "judgment" }), ...(notes.length && { note: notes.join("; ") }) };
   });
   return {
-    requirements: list.map(({ requirement }, i) => ({ ...requirement, judgment: judgments[i].answers.length > 0 })),
+    requirements: list.map(({ requirement }, i) => ({ ...requirement, judgment: judgments[i].applied !== undefined })),
     unflagged: list.map(({ requirement }, i) => ({ ...requirement, judgment: byRules[i] })),
     items: [...origins, ...judgments],
   };
@@ -250,7 +316,7 @@ function readingItem(field: "targetBehavior" | "objectHints" | "entryHints", bas
 
 /** `readings` are the models that answered, in member order. With none, `parsed` is the rules' own parse. */
 export function readObjective(base: ParsedObjective, readings: Reading[], objectiveText: string): ObjectiveResult {
-  const { requirements, unflagged, items: ofRequirements } = readRequirements(base, readings);
+  const { requirements, unflagged, items: ofRequirements } = readRequirements(base, readings, objectiveText);
   const { constraints, items: ofConstraints } = readConstraints(base.policyConstraints, readings, objectiveText);
   const [title, population, successDefinition] = (["title", "population", "successDefinition"] as const).map((field) => readWording(field, base, readings));
   const ofReadings = (["targetBehavior", "objectHints", "entryHints"] as const).flatMap((field) => readingItem(field, base, readings));
