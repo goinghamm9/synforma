@@ -32,8 +32,8 @@ export interface HandoffPlan {
 const DEFAULT_MIN_STEPS = 20;
 
 const estimateOf = (items: WorkItem[]) => items.reduce((sum, item) => sum + item.estimateSteps, 0);
-/** Half as much again as estimated, rounded up. */
-const stepsFor = (items: WorkItem[]) => Math.ceil(estimateOf(items) * 1.5);
+/** Half as much again as estimated, rounded up. Half of a count is exact; 1.5 times a very large one is not. */
+const stepsFor = (items: WorkItem[]) => estimateOf(items) + Math.ceil(estimateOf(items) / 2);
 
 /** Rule 1: the reasons to keep everything, in the order they are checked. */
 const KEEP_ALL: readonly { why: string; applies: (input: HandoffInput) => boolean }[] = [
