@@ -23,6 +23,8 @@ const Note = ({ children }: { children: string }) => <span className="mt-0.5 blo
 
 /** Counts from the stored call records, one table per source; sources are never added together. */
 export function ModelActivityPanel({ rows }: { rows: ModelActivityRow[] }) {
+  const planning = rows.filter((r) => r.source === "planning");
+  const sideBySide = new Set(planning.map((r) => r.task)).size < planning.length;
   return (
     <div className="space-y-6" data-testid="model-activity">
       {ACTIVITY_SOURCES.map((source) => {
@@ -82,6 +84,7 @@ export function ModelActivityPanel({ rows }: { rows: ModelActivityRow[] }) {
       })}
       <p className="text-[12px] leading-relaxed text-slate">
         Counted from the call records in this browser. The last 40 planning calls of a program are kept; calls made during a run are kept with that run&rsquo;s events, of which the browser keeps the last {number.format(MAX_EVENTS)} over all programs, so the calls of older runs can be missing. Tokens include the calls whose answer the rules replaced.
+        {sideBySide ? " Where several models did one planning job side by side, each has its own row, and a replaced call means that the plan was made without that model's answer." : null}
       </p>
     </div>
   );

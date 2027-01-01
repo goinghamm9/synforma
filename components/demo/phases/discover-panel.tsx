@@ -28,6 +28,8 @@ export interface DiscoveryState {
   startedAt: number | null;
   /** The planner call under way while planning with a language model. */
   waiting?: PlannerWait | null;
+  /** How many models several readers wait for in that job; absent when it is one model's call. */
+  awaited?: number;
   planned: { mapped: number; total: number; steps: number; /** Requirements the decision model placed / flagged for judgment. */ decided?: number; flagged?: number } | null;
 }
 
@@ -108,7 +110,7 @@ export function DiscoverPanel({ state, program, liveGraph, plannerLabel, planner
           Parsing the objective and mapping requirements to fields with the {plannerName}…
         </div>
       ) : null}
-      {planning ? <PlannerWaitLine wait={state.waiting} className="px-3" /> : null}
+      {planning ? <PlannerWaitLine wait={state.waiting} readers={state.awaited} className="px-3" /> : null}
 
       {state.status === "error" ? <ErrorNote title="Discovery failed" body={state.error} action={<Button size="sm" variant="outline" onClick={onRestart}>Retry discovery</Button>} /> : null}
 
