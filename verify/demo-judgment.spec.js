@@ -261,13 +261,17 @@ async function endInFront(page, version, before, names, label) {
     await context.close();
   }
 
-  // ── C. A judgment requirement no field asks for: approving is the person's statement ──
+  // ── C. A judgment requirement no field asks for: nothing is made up on the form, and approving is the person's statement ──
   {
     const text = "The regional director finds this customer trustworthy";
     const { context, page } = await plannedDemo(browser, errors, { __judgment: ["A named decision-maker contact", text] }, (o) => o.replace("5. A next step scheduled within 14 days", `5. A next step scheduled within 14 days\n6. ${text}`));
     try {
       await page.getByTestId("simple-run").click();
-      const dialog = await untilApproval(page, { answers: PERSON });
+      const questions = [];
+      const dialog = await untilApproval(page, { answers: { ...crmPersonForAll(), ...PERSON, Amount: "48000", Stage: "Qualification", "Expected close date": inDays(30) }, questions });
+      const fields = questions.flatMap((q) => q.fields);
+      const unsure = fields.filter((f) => f.requirement === "r6");
+      check("no field for a judgment requirement: what the rules would have made up is asked about, with the reason and nothing selected", questions.length === 2 && unsure.some((f) => f.name === "Expected close date") && unsure.some((f) => f.name === "Decision timeline") && unsure.every((f) => f.checked === 0 && f.words.includes("Synforma is not sure which field the requirement asks for")), JSON.stringify(questions.map((q) => q.fields.map((f) => `${f.requirement} ${f.name}`))));
       const row = words(await dialog.locator('[data-testid="approval-field"][data-source="statement"]').innerText().catch(() => ""));
       const said = words(await dialog.innerText());
       check("no field for a judgment requirement: the approval lists it as the person's statement, once", row.includes(`Requirement 6: ${text}`) && /You make this statement by approving/.test(row) && said.split(text).length === 2, said);

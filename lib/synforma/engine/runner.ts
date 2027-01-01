@@ -672,8 +672,14 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     met.some((m) => m.live && !m.unsure && m.requirements.includes(r) && clearlyAnswers(r, m.live)) ||
     expected().some((x) => x.requirements.includes(r) && clearlyAnswers(r, x.field));
 
-  /** Whether the plan fills this field for a requirement nobody flagged, or with a value the objective names. */
-  const isBound = (f: SemanticElement) => workflow.steps.some((s) => s.actions.some((a) => isFill(a) && a.value && !/^(true$|\{\{field:)/.test(a.value) && (a.target === f.key || sameControlName(a.targetName, f.name))));
+  /** Whether the plan fills this very field for a requirement nobody flagged, or with a value the objective names. */
+  const isBound = (f: SemanticElement) =>
+    workflow.steps.some((s) =>
+      s.actions.some((a) => {
+        if (!isFill(a) || !a.value || /^(true$|\{\{field:)/.test(a.value) || judgmentOfAction(a).length) return false;
+        return a.target === f.key || (sameControlName(a.targetName, f.name) && (!a.targetRegion || a.targetRegion === f.region));
+      }),
+    );
 
   /** The flagged requirements of which Synforma does not know the field. */
   const withoutField = (on: PageModel): Requirement[] => (simulated ? [] : requirements.filter((r) => r.judgment && !hasItsField(r, on)));
