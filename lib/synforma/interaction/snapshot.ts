@@ -135,11 +135,16 @@ export function isVisible(el: Element): boolean {
 
 type Sees = (el: Element) => boolean;
 
-/** The parts of a page that an open dialog hides from everybody else: what stands beside it, on any level above it. */
-function coveredBy(dialogs: Element[]): Element[] {
-  const covers = new Set<Element>();
-  for (const d of dialogs) for (let node = d.parentElement; node; node = node.parentElement) for (const beside of Array.from(node.children)) if (!beside.contains(d) && beside.matches("[aria-hidden='true'], [inert]")) covers.add(beside);
-  return [...covers];
+/**
+ * The parts of a page that a modal dialog hides from everybody else. They are found the way they are hidden: from the body
+ * down, everything that holds neither the dialog nor a live region, which has to go on speaking.
+ */
+function coveredBy(doc: Document, dialogs: Element[]): Element[] {
+  if (!dialogs.length || !doc.body) return [];
+  const kept = [...dialogs, ...Array.from(doc.querySelectorAll("[aria-live]"))];
+  const below = (node: Element): Element[] =>
+    Array.from(node.children).flatMap((child) => (child.matches("[aria-hidden='true'], [inert]") ? [child] : kept.some((k) => child !== k && child.contains(k)) ? below(child) : []));
+  return below(doc.body);
 }
 
 /** Whether an element would be seen if the dialogs were gone. Covered is not gone: a form behind a dialog still holds its values. */
@@ -371,7 +376,7 @@ export function snapshotDocument(doc: Document, url: string, behind = false): Sn
   const keyCounts = new Map<string, number>();
 
   const openDialogs = Array.from(doc.querySelectorAll(DIALOG_SELECTOR)).filter(isVisible);
-  const covers = coveredBy(openDialogs);
+  const covers = coveredBy(doc, openDialogs);
   const sees = behind ? seenBehind(openDialogs, covers) : isVisible;
   const dialogTitles = openDialogs.map((d) => dialogNameOf(d, doc) || NAMELESS_DIALOG);
 
