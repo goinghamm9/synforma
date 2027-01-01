@@ -53,7 +53,7 @@ async function readBackCases() {
   const plain = screensApp([{ els: [COST, NEXT] }, { els: [text("Delivery note"), CREATE] }], byWizard);
   const other = await run(plain, flow(step("s1", [N]), step("s2", [NOTE.fill, commit])), { requirements: [NOTE.need], ask: TOM_SAYS });
   check("a person's answer to a field that asks for no judgment is listed as entered earlier, and the run goes on [X1, V6]", plain.saved.length === 1 && /Cost code=CC-7 \(person, unread\)/.test(rows(other)) && other.approvals[0].fields![0].on === FORM.heading, rows(other) + other.shown);
-  const both = screensApp([{ els: [NOTE.fill.targetName ? text("Delivery note") : DM, NEXT] }, { els: [DM, CREATE] }], byWizard);
+  const both = screensApp([{ els: [text("Delivery note"), NEXT] }, { els: [DM, CREATE] }], byWizard);
   const agents = await run(both, flow(step("s1", [NOTE.fill, N]), step("s2", [fill(DM, "{{req:r1}}"), commit])), { requirements: [R1, NOTE.need], ask: TOM_SAYS });
   check("so is a value an agent entered [X1, V6]", both.saved.length === 1 && /Delivery note=.* \(rule, unread\)/.test(rows(agents)) && /Decision-maker=Tom Reyes — Procurement Analyst \(person\)/.test(rows(agents)), rows(agents) + agents.shown);
   // By its own words, with nothing flagged.
@@ -92,8 +92,39 @@ async function readBackCases() {
   }
 }
 
+/** A confirmation that hides the form behind it: what is in the form cannot be read then. */
+async function confirmationCases() {
+  const confirm = button("Confirm", { dialogName: "Create this opportunity?" });
+  const app = savingApp([DM, button("Create")], {}, (n, a) => { if (n === "Create") a.show([confirm], { ...FORM, dialogs: ["Create this opportunity?"] }); });
+  const r = await run(app, flow(step("s1", [fill(DM, "{{req:r1}}"), click("Create", { targetCommit: true }), click("Confirm", { targetCommit: true, targetDialog: "Create this opportunity?" })])), { requirements: [R1], ask: TOM_SAYS });
+  check("a confirmation that hides the form with the answer: the run ends in front of it [X1]", r.approvals.length === 1 && !app.clicked.some((c) => c.startsWith("Confirm")) && CANNOT_SEE.test(r.error ?? ""), r.shown);
+}
+
+// ─────────────── X2: the screen's own heading is no group ───────────────
+
+async function headingCases() {
+  const STEP = "Step 4 of 4 · Review";
+  const note = (under: string[]) => text("Delivery note", { region: STEP, path: ["New opportunity", STEP], under });
+  const entered = await run(savingApp([note([]), CREATE]), flow(step("s1", [NOTE.fill, commit])), { requirements: [NOTE.need], ask: TOM_SAYS });
+  check("under a step called Review that stands over every field, the plan enters what it binds [X2]", entered.outcome === "completed" && !entered.questions.length, entered.shown);
+  const asked = await run(savingApp([note([STEP]), COST, CREATE]), flow(step("s1", [NOTE.fill, commit])), { requirements: [NOTE.need], ask: TOM_SAYS });
+  check("where it stands over some of them, the field is the person's [X2]", asked.questions[0]?.fields.some((x) => x.name === "Delivery note") === true && !asked.app.saved.length, asked.shown);
+  const unread = note([]);
+  delete unread.under;
+  check("without a word about it, everything is read [X2]", asksForJudgment(unread) && asksForJudgment(text("Outcome", { region: "Manager approval" })));
+  check("a legend is read, also when its group holds every field [X2]", asksForJudgment(text("Outcome", { group: "Manager approval", region: STEP, path: [STEP], under: [] })));
+  const mode = (extra: Partial<SemanticElement>) => f("Mode", "combobox", { region: "Delivery", path: ["Delivery"], options: ["Standard"], ...extra });
+  const delivery = reqs("1. Delivery is Standard")[0];
+  check("the screen's own heading binds no choice, and the page's does not where it stands over some of the fields either [X2]", carriesWordsOf(delivery, mode({ under: ["Delivery"] })) && !carriesWordsOf(delivery, mode({ under: [] })) && !carriesWordsOf(delivery, mode({ under: ["Delivery"] }), "Delivery"));
+  check("nor does a flagged requirement find its field by it [X2]", judgmentAnsweredBy([R1], text("Name", { region: "Decision-maker", under: ["Decision-maker"] })).length === 1 && !judgmentAnsweredBy([R1], text("Name", { region: "Decision-maker", under: [] })).length);
+  const toggles = (under: string[]) => pageWith([COST, ...["Low", "High"].map((n, i) => button(n, { pressed: !i, region: "Budget status", path: ["Budget status"], under }))], FORM);
+  check("toggle buttons are called by their section, and not by the heading of the screen [X2]", choicesOf(toggles(["Budget status"]), []).length === 1 && !choicesOf(toggles([]), []).length);
+}
+
 void (async () => {
   await readBackCases();
+  await confirmationCases();
+  await headingCases();
   console.log(failed ? `\n${failed} check(s) failed` : "\nALL PASS");
   process.exit(failed ? 1 : 0);
 })();

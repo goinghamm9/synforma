@@ -636,3 +636,19 @@ was tuned.
 
 On the updated interfaces a field that has moved to the step called "Review" is asked about because of that heading, also
 where the plan binds it. In the run before, the assistant's fourth field was a project name that was already taken.
+
+### After the screen's own heading was told by structure
+
+A heading every field of the screen stands under is no group any more. Measured the same way (`verify/targets.spec.js`),
+current interface | updated interface; the first columns are the "after" of the table above.
+
+| application | fields before | fields after | boxes before | boxes after |
+|---|---|---|---|---|
+| CRM | 4 \| 4 | 4 \| 4 | 0 \| 0 | 0 \| 0 |
+| Billing | 0 \| 1 | 0 \| 0 | 1 \| 1 | 1 \| 1 |
+| Data console | 1 \| 4 | 1 \| 1 | 1 \| 1 | 1 \| 1 |
+| ERP | 3 \| 4 | 3 \| 3 | 1 \| 1 | 1 \| 1 |
+| Assistant | 4 \| 5 | 3 \| 3 | 1 \| 1 | 1 \| 1 |
+
+Gone from the questions: "Note to customer", "Policy name", "Command", "Using expression", "Justification" and "Data
+retention", which the plan binds, and "Visibility", an optional choice that goes along as the application shows it.

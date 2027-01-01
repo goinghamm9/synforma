@@ -281,9 +281,15 @@ requirement nobody flagged. What it may enter never depends on what something is
   judgment (`asksForJudgment`): its name, its help text (also a `title` that is not its name), or what it stands under has a
   word that would flag a requirement, whatever the objective says. It stands under every named group around it (the legend
   of a fieldset, a group named by `aria-label` or `aria-labelledby`), not only the innermost one, and under every section.
-  The heading of the page is no group; nothing else is exempt, whether it sounds like a task ("Confirm the budget"), a
-  search or a statement. So is a field that may answer a flagged requirement (`judgmentAnsweredBy`, a score of 0.5 or more,
-  for a requirement of any kind), unless the plan's entry in it is bound. That score reads one field alone, never the others
+  A heading every field of the screen stands under is the screen's own and no group, whatever it says: the page's, and that
+  of a wizard's step. This is told by structure (`SemanticElement.under`, set by the snapshot): a heading stands over the
+  fields that follow it in the nearest container with a field in it, up to the next heading of its rank or a higher one.
+  The text a landmark refers to for its name (`aria-labelledby` on a form or a region) is treated the same way. A heading over
+  only some of the fields, one in a part that a tab or a button shows, and a landmark's or section's own `aria-label` are
+  read; a fieldset's legend and a named group always are, also when they hold every field. Nothing is exempt because of its
+  words, whether it sounds like a task ("Confirm the budget"), a search or a statement. A field
+  that may answer a flagged requirement (`judgmentAnsweredBy`, a score of 0.5 or more, for a requirement of any kind) is a
+  judgment field as well, unless the plan's entry in it is bound. That score reads one field alone, never the others
   of the form. It says under which requirement the field is put to the person and what the ledger notes, and nothing else
   rests on it.
 - **Bound, or the person's.** No reading of names can tell which field a requirement means ("Signatory" beside "Buyer
@@ -352,14 +358,16 @@ requirement nobody flagged. What it may enter never depends on what something is
   field's name (signs count: "A+" is not "A-", "100" is not "100k"). A review screen that shows something else there has the
   last word, and the run ends; no field one step back overrules it. Only where it shows nothing under that name, or a part of
   the answer, or under the name of a ticked box the value of another field ("Primary key: id"), the field is read behind the closed tabs and sections; else by the form's own "Back", where a plain "Next" led on, after which the run goes forward again and enters what its own look has emptied. What these looks uncover is asked about
-  as well. What nothing shows at that moment is in the approval as "entered earlier on <screen>, not visible here", never as
-  the current value; where nobody approves, the run ends. Otherwise the run ends in front of the click (`abandoned`, reason `judgment left to a person`) and names each
-  field with why: left for you, not found on the form, not yet reached, no longer holds your answer, not ticked, not readable, or not
+  as well. An answer to a judgment field that can be read nowhere at that moment ends the run, whether or not somebody would
+  approve: it says that Synforma cannot see whether the form still holds the answer, and the person finishes the step. Every
+  other value that nothing shows is in the approval as "entered earlier on <screen>, not visible here", never as
+  the current value; where nobody approves, one a person gave ends the run as well. Otherwise the run ends in front of the click (`abandoned`, reason `judgment left to a person`) and names each
+  field with why: left for you, not found on the form, not yet reached, no longer holds your answer, not ticked, nowhere to be seen, or not
   changeable (a disabled or read-only field that holds something, for a requirement nobody has answered elsewhere; one that
   no requirement asks for is named in the approval with what it holds). No value in a form
   is ever taken as proof that somebody decided it. So who enters such a field in the application also submits the form.
 - **Right before the click** the same is read once more, by the driver's last look, from what is on the screen: every
-  answer, every field of the person's that appeared meanwhile, every value the approval showed. A difference sends the run back
+  answer (one that stood on the screen has to stand there still), every field of the person's that appeared meanwhile, every value the approval showed. A difference sends the run back
   to the gate, which asks again. With approvals turned off the click passes only for the control the gate let through, so
   a "Next" that turns into "Save" meets the gate, too.
 - **A requirement without an answer.** Where no field could be put under it, the approval lists the
@@ -376,7 +384,7 @@ requirement nobody flagged. What it may enter never depends on what something is
   the values and boxes it showed, also one given outside the run (`approvedValues`, `ticked`): whatever is entered after it,
   by a repair as well, is shown in another one before the next consequential click.
 - **How long an answer stands.** Until the last commit of the plan is accepted. A control that saves and continues, adds a
-  line or opens a confirmation ends nothing, and the next approval has all answers again. A field the plan fills once more,
+  line or opens a confirmation ends nothing, and the answers are read again before the next commit. A field the plan fills once more,
   for another record, is asked about once more; once a screen was saved and left for another address, a field there is
   another one. Where the form of another record comes back with something else in an answered field, the run stops and says
   which.
@@ -404,8 +412,10 @@ requirement nobody flagged. What it may enter never depends on what something is
   identified" for competitors); a computed date; a stock sentence. Each is marked as chosen by the rules.
 - A field on a later screen with the same name, section and key as one that was answered counts as that one. With another
   value in it the run ends and says that it no longer holds the answer, also where the application meant a second field.
-- The price of reading every heading: under a step called "Review" every field counts as asking for a judgment, also one the
-  plan binds. On the updated interfaces of three of the practice applications that is a field or two that moved there.
+- On a screen whose every field stands under one heading, that heading's words are not read. A step called "Manager approval"
+  with the one field "Outcome" does not make that field a judgment field, unless the heading is a legend or names a group.
+- A field outside of it, such as a search box in the page's header, makes the heading of a step a heading over some of the
+  fields, and it is read.
 - An optional choice no requirement asks for and the plan does not touch goes along as the application shows it, unasked. It
   is named only when a flagged requirement has no field.
 - A tab that brings up fields is taken for a way to look around, also where the application counts it as a choice.
@@ -418,8 +428,9 @@ requirement nobody flagged. What it may enter never depends on what something is
   in the approval can then say that no field was found.
 - A review screen that is the first to show another record next to the form's own values: one line with the answer confirms
   it, whoever it belongs to. Two different lines confirm nothing.
-- A form that saves screen by screen and cannot be stepped back through can change an answer unseen. The approval says that
-  nothing shows the value any more; it cannot say what the application made of it.
+- A form that saves screen by screen and cannot be stepped back through, or whose confirmation hides the form, can change an
+  answer unseen. With an answer to a judgment field the run ends there. Of any other value the approval says that nothing shows
+  it any more; it cannot say what the application made of it.
 - An answer the application shows in another writing ("05/03/2027" for 2027-03-05) ends the run: a day counts only as the
   field takes it or with its month in words and nothing else.
 - Undo puts no choice back that was made with a tab or a toggle button.
@@ -955,8 +966,8 @@ Pure rules, no DOM: `offeredOptions(field)`, `usableAnswer(answer, field)`, `hol
 answer, shown, before)`, `personKeysOf(program)`, `personEntries(context, personKeys)`, `personEntryFor(entries, field)`,
 `routineContext(...)`, `submittedText(consequential, said?)`, `endText(result, done?)`, `JUDGMENT_STOP`,
 `PersonValues` (the filter), `decidedValues(ledgerEntries)` and `storedApproval(request, values?)`. Which field answers a
-judgment requirement is `judgmentAnsweredBy(requirements, field, heading?)` in `planner/heuristic`, whether one asks for a
-judgment by its own words `asksForJudgment(field, heading?)`, whether a choice carries words of a requirement
+judgment requirement is `judgmentAnsweredBy(requirements, field)` in `planner/heuristic`, whether one asks for a
+judgment by its own words `asksForJudgment(field)`, whether a choice carries words of a requirement
 `carriesWordsOf(requirement, field, heading?)`.
 `verify/judgment.spec.ts`, `judgment-rules.spec.ts`, `judgment-bound.spec.ts` and `judgment-anyform.spec.ts` (what an agent may enter, on any form),
 `judgment-screens.spec.ts` (screens, review, records) and `judgment-stored.spec.ts` (approvals outside a run, the filter)

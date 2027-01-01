@@ -76,11 +76,11 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
   const QUESTIONS = {
     // The name of the opportunity comes from the lead and is kept.
     crm: "Amount,Expected close date / Decision-maker,Funding stage | Amount,Expected close date / Economic buyer,Budget confirmation",
-    // On the updated interfaces a field that has moved to the review step stands under a heading that asks for a judgment.
-    billing: " | Note to customer",
-    data: "Role | Policy name,Role,Command,Using expression",
-    erp: "Description / Item description,Quantity | Description / Item description,Quantity / Justification",
-    assistant: "Instruction template,Instructions / Reviewer,Visibility | Instruction template,Instructions / Data retention,Reviewer,Visibility",
+    // The review step's own heading makes none of its fields a judgment field, on either interface.
+    billing: " | ",
+    data: "Role | Role",
+    erp: "Description / Item description,Quantity | Description / Item description,Quantity",
+    assistant: "Instruction template,Instructions / Reviewer | Instruction template,Instructions / Reviewer",
   };
   const BOXES = { crm: 0, billing: 1, data: 1, erp: 1, assistant: 1 };
   const questions = (row) => row.questions.map((q) => q.map((names) => names.join()).join(" / ")).join(" | ") === QUESTIONS[row.id] && row.boxes.every((b) => b.length === BOXES[row.id]) && !row.unnamed.length;
