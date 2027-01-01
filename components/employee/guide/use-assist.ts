@@ -72,6 +72,7 @@ export function useAssist({
           actor: "human",
           policy: { commits: st.settings.requireApprovalForCommit ? "ask" : "auto", scope: "all", steps: [stepId] },
           decider: decider ?? undefined,
+          values: st.valuesOf({ programId }),
           ledger: { runId: id, programId },
           hooks: {
             onLedger: (entry) => ledgerRef.current.push(entry),

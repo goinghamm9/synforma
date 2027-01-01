@@ -10,6 +10,7 @@ import { fetchPlannerStatus, resolvePlannerKind } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import { contextFor, targetForProgram } from "@/lib/synforma/targets";
 import { useSynforma } from "@/lib/synforma/store";
+import { noteJudgmentValues } from "@/lib/synforma/store/person-values";
 import type { AssistancePreference, FrictionInference, KeyboardWindow, PageModel, PlannerKind, PointerWindow, Program, Run } from "@/lib/synforma/types";
 import { shortId } from "@/lib/utils";
 import { useGuideRefs, type CurrentRun, type RecordEvent } from "./guide/shared";
@@ -215,6 +216,8 @@ export function useGuideRun(program: Program, iframeRef: RefObject<HTMLIFrameEle
       policyConstraints: program.parsed?.policyConstraints,
       hooks: {
         onEvent: (type, data, stepId, message) => {
+          // An application can repeat in its complaint what the person has just entered in a judgment field.
+          if (type === "validation_error") noteJudgmentValues(useSynforma.getState().valuesOf({ programId: program.id }), driver.snapshot().page, requirements);
           record(type, data, stepId, message);
           if (type === "step_completed" && stepId) setCompletedStepIds((prev) => (prev.includes(stepId) ? prev : [...prev, stepId]));
           if (type === "pointer_window" && data) setLastPointer(data as unknown as PointerWindow);

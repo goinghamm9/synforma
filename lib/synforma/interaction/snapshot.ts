@@ -260,6 +260,8 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
         value: checked ? accessibleName(checked, doc) : "",
       });
       noteDisabled(model, group.map((r) => ({ text: accessibleName(r, doc), disabled: (r as HTMLInputElement).disabled })));
+      // The model is built on the first choice; the group is disabled only when every choice is.
+      if (!group.every((r) => (r as HTMLInputElement).disabled)) delete model.disabled;
       register(model, el);
       continue;
     }
@@ -322,6 +324,8 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     if (invalid) model.invalid = true;
     const expanded = el.getAttribute("aria-expanded");
     if (expanded !== null) model.expanded = expanded === "true";
+    const pressed = el.getAttribute("aria-pressed");
+    if (pressed !== null) model.pressed = pressed === "true";
     if (role === "tab") model.expanded = el.getAttribute("aria-selected") === "true";
     if (el.hasAttribute("required") || el.getAttribute("aria-required") === "true") model.required = true;
     if (role === "link") {

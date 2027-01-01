@@ -27,13 +27,13 @@ function rowsOf(request: ApprovalRequest): Row[] {
   const inWords = (value: string) => (value === "true" ? "yes" : value === "false" ? "no" : value);
   const rows: Row[] = [
     ...request.fields.map((f) => ({ key: f.label, label: f.label, value: f.source === "statement" ? "Ticked for you" : inWords(f.value), source: f.source })),
-    ...(request.statements ?? []).map((s) => ({ key: `requirement ${s.requirementId}`, label: `Requirement ${requirementNumber(s.requirementId)}: ${s.text}`, value: "No field found. Approving means you have judged it.", source: "statement" as const })),
+    ...(request.statements ?? []).map((s) => ({ key: `requirement ${s.requirementId}`, label: `Requirement ${requirementNumber(s.requirementId)}: ${s.text}`, value: `${s.maybe?.length ? `Synforma cannot tell which field it is about; ${s.maybe.join(", ")} may be.` : "No field found."} Approving means you have judged it.`, source: "statement" as const })),
   ];
   return rows.sort((a, b) => SOURCE_ORDER.indexOf(a.source!) - SOURCE_ORDER.indexOf(b.source!));
 }
 
 /** The summary without the statements, which the table lists. */
-const summaryOf = (request: ApprovalRequest) => (request.statements ?? []).reduce((text, s) => text.replace(statementText(s.requirementId, s.text), "").trim(), request.summary);
+const summaryOf = (request: ApprovalRequest) => (request.statements ?? []).reduce((text, s) => text.replace(statementText(s.requirementId, s.text, s.maybe), "").trim(), request.summary);
 
 /**
  * Approval gate for commits and for clicks of unknown effect in Act mode. The runner waits on this

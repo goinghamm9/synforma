@@ -19,7 +19,7 @@ export function JudgmentStop({ result }: { result: RunnerResult }) {
       <p className="mt-1.5" data-testid="judgment-stop-submitted">
         Synforma does not choose {left.length === 1 ? "this" : "these"}. {submittedText(result.consequential)}
       </p>
-      <p className="mt-1">To finish, complete the form in the application and submit it yourself{left.some((l) => l.why === LEFT) ? ", or run again and answer the question" : ""}.</p>
+      <p className="mt-1">To finish, complete the form in the application and submit it yourself{left.some((l) => l.why === LEFT) && !result.consequential.length ? ", or run again and answer the question" : ""}.</p>
     </div>
   );
 }

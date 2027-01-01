@@ -18,7 +18,7 @@ const INPUT_TYPES = new Set(["date", "number", "email", "tel", "url", "time", "m
 function choicesOf(f: JudgmentField): { value: string; label: string }[] | null {
   if (f.role === "checkbox") return [{ value: "true", label: "Ticked" }, { value: "false", label: "Not ticked" }];
   if (f.role === "switch") return [{ value: "true", label: "On" }, { value: "false", label: "Off" }];
-  return f.options ? Array.from(new Set(f.options)).map((o) => ({ value: o, label: o })) : null;
+  return f.options?.map((o) => ({ value: o, label: o })) ?? null;
 }
 
 /** What the objective says about an answer: its own words, not advice. */
@@ -37,7 +37,7 @@ function expectationText(e: JudgmentField["requirements"][number]["expectation"]
 function groupsOf(fields: JudgmentField[]): { ids: string; fields: JudgmentField[] }[] {
   const groups: { ids: string; fields: JudgmentField[] }[] = [];
   for (const f of fields) {
-    const ids = f.requirements.map((r) => r.id).join(" ");
+    const ids = [f.unsure ? "unsure" : "", ...f.requirements.map((r) => r.id)].join(" ");
     const last = groups[groups.length - 1];
     if (last?.ids === ids) last.fields.push(f);
     else groups.push({ ids, fields: [f] });
@@ -50,7 +50,7 @@ function Field({ field, answer, describedBy, onChange }: { field: JudgmentField;
   const choices = choicesOf(field);
   const chosen = choices?.find((c) => c.value === answer);
   const current = field.current === undefined ? undefined : (choices?.find((c) => c.value === field.current)?.label ?? field.current);
-  const facts = [field.section, field.description, field.plannedName ? `Called “${field.plannedName}” when Synforma observed it` : undefined].filter(Boolean);
+  const facts = [field.unsure ? "Synforma cannot tell whether this field answers the requirement, so it does not fill it in" : undefined, field.section, field.description, field.plannedName ? `Called “${field.plannedName}” when Synforma observed it` : undefined].filter(Boolean);
   const described = [describedBy, facts.length || current !== undefined ? `${id}-facts` : undefined].filter(Boolean).join(" ") || undefined;
   const text = { id, value: answer ?? "", "aria-describedby": described, autoComplete: "off", className: "mt-1.5", "data-testid": "judgment-text" };
   return (

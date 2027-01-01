@@ -129,6 +129,7 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
         signal: ac.signal,
         ledger: { runId, programId: prog.id, intent: workflow.title, decidedBy: prog.planner },
         decider: decider ?? undefined,
+        values: s.valuesOf({ programId: prog.id }),
         hooks: {
           onLedger: (entry) => useSynforma.getState().addLedger(entry),
           onEvent: (type, data, stepId, message) => {

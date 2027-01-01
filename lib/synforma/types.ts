@@ -64,6 +64,8 @@ export interface SemanticElement {
   disabled?: boolean;
   invalid?: boolean;
   checked?: boolean;
+  /** For a toggle button (`aria-pressed`). */
+  pressed?: boolean;
   /** For tabs, collapsibles and menus. */
   expanded?: boolean;
   /** True when the element is rendered and not visually hidden. */
@@ -834,10 +836,11 @@ export interface ControlIdentity {
 }
 
 /**
- * Where a value in an approval request comes from: a person decided it; the work context; Synforma's rules chose it; the
- * application already held it; or it is a box that states something in the person's name, which approving states.
+ * Where a value in an approval request comes from: a person decided it; a person wrote it in the work context; Synforma
+ * suggested it there and nobody changed it; Synforma's rules chose it; the application already held it, or put it in the
+ * place of what the run had entered; or it is a box that states something in the person's name, which approving states.
  */
-export type ValueSource = "person" | "context" | "rule" | "application" | "statement";
+export type ValueSource = "person" | "context" | "suggested" | "rule" | "application" | "changed" | "statement";
 
 export interface ApprovalField {
   /** The live field's key. */
@@ -866,6 +869,8 @@ export interface JudgmentField {
   /** What the field holds now: a fact to show, never a preselection. */
   current?: string;
   requirements: Pick<Requirement, "id" | "text" | "expectation">[];
+  /** Synforma cannot tell whether the field answers the requirements; it asks instead of making a value up. */
+  unsure?: boolean;
 }
 
 /** One question for every judgment field that is open at that moment. */
@@ -895,7 +900,7 @@ export interface ApprovalRequest {
   /** The same fields with where each value comes from. `label` is the key in `payload`. */
   fields?: ApprovalField[];
   /** Judgment requirements no field answers: approving is the person's statement that they have judged them. */
-  statements?: { requirementId: string; text: string }[];
+  statements?: { requirementId: string; text: string; /** Fields that may be about it, as the application calls them. */ maybe?: string[] }[];
   /** The live control the decision is about; the approval counts for this one only. */
   control?: ControlIdentity;
   /** What the plan calls that control, when it has another name now. */
