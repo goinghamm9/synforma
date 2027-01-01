@@ -156,8 +156,9 @@ async function boundCases() {
 
   const first = await run(screensApp([{ els: [approver, NEXT] }, { els: [text("Cost code", { required: true }), CREATE], extra: { definitions: [{ label: "Approver", value: "Kim" }] } }], byWizard), flow(step("s1", [click("Next", { targetCommit: false })]), step("s2", [byKey(text("Cost code")), commit])), { requirements: [], ask: answers({ Approver: "Kim" }) });
   check("the form still needs a judgment on the screens after the one whose field showed it [U2]", asked(first) === "Approver | Cost code" && !first.app.saved.length, first.shown);
-  const insists = savingApp([approver, text("Zip"), CREATE]);
-  insists.driver.perform = ((perform) => async (a, c) => { const r = await perform(a, c); if (a.kind !== "click") return r; insists.show([approver, text("Zip", { invalid: true }), CREATE], { url: "/app/new", heading: "New", alerts: ["Zip is missing"] }); return { ...r, page: insists.page }; })(insists.driver.perform.bind(insists.driver));
+  const given = { ...approver, value: "Kim" };
+  const insists = savingApp([given, text("Zip"), CREATE]);
+  insists.driver.perform = ((perform) => async (a, c) => { const r = await perform(a, c); if (a.kind !== "click") return r; insists.show([given, text("Zip", { invalid: true }), CREATE], { url: "/app/new", heading: "New", alerts: ["Zip is missing"] }); return { ...r, page: insists.page }; })(insists.driver.perform.bind(insists.driver));
   const afterApproval = await run(insists, flow(step("s1", [commit])), { requirements: [], actor: "human", policy: { steps: ["s1"], leave: [] } });
   check("also in the commit step after an approval, where nothing else has looked at the form: no repair makes a value up [U2]", !afterApproval.ledger.some((e) => e.action.targetName === "Zip") && !afterApproval.value("Zip"), afterApproval.shown);
 

@@ -28,7 +28,9 @@ const { CRM_BASICS, CRM_PERSON } = require('./fixtures/judgment');
   console.log('RECAP:', JSON.stringify(await page.evaluate(() => window.__synforma.recap())).slice(0, 300));
   // 4. Get It Done (routineOnly) + rollback of fills
   await page.evaluate(async () => { await window.__synforma.driver.goto('/sandbox/crm/settings?ui=v1'); });
-  const gid = await page.evaluate(() => window.__synforma.act(undefined, true, { routineOnly: true }));
+  // What the person wrote in the work context under a field's own name is entered for them.
+  const gid = await page.evaluate((closeDate) => window.__synforma.act({ ...window.__synforma.defaultContext(), expectedCloseDate: closeDate }, true, { routineOnly: true, personKeys: ['amount', 'expectedCloseDate'] }), CRM_BASICS['Expected close date']);
+  console.log(`${gid.result.outcome === 'completed' && gid.result.entered.filter((f) => f.source === 'context').map((f) => f.name).join() === 'Amount,Expected close date' && gid.result.leftForYou.map((l) => l.name).join() === 'Opportunity name,Decision-maker,Funding stage' ? 'PASS' : 'FAIL'} Get It Done enters the person's own entries and leaves what nobody decided`);
   console.log('GET IT DONE result:', JSON.stringify(gid.result), '| notes:', gid.events.filter((e) => e.type === 'note').map((e) => e.message).join(' | '));
   console.log('  fields after GID:', JSON.stringify(await page.evaluate(() => window.__synforma.driver.snapshot().page.fields.map((f) => `${f.name}=${f.value ?? (f.checked ? 'checked' : '')}`))).slice(0, 600));
   const rb = await page.evaluate(() => window.__synforma.rollback());
@@ -40,7 +42,7 @@ const { CRM_BASICS, CRM_PERSON } = require('./fixtures/judgment');
   console.log('CONTRADICTION test — contested:', JSON.stringify(c2.contested));
   const t2 = await page.evaluate(() => window.__synforma.trust());
   console.log('  trust on Qualification:', JSON.stringify(t2.steps.find((s) => /qualif/i.test(s.step))));
-  const act2 = await page.evaluate(() => window.__synforma.act(undefined, true, { useTrust: true }));
+  const act2 = await page.evaluate((answers) => window.__synforma.act(undefined, true, { useTrust: true, answers }), CRM_PERSON);
   console.log('  ACT with conflicting sources →', JSON.stringify(act2.result));
   // 6. Demonstration: a person performs it once; Synforma reconstructs and then performs the reconstructed workflow
   await page.evaluate(() => window.__synforma.plan());
@@ -77,7 +79,7 @@ const { CRM_BASICS, CRM_PERSON } = require('./fixtures/judgment');
   const act0 = await page.evaluate(() => window.__synforma.act(undefined, true, { workflowOverride: window.__synforma.demonstrated }));
   console.log('ACT reconstructed workflow without a person →', JSON.stringify(act0.result));
   await page.evaluate(async () => { await window.__synforma.driver.goto('/sandbox/crm/settings?ui=v1'); });
-  const act3 = await page.evaluate((answers) => window.__synforma.act(undefined, true, { workflowOverride: window.__synforma.demonstrated, answers }), CRM_PERSON);
+  const act3 = await page.evaluate((answers) => window.__synforma.act(undefined, true, { workflowOverride: window.__synforma.demonstrated, answers }), { ...CRM_PERSON, Stage: 'Qualification' }); // a recording keeps no values: the stage is asked about as well
   console.log('ACT reconstructed workflow →', JSON.stringify(act3.result));
   // 7. The same demonstration on the updated interface, which discovery never saw: the fields are bound to the judgment they ask for.
   await page.evaluate(async () => { await window.__synforma.vendorUpdate('v2'); await window.__synforma.driver.goto('/sandbox/crm/leads/L-1001'); window.__synforma.startRecording(); });
