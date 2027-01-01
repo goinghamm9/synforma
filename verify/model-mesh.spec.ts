@@ -248,7 +248,7 @@ async function vendorRequests() {
   const xai = await seen({ XAI_API_KEY: "xai-FAKE-1", GROK_API_KEY: "xai-FAKE-2", XAI_MODEL: "grok-first", GROK_MODEL: "grok-second" }, "grok");
   check("3 XAI_API_KEY and XAI_MODEL come before GROK_API_KEY and GROK_MODEL", xai.authorization === "Bearer xai-FAKE-1" && xai.body.model === "grok-first", `${xai.authorization} ${xai.body.model}`);
   configure({ GEMINI_API_KEY: "gemini-FAKE-1", GEMINI_MODEL: "gemini-own" });
-  check("3 GEMINI_MODEL is used", describeProvider().model === "gemini-own");
+  check("3 GEMINI_MODEL is used", getProvider()?.model === "gemini-own" && !("model" in describeProvider()));
   const claude = await seen({ ANTHROPIC_API_KEY: "sk-ant-FAKE-3", ANTHROPIC_MODEL: "claude-own", ANTHROPIC_FALLBACKS: "off" }, "claude");
   check("3 ANTHROPIC_MODEL and ANTHROPIC_FALLBACKS are used", claude.body.model === "claude-own" && !("fallbacks" in claude.body) && "fallbacks" in (await seen({ ANTHROPIC_API_KEY: "sk-ant-FAKE-3" }, "claude")).body);
 }
@@ -269,7 +269,7 @@ async function defaults(baseUrl: string) {
     ["openai", '{"configured":true,"provider":"openai","model":"gpt-5-mini"}'],
     ["gemini", '{"configured":true,"provider":"gemini","model":"gemini-2.5-flash"}'],
     ["xai", '{"configured":true,"provider":"grok","model":"grok-4-fast-non-reasoning"}'],
-    ["gateway", '{"configured":true,"provider":"gateway","model":"org/large"}'],
+    ["gateway", '{"configured":true,"provider":"gateway"}'],
     ["mistral", '{"configured":false,"provider":"heuristic"}'],
     ["constructor", '{"configured":false,"provider":"heuristic"}'],
   ];
@@ -355,7 +355,7 @@ async function handler(mock: Awaited<ReturnType<typeof startMock>>) {
   const one = await post("parseObjective");
   const two = await post("mapFields");
   check("6 parseObjective and mapFields reach different models", same(mock.requests.slice(from).map((r) => r.body.model), ["org/large", "org/mapper"]));
-  check("6 each reply names the provider and model that did the job", one.status === 200 && one.body.provider === "gateway" && one.body.model === "org/large" && two.status === 200 && two.body.provider === "local" && two.body.model === "org/mapper" && two.body.modelReported === "mock-reported", `${one.text.slice(-160)} ${two.text}`);
+  check("6 each reply names the provider that did the job, and the model as the endpoint named it", one.status === 200 && one.body.provider === "gateway" && one.body.modelReported === "mock-reported" && !("model" in one.body) && two.status === 200 && two.body.provider === "local" && !("model" in two.body) && two.body.modelReported === "mock-reported", `${one.text.slice(-160)} ${two.text}`);
 
   // Fields no model is asked for: the route fills them in for an endpoint as for a vendor, in both ways of asking for JSON.
   const sentFrom = mock.requests.length;
@@ -490,7 +490,7 @@ async function wholeWay(mock: Awaited<ReturnType<typeof startMock>>) {
     async () => planner.inferWorkflow({ parsed: await planner.parseObjective(withGap), states, graph, startUrl: program.application.baseUrl }),
   );
   const rows = modelActivity({ ...program, plannerCalls: planner.takeCalls() }, [], []);
-  check("6 with one endpoint, a plan shows it in the matrix and in the counts", planner.kindFor("mapFields") === "open" && same(cells.columns.map((c) => c.provider), ["heuristic", "local"]) && cells.rows.every((r) => r.roles[1] === "active") && same(rows.map((r) => [r.task, r.provider, r.model, r.answered, r.modelsReported]), [["parseObjective", "local", "small", 1, ["mock-reported"]], ["mapFields", "local", "small", 1, ["mock-reported"]]]), JSON.stringify([planner.lastError, rows]));
+  check("6 with one endpoint, a plan shows it in the matrix and in the counts", planner.kindFor("mapFields") === "open" && same(cells.columns.map((c) => c.provider), ["heuristic", "local"]) && cells.rows.every((r) => r.roles[1] === "active") && same(rows.map((r) => [r.task, r.provider, r.model, r.answered, r.modelsReported]), [["parseObjective", "local", undefined, 1, ["mock-reported"]], ["mapFields", "local", undefined, 1, ["mock-reported"]]]), JSON.stringify([planner.lastError, rows]));
 }
 
 async function status(mock: Awaited<ReturnType<typeof startMock>>) {
@@ -507,13 +507,13 @@ async function status(mock: Awaited<ReturnType<typeof startMock>>) {
   configure(vars);
   const mixed = await read();
   const claude = { configured: true, provider: "claude", model: "claude-opus-5-6" };
-  const special = { configured: true, provider: "local", model: "org/special" };
+  const special = { configured: true, provider: "local" };
   check("7 mixed routes: the default on top, each job's own model, the rules where a route is wrong", same({ ...mixed.raw, models: undefined }, { ...claude, jobs: { parseObjective: special, mapFields: claude, diagnose: rules, composeAssistance: rules } }), mixed.text);
-  check("7 models: the registered ones, then those named only in a route, no duplicates", same(mixed.body.models?.map((m) => `${m.provider} ${m.model}`), ["claude claude-opus-5-6", "openai gpt-5-mini", "gemini gemini-2.5-flash", "grok grok-4-fast-non-reasoning", "local small", "gateway org/large", "local org/special"]), JSON.stringify(mixed.body.models));
+  check("7 models: the registered ones, then those named only in a route, no duplicates, and by name only those whose id ships with the code", same(mixed.body.models?.map((m) => `${m.provider} ${m.model}`), ["claude claude-opus-5-6", "openai gpt-5-mini", "gemini gemini-2.5-flash", "grok grok-4-fast-non-reasoning", "local undefined", "gateway undefined"]), JSON.stringify(mixed.body.models));
 
   const entries = [mixed.raw, ...Object.values(mixed.raw.jobs as object), ...(mixed.raw.models as object[])] as object[];
   const allowed = (o: object, i: number) => Object.keys(o).every((k) => ["configured", "provider", "model", ...(i === 0 ? ["jobs", "models"] : [])].includes(k));
-  check("7 every level holds configured, provider and model only", entries.length === 12 && entries.every(allowed));
+  check("7 every level holds configured, provider and model only", entries.length === 11 && entries.every(allowed));
   const secrets = [...Object.values(KEYS), "endpoint-key-123456", "3456", mock.baseUrl, "127.0.0.1", String(mock.port), "http", "broken", "unknown-vendor", "some-model", "PLANNER_", "MODEL_ENDPOINT", "_KEY"];
   check("7 no key, address, host, variable name or reason in the text", secrets.every((s) => !mixed.text.includes(s)), secrets.filter((s) => mixed.text.includes(s)).join());
 
@@ -523,7 +523,7 @@ async function status(mock: Awaited<ReturnType<typeof startMock>>) {
 
   configure({ ...twoEndpoints(mock.baseUrl), PLANNER_PROVIDER: "claude", [ROUTE_VARIABLES.diagnose]: "gateway" });
   const routed = describePlanner();
-  check("7 no default provider: configured, with the first routed job's model on top", routed.configured && routed.provider === "gateway" && routed.model === "org/large" && routed.jobs?.parseObjective?.configured === false);
+  check("7 no default provider: configured, with the first routed job's model on top", routed.configured && routed.provider === "gateway" && getProvider("diagnose")?.model === "org/large" && routed.jobs?.parseObjective?.configured === false);
   configure({ ...KEYS, ...Object.fromEntries(Object.values(ROUTE_VARIABLES).map((v) => [v, "rules"])) });
   const off = describePlanner();
   check("7 a key but every job on rules: not configured, heuristic, no model", same({ ...off, jobs: undefined, models: undefined }, rules) && off.models?.length === 4, JSON.stringify(off));

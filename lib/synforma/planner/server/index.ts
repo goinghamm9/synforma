@@ -1,6 +1,5 @@
 import { PLANNER_JOBS, type PlannerTask } from "../../models/jobs";
-import { defaultProvider, modelShown, registeredModels } from "../../models/server/registry";
-import { shownName } from "../../models/server/secrets";
+import { defaultProvider, modelAnswered, modelShown, registeredModels } from "../../models/server/registry";
 import { participantFor, participants, providerForTask } from "../../models/server/routing";
 import type { ModelStatus, PlannerStatus } from "../protocol";
 import type { LLMProvider } from "./provider";
@@ -27,12 +26,8 @@ function modelStatus(p: Pick<LLMProvider, "name" | "model"> | null): ModelStatus
   return { configured: true, provider: p.name, ...(model !== undefined && { model }) };
 }
 
-/** The two names of an answer's model for a browser, each only when it may be shown: the configured one and the one the server claims. */
-export const answeredBy = (p: LLMProvider, reported?: string): { provider: string; model?: string; modelReported?: string } => {
-  const { provider, model } = modelStatus(p);
-  const claimed = reported === p.model ? model : shownName(reported);
-  return { provider, ...(model !== undefined && { model }), ...(claimed !== undefined && { modelReported: claimed }) };
-};
+/** Who answered, for a browser: the name the endpoint served the request under, when it may be shown. Without an answer (`reported` absent) only a name that ships with the code. */
+export const answeredBy = (p: LLMProvider, reported?: string): { provider: string; model?: string; modelReported?: string } => ({ provider: p.name, ...modelAnswered(p, reported) });
 
 /** The default provider. Never includes a key. */
 export function describeProvider(): ModelStatus {
@@ -41,8 +36,9 @@ export function describeProvider(): ModelStatus {
 
 /**
  * What the status endpoint may reveal: which model does each job, which models there are, and, when there is a planning
- * ensemble, which of them take part. Every entry holds `configured`, `provider` and, unless it is withheld, `model` only: no key, no address, no
- * variable name, and no reason why a job has no model or an ensemble no participant.
+ * ensemble, which of them take part. Every entry holds `configured` and `provider`, and `model` only where the id ships with the
+ * code: every other model is its provider and its place in the list, by which a request names a participant. No key, no
+ * address, no variable name, and no reason why a job has no model or an ensemble no participant.
  */
 export function describePlanner(): PlannerStatus {
   const jobs = Object.fromEntries(PLANNER_JOBS.map(({ id }) => [id, modelStatus(providerForTask(id))])) as Record<PlannerTask, ModelStatus>;

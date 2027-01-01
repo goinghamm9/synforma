@@ -177,11 +177,26 @@ function usable(provider: LLMProvider | null): LLMProvider | null {
 /** What is built in is public, whatever else this server is configured with. */
 const BUILT_IN = new Set([DEFAULT_ANTHROPIC_MODEL, DEFAULT_OPENAI_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_XAI_MODEL]);
 
-/** The name of a provider's model for a browser. Undefined when it is withheld; then a warning says whose, and not what it is. */
+/**
+ * The name of a provider's model for a browser that has had no answer from it: given only when the id is one that this code
+ * ships. What else stands in a variable can be anything, and no form tells a key from a name. Where it could not be shown
+ * after an answer either, a warning says whose it is, and not what it is.
+ */
 export function modelShown({ name, model }: Pick<LLMProvider, "name" | "model">): string | undefined {
-  const shown = BUILT_IN.has(model) ? model : shownName(model);
-  if (shown === undefined) warnOnce(`the model set for ${name} has not the form of a model's name, or is part of another setting; it is used, and its name is withheld`);
-  return shown;
+  if (BUILT_IN.has(model)) return model;
+  if (shownName(model) === undefined) warnOnce(`the model set for ${name} has not the form of a model's name, or is part of another setting; it is used, and its name is withheld`);
+  return undefined;
+}
+
+/**
+ * The names of an answer for a browser. An endpoint that served a request under a name vouches that the text is one, so
+ * that name is given; the configured one only when it is that very name, or ships with the code. All that withholds a name
+ * still does (./secrets.ts).
+ */
+export function modelAnswered(provider: Pick<LLMProvider, "name" | "model">, reported: string | undefined): { model?: string; modelReported?: string } {
+  const served = reported !== undefined && BUILT_IN.has(reported) ? reported : shownName(reported);
+  const model = modelShown(provider) ?? (reported === provider.model ? served : undefined);
+  return { ...(model !== undefined && { model }), ...(served !== undefined && { modelReported: served }) };
 }
 
 /** The provider a name stands for, or null when it is unknown or not configured, or the model is a key or the endpoint's own host and no model. */

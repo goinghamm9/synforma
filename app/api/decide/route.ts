@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { DecisionRequestSchema, DecisionResponseSchema, type DecisionRequest } from "@/lib/synforma/decisions/protocol";
-import { DecisionProviderError, getDecisionProvider, modelShown, type DecisionProvider } from "@/lib/synforma/decisions/server";
+import { DecisionProviderError, getDecisionProvider, modelServed, type DecisionProvider } from "@/lib/synforma/decisions/server";
 import { summarizeIssues } from "@/lib/synforma/planner/server/prompts";
 import { decisionBudget, refuseForeignOrigin, RequestLimiter, type Refusal } from "@/lib/synforma/server/guard";
 
@@ -77,7 +77,7 @@ export async function POST(request: Request) {
 async function askProvider(provider: DecisionProvider, request: DecisionRequest, signal: AbortSignal, t0: number) {
   try {
     const out = await provider.decide({ state: request.state, questions: request.questions, signal });
-    const response = { answers: out.answers, provider: provider.name, model: modelShown(out.model) ?? "name withheld", via: provider.via, latencyMs: Date.now() - t0, route: out.route };
+    const response = { answers: out.answers, provider: provider.name, model: modelServed(provider, out.model) ?? "not named", via: provider.via, latencyMs: Date.now() - t0, route: out.route };
     const valid = DecisionResponseSchema.safeParse(response);
     if (!valid.success) return reply(502, { error: "decision reply failed validation", kind: "output", issues: summarizeIssues(valid.error) });
     return reply(200, response);

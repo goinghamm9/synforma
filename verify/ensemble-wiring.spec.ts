@@ -13,6 +13,7 @@ import { describeDecisionProvider } from "../lib/synforma/decisions/server";
 import type { Decider } from "../lib/synforma/decisions/types";
 import type { MemberReply, Ruling } from "../lib/synforma/ensemble";
 import { createGraph } from "../lib/synforma/graph/work-graph";
+import { answeredBy, type LLMProvider } from "../lib/synforma/planner/server";
 import { PLANNER_JOBS } from "../lib/synforma/models/jobs";
 import { participantFor, participants, ROUTE_VARIABLES } from "../lib/synforma/models/server/routing";
 import { createMemberCall, createPlanner, HeuristicPlanner, plannerLabel, programPlannerKind, RemotePlanner, resolvePlannerKind } from "../lib/synforma/planner";
@@ -77,7 +78,9 @@ const status = async () => {
   const text = await (await GET()).text();
   return { text, raw: JSON.parse(text) as Record<string, unknown>, parsed: PlannerStatusSchema.parse(JSON.parse(text)) };
 };
-const named = async () => ((await status()).parsed.ensemble ?? []).map((m) => `${m.provider} ${m.model}`).join(", ");
+/** Who takes part, as the server knows them. What a browser sees of it is checked apart. */
+const named = async () => participants().map((m) => `${m.name} ${m.model}`).join(", ");
+const LOCAL_ONE = { configured: true, provider: "local" };
 
 // ─────────────── 1 The variable and the status ───────────────
 
@@ -134,33 +137,42 @@ async function variable() {
     configure({ ...every, PLANNER_ENSEMBLE: `claude,${",".repeat(20 + i)}${entry},local` });
     const { text } = await status();
     check(`safety-8: ${entry.split("/")[0]} with a secret as its model is left out (${i + 1})`, (await named()) === "claude claude-opus-5-6, local small" && !FAKE.test(text) && warnings.length === 1 && warnings[0].startsWith(`[synforma] PLANNER_ENSEMBLE: entry ${i + 22} `) && !FAKE.test(warnings[0]), `${text} ${warnings.join(" | ")}`);
-    const asked = await post({ ...MAP, member: entry });
-    check(`safety-8: and a request for it is a stranger's (${i + 1})`, asked.status === 400 && same(asked.body, STRANGER), asked.text);
+    const elsewhere = { "x-forwarded-for": "198.51.100.11" };
+    const asked = await post({ ...MAP, member: entry }, elsewhere);
+    check(`safety-8: and a request for it is a stranger's (${i + 1})`, asked.status === 400 && same(asked.body, STRANGER) && participantFor("mapFields", `${entry.split("/")[0]}#3`) === null, asked.text);
   }
   // What is no key and has not the form of a name, or is part of another setting, is used, and its name stays here (point 32).
   for (const [i, [entry, provider]] of ([["xai/grok.internal.example", "grok"], ["openai/meta(llama)", "openai"], ["openai/name@main", "openai"], ["claude/grok.internal", "claude"], [`openai/${"m".repeat(101)}`, "openai"]] as const).entries()) {
     warnings.length = 0;
     configure({ ...every, PLANNER_ENSEMBLE: `${entry},local` });
     const { text, parsed } = await status();
-    check(`32: ${entry.slice(0, 30)}: configured, with its name withheld everywhere, and a warning that does not say it`, same(parsed.ensemble, [{ configured: true, provider }, { configured: true, provider: "local", model: "small" }]) && !text.includes(entry.slice(entry.indexOf("/") + 1)) && warnings.length <= 1 && !warnings.join().includes(entry.slice(entry.indexOf("/") + 1)), `${i} ${text} ${warnings.join()}`);
-    const [byName, byProvider] = [participantFor("mapFields", entry), participantFor("mapFields", provider)];
-    check("32: a request names it by its provider, and nobody can find the name by asking for it", byName === null && byProvider?.model === entry.slice(entry.indexOf("/") + 1));
+    check(`32: ${entry.slice(0, 30)}: configured, with its name withheld everywhere, and a warning that does not say it`, same(parsed.ensemble, [{ configured: true, provider }, LOCAL_ONE]) && !text.includes(entry.slice(entry.indexOf("/") + 1)) && warnings.length <= 1 && !warnings.join().includes(entry.slice(entry.indexOf("/") + 1)), `${i} ${text} ${warnings.join()}`);
+    const [byName, byPlace] = [participantFor("mapFields", entry), participantFor("mapFields", `${provider}#1`)];
+    check("52: a request names it by its place, and nobody can find the name by asking for it", byName === null && byPlace?.model === entry.slice(entry.indexOf("/") + 1));
   }
   warnings.length = 0;
-  // An "@" is part of a name where a model id has one, and the name is then shown like any other.
-  for (const name of ["@cf/meta/llama-3.1-8b-instruct", "claude-3-5-sonnet@20240620", "org/name@sha256:0123456789abcdef"]) {
-    configure({ ...every, PLANNER_ENSEMBLE: `openai/${name},local` });
-    check(`32: ${name.slice(0, 30)} is shown with its "@"`, same((await status()).parsed.ensemble, [{ configured: true, provider: "openai", model: name }, { configured: true, provider: "local", model: "small" }]), (await status()).text);
+  // Point 52: a form cannot tell a key from a name, so the status names a model only where its id ships with the code.
+  const LOOKS_LIKE_A_NAME = ["admin:Hunter2secret", "admin:Hunter2secret/proxy.corp", "llm-7.corp.example/v1", "sk_live_51HabcDEFghiJKLmno", "xoxb-1234567890-abcdefghij", "nvapi-AbCdEfGhIjKlMnOp", "r8_AbCdEfGhIjKlMnOp", "pplx-AbCdEfGhIjKlMnOp", "0123456789abcdef0123456789abcdef0123456789abcdef", "@cf/meta/llama-3.1-8b-instruct", "claude-3-5-sonnet@20240620", "gpt-5.2"];
+  for (const variable of ["OPENAI_MODEL", "MODEL_ENDPOINT_LOCAL_MODEL", "PLANNER_ENSEMBLE", ROUTE_VARIABLES.diagnose, "JEV_MODEL"]) {
+    const shown: string[] = [];
+    for (const value of LOOKS_LIKE_A_NAME) {
+      configure({ ...every, PLANNER_ENSEMBLE: "openai,local,claude", TYPESAFE_API_KEY: "ts-FAKE-ffffffffff", [variable]: variable.startsWith("PLANNER") ? `openai/${value}` : value });
+      const text = (await status()).text + JSON.stringify(describeDecisionProvider());
+      if (text.includes(value)) shown.push(`${value}: ${text}`);
+    }
+    check(`52, safety-r3-7: what stands in ${variable} and is no id of this code is in no status, also where it has the form of a name`, shown.length === 0, shown.join(" | "));
   }
-  warnings.length = 0;
-  configure({ ...every, PLANNER_ENSEMBLE: "openai/(one),openai/(two)" });
-  check("32: two that a browser could not tell apart are one, and a warning says so", participants().length === 1 && /entry 2 cannot be told from an earlier one/.test(warnings.join()), warnings.join());
-  configure({ ...every, PLANNER_ENSEMBLE: "local/other-model,local", HOSTNAME: "runs-other-model-here", ANTHROPIC_MODEL: "other-model" });
-  check("32: a name that is part of another setting is withheld, and one that two model variables share is not", same((await status()).parsed.ensemble, [{ configured: true, provider: "local" }, { configured: true, provider: "local", model: "small" }]));
+  for (const name of ["JEV_MODEL", "TYPESAFE_API_KEY"]) delete process.env[name];
+  configure({ ...every, OPENAI_MODEL: "gpt-5-mini", PLANNER_ENSEMBLE: "openai,openai/claude-opus-5-6" });
+  check("52: an id that ships with the code is named, whichever variable holds it", same((await status()).parsed.ensemble, [{ configured: true, provider: "openai", model: "gpt-5-mini" }, { configured: true, provider: "openai", model: "claude-opus-5-6" }]), (await status()).text);
+  configure({ ...every, PLANNER_ENSEMBLE: "openai/one,openai/two,openai/one" });
+  check("52: two models of one provider are two, each by its place", same((await status()).parsed.ensemble, [{ configured: true, provider: "openai" }, { configured: true, provider: "openai" }]) && ["openai#1", "openai#2", "openai#3"].map((m) => participantFor("mapFields", m)?.model ?? null).join() === "one,two,", (await status()).text);
+  // What withheld a name before withholds it in an answer still, also when the endpoint says it back (points 32 and 52).
+  configure({ ...every, HOSTNAME: "runs-other-model-here" });
+  const answers = (model: string) => answeredBy({ name: "local", model } as LLMProvider, model);
+  check("52: an endpoint that served a request under a name vouches for it", same(answers("org/new-model"), { provider: "local", model: "org/new-model", modelReported: "org/new-model" }) && same(answeredBy({ name: "local", model: "org/new" } as LLMProvider, "org/new-2027"), { provider: "local", modelReported: "org/new-2027" }) && same(answeredBy({ name: "local", model: "org/new" } as LLMProvider), { provider: "local" }));
+  check("52: and not for a part of another setting, the known beginning of a key, an address, or what has not the form of a name", ["other-model", "sk-proj-OTHER-KEY-9999999999", "sk-FAKE-bbbbbbbbbbbb", "http://10.0.0.5:8000/v1", "gpu.internal.example", "(hidden)one"].every((m) => same(answers(m), { provider: "local" })), JSON.stringify(answers("other-model")));
   delete process.env.HOSTNAME;
-  configure({ ...every, PLANNER_ENSEMBLE: "local/other-model", ANTHROPIC_MODEL: "other-model" });
-  check("32: (the same without that setting)", (await named()) === "local other-model", await named());
-  delete process.env.ANTHROPIC_MODEL;
   warnings.length = 0;
   configure({ ...every, [ROUTE_VARIABLES.mapFields]: "openai/sk-ant-FAKE-aaaaaaaaaaaa", GEMINI_MODEL: "AIza-FAKE-cccccccccc" });
   delete process.env.CLOUDFLARE_API_TOKEN;
@@ -206,7 +218,7 @@ async function variable() {
   const on = await status();
   const { ensemble, ...rest } = on.raw;
   check("1 with participants the rest of the status is what it was", same(rest, JSON.parse(without)), on.text);
-  check("1 an entry holds configured, provider and model and nothing else", same(ensemble, [{ configured: true, provider: "local", model: "org/extra" }, { configured: true, provider: "claude", model: "claude-opus-5-6" }]), JSON.stringify(ensemble));
+  check("1 an entry holds configured and provider, the model where the code ships its id, and nothing else", same(ensemble, [{ configured: true, provider: "local" }, { configured: true, provider: "claude", model: "claude-opus-5-6" }]), JSON.stringify(ensemble));
   const secrets = [...Object.values(keys), "123456", "internal", "http", "PLANNER_", "MODEL_ENDPOINT"];
   check("1 no key, address or variable name", secrets.every((s) => !on.text.includes(s)));
   check("1 a status without the field is read as before, and one with it keeps it", PlannerStatusSchema.parse({ configured: false, provider: "none" }).ensemble === undefined && on.parsed.ensemble?.length === 2);
@@ -244,21 +256,21 @@ async function route(mock: Mock) {
   mock.prepare(completion(MAPPING));
   const beside = await post(MAP);
   const timeless = (b: Record<string, unknown>) => ({ ...b, latencyMs: 0 });
-  check("2 without `member` the job's own model answers, asked in the same words as without an ensemble", beside.status === 200 && beside.body.provider === "gateway" && beside.body.model === "org/large" && mock.requests.at(-1)!.raw === plainSent && same(timeless(beside.body), timeless(plain.body)), beside.text);
+  check("2 without `member` the job's own model answers, asked in the same words as without an ensemble", beside.status === 200 && beside.body.provider === "gateway" && mock.requests.at(-1)!.body.model === "org/large" && !("model" in beside.body) && beside.body.modelReported === "mock-reported" && mock.requests.at(-1)!.raw === plainSent && same(timeless(beside.body), timeless(plain.body)), beside.text);
 
-  for (const [member, provider, model] of [["local/small", "local", "small"], ["local", "local", "small"], ["Local/small", "local", "small"], ["gateway/org/extra", "gateway", "org/extra"]]) {
+  for (const [member, provider, model] of [["local#1", "local", "small"], ["gateway#2", "gateway", "org/extra"]]) {
     const before = await usedToday();
-    mock.prepare(completion(MAPPING));
+    mock.prepare(completion(MAPPING, { model }));
     const r = await post({ ...MAP, member });
     const sent = mock.requests.at(-1)!;
     const after = await usedToday();
-    check(`2 member ${member}: that model answers, and the reply names it`, r.status === 200 && r.body.provider === provider && r.body.model === model && sent.body.model === model, r.text);
+    check(`2 member ${member}: that model answers, and the reply carries the name it answered under`, r.status === 200 && r.body.provider === provider && r.body.model === model && r.body.modelReported === model && sent.body.model === model, r.text);
     check(`2 member ${member}: it is asked what any model is asked, and counts as one call with its tokens`, sent.raw.replace(JSON.stringify(model), JSON.stringify("org/large")) === plainSent && after.calls - before.calls === 1 && after.tokens - before.tokens === 1200, JSON.stringify([before, after]));
   }
   const reading = await new HeuristicPlanner().parseObjective({ objectiveText: target.objective, appName: target.name });
   mock.prepare(completion(reading));
-  const read = await post({ task: "parseObjective", objectiveText: target.objective, appName: target.name, member: "local/small" });
-  check("2 a participant reads the objective too", read.status === 200 && read.body.model === "small", read.text.slice(-200));
+  const read = await post({ task: "parseObjective", objectiveText: target.objective, appName: target.name, member: "local#1" });
+  check("2 a participant reads the objective too", read.status === 200 && mock.requests.at(-1)!.body.model === "small" && read.body.modelReported === "mock-reported", read.text.slice(-200));
 
   const refusedWith = async (name: string, body: unknown, wanted: number, answer: unknown, headers?: Record<string, string>) => {
     const [asked, before] = [mock.requests.length, await usedToday()];
@@ -266,32 +278,35 @@ async function route(mock: Mock) {
     check(`2 ${name} → ${wanted}, no model asked, nothing counted`, r.status === wanted && same(answer, typeof answer === "string" ? r.body.error : r.body) && mock.requests.length === asked && same(await usedToday(), before), r.text);
   };
   // "gateway" is the configured gateway/org/large, and only gateway/org/extra takes part.
-  for (const member of ["gateway", "gateway/org/large", "local/other", "local/Small", "claude", "rules", "heuristic", "off", "", " ", "/", "local/", "local,gateway/org/extra", "constructor", "__proto__/x", null, 7, true, {}, ["local/small"], { provider: "local", model: "small" }]) await refusedWith(`member ${JSON.stringify(member)}`, { ...MAP, member }, 400, STRANGER);
+  const strangers: unknown[] = ["gateway", "gateway/org/large", "gateway/org/extra", "local", "local/small", "Local#1", "gateway#1", "local#2", "local#0", "local#01", "local#3", "claude#1", "rules#1", "", "constructor#1", null, 1, {}, ["local#1"], { provider: "local", place: 1 }];
+  for (const member of strangers) await refusedWith(`member ${JSON.stringify(member)}`, { ...MAP, member }, 400, STRANGER, { "x-forwarded-for": "198.51.100.10" });
+  const others = [" local#1", "local#1 ", "local#1\n", "local#", "#1", "1", "local#1e0", "local#-1", "local#1.0", "local#\uff11", "local#1,gateway#2", "__proto__#1", "heuristic#1", "off", "/", "local/", "local##1", "local#100"];
+  check("2 nor does anything else that is close to a participant's place name one", others.every((member) => participantFor("mapFields", member) === null), others.filter((member) => participantFor("mapFields", member)).join());
   // Two providers can serve a model of one name.
   configure({ ...on, PLANNER_ENSEMBLE: "local/org/large" });
-  await refusedWith("another provider with a participant's model", { ...MAP, member: "gateway/org/large" }, 400, STRANGER);
+  await refusedWith("another provider at a participant's place", { ...MAP, member: "gateway#1" }, 400, STRANGER);
   configure({ ...on, PLANNER_ENSEMBLE: "local/org/large,gateway" });
   mock.prepare(completion(MAPPING));
-  check("2 of two participants with one model id the named one answers", (await post({ ...MAP, member: "gateway/org/large" })).body.provider === "gateway");
+  check("2 of two participants with one model id the named one answers", (await post({ ...MAP, member: "gateway#2" })).body.provider === "gateway");
   configure(on);
-  for (const request of [DIAGNOSE, COMPOSE]) await refusedWith(`a participant for ${request.task}, which the ensemble does not do`, { ...request, member: "local/small" }, 400, STRANGER);
+  for (const request of [DIAGNOSE, COMPOSE]) await refusedWith(`a participant for ${request.task}, which the ensemble does not do`, { ...request, member: "local#1" }, 400, STRANGER);
   for (const value of ["off", ""]) {
     configure({ ...on, PLANNER_ENSEMBLE: value });
-    await refusedWith(`a member with PLANNER_ENSEMBLE=${JSON.stringify(value)}`, { ...MAP, member: "local/small" }, 400, STRANGER);
+    await refusedWith(`a member with PLANNER_ENSEMBLE=${JSON.stringify(value)}`, { ...MAP, member: "local#1" }, 400, STRANGER);
   }
   for (const [what, value] of [["left to the rules", "rules"], ["with a wrong route", "nowhere"]]) {
     configure({ ...on, [ROUTE_VARIABLES.mapFields]: value });
-    await refusedWith(`a participant, for a job ${what}`, { ...MAP, member: "local/small" }, 503, { error: "planner not configured" });
+    await refusedWith(`a participant, for a job ${what}`, { ...MAP, member: "local#1" }, 503, { error: "planner not configured" });
     await refusedWith(`a stranger, for a job ${what}`, { ...MAP, member: "claude" }, 400, STRANGER);
   }
 
   // The guards, each where it stood.
   configure(on);
-  const member = "local/small";
+  const member = "local#1";
   await refusedWith("a participant from another origin", { ...MAP, member }, 403, "request origin not allowed", { origin: "https://elsewhere.example" });
   await refusedWith("a stranger from another origin: the origin comes first", { ...MAP, member: "claude" }, 403, "request origin not allowed", { origin: "https://elsewhere.example" });
   await refusedWith("a participant in a body that is too large", { ...MAP, member, filler: "x".repeat(520 * 1024) }, 413, { error: "request body too large" });
-  await refusedWith("a body that is not JSON", `{"member":"local/small"`, 400, { error: "request body is not valid JSON" });
+  await refusedWith("a body that is not JSON", `{"member":"local#1"`, 400, { error: "request body is not valid JSON" });
   await refusedWith("a participant with a request that is none", { task: "mapFields", member }, 400, "invalid planner request");
   const spent = await usedToday();
   for (const [name, limit] of [["PLANNER_DAILY_CALL_LIMIT", spent.calls], ["PLANNER_DAILY_TOKEN_LIMIT", spent.tokens]] as const) {
@@ -301,7 +316,7 @@ async function route(mock: Mock) {
   }
   configure({ ...on, PLANNER_DAILY_CALL_LIMIT: String(spent.calls + 1) });
   mock.prepare(completion(MAPPING));
-  check("2 one call below the limit one member is asked, and the next is not", (await post({ ...MAP, member })).status === 200 && (await post({ ...MAP, member: "gateway/org/extra" })).status === 429);
+  check("2 one call below the limit one member is asked, and the next is not", (await post({ ...MAP, member })).status === 200 && (await post({ ...MAP, member: "gateway#2" })).status === 429);
 
   configure(on);
   mock.prepare({ status: 429, body: { error: "busy" } });
@@ -311,14 +326,14 @@ async function route(mock: Mock) {
   for (const vendor of ["openai", "grok"]) {
     configure({ ...on, [vendor === "openai" ? "OPENAI_API_KEY" : "XAI_API_KEY"]: "sk-FAKE-bbbbbbbbbbbb", [vendor === "openai" ? "OPENAI_BASE_URL" : "XAI_BASE_URL"]: mock.baseUrl, PLANNER_ENSEMBLE: `${vendor},local` });
     mock.prepare({ status: 400, body: wrote });
-    const gateway = await post({ ...MAP, member: vendor });
+    const gateway = await post({ ...MAP, member: `${vendor}#1` });
     check(`safety-r2-8: what a server behind ${vendor}'s base URL writes in an error stays on the server`, gateway.status === 502 && !/internal|10\.2\.3|AKIA/.test(gateway.text) && /answered HTTP 400/.test(gateway.text), gateway.text);
   }
   // A withheld name is withheld in every answer as well, also when the server itself says it back (point 32).
   configure({ ...on, PLANNER_ENSEMBLE: "local/(hidden)one" });
-  mock.prepare({ ...(completion(MAPPING) as object), model: "(hidden)one" } as never, { status: 400, body: wrote });
-  const [named200, named502] = [await post({ ...MAP, member: "local" }), await post({ ...MAP, member: "local" })];
-  check("32: nor is a withheld name in an answer, whichever it is", named200.status === 200 && named502.status === 502 && !/hidden/.test(named200.text + named502.text) && !("model" in named200.body), `${named200.text} ${named502.text}`);
+  mock.prepare(completion(MAPPING, { model: "(hidden)one" }), { status: 400, body: wrote });
+  const [named200, named502] = [await post({ ...MAP, member: "local#1" }), await post({ ...MAP, member: "local#1" })];
+  check("32: nor is a withheld name in an answer, whichever it is", named200.status === 200 && named502.status === 502 && !/hidden/.test(named200.text + named502.text) && !("model" in named200.body) && !("modelReported" in named200.body), `${named200.text} ${named502.text}`);
   configure(on);
   mock.prepare(completion({ mappings: "none" }), completion(MAPPING));
   const corrected = await post({ ...MAP, member });
@@ -330,7 +345,7 @@ async function route(mock: Mock) {
   AbortSignal.timeout = () => realTimeout.call(AbortSignal, 200);
   mock.prepare({ hang: true });
   const slow = await post({ ...MAP, member }).finally(() => (AbortSignal.timeout = realTimeout));
-  check("2 a member has the route's deadline", slow.status === 504 && slow.body.error === "planner timed out" && slow.body.model === "small", slow.text);
+  check("2 a member has the route's deadline", slow.status === 504 && slow.body.error === "planner timed out" && slow.body.provider === "local" && !("model" in slow.body), slow.text);
 
   const client = { "x-forwarded-for": "198.51.100.9" };
   let early = 0;
@@ -341,7 +356,7 @@ async function route(mock: Mock) {
 
 // ─────────────── 3 The browser's call ───────────────
 
-const MEMBER = { id: "model:local/org/small", provider: "local", model: "org/small" };
+const MEMBER = { id: "model:local/org/small", provider: "local", model: "org/small", place: 1 };
 const never = new AbortController().signal;
 const json = (body: unknown, code = 200) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status: code });
 
@@ -357,11 +372,11 @@ async function memberCall() {
     async () => {
       const ok = await ask(() => json({ result: MAPPING, provider: "local", model: "org/small", attempts: 1, latencyMs: 3, usage: { inputTokens: 5, outputTokens: 2 } }));
       check("3 200: the result and what the route says about the call", ok.ok && same(ok.result, MAPPING) && same(ok.meta, { provider: "local", model: "org/small", attempts: 1, latencyMs: 3, usage: { inputTokens: 5, outputTokens: 2 } }), JSON.stringify(ok));
-      check("3 one POST to the planner route: the request with `member` beside its fields", sent.length === 1 && sent[0].url === "/api/planner" && sent[0].init.method === "POST" && same(JSON.parse(String(sent[0].init.body)), { ...MAP, member: "local/org/small" }) && new Headers(sent[0].init.headers).get("content-type") === "application/json");
+      check("3 one POST to the planner route: the request with `member` beside its fields", sent.length === 1 && sent[0].url === "/api/planner" && sent[0].init.method === "POST" && same(JSON.parse(String(sent[0].init.body)), { ...MAP, member: "local#1" }) && new Headers(sent[0].init.headers).get("content-type") === "application/json");
       check("3 the signal goes with it", sent[0].init.signal === never);
       check("3 the request is not changed", !("member" in MAP));
-      await ask(() => json({ result: MAPPING }), createMemberCall("/elsewhere"), MAP, { id: "model:claude", provider: "claude" });
-      check("3 a member without a model is named by its provider; the endpoint can be another", sent[1].url === "/elsewhere" && (JSON.parse(String(sent[1].init.body)) as { member: string }).member === "claude");
+      await ask(() => json({ result: MAPPING }), createMemberCall("/elsewhere"), MAP, { id: "model:claude#2", provider: "claude", place: 2 });
+      check("3 a member is named by its provider and its place, whether or not its model is known; the endpoint can be another", sent[1].url === "/elsewhere" && (JSON.parse(String(sent[1].init.body)) as { member: string }).member === "claude#2");
 
       for (const [i, error] of ROUTE_ERRORS.entries()) {
         const code = [400, 403, 413, 429, 502, 503, 504][i % 7];
@@ -395,7 +410,7 @@ async function memberCall() {
       check("3 a request that cannot be written is a failure, not a throw", !(await createMemberCall()(MEMBER, ring as unknown as PlannerRequest, never)).ok && sent.length === before);
 
       // The route's refusals of everyone, and a vendor's refusal of one.
-      const other = { ...MEMBER, id: "model:claude", provider: "claude" };
+      const other = { ...MEMBER, id: "model:claude", provider: "claude", place: 2 };
       const PARSE = { task: "parseObjective", objectiveText: "x", appName: "y" } satisfies PlannerRequest;
       const realNow = Date.now;
       for (const error of ["rate limit exceeded", "daily planner budget reached"]) {
@@ -592,9 +607,9 @@ async function wholePlans() {
     const planner = createPlanner("ensemble", several);
     const made = await plan(planner);
     const report = planner.takeEnsemble();
-    check("5 two participants: each is asked each of the two jobs, by name", resolvePlannerKind("auto", several) === "ensemble" && same(sent.map((r) => `${r.task} ${r.member}`).sort(), ["mapFields gateway/org/extra", "mapFields local/small", "parseObjective gateway/org/extra", "parseObjective local/small"]), JSON.stringify(sent.map((r) => r.member)));
-    check("5 both answer, the records name them, and the plan is the rules' plan", report.members.slice(3).every((m) => m.jobs.parseObjective?.status === "answered" && m.jobs.mapFields?.status === "answered") && same(planner.takeCalls().map((c) => `${c.task} ${c.provider}/${c.model} ${c.inputTokens} ${c.fallbackReason}`), ["parseObjective", "mapFields"].flatMap((t) => [`${t} local/small 1000 undefined`, `${t} gateway/org/extra 1000 undefined`])) && same(made.workflow.steps, rules.workflow.steps), JSON.stringify(report.members));
-    check("5 four calls in the day's budget, and the vendor is sent no word of a member", (await usedToday()).calls - beforeCalls.calls === 4 && !mock.requests.some((r) => /"member"|gateway\/org/.test(r.raw)));
+    check("5 two participants: each is asked each of the two jobs, by its place", resolvePlannerKind("auto", several) === "ensemble" && same(sent.map((r) => `${r.task} ${r.member}`).sort(), ["mapFields gateway#2", "mapFields local#1", "parseObjective gateway#2", "parseObjective local#1"]), JSON.stringify(sent.map((r) => r.member)));
+    check("5 both answer, the records have their places and the names they answered under, and the plan is the rules' plan", report.members.slice(3).every((m) => m.jobs.parseObjective?.status === "answered" && m.jobs.mapFields?.status === "answered") && same(planner.takeCalls().map((c) => `${c.task} ${c.provider}#${c.place} ${c.model} ${c.modelReported} ${c.inputTokens} ${c.fallbackReason}`), ["parseObjective", "mapFields"].flatMap((t) => [`${t} local#1 undefined mock-reported 1000 undefined`, `${t} gateway#2 undefined mock-reported 1000 undefined`])) && same(made.workflow.steps, rules.workflow.steps), JSON.stringify(report.members));
+    check("5 four calls in the day's budget, and the vendor is sent no word of a member", (await usedToday()).calls - beforeCalls.calls === 4 && !mock.requests.some((r) => /"member"|gateway[/#]/.test(r.raw)));
   });
   await inBrowser(async (sent) => {
     // The server lost a participant since the status was read.

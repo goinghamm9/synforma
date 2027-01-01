@@ -134,10 +134,12 @@ const SHORT_FAMILY = 2;
  * id that begins with the same family name after its last slash ("claude-opus-latest", answered by "claude-opus-4"). No
  * list of forms is complete, and a key or a host name cannot be told from an id by its looks.
  */
-function reportable(claimed: string | undefined, { provider, model }: ModelMember): string | undefined {
+function reportable(claimed: string | undefined, { model }: ModelMember): string | undefined {
   if (!claimed || claimed === model) return claimed || undefined;
+  // Nobody knows its name yet, so there is none to compare with: the route hands on only what an endpoint answered under.
+  if (!model) return isReportableModelId(claimed) ? claimed : undefined;
   const lastPart = (id: string) => id.toLowerCase().split("/").at(-1)!;
-  const [, letters = "", digits = ""] = /^([a-z]+)(\d*)/.exec(lastPart(model ?? provider)) ?? [];
+  const [, letters = "", digits = ""] = /^([a-z]+)(\d*)/.exec(lastPart(model)) ?? [];
   const short = letters.length <= SHORT_FAMILY;
   const family = short ? letters + digits : letters;
   const rest = lastPart(claimed).startsWith(family) ? lastPart(claimed).slice(family.length) : undefined;
@@ -155,6 +157,7 @@ export function callRecord(task: PlannerCallRecord["task"], at: number, { member
     task,
     provider: member.provider,
     model: member.model,
+    ...(member.model === undefined && { place: member.place }),
     modelReported: reportable(meta?.modelReported, member),
     latencyMs,
     inputTokens: meta?.usage?.inputTokens,

@@ -14,8 +14,8 @@ export { DecisionProviderError, redact } from "./provider";
  * configured wins, DECISION_PROVIDER=typesafe|cloudflare pins one:
  *   - TYPESAFE_API_KEY                            → TypeSafe's API (jev-latest)
  *   - CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN → Cloudflare Workers AI (typesafe/jev)
- * JEV_MODEL overrides the model id on either route; the browser is told it
- * when it has the form of a name; a key in its place switches the decision model off. Credentials are read here
+ * JEV_MODEL overrides the model id on either route; the browser is told the
+ * built-in ids, and any other once a host has answered under it; a key in its place switches the decision model off. Credentials are read here
  * only, never logged, never returned to the client (see /api/decide/status).
  */
 
@@ -58,12 +58,13 @@ export function getDecisionProvider(): DecisionProvider | null {
 export function describeDecisionProvider(): DecisionStatus {
   const p = getDecisionProvider();
   if (!p) return { configured: false, provider: "none" };
-  const model = modelShown(p.model);
-  return { configured: true, provider: p.name, ...(model !== undefined && { model }), via: p.via };
+  return { configured: true, provider: p.name, ...(isBuiltIn(p.model) && { model: p.model }), via: p.via };
 }
 
-/** The name of a decision model for a browser: the built-in ones, and any other that may be shown. */
-export const modelShown = (model: string): string | undefined => (model === DEFAULT_TYPESAFE_MODEL || model === DEFAULT_CLOUDFLARE_JEV_MODEL ? model : shownName(model));
+/** The ids this code ships. */
+const isBuiltIn = (model: string | undefined): boolean => model === DEFAULT_TYPESAFE_MODEL || model === DEFAULT_CLOUDFLARE_JEV_MODEL;
+/** The name a host answered under, as a browser may see it. A host that served a request under a name vouches that the text is one; what is withheld otherwise still is. */
+export const modelServed = (p: Pick<DecisionProvider, "model">, reported: string | undefined): string | undefined => (isBuiltIn(reported) ? reported : (shownName(reported) ?? (isBuiltIn(p.model) ? p.model : undefined)));
 
 /**
  * A fixed question with a known good answer, so an operator can see the
@@ -93,7 +94,7 @@ export async function probeDecisionProvider(signal: AbortSignal): Promise<NonNul
     const out = await p.decide({ state: PROBE_QUESTION.state, questions: PROBE_QUESTION.questions, signal });
     const a = out.answers.field;
     const latencyMs = Date.now() - t0;
-    if (a.type !== "choice") return { ok: false, latencyMs, detail: "unexpected answer type", route: out.route, model: modelShown(out.model) };
+    if (a.type !== "choice") return { ok: false, latencyMs, detail: "unexpected answer type", route: out.route, model: modelServed(p, out.model) };
     const p1 = a.probabilities[a.choice] ?? 0;
     const label = a.choice === "none_of_these" ? "none of these" : PROBE_QUESTION.questions.field.criteria[a.choice as keyof typeof PROBE_QUESTION.questions.field.criteria] ?? a.choice;
     const agrees = a.choice === PROBE_QUESTION.expected;
@@ -101,7 +102,7 @@ export async function probeDecisionProvider(signal: AbortSignal): Promise<NonNul
       ok: true,
       latencyMs,
       route: out.route,
-      model: modelShown(out.model),
+      model: modelServed(p, out.model),
       detail: `chose ${label} with p ${p1.toFixed(2)}, confidence ${a.confidence.toFixed(2)}${agrees ? " (the expected answer)" : " (not the expected answer: the renamed field was f1)"}`,
     };
   } catch (e) {

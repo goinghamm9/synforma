@@ -68,7 +68,7 @@ export function plannerLabelFor(kind: PlannerKind | null, status: PlannerStatus 
   const calls = program?.workflow ? mappingCalls(program) : [];
   if (kind !== "heuristic") {
     const call = calls.findLast((c) => c.fallbackReason === undefined && plannerKindOf(c.provider) === kind);
-    if (call) return plannerLabel(kind, { configured: true, provider: call.provider, model: call.model });
+    if (call) return plannerLabel(kind, { configured: true, provider: call.provider, model: call.model ?? call.modelReported });
     if (program?.workflow && kind === "open") return plannerLabel(kind);
     return plannerLabel(kind, (program && status?.jobs?.mapFields) || status);
   }

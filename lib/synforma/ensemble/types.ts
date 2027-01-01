@@ -12,7 +12,7 @@ export type MemberReply = { ok: true; result: unknown; meta?: unknown } | { ok: 
  * Asks one model for one job. The core never fetches; it is handed this. What it returns or throws is the member's own
  * affair, but a listener it puts on `signal` must not throw: that error has no caller and reaches the whole process.
  */
-export type MemberCall = (member: { id: string; provider: string; model?: string }, request: PlannerRequest, signal: AbortSignal) => Promise<MemberReply>;
+export type MemberCall = (member: { id: string; provider: string; model?: string; place: number }, request: PlannerRequest, signal: AbortSignal) => Promise<MemberReply>;
 
 export interface EnsembleBudget {
   /** Models only. */
@@ -62,6 +62,7 @@ export interface MemberReport {
   id: string;
   kind: "rules" | "model" | "decision";
   provider?: string;
+  /** The id the status gives, or the name it answered under. */
   model?: string;
   jobs: Partial<Record<EnsembleJob, { status: MemberStatus; reason?: MemberReason; latencyMs?: number; tokens?: number }>>;
 }

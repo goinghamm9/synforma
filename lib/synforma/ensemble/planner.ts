@@ -112,6 +112,8 @@ export class EnsemblePlanner implements Planner {
   private readonly jobs: Partial<Record<EnsembleJob, JobResult>> = {};
   private readonly did = new Map<PlannerTask, PlannerKind>();
   private calls: PlannerCallRecord[] = [];
+  /** The names that models without one in the status answered under. */
+  private readonly names = new Map<string, string>();
   /** By their values, the newest last: a caller can read several objectives and then map any of them. */
   private readonly readings = new Map<string, HandedOut>();
   private rulings: Ruling[];
@@ -148,7 +150,7 @@ export class EnsemblePlanner implements Planner {
 
   /** The report of the jobs done so far, as a copy. */
   takeEnsemble(): EnsembleReport {
-    return composeReport(this.models, Boolean(this.options.decider), this.jobs, this.limit, this.used);
+    return composeReport(this.models.map((m) => (this.names.has(m.id) ? { ...m, model: this.names.get(m.id) } : m)), Boolean(this.options.decider), this.jobs, this.limit, this.used);
   }
 
   private roll(job: EnsembleJob): Roll {
@@ -192,7 +194,9 @@ export class EnsemblePlanner implements Planner {
       const { id } = answer.member;
       this.used.tokens += answer.tokens;
       this.used.tokensBy.set(id, (this.used.tokensBy.get(id) ?? 0) + answer.tokens);
-      this.calls.push(callRecord(task, since, answer));
+      const record = callRecord(task, since, answer);
+      this.calls.push(record);
+      if (!answer.member.model && !answer.reason && record.modelReported) this.names.set(id, record.modelReported);
       return answer;
     };
     return { roll, read: () => results.map(readOne), waitedMs };

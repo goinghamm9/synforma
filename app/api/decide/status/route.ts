@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { describeDecisionProvider, probeDecisionProvider } from "@/lib/synforma/decisions/server";
+import { describeDecisionProvider, getDecisionProvider, probeDecisionProvider } from "@/lib/synforma/decisions/server";
 import type { DecisionStatus } from "@/lib/synforma/decisions/protocol";
 import { decisionBudget, refuseForeignOrigin, RequestLimiter, type Refusal } from "@/lib/synforma/server/guard";
 
@@ -36,7 +36,8 @@ async function runProbe(): Promise<ProbeOutcome> {
 }
 
 async function cachedProbe(status: DecisionStatus): Promise<ProbeOutcome> {
-  const route = `${status.via}:${status.model}`;
+  // The id itself, which the status does not give for every model.
+  const route = `${status.via}:${getDecisionProvider()?.model}`;
   const now = Date.now();
   if (!recent || recent.route !== route || now - recent.at >= PROBE_CACHE_MS) recent = { route, at: now, outcome: runProbe() };
   const mine = recent;

@@ -131,7 +131,9 @@ export function PlannerSection() {
                     {" "}
                     · <span className="mono-data">{status.model}</span>
                   </>
-                ) : null}
+                ) : (
+                  " · its model is named once it has answered"
+                )}
               </span>
             </div>
             <StatusLine>Requests are validated against fixed schemas, retried once with a corrective instruction, and otherwise replaced by the heuristic result.</StatusLine>

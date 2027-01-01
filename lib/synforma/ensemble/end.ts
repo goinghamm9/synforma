@@ -1,5 +1,5 @@
 import type { DiscoveredState } from "../engine/explorer";
-import { classifyControl } from "../interaction/vocabulary";
+import { classifyControl, type ControlDescription } from "../interaction/vocabulary";
 import type { Workflow } from "../types";
 
 /** Where a plan ends, as the destination question, a ruling about it and a proposed reading name it. */
@@ -22,8 +22,7 @@ export function endingWords(plan: Workflow, states: readonly DiscoveredState[]):
 }
 
 /** What the shared reader of control names makes of a control's own name, and what discovery saw it to be. */
-type Ending = { name?: string; role?: string; dialogName?: string; href?: string };
-const isPlain = (control: Ending, seen: readonly (string | undefined)[]): boolean => !seen.includes("destructive") && classifyControl({ ...control, name: control.name ?? "" }).class === "commit";
+const isPlain = (control: ControlDescription, seen: readonly (string | undefined)[]): boolean => !seen.includes("destructive") && classifyControl(control).class === "commit";
 
 /**
  * Whether a plan ends with a control whose name the shared reader takes for a plain commit, or commits nothing. That a button

@@ -19,6 +19,8 @@ export interface ModelActivityRow {
   provider: string;
   /** The model asked for; absent when the server refused before it named one. */
   model?: string;
+  /** Of a reader the status did not name: its place in the list of readers. */
+  place?: number;
   calls: number;
   answered: number;
   /** Answered, but only after the server asked a second time. */
@@ -47,6 +49,7 @@ const CallRecordSchema = z.object({
   task: z.enum(JOB_IDS),
   provider: z.string().min(1),
   model: z.string().min(1).optional(),
+  place: z.number().int().positive().optional(),
   modelReported: z.string().min(1).optional(),
   latencyMs: z.number().nonnegative(),
   inputTokens: count,
@@ -91,7 +94,7 @@ export function mappingCall(program: Pick<Program, "plannerCalls" | "workflow" |
   return calls.findLast((c) => c.fallbackReason === undefined) ?? calls.at(-1);
 }
 
-/** One row per source, job, provider and model asked for: sources in ACTIVITY_SOURCES order, then jobs in PLANNER_JOBS order, then as first called. */
+/** One row per source, job, provider and model asked for, or its place where it has no name: sources in ACTIVITY_SOURCES order, then jobs in PLANNER_JOBS order, then as first called. */
 export function modelActivity(program: Program, runs: readonly Run[], events: readonly RunEvent[]): ModelActivityRow[] {
   const sourceOfRun = new Map(runs.filter((r) => r?.programId === program.id).map((r) => [r.id, r.actor as ActivitySource]));
   const found: { source: ActivitySource | undefined; data: unknown }[] = [
@@ -104,20 +107,21 @@ export function modelActivity(program: Program, runs: readonly Run[], events: re
     if (!source || !ACTIVITY_SOURCES.includes(source)) continue;
     const call = CallRecordSchema.safeParse(data).data;
     if (!call) continue;
-    const key = JSON.stringify([source, call.task, call.provider, call.model ?? null]);
+    const key = JSON.stringify([source, call.task, call.provider, call.model ?? null, call.place ?? null]);
     const group = groups.get(key);
     if (group) group.calls.push(call);
     else groups.set(key, { source, calls: [call] });
   }
 
   const rows = [...groups.values()].map(({ source, calls }): ModelActivityRow => {
-    const { task, provider, model } = calls[0];
+    const { task, provider, model, place } = calls[0];
     const answered = calls.filter((c) => c.fallbackReason === undefined);
     return {
       source,
       task,
       provider,
       model,
+      ...(place !== undefined && { place }),
       calls: calls.length,
       answered: answered.length,
       askedAgain: answered.filter((c) => (c.attempts ?? 1) > 1).length,

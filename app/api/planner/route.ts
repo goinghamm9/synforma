@@ -11,8 +11,8 @@ import { plannerBudget, refuseForeignOrigin, RequestLimiter, tokensSpent, type R
  *
  * Contract (see lib/synforma/planner/protocol.ts):
  *   body   PlannerRequest (discriminated on `task`), and optionally `member`: the participant of the planning ensemble
- *          that is to answer, as the status names it ("provider/model" or "provider")
- *   200    { result, provider, model, modelReported?, usage?, latencyMs, task, attempts }
+ *          that is to answer, by its provider and its place in the status's list ("local#2")
+ *   200    { result, provider, model?, modelReported?, usage?, latencyMs, task, attempts }
  *                                        result validates against the task's response schema and passes the
  *                                        content checks; usage covers every attempt of this request
  *   400    { error, issues? }            malformed JSON or request, or a `member` that is no participant
@@ -24,6 +24,7 @@ import { plannerBudget, refuseForeignOrigin, RequestLimiter, tokensSpent, type R
  *   503    { error }                     no model for this task, or the daily budget could not be read or stored
  *                                        (client falls back to the heuristic planner)
  *   504    { error }                     deadline passed (PLANNER_TIMEOUT_MS, for all attempts together)
+ *   A model's name is in an answer only when it ships with the code or the endpoint served the request under it.
  *   502, 504 and a 503 after a call also carry provider, model, attempts, latencyMs and usage?, so that a failed
  *   call can be accounted for.
  * Checks run in this order: origin, rate limits, body, member, provider, budget (lib/synforma/server/guard).
@@ -111,11 +112,11 @@ export async function POST(request: Request) {
     spent.tokens += tokens;
     spent.estimated ||= estimated;
   };
-  const account = () => ({ ...answeredBy(provider), attempts, latencyMs: Date.now() - startedAt, usage });
+  const account = (reported?: string) => ({ ...answeredBy(provider, reported), attempts, latencyMs: Date.now() - startedAt, usage });
 
   /** Every reply after a provider call goes through here: a call that could not be counted is not answered. One that the vendor refused used nothing, so there is nothing to count. */
-  const finish = async (status: number, body: Record<string, unknown>) => {
-    const accounting = account();
+  const finish = async (status: number, body: Record<string, unknown>, reported?: string) => {
+    const accounting = account(reported);
     const uncounted = spent.calls ? await plannerBudget.add(spent) : null;
     return uncounted ? refuse(uncounted, accounting) : reply(status, { ...body, ...accounting });
   };
@@ -151,7 +152,7 @@ export async function POST(request: Request) {
     const validated = prompt.validator.safeParse(prompt.complete(output.value));
     issues = validated.success ? checkContent(parsed.data, validated.data) : summarizeIssues(validated.error);
     if (validated.success && !issues.length) {
-      return finish(200, { result: validated.data, modelReported: answeredBy(provider, output.modelReported).modelReported, task: prompt.task });
+      return finish(200, { result: validated.data, task: prompt.task }, output.modelReported);
     }
   }
   return finish(502, { error: "planner output failed validation", issues });
