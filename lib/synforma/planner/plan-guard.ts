@@ -279,14 +279,14 @@ export function alsoChanged(requirementId: string, reference: Planned, final: Pl
  * Does a field ask for what only a person can know or answer for: a judgment, as the runner reads it (`asksForJudgment`),
  * or a box whose words are a consent or a statement? A box has its group in its description.
  */
-const asksAPerson = (f: SemanticElement, heading: string | undefined): boolean =>
-  asksForJudgment(f, heading) || ((f.role === "checkbox" || f.role === "switch") && CONSENT_RE.test(`${f.name} ${f.description ?? ""}`));
+const asksAPerson = (f: SemanticElement): boolean =>
+  asksForJudgment(f) || ((f.role === "checkbox" || f.role === "switch") && CONSENT_RE.test(`${f.name} ${f.description ?? ""}`));
 
 /** Does a plan put a requirement into such a field? */
-export const fillsAPersonsField = (p: Planned, requirementId: string): boolean => p.deeds.some((d) => isOwn(d, requirementId) && d.fields.some((f, i) => asksAPerson(f, d.headings[i])));
+export const fillsAPersonsField = (p: Planned, requirementId: string): boolean => p.deeds.some((d) => isOwn(d, requirementId) && d.fields.some((f) => asksAPerson(f)));
 
 /** The same of a position: a person who rules a requirement there makes it a judgment requirement. */
-export const isAPersons = (position: string | undefined, positions: Positions): boolean => positions.shownAt(position).some(({ field, heading }) => asksAPerson(field, heading));
+export const isAPersons = (position: string | undefined, positions: Positions): boolean => positions.shownAt(position).some(({ field }) => asksAPerson(field));
 
 /** How much each mode automates. */
 export const AUTOMATION: Record<ExecutionMode, number> = { guide: 0, assist: 1, act: 2 };

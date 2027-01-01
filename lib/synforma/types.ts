@@ -76,14 +76,24 @@ export interface SemanticElement {
   pressed?: boolean;
   /** For tabs, collapsibles and menus. */
   expanded?: boolean;
+  /** For a tab: it has a panel of its own with something in it (`aria-controls`), so it leads to a part of the screen. */
+  panel?: boolean;
   /** True when the element is rendered and not visually hidden. */
   visible: boolean;
   /** Nearest landmark / section heading. */
   region?: string;
   /** The group a field stands in by the form's own word: the legend of its fieldset or the label of its group. */
   group?: string;
+  /** The named groups around that one, from the inside out. */
+  outerGroups?: string[];
   /** Container path: landmark and heading names from the root down. */
   path: string[];
+  /**
+   * The same without what stands over the whole screen: a heading every field of the screen stands under is the screen's
+   * own and no group (`standing` in interaction/snapshot.ts). Left out by a page that was not read from a document; then
+   * all of `path` counts.
+   */
+  under?: string[];
   rect?: ElementRect;
   /** Heuristic classification: this action commits or destroys data. Discovery never executes these. */
   commit?: boolean;
@@ -877,10 +887,10 @@ export interface ControlIdentity {
 /**
  * Where a value in an approval request comes from: a person decided it; a person wrote it in the work context; Synforma
  * suggested it there and nobody changed it; Synforma's rules chose it; the application already held it; the field holds
- * something else than the run entered, and nobody can tell who changed it; the screen does not show whether it still holds
- * it; or it is a box that states something in the person's name, which approving states.
+ * something else than the run entered, and nobody can tell who changed it; or it is a requirement of which approving says
+ * that the person has judged it.
  */
-export type ValueSource = "person" | "context" | "suggested" | "rule" | "application" | "changed" | "unread" | "statement";
+export type ValueSource = "person" | "context" | "suggested" | "rule" | "application" | "changed" | "statement";
 
 export interface ApprovalField {
   /** The live field's key. */
@@ -893,7 +903,28 @@ export interface ApprovalField {
   source: ValueSource;
   /** The requirements the value was entered for, or that a person was asked about with this field. */
   requirementIds?: string[];
+  /** The field's role, to find it again when its key has changed. */
+  role?: ElementRole;
+  /** The screen it was entered on. */
+  on?: string;
+  /** Nothing shows now whether the field still holds the value. */
+  unread?: boolean;
 }
+
+/** A box of the commit screen, for the person to tick in the approval. It comes unticked, and Synforma ticks the ones they ticked. */
+export interface ApprovalBox {
+  key: string;
+  /** What the box says, in the application's words. */
+  name: string;
+  section?: string;
+  /** The form does not go on without it. */
+  required?: boolean;
+  /** Its words are a statement of whoever ticks it. */
+  statement?: boolean;
+}
+
+/** The person's decision on an approval. `ticked`: the keys of the boxes they ticked in it. */
+export type ApprovalDecision = "granted" | "denied" | { decision: "granted"; ticked: string[] };
 
 /** A judgment field put to a person, as the application shows it now. */
 export interface JudgmentField {
@@ -911,7 +942,7 @@ export interface JudgmentField {
   /** What the field holds now: a fact to show, never a preselection. */
   current?: string;
   requirements: Pick<Requirement, "id" | "text" | "expectation">[];
-  /** Nothing about the field asks for a judgment: it is asked about because the form needs one and no requirement is bound to it. */
+  /** Nothing about the field asks for a judgment: it is asked about because no requirement says what goes in. */
   plain?: boolean;
   /** The application has marked the field; what it says about it, empty when it says nothing. */
   refused?: string;
@@ -931,7 +962,7 @@ export interface LeftJudgment {
   name: string;
   why: string;
   requirementIds: string[];
-  /** It asks for no judgment itself; the form it is on needs one. */
+  /** It asks for no judgment itself; no requirement says what goes in. */
   plain?: boolean;
 }
 
@@ -949,7 +980,9 @@ export interface ApprovalRequest {
    * Judgment requirements no field could be put under: approving is the person's statement that they have judged them.
    * By name: the fields they decided and the ones they left on this form, and others that hold something and may be about it.
    */
-  statements?: { requirementId: string; text: string; decided?: string[]; left?: string[]; maybe?: string[] }[];
+  statements?: { requirementId: string; text: string; decided?: string[]; left?: string[]; maybe?: string[]; /** Its field is still to come: nothing is stated about it yet. */ pending?: boolean }[];
+  /** Boxes of the commit screen no requirement covers: the person ticks them here. */
+  boxes?: ApprovalBox[];
   /** Judgment fields that nobody decided in this run and that go along as they are, with what they hold where it is the application's. */
   undecided?: { name: string; value?: string; why: string }[];
   /** The live control the decision is about; the approval counts for this one only. */

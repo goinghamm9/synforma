@@ -6,9 +6,9 @@ import { plannerWord } from "@/lib/synforma/planner";
 import { useSynforma } from "@/lib/synforma/store";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
 import { claimsForRun } from "@/lib/synforma/engine/disputes";
-import { JUDGMENT_STOP, personKeysOf } from "@/lib/synforma/engine/judgment";
+import { JUDGMENT_STOP, outcomeOf, personKeysOf } from "@/lib/synforma/engine/judgment";
 import { runWorkflow } from "@/lib/synforma/engine/runner";
-import type { ActionClass, ApprovalRequest, JudgmentAnswer, JudgmentRequest, Run, RunEvent, TrustDecision } from "@/lib/synforma/types";
+import type { ActionClass, ApprovalDecision, ApprovalRequest, JudgmentAnswer, JudgmentRequest, Run, RunEvent, TrustDecision } from "@/lib/synforma/types";
 import { shortId } from "@/lib/utils";
 import type { ChangeRecord, LogLevel, UiVariant } from "../types";
 import { readSandboxUiVariant } from "../demo-prefs";
@@ -27,7 +27,7 @@ export interface ActRunApi {
   run: () => Promise<void>;
   /** Abort the run; a pending approval is denied, a pending question is withdrawn. */
   stop: () => void;
-  decideApproval: (decision: "granted" | "denied") => void;
+  decideApproval: (decision: ApprovalDecision) => void;
   /** The person's values per field key; null means "I will enter it myself". */
   answerQuestion: (answer: JudgmentAnswer) => void;
   reset: () => void;
@@ -49,7 +49,7 @@ interface Options {
 /** The agent's Act run: policy-gated execution with approval, questions about judgment fields, action log, change list and ledger provenance. */
 export function useActRun({ connection, programId, context, applyRegroundings, setUiVariant, target, decider }: Options): ActRunApi {
   const { getDriver, driverLogSinkRef, abortRef, hideOverlays, syncUrl } = connection;
-  const approvalResolver = React.useRef<((d: "granted" | "denied") => void) | null>(null);
+  const approvalResolver = React.useRef<((d: ApprovalDecision) => void) | null>(null);
   const approvalRequest = React.useRef<ApprovalRequest | null>(null);
   const questionResolver = React.useRef<((a: JudgmentAnswer) => void) | null>(null);
   const changeSeq = React.useRef(0);
@@ -72,13 +72,13 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
     };
   }, []);
 
-  const decideApproval = React.useCallback((decision: "granted" | "denied") => {
+  const decideApproval = React.useCallback((decision: ApprovalDecision) => {
     const req = approvalRequest.current;
     const resolve = approvalResolver.current;
     approvalRequest.current = null;
     approvalResolver.current = null;
     setApproval(null);
-    if (req) useSynforma.getState().decideApproval(req.id, decision);
+    if (req) useSynforma.getState().decideApproval(req.id, outcomeOf(decision));
     resolve?.(decision);
   }, []);
 
@@ -132,6 +132,8 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
         ledger: { runId, programId: prog.id, intent: workflow.title, decidedBy: prog.planner },
         decider: decider ?? undefined,
         values: s.valuesOf({ programId: prog.id }),
+        // A form can still hold what an earlier run of the program made up.
+        earlier: s.ledger.filter((e) => e.programId === prog.id),
         hooks: {
           onLedger: (entry) => useSynforma.getState().addLedger(entry),
           onEvent: (type, data, stepId, message) => {
@@ -221,7 +223,7 @@ export function useActRun({ connection, programId, context, applyRegroundings, s
             }
           },
           requestApproval: (req) =>
-            new Promise<"granted" | "denied">((resolve) => {
+            new Promise<ApprovalDecision>((resolve) => {
               const request: ApprovalRequest = { id: shortId("apr"), runId, requestedAt: Date.now(), ...req };
               useSynforma.getState().addApproval(request);
               approvalRequest.current = request;
