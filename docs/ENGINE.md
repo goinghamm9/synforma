@@ -308,14 +308,15 @@ field, says so, and does not submit.**
 
 **Not covered.** The rule protects flagged requirements only. What the rules or a model did not flag, the rules still
 fill, and that is not a person's decision either: an accepted value or an option the text names, else the first option
-not rejected (on the CRM "This quarter" for the decision timeline); a box for an unflagged requirement is ticked (on the
-CRM "None identified" for competitors); dates are computed; free text becomes a stock sentence; a required field no requirement asks for gets a date 30 days ahead, "100", the first
-option or "Synforma"; an acknowledgement box on the commit screen is ticked; a switch that reveals fields is turned on;
-and the repair after a refusal sets dates, first options and a number. Each of these is marked with its source in the
-approval request ("Chosen by Synforma's rules", "You make this statement by approving"), the one moment a person sees them all.
-Two more limits: an application whose review screen does not repeat an answer in readable form ends the run there (ERP
-quantity, price and date share one line), and the filter does not know a value the application rewrites (a first name
-alone, a date in words).
+not rejected (on the CRM "This quarter" for the decision timeline); a box for an unflagged requirement is ticked (on
+the CRM "None identified" for competitors); dates are computed; free text becomes a stock sentence; a required field
+no requirement asks for gets a date 30 days ahead, "100", the first option or "Synforma"; an acknowledgement box on
+the commit screen is ticked; a switch that reveals fields is turned on; and the repair after a refusal sets dates,
+first options and a number. Each of these is marked with its source in the approval request ("Chosen by Synforma's
+rules", "You make this statement by approving"), the one moment a person sees them all. Two more limits: an
+application whose review screen does not repeat an answer in readable form ends the run there (ERP quantity, price and
+date share one line), and the filter does not know a value the application rewrites (a first name alone, a date in
+words).
 
 ### The approval gate
 
@@ -596,7 +597,8 @@ skeleton until `useHydrated()` is true. Never read the store during SSR.
 
 `program.personKeys` are the keys of `program.context` a person edited, recorded by the edit (`useWorkContext` in
 `components/demo/session`) and stored with the context. Read them with `personKeysOf(program)` and pass them to every
-run. `addApproval(request)` keeps the record without what a person decided; show the dialog from the request itself.
+run. The field is optional and needs no migration: a program stored before it existed has no record, so nobody wrote its
+context. `addApproval(request)` keeps the record without what a person decided; show the dialog from the request itself.
 `exportJSON()` leaves those values out of the ledger, the approvals and the work context (`store/export.ts`).
 
 ## Interaction layer

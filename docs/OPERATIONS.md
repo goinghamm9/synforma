@@ -515,7 +515,7 @@ The value a person gives for a judgment field (in the question "Your call", or i
 goes into the application's form and is kept in this browser in two places:
 
 - the **ledger**, as the before and after value of that entry, because Undo puts the previous value back only while the
-  field still holds the run's own. Deleting the program or "Delete everything" removes it.
+  field still holds the run's own. Deleting the program or "Reset everything" removes it.
 - the program's **work context**, if they wrote it there themselves, next to the list of entries they wrote.
 
 It never goes into an event, its message or an address in it, the audit log (which says that a judgment was given, and for

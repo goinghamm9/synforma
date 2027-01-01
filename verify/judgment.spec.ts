@@ -4,7 +4,7 @@
  * the review that broke the first form of this rule; each has a case here or a note with the reason it has none.
  * Run from the repository root: npx tsx verify/judgment.spec.ts
  */
-import { endText, holds, namesField, offeredOptions, personEntries, personEntryFor, personKeysOf, PersonValues, repeatsAnswer, storedApproval, usableAnswer } from "../lib/synforma/engine/judgment";
+import { endText, finished, holds, namesField, offeredOptions, personEntries, personEntryFor, personKeysOf, PersonValues, repeatsAnswer, storedApproval, usableAnswer } from "../lib/synforma/engine/judgment";
 import { reconstructWorkflow, type TraceEvent } from "../lib/synforma/engine/demonstration";
 import type { DiscoveredState } from "../lib/synforma/engine/explorer";
 import type { Decider } from "../lib/synforma/decisions/types";
@@ -626,7 +626,7 @@ async function recordCases() {
   Object.assign(globalThis, { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) } });
   const { useSynforma } = await import("../lib/synforma/store");
   const store = useSynforma.getState;
-  const VALUE = /Tom Reyes|Procurement|Allocated/i;
+  const VALUE = /Tom.{1,3}Reyes|Procurement|Allocated/i;
   const program = (extra: Partial<Program> = {}): Program => ({ id: "p", title: "P", objectiveText: "x", application: { name: "A", baseUrl: "/app" }, parsed: { requirements: REQS } as Program["parsed"], workflow: PLAN, graphId: "g", status: "active", planner: "heuristic", createdAt: 0, updatedAt: 0, ...extra });
 
   // A run whose application repeats the choice in the name of its submit button and in the address.
@@ -671,6 +671,13 @@ async function recordCases() {
   store().addApproval({ id: "apr_123", runId: "r", stepId: "s1", title: "t", summary: "", payload: { Seats: "123" }, fields: [{ key: "k", name: "Seats", label: "Seats", value: "123", source: "person" }], requestedAt: 2 });
   check("a short value is not looked for in the identifiers of the record", store().approvals.apr_123?.id === "apr_123" && store().approvals.apr_123.payload.Seats !== "123");
 
+  // What an earlier build of this browser may hold: a request stored as it was asked, and a routine entry that names the choice.
+  const raw: ApprovalRequest = { id: "apr_raw", runId: "r", stepId: "s1", title: "Create", summary: "", payload: { "Decision-maker": TOM }, requestedAt: 3 };
+  const own = store().ledger.find((e) => e.action.targetName === "Notes")!;
+  useSynforma.setState((x) => ({ approvals: { ...x.approvals, apr_raw: raw }, ledger: [...x.ledger, { ...own, id: "l_raw", before: { key: own.before!.key, value: `For ${TOM}` } }] }));
+  const old = JSON.parse(store().exportJSON());
+  check("export: an approval or an entry stored with the value leaves without it", !VALUE.test(JSON.stringify([old.approvals, old.ledger])) && old.approvals.apr_raw.payload["Decision-maker"] === "[Decision-maker]", JSON.stringify(old.approvals.apr_raw));
+
   // Who wrote the work context.
   const context = { entryUrl: "/app", decisionMaker: TOM, fundingStage: "Unknown", amount: "61000", note: "x" };
   check("a program without a record has no person's keys, nor has a record that does not fit its context", personKeysOf(program({ context })).length === 0 && personKeysOf(program({ context, personKeys: "amount" as unknown as string[] })).length === 0 && personKeysOf(program({ personKeys: ["amount"] })).length === 0 && personKeysOf(program({ context, personKeys: ["amount", "gone"] })).join() === "amount");
@@ -692,6 +699,12 @@ async function recordCases() {
   const twice = await run(fakeApp(pageWith([button("Create account"), CREATE], FORM)), flow(step("s1", [click("Create account"), commit])), { requirements: [], approve: (_q, _a, n) => (n === 1 ? "granted" : "denied") });
   check("one commit performed and a second denied: the end names the first and does not say that nothing was submitted", endText(twice) === 'Approval denied. "Create account" was already performed in this run.', endText(twice) + twice.shown);
   check("nothing performed: the end says so once", endText(kindly) === "Approval denied. Nothing was submitted.", endText(kindly));
+  const refusing = fakeApp(pageWith([CREATE], FORM), (_n, a) => a.show([CREATE], { ...FORM, alerts: ["The name must be unique"] }));
+  const refusedCommit = await run(refusing, flow(step("s1", [commit])), { requirements: [], actor: "human", policy: { steps: ["s1"] } });
+  check("a commit the application refused, with its form still open, is not finished, and the end says so", refusedCommit.outcome === "completed" && !finished(refusedCommit, true) && !finished(refusedCommit) && endText(refusedCommit).endsWith('"Create opportunity" was clicked and the application kept the form open.') && !/already performed|Nothing was/.test(endText(refusedCommit)), endText(refusedCommit) + refusedCommit.shown);
+  const accepted = await run(savingApp([CREATE]), flow(step("s1", [commit])), { requirements: [], actor: "human", policy: { steps: ["s1"] } });
+  const noCommit = { outcome: "completed", consequential: [] };
+  check("an accepted commit is finished; a commit step that submitted nothing is not, another step is", finished(accepted, true) && !finished(noCommit, true) && finished(noCommit) && !finished({ ...noCommit, outcome: "abandoned" }), accepted.shown);
   const stopped = await run(savingApp([DM, FS, CREATE]), PLAN, { ask: nobody });
   check("the end is told from everything done before, not from the last call alone", (endText(stopped, performedControls(twice.ledger)).match(/submitted|performed/g) ?? []).join() === "performed", endText(stopped, performedControls(twice.ledger)));
   const event = (type: RunEvent["type"], data: Record<string, unknown>, message = ""): RunEvent => ({ id: "e", runId: "r", t: 0, type, data, message });

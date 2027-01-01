@@ -302,6 +302,10 @@ async function endInFront(page, version, before, names, label) {
       const prog = await programOf(page);
       check("work context: the entry a person changed is recorded as theirs; one put back as it was is not", JSON.stringify(prog.personKeys) === '["nextStep"]' && prog.context.nextStep === STEP, JSON.stringify([prog.personKeys, prog.context]));
       await reopen(page);
+      await page.getByTestId("simple-discover").click();
+      await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem("synforma-store-v1")).state.programs)[0].workflow.version === "1.1", null, { timeout: 180000 });
+      await page.locator('[data-testid="simple-progress"][data-stage="planned"]').waitFor({ timeout: 60000 });
+      check("work context, page opened again and planned again: the record is still there", JSON.stringify((await programOf(page)).personKeys) === '["nextStep"]');
       const q = await toQuestion(page, "v1");
       check("work context, page opened again: the person's entry for exactly this field is not asked about, everything else is", q.fields.map((f) => f.name).join() === "Decision-maker,Funding stage,Next step date", q.fields.map((f) => f.name).join());
       const person = { ...PERSON, "Next step date": inDays(5) };

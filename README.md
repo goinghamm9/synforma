@@ -159,18 +159,20 @@ Open `/demo`. Mission Control starts in the **simple view**: one screen, three s
    collapsed section that reveals six fields, a dialog) and never commits. Planning turns the objective
    into a program: requirements with "needs human judgment" flags and a workflow classified Guide /
    Assist / Act per step, with the rationale.
-3. **Run.** Press **Run it**. The agent opens the lead, uses the Actions menu, fills the basics,
-   expands the hidden section, and then asks you: **Your call**, decision-maker and funding stage, with the
-   options the form offers and none of them selected. Answer both. It acknowledges the data-quality dialog and
-   stops: approval required, with every value and where it comes from. Approve. The outcome screen is verified: 5 of 5 requirements on
-   the created record, every action audited. The created record cannot be undone here, so no Undo is
-   offered for that run. Choose "I will enter it myself" instead of answering and the run fills the rest, ends in
-   front of the commit and names the two fields; you then submit yourself. Deny the approval instead and **Undo** appears: it puts back the fields Synforma
-   filled, as long as the frame is still on that form. Then press **Vendor update** (labels renamed, menu
-   becomes a kebab, collapsible becomes a tab, ids change) and **Run again**: the log shows each control
-   re-grounded by meaning, asks the same two questions under their new names, and 5 of 5 verified. Nothing was re-configured. This run asks once more, early: the
-   menu item is now called "Create opportunity from lead", and what Synforma saw "Convert to opportunity" do
-   does not vouch for a control with another name.
+3. **Run.** Press **Run it**. The agent opens the lead, uses the Actions menu, fills the basics, expands
+   the hidden section, and then asks you: **Your call**, decision-maker and funding stage, with the
+   options the form offers and none of them selected. Answer both. It acknowledges the data-quality
+   dialog and stops: approval required, with every value and where it comes from. Approve. The outcome
+   screen is verified: 5 of 5 requirements on the created record, every action audited. The created
+   record cannot be undone here, so no Undo is offered for that run. Choose "I will enter it myself"
+   instead of answering and the run fills the rest, ends in front of the commit and names the two fields;
+   you then submit yourself. Deny the approval instead and **Undo** appears: it puts back the fields
+   Synforma filled, as long as the frame is still on that form. Then press **Vendor update** (labels
+   renamed, menu becomes a kebab, collapsible becomes a tab, ids change) and **Run again**: the log shows
+   each control re-grounded by meaning, the same two questions come back under the fields' new names, and
+   5 of 5 are verified. Nothing was re-configured. This run asks once more, early: the menu item is now
+   called "Create opportunity from lead", and what Synforma saw "Convert to opportunity" do does not
+   vouch for a control with another name.
 
 A one-line trust summary shows the claims, the contested count and the contract status. **Details**
 opens the **advanced view**: the five-phase layout (Connect, Understand, Act, Guide & Observe, Adapt,
