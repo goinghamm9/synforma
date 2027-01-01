@@ -120,3 +120,22 @@ Changed checks in `verify/swarm.spec.ts`: a question asked after the deadline ab
 (the case expected that it does not); the second parts of the grace timers are for what is left and need not be equal,
 and the order in which the agents end is checked instead; the loop after a parent's last turn may take 3 ms and not 220.
 No case of the examination changed.
+
+## After the third amendment
+
+The brief was amended again after this repair, and the amended text replaces part of what is written above.
+
+- **There is no extra turn any more, not even a short one.** An agent at depth d has `maxDepth - d + 1` of `maxDepth + 1`
+  shares of the grace period, at least 1 ms and never more than `graceMs`. A parent uses the answer of its join in what is
+  left of its own time. The sixteen levels of looping parents now end with the root's grace period, like one level.
+- **`record`, `observations` and `cancel` look at the clock like every call of a task.** The copies for `onRecord` are
+  taken when a change is complete, so none shows an agent running that the same look has ended.
+- **An agent whose task threw before anything stopped it stays `failed`**, whether its deadline passes or somebody
+  cancels it while its children end. Its signal is still aborted, for what the task left running.
+- **An agent whose task has settled is refused with `"ended"`**, also when it was cancelled before or after that. It may
+  still join, which only reads how its children ended.
+
+Cases of the examination whose answer changed, all but one only in a time, because a child has 37 and a grandchild 25 of
+the 50 ms: `parent-waits-for-stubborn-child`, `grace-frame-revoked`, `grace-lane-released`, `hostile-never`,
+`hostile-holds-lane`, `differ-parent-of-a-hanging-child`. In `join-waits-for-grandchildren` the grandchild now takes 20 ms
+to end, since the 30 it took are more than it has.

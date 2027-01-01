@@ -335,16 +335,11 @@ export class Swarm<F = unknown> {
     }
   }
 
-  /**
-   * Does what has fallen due at the clock's reading. Every deadline first: an abandoned child may be the last thing
-   * its parent waited for, and a parent that ends now ends after its own deadline too.
-   */
+  /** Does what has fallen due at the clock's reading. Every deadline first: the grace period counts from there. */
   private catchUp(): void {
-    // Agents are kept in the order they were spawned, so from the end every child comes before its parent.
-    const agents = [...this.agents.values()].reverse();
-    for (const a of agents) if (this.overdue(a)) this.stop(a, "deadline", TIME_UP);
+    for (const a of this.agents.values()) if (this.overdue(a)) this.stop(a, "deadline", TIME_UP);
     // What settles at the very end of its grace period is in time, so only later is over.
-    for (const a of agents) if (a.phase === "stopping" && this.at > a.graceEndAt) this.abandon(a);
+    for (const a of this.agents.values()) if (a.phase === "stopping" && this.at > a.graceEndAt) this.abandon(a);
   }
 
   private overdue(agent: Agent): boolean {

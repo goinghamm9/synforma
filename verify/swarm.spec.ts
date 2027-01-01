@@ -1346,7 +1346,8 @@ async function settledIsEnded() {
   for (const [name, settles, then] of ways) {
     const w = setup({ limits: SHORT, frames: new Frames() });
     let kept: AgentContext | undefined;
-    void w.swarm.run({ role: "explorer", goal: "x", task: async (ctx) => { kept = ctx; ctx.spawn(agent("reader", never)); await settle(); return settles(w, ctx); } });
+    let child: AgentHandle<unknown> | null = null;
+    void w.swarm.run({ role: "explorer", goal: "x", task: async (ctx) => { kept = ctx; child = ctx.spawn(agent("reader", never)); await settle(); return settles(w, ctx); } });
     for (let i = 0; i < 4; i++) await settle();
     if (then) w.swarm.cancel(then);
     const c = kept!;
@@ -1354,7 +1355,10 @@ async function settledIsEnded() {
     const said = [c.canSpawn(), c.spawn(agent("reader", never)), c.step("x"), c.charge({ tokens: 1 }), c.observe("k", "v")];
     const waits = [await errorOf(c.withFrame(async () => 1)), await errorOf(c.exclusive("l", async () => 1))];
     check(`an agent whose task ${name} is refused with "ended" while its child is still ending`, running === "running" && same(said, [{ ok: false, reason: "ended" }, null, false, false, "refused"]) && same(w.swarm.record().refusals.map((x) => x.reason), ["ended"]) && waits.every((e) => e instanceof SwarmCancelled && e.message === "this agent has ended"), show([running, said, w.swarm.record().refusals, waits.map(String)]));
+    let read: unknown;
+    void c.join([child!]).then((x) => (read = x));
     await w.clock.advance(5_000);
+    check(`and may still read how that child ended (${name})`, same(read, [{ id: "a0.1", status: "stopped", reason: "no end in time" }]), show(read));
   }
 }
 
