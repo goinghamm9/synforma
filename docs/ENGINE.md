@@ -111,7 +111,8 @@ drives a same-origin iframe). On the server run the planner route (`app/api/plan
   - **Limits**, which hold for a run, for discovery and for the gate alike. The lists cover English and Spanish. A name in any
     other language is unknown; an address in one is not recognised and reads like a page ("/supprimer/42"). In an address an
     encoded value ("?q=ZGVsZXRl") and a word inside a host or a user name are not read, and no address says what the server
-    does when it is opened.
+    does when it is opened. A dialog that the page does not mark as one (`role=dialog`, `alertdialog`, `<dialog>`) is not seen as one:
+    an agreement asks there all the same, and "Cancel", "No" or "Next" keep the reading they have on a page.
 - **Forms**: `inForm` marks a control that belongs to a form (closest `form` or `role=form`). An entry is a draft only there
   (`classifyEntry`, §11).
 - **Behind a dialog**: `behind` holds the fields and definition lists that an open dialog covers (`aria-hidden`, `inert`) and

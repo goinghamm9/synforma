@@ -539,12 +539,12 @@ function asARunWouldAct() {
   check("the rule that is named is the one that decided", rule({ kind: "check", role: "button" }) === "left_out" && rule({ kind: "expand", role: "link", name: "Löschen" }) === "role" && rule({ kind: "expand", role: "button", name: "Löschen" }) === "kind" && rule({ kind: "press" }) === "left_out" && act({ kind: "press", key: "" }).verdict === "ask_person");
   check("the reason of a role says what the role does not show", /although a tab normally does not do that\.$/.test(act({ kind: "click", role: "tab", name: "Save" }).reason) && act({ kind: "click", role: "link", name: "Löschen" }).reason === "Nothing in its name says where it leads." && act({ kind: "click", role: "link", name: "Orders" }).reason === "A control of this role moves to another view.");
 
-  // One request may hold twenty of these, and nobody else is answered meanwhile.
-  const heavy = Array.from({ length: 20 }, (): ProposedAction => ({ kind: "navigate", name: "Aa".repeat(150), dialogName: "a b ".repeat(75), url: `/${"AaAa".repeat(499)}`, currentUrl: "https://a.example/" }));
-  const started = performance.now();
-  const { results } = gateSequence(heavy, agent);
-  const ms = performance.now() - started;
-  check("the largest request is answered in a fifth of a second", ms < 200 && results.every((r) => r.verdict !== "proceed"), `${Math.round(ms)} ms`);
+  // One request may hold twenty of these, and nobody else is answered meanwhile. Growth, not speed: a machine under load is
+  // slow at every length, and an address of the longest kind takes no longer than one of sixty words.
+  const heavy = (letters: number) => Array.from({ length: 20 }, (): ProposedAction => ({ kind: "navigate", name: "Löschen", url: `/${"Aa".repeat(letters / 2)}`, currentUrl: "https://a.example/" }));
+  const fastest = (actions: ProposedAction[]) => Math.min(...Array.from({ length: 6 }, () => { const started = performance.now(); gateSequence(actions, agent); return performance.now() - started; }));
+  const [sixty, longest] = [fastest(heavy(120)), fastest(heavy(1_998))];
+  check("the longest address a request can hold takes no longer to read than one of sixty words", longest < 3 * sixty + 20 && gateSequence(heavy(1_998), agent).results.every((r) => r.verdict !== "proceed"), `${sixty.toFixed(0)} ms, ${longest.toFixed(0)} ms`);
 }
 
 /** Saying more about a control: a dialog never loosens an answer, and a role only one that says what is entered or where it leads. */

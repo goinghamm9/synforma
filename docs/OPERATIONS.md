@@ -335,6 +335,9 @@ fixed rules:
 | `synforma_read_rules` | The default contract, the principles, the gate's own rules with their reasons and, on request, the word lists. |
 | `synforma_structure_objective` | A written objective as structured requirements, by the rule-based planner. What the text does not say (who, what, a measure of success) is left out. Notes say when something may have been missed: items on one line, a deadline that is not a number of days, an agreement that is not marked as judgment. |
 
+For typing, choosing, ticking and switching an agent sends `inForm`: inside a form an entry is a draft, and outside one, or
+when nothing is said about it, a person is asked. A field whose words ask for a judgment is left to a person.
+
 No tool calls a model, uses the daily budget, reads stored data or fetches an address, so a call costs only server time.
 **The gate is advisory in this stage**: it judges what an agent tells it, it cannot see the page, and it does not
 control the agent. An agent that does not ask, or does not follow the answer, is not stopped.
