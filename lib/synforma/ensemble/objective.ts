@@ -26,7 +26,8 @@ export interface ObjectiveResult {
 }
 
 const isBlank = (text: string) => !text.trim();
-const shown = (text: string) => text.slice(0, MAX_SHOWN);
+/** A member's text as the table shows it. */
+export const shown = (text: string) => text.slice(0, MAX_SHOWN);
 const said = (member: string, text: string, counted = true): ItemAnswer => ({ member, answer: shown(text), counted });
 const agreement = (answers: unknown[]): ItemOutcome => (answers.length > 1 ? "agreed" : answers.length ? "single" : "silent");
 
@@ -44,6 +45,7 @@ interface Listed {
   expected?: ItemAnswer[];
 }
 
+export const expectationId = (requirementId: string): string => `requirement:${requirementId}:expectation`;
 const ITS_WORDS = "nothing beyond its words";
 
 /**
@@ -69,21 +71,8 @@ const textsOf = (requirements: Requirement[]) => requirements.map((r) => r.text)
 const inverted = (aligned: Map<number, number>) => new Map([...aligned].map(([i, j]) => [j, i]));
 
 /**
- * Index in the rules' list → index in a model's. By id when the model kept the rules' ids, whatever the order and the
- * words; else by text, and then, when the lists are as long, what is left in the same place.
- */
-function alignedWithRules(list: Requirement[], theirs: Requirement[]): Map<number, number> {
-  const places = new Map<string, number[]>();
-  theirs.forEach((r, j) => places.set(r.id, [...(places.get(r.id) ?? []), j]));
-  if (list.every((r) => places.get(r.id)?.length === 1)) return new Map(list.map((r, i) => [i, places.get(r.id)![0]]));
-  const aligned = align(textsOf(list), textsOf(theirs));
-  const taken = new Set(aligned.values());
-  if (theirs.length === list.length) list.forEach((_, i) => !aligned.has(i) && !taken.has(i) && aligned.set(i, i));
-  return aligned;
-}
-
-/**
- * The rules' list as it is. Only what a model's own list aligns with it counts. Of the rest the table says how much there
+ * The rules' list as it is. Only what a model's own list aligns with it counts, and that by its words alone: a model never
+ * sees the rules' ids and numbers its own list, so one line more at the top moves every id and every place. Of the rest the table says how much there
  * was, and in which members' lists, because a person may want to look at the objective again; the lines themselves are
  * no part of the plan and stay out of the report.
  */
@@ -91,7 +80,7 @@ function overRulesList(list: Requirement[], readings: Reading[]): { list: Listed
   const listed = list.map((requirement): Listed => ({ requirement, listedBy: [], flaggedBy: [] }));
   const unlisted: ItemAnswer[] = [];
   for (const { member, parsed } of readings) {
-    const aligned = alignedWithRules(list, parsed.requirements);
+    const aligned = align(textsOf(list), textsOf(parsed.requirements));
     for (const [i, j] of aligned) if (parsed.requirements[j].judgment) listed[i].flaggedBy.push(member);
     const taken = new Set(aligned.values());
     const rest = distinctLines(parsed.requirements.filter((_, j) => !taken.has(j)));
@@ -137,7 +126,7 @@ function originItems({ requirement: r, listedBy, expected = [] }: Listed): Ensem
   if (expected.every((x) => x.answer === ITS_WORDS)) return [origin];
   const inForce = expected[0].answer;
   const outcome = expected.every((x) => x.answer === inForce) ? agreement(expected) : "first";
-  return [origin, { ...origin, id: `requirement:${r.id}:expectation`, answers: expected, outcome, applied: inForce }];
+  return [origin, { ...origin, id: expectationId(r.id), answers: expected, outcome, applied: inForce }];
 }
 
 const unlistedItem = (answers: ItemAnswer[]): EnsembleItem => ({

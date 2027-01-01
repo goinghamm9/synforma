@@ -170,3 +170,16 @@ Where the brief leaves a choice, the code does this:
 - The family name in a reported model id is the first word of the configured id after its last slash.
 - After a mapping job for an objective that this planner did not read, the report keeps how the objective job went for
   each member, and none of its items.
+
+## After round 2: points 16 and 17 of the brief
+
+The brief gained two points after this repair.
+
+- **16, two rulings that only hold together.** A person who ruled two requirements into each other's fields had both
+  rulings unmet, because each field still held the other requirement when its ruling was tried. Now the rulings given up
+  for that reason are tried once more, all together, on top of the rulings already kept and before any hint. They are kept
+  when the plan with all of them breaks no rule; otherwise each stays unmet with the reason it had alone. That plan is one
+  of the thirty of a job. A ring of three, and a ruling for a field that a later ruling frees, are followed the same way.
+- **17, the readings stand.** The choices above, and the others the repair reported, are the brief's. No code changed.
+
+"All together" has a cost: one ruling among them that fits in no plan leaves the others unmet too, a good swap included.

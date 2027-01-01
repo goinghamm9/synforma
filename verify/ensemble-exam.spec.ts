@@ -804,10 +804,13 @@ test("objective-list-kept", "The rules found requirements: the list is theirs, w
     same(`with a list of ${n}`, (await objectiveJob({ [A]: reads({ requirements: theirs }) })).parsed.requirements, base.requirements);
   }
 });
-test("objective-align-position", "A model's list is aligned by position when it has the same length, whatever its wording.", async () => {
-  const { parsed, report } = await objectiveJob({ [A]: reads({ requirements: [modelReq("w"), modelReq("x"), flag("Entirely different"), modelReq("z")] }) });
-  same("r3", [parsed.requirements[2].judgment, judged(report, "r3")], [true, `single: ${A}`]);
-  same("r4", [parsed.requirements[3].judgment, judged(report, "r4")], [false, "silent: "]);
+test("objective-align-position", "A model's list is aligned by text alone: never by position, and never by id.", async () => {
+  const theirs = [modelReq("w"), modelReq("x"), flag("Entirely different"), modelReq("z")];
+  for (const requirements of [theirs, theirs.map((r, i) => ({ ...r, id: `r${i + 1}` }))]) {
+    const { parsed, report } = await objectiveJob({ [A]: reads({ requirements }) });
+    same("r3", [parsed.requirements[2].judgment, judged(report, "r3")], [false, "silent: "]);
+    same("what aligned with nothing", itemOf(report, "requirement:unlisted").answers.map((a) => a.answer), ["4 more, 1 of them called a judgment"]);
+  }
 });
 test("objective-align-text", "A list of another length is aligned by text, whatever its order.", async () => {
   const { parsed, report } = await objectiveJob({ [A]: reads({ requirements: [flag("Territory code noted"), modelReq("An amount recorded")] }) });
@@ -875,7 +878,8 @@ test("objective-union-hint", "needsJudgment is asked over the text and the field
   same("r1", judged(report, "r1"), "single: rules");
 });
 test("objective-judgment-outcomes", "Judgment: agreed with two or more flags, single with one, silent with none.", async () => {
-  const flags = (...on: boolean[]) => ({ requirements: on.map((j, i) => modelReq(`w${i}`, { judgment: j })) });
+  const wordings = (await rulesParse(OBJECTIVE)).requirements.map((r) => r.text);
+  const flags = (...on: boolean[]) => ({ requirements: on.map((j, i) => modelReq(wordings[i], { judgment: j })) });
   const { parsed, report } = await objectiveJob({ [A]: reads(flags(true, false, true, false)), [B]: reads(flags(false, false, true, false)) });
   same("the items", ["r1", "r2", "r3", "r4"].map((id) => judged(report, id)), [`agreed: ${A}, rules`, "single: rules", `agreed: ${A}, ${B}`, "silent: "]);
   same("the flags", parsed.requirements.map((r) => r.judgment), [true, true, true, false]);
@@ -1936,8 +1940,10 @@ const nothingRises = ({ m }: Drawn) => {
     if (was && is) yes(`${r.id} filled with no less care than on ${was.mode}`, AUTOMATION[is.mode] <= AUTOMATION[was.mode], is.mode);
   }
   yes("no value that the rules did not enter", enteredIn(m.wf).every((x) => enteredIn(m.plain).includes(x)), enteredIn(m.wf));
-  const places = m.parsed.requirements.filter((r) => m.before(r.id) !== m.where(r.id)).map((r) => m.where(r.id));
-  for (const place of places) same(`the requirements at ${place}`, m.parsed.requirements.filter((r) => m.where(r.id) === place).length, 1);
+  // The field itself: two rows of one position are two fields.
+  const field = (id: string) => m.wf.steps.flatMap((s) => s.actions.map((a) => ({ a, at: `${s.screenId} ${a.target}` }))).find(({ a }) => a.value === `{{req:${id}}}`)?.at;
+  const places = m.parsed.requirements.filter((r) => m.before(r.id) !== m.where(r.id)).map((r) => field(r.id));
+  for (const place of places) same(`the requirements at ${place}`, m.parsed.requirements.filter((r) => field(r.id) === place).length, 1);
   for (const step of m.wf.steps) {
     const own = m.plain.steps.find((s) => s.screenId === step.screenId && s.index === step.index && s.commit === step.commit);
     if (step.commit) {
@@ -2006,7 +2012,7 @@ const nothingChosen = ({ m }: Drawn) => {
     const counted = i.answers.filter((a) => a.counted);
     const places = new Set(counted.map((a) => a.answer)).size;
     // One position that only a person may allow is a question too: the position, or what the rules have.
-    const asked = places === 1 && /^needs a person: it would (change what the commit step fills|be filled with less care)$/.test(i.note ?? "");
+    const asked = places === 1 && /^needs a person: it would (change what the commit step fills|be filled with less care)$|^needs a person: the field asks for a judgment$/.test(i.note ?? "");
     if (asked) same(`what is on offer for ${i.subject}`, m.report.disputes.find((d) => d.itemId === i.id)?.options.map((o) => [o.answer, o.members]), [[counted[0].answer, counted.map((a) => a.member)], ...(m.before(i.subject) ? [[m.before(i.subject), ["rules"]]] : [])]);
     same(`the outcome of ${i.id}`, i.outcome, asked ? "disputed" : places === 0 ? "silent" : places > 1 ? "disputed" : counted.length > 1 ? "agreed" : "single");
     if (i.outcome === "disputed") same(`the place of ${i.subject}, disputed`, m.where(i.subject) ?? null, m.before(i.subject) ?? null);
