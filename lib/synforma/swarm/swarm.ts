@@ -7,12 +7,15 @@
  *
  * The clock decides, not the timers. `act` reads it once and first does everything that had fallen due by then, in
  * the order of time: agents past their deadline are stopped, those past their grace period abandoned. Timers only
- * see to it that somebody looks.
+ * see to it that somebody looks, so every timer and every call of a task goes through `act`, questions included.
+ *
+ * What is decided and what follows from it is one change. Between two changes other code may run and the clock move,
+ * so nothing that was found out in one of them still holds in the next.
  */
 import { CARVED, carve, carvedOf, isCount, left, settleAccount, type Account, type Carved } from "./ledger";
 import {
   AGENT_LIFE, FINAL_STATUS, LANE_LIFE, PERMISSIONS, SLOT_LIFE, SPAWN_REFUSALS, USE_LIFE,
-  type AgentPhase, type LaneState, type Operation, type Permission, type SlotHappening, type SlotState, type UseState, type Verdict,
+  type AgentPhase, type LaneState, type Operation, type SlotHappening, type SlotState, type UseState, type Verdict,
 } from "./tables";
 import {
   DEFAULT_SWARM_LIMITS, ROLE_PROFILES, SwarmCancelled, SwarmMisuse,
@@ -33,6 +36,8 @@ const LISTED = 200;
 const MOST = { concurrency: 64, maxAgents: 256, maxDepth: 16 };
 /** The longest delay setTimeout keeps; a longer one would fire at once. */
 const LONGEST_TIMER = 2 ** 31 - 1;
+/** How long a parent's extra turn is on the clock: what a host takes for a timer of 0 ms. */
+const TURN_MS = 1;
 
 const NO_END = "no end in time";
 const PARENT_ENDED = "parent ended";
@@ -67,8 +72,8 @@ interface Agent extends Account {
   graceUp: boolean;
   stopGrace: () => void;
   /**
-   * One more turn of the timers, for a parent whose join was answered only when its own time was up. "owed" until the
-   * answer has reached the task: several timers may fire before any promise moves on.
+   * One more turn of the timers, for a parent whose join was answered only when its own time was up; one that has time
+   * left loses nothing by it and gains nothing. "owed" until the answer has reached the task: several timers may fire before any promise moves on.
    */
   turn: "none" | "owed" | "running";
   turnSince: number;
@@ -195,6 +200,8 @@ export class Swarm<F = unknown> {
   private readonly onRecord?: (r: SwarmRecord) => void;
 
   private readonly agents = new Map<string, Agent>();
+  /** The handles given out. A handle is known by itself and not by its id, which another swarm's has too. */
+  private readonly handles = new WeakMap<object, Agent>();
   private root: Agent | null = null;
   private finish: (agent: Agent) => void = noop;
   private startedAt: number;
@@ -347,8 +354,9 @@ export class Swarm<F = unknown> {
 
   private graceOver(agent: Agent): boolean {
     if (agent.phase !== "stopping") return false;
-    // By the clock a turn is over after another grace period: a loop that lets no timer run must not hold the run.
-    if (agent.turn === "owed" || (agent.turn === "running" && this.at <= agent.turnSince + this.limits.graceMs)) return false;
+    // By the clock a turn is as short as by the timers: a loop that lets none of them run must not hold the run, and
+    // in a deep tree every level has a turn.
+    if (agent.turn === "owed" || (agent.turn === "running" && this.at <= agent.turnSince + TURN_MS)) return false;
     if (!agent.graceUp && this.at <= agent.graceEndAt) return false;
     // Children are abandoned before their parents, and a parent may be waiting for just that.
     return !this.stoppingBelow(agent);
@@ -363,13 +371,11 @@ export class Swarm<F = unknown> {
   }
 
   /**
-   * A question changes nothing and leaves no trace. But an agent whose grace period is over is abandoned also when
-   * questions are all it asks, or a loop of them would hold the run.
+   * A question changes nothing and leaves no trace of its own. What had fallen due happens first, as with any call:
+   * the answer is the one the next call will find, and a loop of questions cannot hold the run.
    */
-  private ask<T>(agent: Agent, answer: () => T): T {
-    if (this.depth === 0) this.at = this.now();
-    const end = agent.phase === "stopping" ? agent.graceEndAt : agent.deadlineAt + this.limits.graceMs;
-    if (this.at > end) this.act(noop);
+  private ask<T>(answer: () => T): T {
+    this.act(noop);
     return answer();
   }
 
@@ -396,17 +402,30 @@ export class Swarm<F = unknown> {
     this.reports.push(() => onRecord(record));
   }
 
-  /** A timer in parts: the host's timers can be too short for it. Returns what stops it. */
+  /**
+   * A timer in parts: the host's timers can be too short for it. Each part looks at the clock when it fires, and the
+   * next one covers what is left by then, so that lateness does not add up. Returns what stops it.
+   */
   private after(ms: number, fn: () => void, longest = LONGEST_TIMER): () => void {
+    const end = this.at + ms;
     let rest = ms;
     let handle: unknown;
+    let stopped = false;
     const arm = () => {
       const part = Math.min(rest, longest, LONGEST_TIMER);
       rest -= part;
-      handle = this.timers.set(() => (rest > 0 ? arm() : this.act(fn)), part);
+      handle = this.timers.set(() => this.act(() => {
+        if (stopped) return;
+        if (rest <= 0) return fn();
+        rest = Math.max(0, Math.min(rest, end - this.at));
+        arm();
+      }), part);
     };
     arm();
-    return () => this.timers.clear(handle);
+    return () => {
+      stopped = true;
+      this.timers.clear(handle);
+    };
   }
 
   // ── Agents: start, stop, settle, end ──
@@ -453,8 +472,10 @@ export class Swarm<F = unknown> {
     const { task } = spec;
     const context = this.contextFor(agent);
     // In a later microtask, and through a promise: a task may throw at once or return something that is no promise.
+    // One whose agent is over by then is not started: nothing it did would be in the record.
     Promise.resolve()
       .then(() => {
+        if (!this.ask(() => AGENT_LIFE[agent.phase].task_settled)) return undefined;
         if (typeof task !== "function") throw new TypeError("the task is not a function");
         return task.call(spec, context);
       })
@@ -519,8 +540,8 @@ export class Swarm<F = unknown> {
     if (agent.turn !== "owed") return;
     agent.turn = agent.phase === "stopping" ? "running" : "none";
     agent.turnSince = this.at;
-    // Where its own timer is still to come, that is the turn.
-    if (agent.turn === "running" && (agent.graceUp || this.at > agent.graceEndAt)) agent.stopTurn = this.after(0, () => this.turnOver(agent));
+    // A grace period with time left goes on counting: after the turn it decides again.
+    if (agent.turn === "running") agent.stopTurn = this.after(0, () => this.turnOver(agent));
   }
 
   private turnOver(agent: Agent): void {
@@ -587,12 +608,12 @@ export class Swarm<F = unknown> {
       role: agent.role,
       depth: agent.depth,
       signal: agent.controller.signal,
-      remaining: () => this.ask(agent, () => this.remaining(agent)),
+      remaining: () => this.ask(() => this.remaining(agent)),
       step: (label, detail) => this.step(agent, label, detail),
       charge: (cost) => this.charge(agent, cost),
       canSpawn: (budget) => {
         const asked = budget === undefined ? undefined : readBudget(budget);
-        return this.ask(agent, () => {
+        return this.ask(() => {
           const reason = this.spawnRefusal(agent, true, asked === undefined || this.carveFor(agent, asked) !== null);
           return reason ? { ok: false, reason } : { ok: true };
         });
@@ -605,13 +626,8 @@ export class Swarm<F = unknown> {
     });
   }
 
-  /** The table's answer. In a question, an agent's deadline may have passed without anything having stopped it. */
-  private permission(agent: Agent, operation: Operation): Permission {
-    return this.overdue(agent) ? "cancelled" : PERMISSIONS[agent.phase][operation];
-  }
-
   private allowed(agent: Agent, operation: Operation): boolean {
-    return this.permission(agent, operation) === "allowed";
+    return PERMISSIONS[agent.phase][operation] === "allowed";
   }
 
   /** In whole milliseconds, also on a clock with fractions: what this says must be a budget a child can be given. */
@@ -636,11 +652,21 @@ export class Swarm<F = unknown> {
   }
 
   private charge(agent: Agent, cost: { modelCalls?: number; tokens?: number }): boolean {
-    const readable = typeof cost === "object" && cost !== null;
+    const readable = typeof cost === "object" && cost !== null && !this.asksForMore(cost);
     const asked = { modelCalls: read(cost, "modelCalls"), tokens: read(cost, "tokens") } as Partial<Carved>;
     // Nothing is free for everybody, also for a role without models.
     const permitted = ROLE_PROFILES[agent.role].models || CARVED.every((d) => asked[d] === undefined || asked[d] === 0);
     return this.act(() => this.allowed(agent, "charge") && readable && this.spend(agent, asked, permitted));
+  }
+
+  /** Whether a cost names an amount that charge does not know. True for it would say that it was charged. */
+  private asksForMore(cost: object): boolean {
+    try {
+      const others = Object.keys(cost).filter((name) => name !== "modelCalls" && name !== "tokens");
+      return others.map((name) => read(cost, name)).some((amount) => amount !== undefined && amount !== 0);
+    } catch {
+      return true;
+    }
   }
 
   /**
@@ -696,7 +722,7 @@ export class Swarm<F = unknown> {
 
   private spawnRefusal(agent: Agent, childRoleKnown: boolean, covered: boolean): RefusalReason | undefined {
     const question = {
-      permission: this.permission(agent, "spawn"),
+      permission: PERMISSIONS[agent.phase].spawn,
       roles: ROLE_PROFILES[agent.role].spawn && childRoleKnown,
       childDepth: agent.depth + 1,
       maxDepth: this.limits.maxDepth,
@@ -721,25 +747,34 @@ export class Swarm<F = unknown> {
         this.emit(agent, "refused", { label: text(goal, LABEL), data: { reason: why } });
         return null;
       }
-      return Object.freeze({ id: this.addAgent(agent, { role, goal, area, task }, budget).id });
+      const child = this.addAgent(agent, { role, goal, area, task }, budget);
+      const handle = Object.freeze({ id: child.id });
+      this.handles.set(handle, child);
+      return handle;
     });
   }
 
   private async join<R>(agent: Agent, handles: AgentHandle<R>[]): Promise<AgentOutcome<R>[]> {
-    if (!this.act(() => this.allowed(agent, "join"))) throw this.cancelledError(agent);
-    if (agent.uses.size) throw new SwarmMisuse("join while this agent holds or waits for a frame or a lane");
-    if (!Array.isArray(handles)) throw new SwarmMisuse("join takes the handles of spawned agents");
-    const children = handles.map((handle) => {
-      const child = this.agents.get(handle?.id);
-      if (!child || child.parent !== agent) throw new SwarmMisuse("join takes the handles of this agent's own children");
-      return child;
-    });
-    const waitingFor = new Set(children.filter((child) => child.phase !== "ended"));
-    if (waitingFor.size) {
-      await new Promise<void>((resolve) => {
+    // Read before anything is decided, holes included: reading can run code of the task.
+    const given: unknown[] | null = Array.isArray(handles) ? Array.from(handles) : null;
+    const { children, answer } = this.act(() => {
+      if (!this.allowed(agent, "join")) throw this.cancelledError(agent);
+      if (agent.uses.size) throw new SwarmMisuse("join while this agent holds or waits for a frame or a lane");
+      if (!given) throw new SwarmMisuse("join takes the handles of spawned agents");
+      const children = given.map((handle) => {
+        const child = this.handles.get(handle as object);
+        if (!child || child.parent !== agent) throw new SwarmMisuse("join takes the handles of this agent's own children");
+        return child;
+      });
+      const waitingFor = new Set(children.filter((child) => child.phase !== "ended"));
+      const answer = waitingFor.size > 0 && new Promise<void>((resolve) => {
         const join = { waitingFor, finish: () => (agent.joins.delete(join), resolve()) };
         agent.joins.add(join);
       });
+      return { children, answer };
+    });
+    if (answer) {
+      await answer;
       // The answer is here; from now on the turn that came with it counts.
       this.act(() => this.answered(agent));
     }
@@ -758,11 +793,11 @@ export class Swarm<F = unknown> {
   // ── Frames and lanes ──
 
   private async withFrame<T>(agent: Agent, fn: (frame: F) => Promise<T>): Promise<T> {
-    this.admission(agent, "withFrame");
-    if (!ROLE_PROFILES[agent.role].frame) throw new SwarmMisuse(`the role ${agent.role} has no frame`);
-    if (!this.provider) throw new SwarmMisuse("this swarm has no frames");
-    for (const use of agent.uses) throw new SwarmMisuse(`this agent already holds or waits for a ${use.lane === null ? "frame" : "lane"}`);
     const use = this.act(() => {
+      this.admission(agent, "withFrame");
+      if (!ROLE_PROFILES[agent.role].frame) throw new SwarmMisuse(`the role ${agent.role} has no frame`);
+      if (!this.provider) throw new SwarmMisuse("this swarm has no frames");
+      for (const use of agent.uses) throw new SwarmMisuse(`this agent already holds or waits for a ${use.lane === null ? "frame" : "lane"}`);
       const asked = this.newUse(agent, null);
       if (!this.idleSlot()) this.emit(agent, "frame_wait");
       this.frameQueue.push(asked);
@@ -773,14 +808,14 @@ export class Swarm<F = unknown> {
   }
 
   private async exclusive<T>(agent: Agent, name: string, fn: () => Promise<T>): Promise<T> {
-    this.admission(agent, "exclusive");
-    if (typeof name !== "string") throw new SwarmMisuse("a lane is named by a text");
-    // A frame first, then one lane inside it, and one wait at a time: so two agents cannot wait for each other.
-    for (const use of agent.uses) {
-      if (use.lane !== null) throw new SwarmMisuse("this agent already holds or waits for a lane");
-      if (use.state === "waiting") throw new SwarmMisuse("a lane while this agent waits for a frame");
-    }
     const use = this.act(() => {
+      this.admission(agent, "exclusive");
+      if (typeof name !== "string") throw new SwarmMisuse("a lane is named by a text");
+      // A frame first, then one lane inside it, and one wait at a time: so two agents cannot wait for each other.
+      for (const use of agent.uses) {
+        if (use.lane !== null) throw new SwarmMisuse("this agent already holds or waits for a lane");
+        if (use.state === "waiting") throw new SwarmMisuse("a lane while this agent waits for a frame");
+      }
       const asked = this.newUse(agent, name);
       const lane = this.lanes.get(name) ?? { state: "free", queue: [] };
       if (lane.state === "taken") this.emit(agent, "lane_wait", { label: name });
@@ -792,9 +827,9 @@ export class Swarm<F = unknown> {
     return this.during(use, fn);
   }
 
-  /** Whether an agent may ask for a frame or a lane now. The other half of the rule in join. */
+  /** Whether an agent may ask for a frame or a lane, in the change that asks. The other half of the rule in join. */
   private admission(agent: Agent, operation: "withFrame" | "exclusive"): void {
-    if (!this.act(() => this.allowed(agent, operation))) throw this.cancelledError(agent);
+    if (!this.allowed(agent, operation)) throw this.cancelledError(agent);
     if (agent.joins.size) throw new SwarmMisuse("a frame or a lane while this agent waits for its children");
   }
 
@@ -815,8 +850,8 @@ export class Swarm<F = unknown> {
   private async during<T>(use: Use, fn: () => Promise<T>): Promise<T> {
     await use.ready;
     try {
-      // Cancelled between getting its turn and using it: the function must not start.
-      if (!this.act(() => this.allowed(use.agent, use.lane === null ? "withFrame" : "exclusive"))) throw this.cancelledError(use.agent);
+      // Cancelled between getting its turn and using it, also by this very look: the function must not start.
+      if (!this.ask(() => this.allowed(use.agent, use.lane === null ? "withFrame" : "exclusive"))) throw this.cancelledError(use.agent);
       return await fn();
     } finally {
       this.act(() => this.leave(use, "given_back"));
