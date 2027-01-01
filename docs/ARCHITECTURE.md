@@ -130,7 +130,8 @@ the heuristic planner.
   advanced view.
 - **Advanced** is the five-phase layout: Connect, Understand, Act, Guide & Observe, Adapt, Measure, with
   the evidence panel, the Autonomy Contract, trust decisions, the ledger and the demonstration panel.
-  Where several readers planned, Understand also has what is open about the plan, which a person settles, and the Readers table
+  Where the objective has no list of its own, Understand asks whether a reader's list is what the person means, and nothing is planned before that.
+  Where several readers planned, it also has what is open about the plan, which a person settles, and the Readers table
   (`components/demo/readers/`). The phase panels live in `components/demo/phases/`; the trust-layer components in `components/trust/`.
 
 Both views drive the same engine and store; the simple view hides panels, it does not skip gates.
@@ -205,6 +206,7 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `engine/model-activity.ts` | Which model did what for a program: counts per source, job and model from the stored call records, and per reader from the report of a plan |
 | `engine/run-program.ts` | The one door to the runner for everything that runs a program's workflow: what is open about the plan stops it |
 | `engine/plan-program.ts` | From an objective and a discovery to a plan, with one planner or several readers, and again after a ruling |
+| `engine/own-list.ts` | Whose list a program is planned from: the objective's, one a person accepted, or a reader's proposal |
 | `engine/disputes.ts` | Where readers disagree: the stored report and rulings, what is open, and the claims that stop a run |
 | `engine/recommend.ts` | System-vs-human diagnosis for administrators |
 | `engine/synthetic.ts` | Synthetic personas: the runner with capabilities switched off |
@@ -226,7 +228,7 @@ and row-level security added):
 
 | Collection | Table (future) | Notes |
 |---|---|---|
-| `programs` | `programs` | objective, parsed program, workflow, work context and which entries of it a person wrote (`personKeys`), planner kind, planner call records, the report of several readers, a person's rulings, the words readers called a judgment, discovery stats |
+| `programs` | `programs` | objective, parsed program, workflow, work context and which entries of it a person wrote (`personKeys`), planner kind, planner call records, the report of several readers, a person's rulings, what readers called a judgment, the lists they propose and the one a person accepted, discovery stats |
 | `graphs` | `work_graph_nodes`, `work_graph_edges` | typed nodes with confidence, status and provenance |
 | `discoveries` | `application_states` | serialized PageModels + replay paths |
 | `runs` | `runs` | actor (agent / human / synthetic), mode, cohort, uiVariant, requirementsMet, regroundings, preference, getItDone |
