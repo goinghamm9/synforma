@@ -1520,6 +1520,31 @@ async function reviewedThird() {
     }
   }
 
+  // The same with fields that are required, and an option that a requirement's text names.
+  const filling = appStates();
+  for (const f of filling[2].page.fields) f.required = f.key !== "f:notes";
+  const inFull = async (before: unknown[], after: unknown[]) => (await follow([{ requirementId: "r1", position: at("f:notes"), by: "ruling" }], [reqOf("r1", "one Crimson"), reqOf("r2", "two")], one(...before), new Positions(filling), async () => one(...after))).givenUp.get("r1");
+  const byDefault = (key: string) => act("type", key, `{{field:${key}}}`);
+  const TAKES = "given up: it would take away what the rules do";
+  for (const [name, before, after, why] of [
+    ["with a default in the required field that was left", [was, next], [is, byDefault("f:warehouse"), next].sort((a, b) => Number(a.target !== "f:warehouse") - Number(b.target !== "f:warehouse")), undefined],
+    ["not with a default in one that nobody left", [was, next], [is, byDefault("f:carrier"), next], `${ADDS}: Carrier on Delivery would be filled`],
+    ["not when another field loses its default", [was, byDefault("f:carrier"), next], [is, next], `${TAKES}: type f:carrier`],
+    ["not when another field loses an option that its text names", [was, act("select", "f:carrier", "Crimson"), next], [is, next], `${TAKES}: select f:carrier`],
+  ] as const) {
+    const got = await inFull([...before], [...after]);
+    check(`18: made-up plans: ${name}`, got === why, got);
+  }
+
+  // Several things in the way, and what stands behind one control.
+  const hidden = { revealed: { "Public link": ["note", "extra"] } };
+  const crowded = await mapped(parsedOf(reqOf("r1", "Public link"), reqOf("r2", "Link note"), reqOf("r3", "zzz")), { [idA]: given(["r3", "g", "note"]) }, {}, ended([SWITCH, text("note", "Link note")], { revealed: { "Public link": ["note"] } }));
+  check("4: of several things in the way the field itself is named", quiet(crowded, "r3", HOLDS), JSON.stringify(crowded.report.items));
+  for (const [name, control, action] of [["section", el("front", "Public link", "button", { expanded: false }), true], ["switch", SWITCH, false]] as const) {
+    const behind = await mapped(parsedOf(weak("r1", "note"), reqOf("r2", "Item code"), reqOf("r3", "Extra words")), { [idA]: given(["r1", "g", "notes"]) }, {}, ended([ITEM, ...(action ? [] : [control]), text("note", "Link note"), text("extra", "Extra words"), NOTES], hidden, [...(action ? [control] : []), NEXT]));
+    check(`18: a ${name} that is now opened for the next field behind it is no change`, entered(behind.rules, "front").length === 1 && entered(behind.wf, "front").length === 1 && fieldOf(behind.wf, "r1") === "notes" && note(behind, "r1") === undefined, JSON.stringify(behind.report.items));
+  }
+
   // One field, by the field itself.
   const paint = (key: string, name: string) => el(key, name, "combobox", { options: ["Crimson", "Cobalt"] });
   const shades = parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Paint", { judgment: true }), reqOf("r3", "Something in Cobalt", { expectation: { fieldHint: "zzz" } }));
@@ -1531,6 +1556,10 @@ async function reviewedThird() {
   const screens = [form([ITEM, paint("paint", "Paint")]), stateOf("h", ORDER, "More goods", [paint("paint", "Paint")], [NEXT], "g"), stateOf("e", ORDER, "Finish", [], [CREATE], "h", { depth: 2 })];
   const twice = await mapped(shades, { [idA]: given(["r3", "h", "paint"]) }, {}, screens);
   check("safety-r3-1: nor does one on another screen with the same field", same(entered(twice.rules, "paint"), ["{{req:r2}}", "Cobalt"]) && quiet(twice, "r3", HOLDS), JSON.stringify(twice.report.items));
+  // Here the second screen calls the field something else, so the rules put each requirement where its own name is.
+  const apart = [form([ITEM, text("code", "Dock number")]), stateOf("h", ORDER, "More goods", [text("code", "Seal colour")], [NEXT], "g"), stateOf("e", ORDER, "Finish", [], [CREATE], "h", { depth: 2 })];
+  const twoScreens = await follow([{ requirementId: "r2", position: at("code"), by: "members" }], [reqOf("r1", "Dock number"), reqOf("r2", "zzz")], await rulesPlan(parsedOf(reqOf("r1", "Dock number")), apart), new Positions(apart), async () => rulesPlan(parsedOf(reqOf("r1", "Dock number"), reqOf("r2", "zzz", { expectation: { fieldHint: "Seal colour" } })), apart));
+  check("19: the same key on another screen is another field", twoScreens.hints.size === 1, JSON.stringify([...twoScreens.givenUp]));
   const keeps = await mapped(parsedOf(reqOf("r1", "Item code Crimson", { expectation: { fieldHint: "Item code" } }), reqOf("r2", "Carrier")), { [idA]: given(["r1", "g", "notes"], ["r2", "g", "paint"]) }, { rulings: [byHand("r1", at("notes"), at("item")), byHand("r2", at("paint"), at("carrier"))] }, ended([ITEM, text("carrier", "Carrier"), paint("paint", "Paint"), NOTES]));
   check("rule 4: an option that a requirement's text names stays its own when the requirement has moved", fieldOf(keeps.wf, "r1") === "notes" && same(entered(keeps.wf, "paint"), ["Crimson"]) && note(keeps, "r2") === ruled(HOLDS), JSON.stringify(keeps.report.items));
 
