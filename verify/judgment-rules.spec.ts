@@ -15,7 +15,7 @@ import { asHeldNow, liveCommit } from "../lib/synforma/engine/runner";
 import { createGraph } from "../lib/synforma/graph/work-graph";
 import { slug } from "../lib/synforma/interaction/text";
 import { asksForJudgment, carriesWordsOf, needsJudgment, HeuristicPlanner, isStatement, judgmentAnsweredBy, parseRequirements, resolveValueFrom } from "../lib/synforma/planner/heuristic";
-import { forgetValues, noteJudgmentValues } from "../lib/synforma/store/person-values";
+import { forgetValues, noteTypedValues } from "../lib/synforma/store/person-values";
 import type { Action, ElementRole, LedgerEntry, PageModel, Program, Requirement, RunEvent, SemanticElement, StruggleSignal, ValueSource, Workflow } from "../lib/synforma/types";
 import { fakeApp, pageWith, type FakeApp } from "./fixtures/fake-app";
 import { answers, BOTH, bound, box, button, click, commit, CREATE, DM, f, fill, flow, FORM, FS, HELEN, NEXT, nobody, people, PEOPLE, R1, R2, reqs, REQS, run, savingApp, stage, step, TOM, type Options } from "./fixtures/judgment-form";
@@ -826,7 +826,7 @@ async function recordCases() {
   check("the employee guide: its observer, its second assist, its approvals and its audit store nothing of the person's entry [records-R2-1]", !leaks() && seen > 0 && s().signals.length > 0 && Object.values(s().approvals).length === 1 && s().audit.length >= 2 && ended.outcome === "abandoned", `${leaks()} ${JSON.stringify([s().events.map((e) => e.message), s().signals, s().audit, s().approvals])}`);
   check("and the export holds nothing of it", !/Tom Reyes/.test(JSON.stringify((({ programs: _p, ...rest }) => rest)(JSON.parse(s().exportJSON())))) && !/Tom Reyes/.test(JSON.stringify(JSON.parse(s().exportJSON()).programs.p.context)));
   check("the person's entry was still used", guided.clicked.join() === "Next", guided.clicked.join());
-  noteJudgmentValues(s().valuesOf({ runId: "r" }), pageWith([{ ...DM, value: HELEN }, text("Amount", { value: "1234" })]), [R1]);
+  noteTypedValues(s().valuesOf({ runId: "r" }), pageWith([{ ...DM, value: HELEN }, text("Amount", { value: "1234" })]), [R1]);
   record("validation_error", { alerts: ["Helen Marsh and 1234"] }, "s1", "Helen Marsh and 1234");
   check("what the person entered in the application themselves is kept out as well, a routine value is not", s().events.at(-1)?.message === "[Decision-maker] and 1234", s().events.at(-1)?.message);
 
@@ -856,7 +856,7 @@ async function recordCases() {
   check("export: the label of an entry that names the person's choice is filtered", file.ledger.at(-1).action.label === "Fill Notes for [Decision-maker]", JSON.stringify(file.ledger.at(-1)));
   begin({ context: { economicBuyer: TOM, amount: "5" }, personKeys: ["economicBuyer", "amount"], parsed: { requirements: reqs("1. The signatory", "r1") } as Program["parsed"], workflow: flow() });
   s().addLedger({ ...routine, id: "l3", action: { ...routine.action, targetName: "Economic buyer", liveName: undefined } });
-  check("export: an entry under the name of a field an earlier run decided is left out", JSON.stringify(JSON.parse(s().exportJSON()).programs.p.context) === '{"amount":"5"}', JSON.stringify(JSON.parse(s().exportJSON()).programs.p.context));
+  check("export: nothing a person wrote in the work context is in it, nor that they wrote something [V10, records-R4-3]", JSON.stringify(JSON.parse(s().exportJSON()).programs.p.context) === "{}" && !("personKeys" in JSON.parse(s().exportJSON()).programs.p), JSON.stringify(JSON.parse(s().exportJSON()).programs.p.context));
   s().deleteProgram("p");
   s().upsertProgram(program());
   s().addRun({ id: "r", programId: "p", workflowId: "w", actor: "human", mode: "guide", startedAt: 0, interventionIds: [], requirementsMet: [], regroundings: 0 });

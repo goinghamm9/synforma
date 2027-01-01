@@ -1865,8 +1865,12 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       if (!m) continue;
       if (ticked.includes(box.key)) {
         await enterAnswer(m, "true", step);
-        if (m.state === "answered") for (const c of collected.values()) if (c.met === m) (ctx.shown!.set(c.id, c.value), ctx.visible!.add(c.id));
         if (m.state !== "answered") open.push(leftJudgment(m));
+        // The approval showed it: what the person ticked there is approved with the rest.
+        for (const c of [...collected.values()].filter((x) => x.met === m)) {
+          ctx.shown!.set(c.id, c.value);
+          ctx.visible!.add(c.id);
+        }
       } else if (box.required) {
         Object.assign(m, { state: "left", why: UNTICKED });
         open.push(leftJudgment(m));

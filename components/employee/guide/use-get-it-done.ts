@@ -2,12 +2,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { RemoteDecider } from "@/lib/synforma/decisions";
-import { endText, finished, statementText, storedPayload } from "@/lib/synforma/engine/judgment";
+import { endText, finished, statementText, storedPayload, undecidedText } from "@/lib/synforma/engine/judgment";
 import { performedControls } from "@/lib/synforma/engine/ledger";
 import { asHeldNow, liveCommit, runWorkflow, shownValues, type ShownValues } from "@/lib/synforma/engine/runner";
 import { sameControlName } from "@/lib/synforma/engine/trust";
 import { useSynforma } from "@/lib/synforma/store";
-import type { Action, ApprovalField, ApprovalRequest, AssistancePreference, ControlIdentity, Program, Requirement, Workflow } from "@/lib/synforma/types";
+import type { Action, ApprovalBox, ApprovalField, ApprovalRequest, AssistancePreference, ControlIdentity, Program, Requirement, Workflow } from "@/lib/synforma/types";
 import type { CurrentRun, GuideRefs, RecordEvent } from "./shared";
 import type { GetItDoneState } from "./types";
 import type { ApprovalsApi } from "./use-approvals";
@@ -25,6 +25,10 @@ interface PreparedCommit {
   left: { requirementId: string | null; fieldName: string }[];
   /** Judgment requirements no field answers: approving states that the person has judged them. */
   statements: NonNullable<ApprovalRequest["statements"]>;
+  /** Fields that hold something nobody decided. */
+  undecided: NonNullable<ApprovalRequest["undecided"]>;
+  /** The boxes of the commit screen, for the person to tick in the approval. */
+  boxes: ApprovalBox[];
   targetName: string;
 }
 
@@ -89,7 +93,7 @@ export function useGetItDone({
   const keyDocRef = useRef<Document | null>(null);
   const shortcutRef = useRef<() => void>(() => {});
 
-  const commitNow = useCallback(async (approved: ControlIdentity | undefined, approvedValues: ShownValues) => {
+  const commitNow = useCallback(async (approved: ControlIdentity | undefined, approvedValues: ShownValues, ticked: string[]) => {
     const driver = driverRef.current;
     const id = runIdRef.current;
     const g = gidRef.current;
@@ -121,7 +125,7 @@ export function useGetItDone({
         actor: "human",
         // The person approved one live control a moment ago. If another one is there by now, the runner asks about that one.
         // What was left is the person's: nothing is entered there, not even to repair the form.
-        policy: { commits: "ask", scope: "all", steps: [step.id], approved, approvedValues, leave: g.left.map((l) => l.fieldName) },
+        policy: { commits: "ask", scope: "all", steps: [step.id], approved, approvedValues, ticked, leave: g.left.map((l) => l.fieldName).filter((name) => !ticked.includes(name)) },
         decider: decider ?? undefined,
         values: useSynforma.getState().valuesOf({ programId: program.id }),
         ledger: { runId: id, programId: program.id },
@@ -154,21 +158,24 @@ export function useGetItDone({
     }
   }, [assistingRef, context, currentRun, decider, driverRef, ledgerRef, observerRef, personKeys, phaseRef, program.id, record, requestApproval, requirements, runIdRef, setCursor, workflow]);
 
-  /** `again`: the person has had the application to themselves since Synforma filled the form. */
-  const openGetItDoneApproval = useCallback((again = false) => {
+  const openGetItDoneApproval = useCallback(() => {
     const g = gidRef.current;
     const id = runIdRef.current;
     const driver = driverRef.current;
     if (!g || !id || !driver || phaseRef.current !== "running" || hasPending()) return;
-    const leftNames = g.left.map((l) => l.fieldName);
+    const { page } = driver.snapshot();
+    // A box the person has ticked in the application since is theirs already.
+    const boxes = g.boxes.filter((b) => !page.fields.some((f) => f.key === b.key && f.checked));
+    const leftNames = g.left.map((l) => l.fieldName).filter((name) => !g.boxes.some((b) => b.name === name));
+    const undecided = g.undecided.filter((u) => !leftNames.includes(u.name));
+    const nothingLeft = !leftNames.length && !g.statements.length && !undecided.length && !boxes.length;
     // The request names the control that is on the screen now; without one the runner asks once it finds it.
     const control = liveCommit(driver, g.actions[0]) ?? undefined;
-    const { page } = driver.snapshot();
     const entered = asHeldNow(page, g.entered);
     const shown = shownValues(page, entered);
     const name = control?.name ?? g.targetName;
     const plannedName = sameControlName(name, g.targetName) ? undefined : g.targetName;
-    record("approval_requested", { via: "get_it_done", payload: storedPayload(entered), sources: Object.fromEntries(entered.map((f) => [f.label, f.source])), leftForYou: leftNames, ...(g.statements.length ? { statements: g.statements.map((s) => s.requirementId) } : {}), control: name, ...(plannedName ? { plannedName } : {}) }, g.commitStepId, `Approval requested: ${name}`);
+    record("approval_requested", { via: "get_it_done", payload: storedPayload(entered), sources: Object.fromEntries(entered.map((f) => [f.label, f.source])), leftForYou: leftNames, ...(boxes.length ? { boxes: boxes.map((b) => b.name) } : {}), ...(undecided.length ? { undecided: undecided.map((u) => u.name) } : {}), ...(g.statements.length ? { statements: g.statements.map((s) => s.requirementId) } : {}), control: name, ...(plannedName ? { plannedName } : {}) }, g.commitStepId, `Approval requested: ${name}`);
     void requestApproval(
       {
         stepId: g.commitStepId,
@@ -176,18 +183,20 @@ export function useGetItDone({
         control,
         plannedName,
         commit: true,
-        summary: [`Synforma prepared the routine fields and stopped before "${name}".`, leftNames.length ? `Left for you: ${leftNames.join(", ")}.` : g.statements.length ? "" : "Nothing was left for you.", ...g.statements.map(statementText), `Approving commits the record in ${program.application.name}.`].filter(Boolean).join(" "),
+        summary: [`Synforma prepared the routine fields and stopped before "${name}".`, leftNames.length ? `Left for you: ${leftNames.join(", ")}.` : nothingLeft ? "Nothing was left for you." : "", ...g.statements.map(statementText), undecidedText(undecided), `Approving commits the record in ${program.application.name}.`].filter(Boolean).join(" "),
         payload: Object.fromEntries(entered.map((f) => [f.label, f.value])),
         fields: entered,
         ...(g.statements.length ? { statements: g.statements } : {}),
+        ...(undecided.length ? { undecided } : {}),
+        ...(boxes.length ? { boxes } : {}),
       },
       {
         leftForYou: leftNames,
         denyLabel: leftNames.length ? "Let me finish first" : "Not yet",
         onDecision: (decision) => {
-          if (decision === "granted") {
+          if (decision !== "denied") {
             record("approval_granted", { via: "get_it_done" }, g.commitStepId, "Approval granted");
-            void commitNow(control, shown);
+            void commitNow(control, shown, typeof decision === "object" ? boxes.filter((b) => decision.ticked.includes(b.key)).map((b) => b.name) : []);
           } else {
             record("approval_denied", { via: "get_it_done", deferred: true }, g.commitStepId, "Approval deferred: the person will finish first");
           }
@@ -269,7 +278,7 @@ export function useGetItDone({
         const lastClick = commitStep.actions.map((a, i) => (a.kind === "click" ? i : -1)).filter((i) => i >= 0).pop() ?? commitStep.actions.length - 1;
         const actions = commitStep.actions.slice(idx >= 0 ? idx : lastClick);
         const targetName = actions[0]?.targetName ?? commitStep.anchor.elementName ?? commitStep.title;
-        gidRef.current = { commitStepId: commitStep.id, actions, entered: result.entered ?? [], left, statements: result.statements ?? [], targetName };
+        gidRef.current = { commitStepId: commitStep.id, actions, entered: result.entered ?? [], left, statements: result.statements ?? [], undecided: result.undecided ?? [], boxes: result.boxes ?? [], targetName };
         useSynforma.getState().addAudit({ actor: "synforma", action: "get it done stopped before commit", target: targetName, detail: left.length ? `left for the person: ${left.map((l) => l.fieldName).join(", ")}` : undefined, runId: id, programId: program.id });
         setGid((prev) => ({ ...prev, status: "ready", stoppedBefore: targetName }));
         assistingRef.current = null;
@@ -296,7 +305,7 @@ export function useGetItDone({
 
   const reopenApproval = useCallback(() => {
     if (!gidRef.current || phaseRef.current !== "running") return;
-    openGetItDoneApproval(true);
+    openGetItDoneApproval();
   }, [openGetItDoneApproval, phaseRef]);
 
   const chooseNextTime = useCallback(

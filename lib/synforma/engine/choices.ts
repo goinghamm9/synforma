@@ -40,6 +40,16 @@ export function choicesOf(on: PageModel, requirements: Requirement[], doubtful: 
   });
 }
 
+/**
+ * For every control of a screen that is one choice of several, or holds a value by being pressed or ticked: the field it
+ * stands for. Where somebody points is recorded under that name, because the choice itself can be their answer.
+ */
+export function choiceFieldsOf(page: PageModel, requirements: Requirement[]): Map<string, { key: string; name: string }> {
+  const judged = choicesOf(page, requirements).flatMap((c) => c.members.map((m) => [m.key, { key: c.field.key, name: c.field.name }] as const));
+  const held = page.elements.filter((e) => e.pressed !== undefined || e.role === "option" || (e.role === "menuitem" && e.checked !== undefined)).map((e) => [e.key, { key: `choice:${e.role}:${slug(e.region ?? "")}`, name: e.region ?? "a choice" }] as const);
+  return new Map([...held, ...judged]);
+}
+
 /** The fields of a screen that ask for a judgment: by what they ask, by their own words, or because the plan fills them for a flagged requirement. */
 export function judgmentFieldsOn(page: PageModel, requirements: Requirement[], workflow?: Workflow): SemanticElement[] {
   const flagged = new Set(requirements.filter((r) => r.judgment).map((r) => r.id));

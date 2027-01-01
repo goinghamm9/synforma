@@ -131,7 +131,7 @@ function Question({ request, step, onAnswer }: Props & { request: JudgmentReques
               </div>
             ) : g.fields[0].plain ? (
               <p id={`${id}-${i}`} className="text-xs leading-relaxed text-graphite" data-testid="judgment-plain">
-                This form needs your judgment, so Synforma makes up nothing that no requirement asks for.
+                No requirement says what goes in here, so Synforma does not make it up.
               </p>
             ) : null}
             {g.fields.map((f) => (

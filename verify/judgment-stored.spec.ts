@@ -128,7 +128,7 @@ async function storeCases() {
   const kept = new Map<string, string>();
   Object.assign(globalThis, { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) } });
   const { useSynforma } = await import("../lib/synforma/store");
-  const { decidedKeys, forgetValues, noteJudgmentValues } = await import("../lib/synforma/store/person-values");
+  const { writtenEntries, forgetValues, noteTypedValues } = await import("../lib/synforma/store/person-values");
   const s = useSynforma.getState;
   const program = (extra: Partial<Program> = {}): Program => ({ id: "p", title: "P", objectiveText: "x", application: { name: "A", baseUrl: "/app" }, parsed: { requirements: REQS } as Program["parsed"], workflow: PLAN, graphId: "g", status: "active", planner: "heuristic", createdAt: 0, updatedAt: 0, ...extra });
   const begin = (extra: Partial<Program> = {}) => { s().resetAll(); s().upsertProgram(program(extra)); s().addRun({ id: "r", programId: "p", workflowId: "w", actor: "agent", mode: "act", startedAt: 0, interventionIds: [], requirementsMet: [], regroundings: 0 }); };
@@ -152,7 +152,7 @@ async function storeCases() {
   const observe = (requirements: Requirement[], first: SemanticElement[], then: PageModel, workflow: Partial<Workflow> = {}) => {
     begin({ parsed: { requirements } as Program["parsed"], workflow: flow() });
     let page = pageWith(first, FORM);
-    const observer = new HumanObserver({ driver: { snapshot: () => ({ page, elements: new Map() }), doc: { addEventListener() {}, removeEventListener() {} }, win: {}, rectFor: () => null }, workflow: { ...flow(step("s1", [click("Next")], { anchor: { heading: FORM.heading } })), ...workflow }, requirements, sensing: false, hooks: { onPage: (p: PageModel) => noteJudgmentValues(s().valuesOf({ runId: "r" }), p, requirements, flow()), onEvent: (type: RunEvent["type"], data: Record<string, unknown>, stepId: string, message: string) => void s().addEvent({ runId: "r", type, data, stepId, message }), onSignal: (x: StruggleSignal) => void s().addSignal({ ...x, runId: "r" }), onStepChange() {}, onComplete() {} } } as unknown as ConstructorParameters<typeof HumanObserver>[0]);
+    const observer = new HumanObserver({ driver: { snapshot: () => ({ page, elements: new Map() }), doc: { addEventListener() {}, removeEventListener() {} }, win: {}, rectFor: () => null }, workflow: { ...flow(step("s1", [click("Next")], { anchor: { heading: FORM.heading } })), ...workflow }, requirements, sensing: false, hooks: { onPage: (p: PageModel) => noteTypedValues(s().valuesOf({ runId: "r" }), p, requirements, flow()), onEvent: (type: RunEvent["type"], data: Record<string, unknown>, stepId: string, message: string) => void s().addEvent({ runId: "r", type, data, stepId, message }), onSignal: (x: StruggleSignal) => void s().addSignal({ ...x, runId: "r" }), onStepChange() {}, onComplete() {} } } as unknown as ConstructorParameters<typeof HumanObserver>[0]);
     const tick = () => (observer as unknown as { tick: () => void }).tick();
     tick();
     page = then;
@@ -190,11 +190,9 @@ async function storeCases() {
   values().add("Decision-maker", TOM);
   begin();
   check("14.8: so does a reset", event("Tom Reyes").message === "Tom Reyes", s().events.at(-1)?.message);
-  const entry = (await run(savingApp([DM, CREATE]), flow(step("s1", [fill(DM, "{{req:r1}}")])), { requirements: [R1], ask: answers({ "Decision-maker": TOM }) })).ledger[0];
-  const renamed = { ...entry, action: { ...entry.action, targetName: "Contact", liveName: "Counterpart" } };
-  check("14.9: an entry under the live name of a decided field is the person's answer", decidedKeys(program({ parsed: { requirements: [] } as unknown as Program["parsed"], workflow: flow(), context: { counterpart: TOM, amount: "5" }, personKeys: ["counterpart", "amount"] }), [renamed]).join() === "counterpart");
+  check("14.9: every entry of the work context a person wrote is theirs, whatever field it is for; the entry address is no value", Object.keys(writtenEntries(program({ context: { counterpart: TOM, amount: "5", note: "x", entryUrl: "/app" }, personKeys: ["counterpart", "amount", "entryUrl"] }))).join() === "counterpart,amount");
   const notes = new PersonValues();
-  noteJudgmentValues(notes, pageWith([people("Approver", { value: "Select a contact" }), box("Budget approved", { checked: true })]), []);
+  noteTypedValues(notes, pageWith([people("Approver", { value: "Select a contact" }), box("Budget approved", { checked: true })]), []);
   check("14.10: a placeholder and a tick are no values", notes.size === 0);
   let filledIn = false;
   const amount = bound(text("Amount"));

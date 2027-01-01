@@ -3,6 +3,7 @@ import { ground } from "../interaction/grounding";
 import { generalizeRoute } from "../interaction/snapshot";
 import { KeyboardAggregator, PointerAggregator } from "../interaction/telemetry";
 import { similarity } from "../interaction/text";
+import { choiceFieldsOf } from "./choices";
 import { inferFriction } from "./friction";
 import { verifyRequirements } from "./runner";
 import type {
@@ -127,6 +128,18 @@ export class HumanObserver {
   }
   private sensingOn = true;
 
+  /** The field a control is a choice of, for every screen of the run. */
+  private readonly choiceFields = new Map<string, { key: string; name: string }>();
+  /** Where the pointer rested, with the field's name in place of the choice: nobody has made one yet, and it says what they consider. */
+  private withoutChoices(targets: PointerWindow["hoverTargets"]): PointerWindow["hoverTargets"] {
+    const merged = new Map<string, PointerWindow["hoverTargets"][number]>();
+    for (const t of targets) {
+      const at = { ...t, ...this.choiceFields.get(t.key) };
+      merged.set(at.key, { ...at, dwellMs: at.dwellMs + (merged.get(at.key)?.dwellMs ?? 0) });
+    }
+    return [...merged.values()].sort((a, b) => b.dwellMs - a.dwellMs);
+  }
+
   private startTelemetry(doc: Document) {
     if (!this.sensingOn || this.pointer) return;
     this.pointer = new PointerAggregator({
@@ -140,7 +153,7 @@ export class HumanObserver {
         this.targetHoverMs = w.targetHoverMs;
         this.targetApproaches = w.targetApproaches;
         this.targetWithdrawals = w.targetWithdrawals;
-        if (w.sampleCount > 0 || w.clicks > 0) this.opts.hooks.onEvent("pointer_window", { ...w, hoverTargets: w.hoverTargets.slice(0, 3) }, this.currentStep?.id);
+        if (w.sampleCount > 0 || w.clicks > 0) this.opts.hooks.onEvent("pointer_window", { ...w, hoverTargets: this.withoutChoices(w.hoverTargets).slice(0, 3) }, this.currentStep?.id);
       },
     });
     this.keyboard = new KeyboardAggregator({
@@ -301,6 +314,7 @@ export class HumanObserver {
     this.attach(doc);
     const page = driver.snapshot().page;
     this.lastPage = page;
+    for (const [key, field] of choiceFieldsOf(page, this.opts.requirements)) this.choiceFields.set(key, field);
     hooks.onPage?.(page);
     const now = Date.now();
 
