@@ -1344,8 +1344,6 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     hooks.onEvent("step_entered", { title: step.title, mode: step.mode }, step.id, step.title);
     hooks.onStep?.(step, "entered");
     page = driver.snapshot().page;
-    /** The commit went through: what is on the screen now belongs to another record. */
-    let submitted = false;
     const carriedHere = carried.filter((c) => c.route === step.route).map((c) => c.action);
     if (carriedHere.length) carried.splice(0, carried.length, ...carried.filter((c) => c.route !== step.route));
 
@@ -1541,7 +1539,6 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
           }
         }
         if (!refused) {
-          submitted = true;
           // The next form is another record: its fields are nobody's decision yet. A message that does not say it was done,
           // on the same address, can be about this one; then the answers stay under the gate.
           const news = page.alerts.filter((a) => !ctx.alertsBefore.includes(a));
@@ -1579,7 +1576,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     }
     // A step that ends with a fill has asked nothing about its last fields yet; one that moved on is on the next step's screen.
     const lastAction = stepActions[stepActions.length - 1];
-    if (!submitted && ((lastAction && isFill(lastAction)) || met.some((m) => m.state === "open"))) await askJudgment(step);
+    if ((lastAction && isFill(lastAction)) || met.some((m) => m.state === "open")) await askJudgment(step);
     // A form that jumped back to an earlier screen (a late validation) leaves the next step on the wrong screen: move forward until the step's own screen is back.
     // Only a screen that belongs to a known step before the target (a jump back, or a step the policy skipped) is moved through; a screen that matches no known step is a renamed heading and is left alone.
     if (!step.commit && step.anchor?.heading) {

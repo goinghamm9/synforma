@@ -75,6 +75,17 @@ const NEW = "/judgment-fixture/new";
     const off = await run("a disabled option", { objective: DECIDER, fills: [DM], answers: { "Decision-maker": HELEN } });
     check("an option the application has disabled is neither offered nor entered", off.options[0].join() === TOM && !off.sent, JSON.stringify(off));
 
+    const looked = await page.evaluate(async ({ url, value }) => {
+      const { driver } = window.__synforma;
+      localStorage.setItem("judgment-fixture", "plain");
+      await driver.goto("/sandbox/crm");
+      await driver.goto(url);
+      const seen = [];
+      const r = await driver.perform({ kind: "select", target: "combobox:decision-maker", targetName: "Decision-maker", targetRole: "combobox", value, label: "x" }, (live) => { seen.push(live.model.name); return "not now"; });
+      return { seen, refused: r.refused, error: r.error, value: driver.snapshot().page.fields[0].value };
+    }, { url: NEW, value: TOM });
+    check("the driver asks once more right before an entry, with the live field, and enters nothing when refused", looked.seen.join() === "Decision-maker" && looked.refused === true && looked.value === "Select a contact", JSON.stringify(looked));
+
     const silent = await run("a silent review", { objective: DECIDER, fills: [DM], answers: { "Decision-maker": TOM }, twoScreens: true });
     check("a review screen that repeats nothing: the answer is read one step back, then submitted", silent.outcome === "completed" && silent.sent?.dm === TOM && silent.asked.length === 1 && silent.clicked.join() === "Next,Back,Next,Create opportunity", JSON.stringify(silent));
   } catch (e) {
