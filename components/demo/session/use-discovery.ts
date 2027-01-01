@@ -9,6 +9,7 @@ import { readingSummary } from "@/lib/synforma/engine/model-activity";
 import { planAgain, planProgram, type PlannedProgram } from "@/lib/synforma/engine/plan-program";
 import { createPlanner, fetchPlannerStatus, plannerKindOf, plannerVendor, plannerWord, programPlannerKind, resolvePlannerKind } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
+import { askedFor } from "@/lib/synforma/models/participants";
 import { cloneGraph, countByType, createGraph } from "@/lib/synforma/graph/work-graph";
 import type { TargetApp } from "@/lib/synforma/targets";
 import type { PlannerKind, Program, WorkGraph } from "@/lib/synforma/types";
@@ -115,11 +116,12 @@ export function useDiscovery({ connection, programId, plannerStatus, setPhase, s
   const plan = React.useCallback(
     async (prog: Program, states: DiscoveredState[], graph: WorkGraph, kind: PlannerKind, how: Replanned = "rediscovered", status?: PlannerStatus | null) => {
       const planner = createPlanner(kind, status, { decider });
-      planner.onWait = (waiting) => setDiscovery((d) => ({ ...d, waiting }));
+      const known = status ?? plannerStatus;
+      planner.onWait = (waiting) => setDiscovery((d) => ({ ...d, waiting, awaited: waiting?.kind === "ensemble" && known ? askedFor(known, waiting.task).length : undefined }));
       const rulings = storedRulings(useSynforma.getState().programs[prog.id] ?? prog);
       store(prog, await planProgram({ planner, objectiveText: prog.objectiveText, appName: target.name, states, graph, startUrl: target.baseUrl, decider, rulings }), graph, kind, how);
     },
-    [decider, store, target],
+    [decider, plannerStatus, store, target],
   );
 
   /** Planning for somebody who waits for a first plan, or for a new one: without one the program is a draft. */

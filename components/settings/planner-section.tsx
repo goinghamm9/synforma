@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { Badge, Button, Skeleton } from "@/components/ui";
 import { plannerLabel, resolvePlannerKind } from "@/lib/synforma/planner";
+import { DEFAULT_ENSEMBLE_BUDGET as LIMIT } from "@/lib/synforma/ensemble";
+import { askedFor, modelName, participantsOf, READER_JOBS } from "@/lib/synforma/models/participants";
 import { PlannerStatusSchema, type PlannerStatus } from "@/lib/synforma/planner/protocol";
 import { useSynforma } from "@/lib/synforma/store";
 import type { SynformaSettings } from "@/lib/synforma/types";
@@ -15,7 +17,47 @@ const OPTIONS: { value: Preference; label: string; hint: string }[] = [
   { value: "auto", label: "Automatic", hint: "Use the language model the server has for each job (table above); otherwise the heuristic planner." },
   { value: "heuristic", label: "Heuristic only", hint: "Deterministic and lexical. Runs without any key and behaves the same every time." },
   { value: "llm", label: "Language model", hint: "Requires ANTHROPIC_API_KEY (Claude), OPENAI_API_KEY (OpenAI), GEMINI_API_KEY (Gemini) or XAI_API_KEY (Grok) on the server, or an endpoint named in MODEL_ENDPOINTS. Falls back to the heuristic planner, with a warning here, when there is none." },
+  {
+    value: "ensemble",
+    label: "Several readers",
+    hint: "Several readers plan side by side, and where they disagree you rule. It costs one call for each model listed above and each of two jobs; with none listed only the rules read, and nothing is sent.",
+  },
 ];
+/** What Automatic does on a server that names models as readers. */
+const AUTO_WITH_READERS = "Use several readers for planning, because the server names models for that (listed above), and the language model the server has for each other job; otherwise the heuristic planner.";
+
+const number = new Intl.NumberFormat("en-US");
+const seconds = (ms: number) => Math.round(ms / 1000);
+
+/** The models that plan side by side, and how much one plan may use. */
+function Readers({ status }: { status: PlannerStatus }) {
+  const named = participantsOf(status);
+  const asked = new Set(READER_JOBS.flatMap((job) => askedFor(status, job).map((m) => m.id)));
+  return (
+    <FieldRow label="Readers of a plan" hint="The models PLANNER_ENSEMBLE names on the server. Nothing here can change them.">
+      <div data-testid="settings-readers">
+        {named.length ? (
+          <>
+            <ul className="space-y-1 text-sm text-graphite" aria-label="Models that read for a plan">
+              {named.map((m) => (
+                <li key={m.id} className="[overflow-wrap:anywhere]" data-testid="settings-reader">
+                  <span className="mono-data text-[13px] text-ink">{modelName(m)}</span>
+                  {asked.has(m.id) ? null : <span className="text-slate"> · not asked: {named.indexOf(m) >= LIMIT.maxMembers ? `a plan asks the first ${LIMIT.maxMembers}` : "the server leaves both jobs to the rules"}</span>}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-[13px] leading-relaxed text-slate">When several readers plan, each model that is asked gets the objective and the names, labels, options and routes of the discovered screens.</p>
+          </>
+        ) : (
+          <p className="text-sm text-graphite">The server names none. Under Several readers the rules then read in three ways, and nothing is sent to a model for planning.</p>
+        )}
+        <p className="mt-2 text-[13px] leading-relaxed text-slate" data-testid="settings-reader-budget">
+          A plan may use {LIMIT.maxMembers} models, {LIMIT.maxCalls} calls, {number.format(LIMIT.maxTokens)} tokens and {seconds(LIMIT.maxWallClockMs)} s of waiting. Each reads once and sees no other&rsquo;s answer.
+        </p>
+      </div>
+    </FieldRow>
+  );
+}
 
 type Fetch = { state: "loading" } | { state: "ok"; status: PlannerStatus } | { state: "error"; message: string };
 
@@ -106,6 +148,7 @@ export function PlannerSection() {
       </FieldRow>
 
       {status ? <ModelMatrix status={status} preference={preference} /> : null}
+      {status ? <Readers status={status} /> : null}
 
       <FieldRow label="Preference" hint="Which planner Synforma should use for new programs and new interventions.">
         <fieldset>
@@ -125,7 +168,7 @@ export function PlannerSection() {
                   />
                   <span className="min-w-0">
                     <span className="block text-sm font-medium text-ink">{o.label}</span>
-                    <span className="mt-0.5 block text-[13px] leading-relaxed text-slate">{o.hint}</span>
+                    <span className="mt-0.5 block text-[13px] leading-relaxed text-slate">{o.value === "auto" && status && resolvePlannerKind("auto", status) === "ensemble" ? AUTO_WITH_READERS : o.hint}</span>
                   </span>
                 </label>
               );

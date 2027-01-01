@@ -9,6 +9,7 @@ import type { Program } from "@/lib/synforma/types";
 import { cn, formatDuration } from "@/lib/utils";
 import { ChangeList, ErrorNote, LogView, ModeBadge, Note, OutcomeBadge, PanelSkeleton, TrustStopCard } from "./bits";
 import { JudgmentStop } from "./judgment-stop";
+import { ReadingLine } from "./readers/reading-line";
 import { useMissionSession } from "./session/context";
 import { PERSON_ENTRY_NOTE, useWorkContext } from "./session/use-work-context";
 import { TargetPicker } from "./target-picker";
@@ -142,7 +143,7 @@ function ProgressLine({ program }: { program: Program | null }) {
           {spinner}
           {n(c.screens)} screens found · {n(c.actions)} actions · {n(c.fields)} fields · planning with the {plannerName}…
         </p>
-        <PlannerWaitLine wait={d.waiting} />
+        <PlannerWaitLine wait={d.waiting} readers={d.awaited} />
       </div>
     );
   const workflow = program?.workflow;
@@ -167,7 +168,7 @@ function ProgressLine({ program }: { program: Program | null }) {
 }
 
 function ObjectiveStage({ program }: { program: Program | null }) {
-  const { connection, discovery, context, personKeys, act, synth, uiBusy, target } = useMissionSession();
+  const { connection, discovery, context, personKeys, act, synth, uiBusy, target, reviewEvidence, setDemoView } = useMissionSession();
   const [text, setText] = React.useState(program?.objectiveText ?? target.objective);
   const work = useWorkContext(context, personKeys);
   const [details, setDetails] = React.useState(false);
@@ -221,6 +222,15 @@ function ObjectiveStage({ program }: { program: Program | null }) {
         ) : null}
       </div>
       <ProgressLine program={program} />
+      {busy ? null : (
+        <ReadingLine
+          program={program}
+          onOpen={() => {
+            reviewEvidence();
+            setDemoView("advanced");
+          }}
+        />
+      )}
       {discovery.state.status === "error" ? <ErrorNote title="Discovery failed" body={discovery.state.error} /> : null}
       {workflow && workflow.steps.length ? (
         <ol className="space-y-1" data-testid="simple-steps">

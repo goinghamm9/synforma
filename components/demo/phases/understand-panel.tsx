@@ -7,7 +7,12 @@ import { stepCannotBeUndone } from "@/lib/synforma/engine/ledger";
 import { neighbors, nodeId } from "@/lib/synforma/graph/work-graph";
 import { cn, formatPercent } from "@/lib/utils";
 import type { Action, AutonomyContract, Claim, GraphNode, PlannerKind, Program, Requirement, WorkGraph, WorkflowStep } from "@/lib/synforma/types";
+import type { DiscoveredState } from "@/lib/synforma/engine/explorer";
 import { ModeBadge, Note, PanelHeader, Stat, TrustBadge } from "../bits";
+import { ReadersSection } from "../readers/readers-section";
+import { ReadingLine } from "../readers/reading-line";
+import { hasRulings, Rulings, type RulingsProps } from "../readers/rulings";
+import { openQuestions } from "../readers/words";
 
 interface Props {
   program: Program;
@@ -18,6 +23,11 @@ interface Props {
   /** Evidence: what Synforma believes and why (claims with source and authority). */
   claims?: Claim[];
   contract?: AutonomyContract;
+  /** What a ruling needs, where several readers made the plan. */
+  rulings: Omit<RulingsProps, "program">;
+  /** The program's discovered screens: they name the fields in the Readers table. */
+  states?: DiscoveredState[];
+  onReviewEvidence: () => void;
   /** Increment to scroll the evidence section into view (e.g. after a run stopped on conflicting sources). */
   evidenceFocus?: number;
   onValidateClaim?: (claim: Claim, ok: boolean) => void;
@@ -129,14 +139,19 @@ function StepCard({ step, requirements, node, planner }: { step: WorkflowStep; r
   );
 }
 
-export function UnderstandPanel({ program, graph, plannerLabel, plannerName, claims = EMPTY_CLAIMS, contract, evidenceFocus = 0, onValidateClaim, onContractChange, onApproveContract, onApprove, onEdit, onDiscover }: Props) {
+export function UnderstandPanel({ program, graph, plannerLabel, plannerName, claims = EMPTY_CLAIMS, contract, rulings, states, onReviewEvidence, evidenceFocus = 0, onValidateClaim, onContractChange, onApproveContract, onApprove, onEdit, onDiscover }: Props) {
   const parsed = program.parsed;
   const workflow = program.workflow;
   const nodeById = React.useMemo(() => new Map((graph?.nodes ?? []).map((n) => [n.id, n] as const)), [graph]);
   const evidenceRef = React.useRef<HTMLElement>(null);
+  const rulable = React.useMemo(() => hasRulings(program), [program]);
+  const inDispute = React.useMemo(() => new Set(openQuestions(program).map((d) => d.requirement?.id)), [program]);
   const contested = React.useMemo(() => claims.filter((c) => c.status === "contested").length, [claims]);
   React.useEffect(() => {
-    if (evidenceFocus > 0) evidenceRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (evidenceFocus <= 0) return;
+    evidenceRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    // With the keyboard, too, the way to an open question ends at the question.
+    evidenceRef.current?.querySelector<HTMLElement>('[data-testid="rulings"]')?.focus({ preventScroll: true });
   }, [evidenceFocus]);
   if (!parsed || !workflow) {
     return (
@@ -177,6 +192,8 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
         }
         aside={active ? <Badge variant="verdant">Approved</Badge> : <Badge variant="amber">Awaiting approval</Badge>}
       />
+
+      <ReadingLine program={program} onOpen={onReviewEvidence} />
 
       <div className="grid grid-cols-2 gap-2">
         <Stat label="Objective confidence" value={formatPercent(parsed.confidence)} hint="Current hypothesis" />
@@ -225,6 +242,11 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
                       ) : (
                         <span className="text-amber">Insufficient evidence — no field found</span>
                       )}
+                      {inDispute.has(r.id) ? (
+                        <span className="text-slate" data-testid="requirement-disputed">
+                          Readers disagree about the field
+                        </span>
+                      ) : null}
                       {r.judgment ? (
                         <Badge variant="amber">
                           <User className="h-3 w-3" aria-hidden="true" />
@@ -312,8 +334,11 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
         <p className="text-xs leading-relaxed text-graphite">
           Synforma stores claims, not facts: each carries its source, an authority level and a confidence. The objective outranks the planner; a live observation outranks both. Disagreements are shown, never guessed away.
         </p>
+        {rulable ? <Rulings program={program} {...rulings} /> : null}
         <EvidencePanel claims={claims} onValidate={onValidateClaim} />
       </section>
+
+      <ReadersSection program={program} states={states} />
 
       <section className="space-y-2" data-testid="contract-section">
         <span className="eyebrow">Autonomy Contract</span>

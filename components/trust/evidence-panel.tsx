@@ -2,6 +2,7 @@
 import * as React from "react";
 import { AlertTriangle, Check, X } from "lucide-react";
 import { Button } from "@/components/ui";
+import { isReadersClaim } from "@/lib/synforma/engine/disputes";
 import { AUTHORITY_ORDER, TRUST_LABEL, truthReport } from "@/lib/synforma/engine/evidence";
 import type { Claim } from "@/lib/synforma/types";
 import { cn } from "@/lib/utils";
@@ -66,7 +67,10 @@ export function EvidencePanel({
               <li key={c.id} className="text-[13px] leading-snug text-ink">
                 <div>{c.statement}</div>
                 {c.reason ? <div className="mt-0.5 text-[12px] text-graphite">{c.reason}</div> : null}
-                {onValidate ? (
+                {/* Confirming or rejecting decides nothing between readers: only a ruling does. */}
+                {isReadersClaim(c) ? (
+                  <div className="mt-0.5 text-[12px] text-graphite">You rule on it under &ldquo;Where readers disagree&rdquo;.</div>
+                ) : onValidate ? (
                   <div className="mt-1.5 flex gap-2">
                     <Button size="sm" variant="outline" onClick={() => onValidate(c, true)}>
                       <Check /> This is correct

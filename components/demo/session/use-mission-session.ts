@@ -47,6 +47,8 @@ export interface MissionSession {
   plannerLabel: string;
   /** Short planner name for prose ("heuristic planner" / "Claude planner"). */
   plannerName: string;
+  /** What /api/planner/status reported; null until fetched. */
+  plannerStatus: PlannerStatus | null;
   /** What /api/decide/status reported; null until fetched. */
   decisionStatus: DecisionStatus | null;
   /** "Jev · Cloudflare Workers AI · typesafe/jev" when a decision model is configured, else null. */
@@ -516,6 +518,7 @@ export function useMissionSession(): MissionSession {
     plannerKind,
     plannerLabel,
     plannerName,
+    plannerStatus,
     decisionStatus: decision.status,
     deciderLabel: decision.label,
     connection: sessionConnection,

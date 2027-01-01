@@ -1,7 +1,12 @@
 "use client";
 import * as React from "react";
+import { askedFor, modelName, READER_JOBS } from "@/lib/synforma/models/participants";
+import { useSynforma } from "@/lib/synforma/store";
 import { PanelSkeleton } from "./bits";
+import type { RulingsProps } from "./readers/rulings";
+import { lastPlanOf } from "./session/last-plan";
 import { useMissionSession } from "./session/context";
+import type { MissionSession } from "./session/use-mission-session";
 import { TargetPicker } from "./target-picker";
 import { ConnectPanel } from "./phases/connect-panel";
 import { ObjectivePanel } from "./phases/objective-panel";
@@ -12,11 +17,19 @@ import { GuidePanel } from "./phases/guide-panel";
 import { AdaptPanel } from "./phases/adapt-panel";
 import { MeasurePanel } from "./phases/measure-panel";
 
+/** Who reads again when a person rules now: nobody while the last plan is on this page, else the models the server names. */
+function asksAgain({ program, plannerStatus, settings }: MissionSession): RulingsProps["asksAgain"] {
+  if (program && lastPlanOf(program)) return "nobody";
+  if (settings.plannerPreference === "heuristic") return [];
+  return [...new Set(READER_JOBS.flatMap((job) => askedFor(plannerStatus, job).map(modelName)))];
+}
+
 /** The eight-phase operator's view: one panel per phase, driven by the shared session. */
 export function AdvancedView() {
   const s = useMissionSession();
   const { ready, phase, program, connection, discovery, act, synth, trust, setPhase, plannerLabel, plannerName, settings } = s;
   const engineBusy = discovery.state.status === "running" || act.state.status === "running" || synth.state.status === "running" || s.uiBusy;
+  const states = useSynforma((st) => (program ? st.discoveries[program.id] : undefined));
   const graphForPreview = discovery.liveGraph ?? s.storeGraph;
 
   if (!ready) return <PanelSkeleton />;
@@ -78,6 +91,18 @@ export function AdvancedView() {
         plannerName={plannerName}
         claims={trust.claims}
         contract={trust.contract}
+        rulings={{
+          busy: act.state.status === "running" || synth.state.status === "running" ? "A run is under way. It keeps the plan it started with, so you can rule when it has ended." : discovery.state.status === "running" ? "Synforma is exploring the application. You can rule when there is a plan again." : null,
+          planning: discovery.state.status === "planning",
+          wait: discovery.state.waiting,
+          awaited: discovery.state.awaited,
+          error: discovery.state.status === "error" ? discovery.state.error : null,
+          asksAgain: asksAgain(s),
+          onRule: discovery.rule,
+          onWithdraw: discovery.withdrawRuling,
+        }}
+        states={states}
+        onReviewEvidence={s.reviewEvidence}
         evidenceFocus={s.evidenceFocus}
         onValidateClaim={trust.validate}
         onContractChange={trust.setContract}
