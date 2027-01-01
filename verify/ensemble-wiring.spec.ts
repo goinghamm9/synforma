@@ -125,6 +125,25 @@ async function variable() {
     const got = [await named(), await named()];
     check(`1 ${what} is left out, the others stay, one warning with the place and not the value`, got.every((g) => g === "claude claude-opus-5-6, local small") && warnings.length === 1 && warnings[0].startsWith(`[synforma] PLANNER_ENSEMBLE: entry ${i + 2} ${problem}`) && warnings[0].endsWith("; left out") && !/s3cr3t|123456|internal|gemini/.test(warnings[0]), `${got[0]} ${warnings.join(" | ")}`);
   }
+  // A key or an address put where a model belongs is none, whichever provider it was given to and whoever it belongs to.
+  const every = { ...base, GEMINI_API_KEY: "AIza-FAKE-cccccccccc", XAI_API_KEY: "xai-FAKE-dddddddddd", XAI_BASE_URL: "https://grok.internal.example/v1", CLOUDFLARE_API_TOKEN: "cf-FAKE-eeeeeeeeee" };
+  const FAKE = /FAKE|123456|internal/;
+  for (const [i, entry] of ["openai/sk-FAKE-bbbbbbbbbbbb", "claude/sk-ant-FAKE-aaaaaaaaaaaa", "gemini/AIza-FAKE-cccccccccc", "grok/xai-FAKE-dddddddddd", "xai/grok.internal.example", "claude/sk-FAKE-bbbbbbbbbbbb", "openai/endpoint-key-123456", "gateway/sk-ant-fake-AAAAAAAAAAAA", "local/cf-FAKE-eeeeeeeeee"].entries()) {
+    warnings.length = 0;
+    configure({ ...every, PLANNER_ENSEMBLE: `claude,${",".repeat(20 + i)}${entry},local` });
+    const { text } = await status();
+    check(`safety-8: ${entry.split("/")[0]} with a secret as its model is left out (${i + 1})`, (await named()) === "claude claude-opus-5-6, local small" && !FAKE.test(text) && warnings.length === 1 && warnings[0].startsWith(`[synforma] PLANNER_ENSEMBLE: entry ${i + 22} `) && !FAKE.test(warnings[0]), `${text} ${warnings.join(" | ")}`);
+    const asked = await post({ ...MAP, member: entry });
+    check(`safety-8: and a request for it is a stranger's (${i + 1})`, asked.status === 400 && same(asked.body, STRANGER), asked.text);
+  }
+  warnings.length = 0;
+  configure({ ...every, [ROUTE_VARIABLES.mapFields]: "openai/sk-ant-FAKE-aaaaaaaaaaaa", GEMINI_MODEL: "AIza-FAKE-cccccccccc" });
+  delete process.env.CLOUDFLARE_API_TOKEN;
+  const routedText = (await status()).text;
+  check("safety-8: a job's route and a vendor's own variable are held to the same", !FAKE.test(routedText) && !FAKE.test(warnings.join()) && warnings.length === 2 && (JSON.parse(routedText) as PlannerStatus).jobs?.mapFields?.configured === false, `${routedText} ${warnings.join(" | ")}`);
+  configure({ ...base, MODEL_ENDPOINT_LOCAL_API_KEY: "large", PLANNER_ENSEMBLE: "gateway/large,local" });
+  check("safety-8: a placeholder for a key rules out no other provider's model of that name", (await named()) === "gateway large, local small", await named());
+
   configure({ ...base, PLANNER_ENSEMBLE: "mistral,local/" });
   check("1 a list with nothing usable: no ensemble in the status", (await status()).text === without);
 
