@@ -193,7 +193,8 @@ const line = (page) => page.getByTestId("graph-model-calls").innerText();
         const sent = [];
         await context.route("**/api/planner", (route) => {
           const req = route.request().postDataJSON();
-          sent.push(req.task);
+          // A request names a participant only when the status names one: here it would show as another task.
+          sent.push("member" in req ? `${req.task} for ${req.member}` : req.task);
           return route.fulfill({ json: local({ task: req.task, result: req.task === "parseObjective" ? parsed : c.map(req) }, model) });
         });
         await connected(page);
