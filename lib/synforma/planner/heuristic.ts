@@ -363,6 +363,12 @@ export class HeuristicPlanner implements Planner {
       const reqsHere = requirements.filter((r) => best!.mapping.get(r.id)?.state.id === s.id);
       const actions: Action[] = [];
       const reveals: string[] = [];
+      /** The requirement a switch or a box that shows other fields is mapped to. */
+      const mappedTo = (key: string) => reqsHere.find((r) => best!.mapping.get(r.id)?.field.key === key);
+      const reveal = (name: string) => {
+        const action = revealAction(s, name, mappedTo);
+        if (!actions.some((a) => a.kind === "check" && a.target === action.target && a.value === action.value)) actions.push(action);
+      };
       const revealedByName = (key: string) => Object.entries(s.revealed).find(([, keys]) => keys.includes(key))?.[0];
       // Required fields not tied to a requirement still need values to advance.
       const judgedHere = new Set<Requirement>(reqsHere.filter((r) => r.judgment));
@@ -371,10 +377,10 @@ export class HeuristicPlanner implements Planner {
         const rev = revealedByName(f.key);
         if (rev && !reveals.includes(rev)) {
           reveals.push(rev);
-          actions.push(revealAction(s, rev));
+          reveal(rev);
         }
         // Every field that answers a judgment requirement is bound to it, not only the one the requirement is mapped to.
-        const judged = judgmentAnsweredBy(judgments, f, s.page.heading)[0];
+        const judged = judgmentAnsweredBy(judgments, f)[0];
         if (judged) judgedHere.add(judged);
         actions.push(judged ? fillAction(f, `{{req:${judged.id}}}`, `${f.name} ← requirement ${judged.id.replace("r", "")}`) : isStatement(f) ? fillAction(f, "true", `Confirm "${f.name}"`) : fillAction(f, `{{field:${f.key}}}`, `Fill ${f.name}`));
       }
@@ -383,9 +389,9 @@ export class HeuristicPlanner implements Planner {
         const rev = revealedByName(m.field.key);
         if (rev && !reveals.includes(rev)) {
           reveals.push(rev);
-          actions.push(revealAction(s, rev));
+          reveal(rev);
         }
-        actions.push({ ...fillAction(m.field, `{{req:${r.id}}}`, `${m.field.name} ← requirement ${r.id.replace("r", "")}`) });
+        if (!actions.some((a) => a.target === m.field.key && a.value === `{{req:${r.id}}}`)) actions.push({ ...fillAction(m.field, `{{req:${r.id}}}`, `${m.field.name} ← requirement ${r.id.replace("r", "")}`) });
         // A requirement with a date expectation mapped to a non-date field: fill the companion date field too.
         if (r.expectation?.withinDays && !/date/i.test(m.field.name) && m.field.inputType !== "date") {
           const companion = s.page.fields.find((f) => f.key !== m.field.key && /date/i.test(f.name) && similarity(f.name.replace(/date/i, ""), m.field.name) > 0.6);
@@ -393,7 +399,7 @@ export class HeuristicPlanner implements Planner {
             const crev = revealedByName(companion.key);
             if (crev && !reveals.includes(crev)) {
               reveals.push(crev);
-              actions.push(revealAction(s, crev));
+              reveal(crev);
             }
             actions.push({ ...fillAction(companion, `{{req:${r.id}:date}}`, `${companion.name} ← requirement ${r.id.replace("r", "")} (date)`) });
             upsertEdge(graph, nodeId("field", s.route, companion.key), nodeId("requirement", r.id), "fulfills", "date", m.score);
@@ -415,7 +421,7 @@ export class HeuristicPlanner implements Planner {
             const rev = revealedByName(f.key);
             if (rev && !reveals.includes(rev)) {
               reveals.push(rev);
-              actions.push(revealAction(s, rev));
+              reveal(rev);
             }
             if (r.judgment) judgedHere.add(r);
             actions.push(r.judgment ? fillAction(f, `{{req:${r.id}}}`, `${f.name} ← requirement ${r.id.replace("r", "")}`) : fillAction(f, opt, `${f.name} ← requirement ${r.id.replace("r", "")} (${opt})`));
@@ -465,7 +471,7 @@ export class HeuristicPlanner implements Planner {
         const finalActions: Action[] = [...actions];
         // Consent gates: unchecked acknowledgement boxes on the commit screen are part of the workflow.
         for (const cb of s.page.fields.filter((f) => f.role === "checkbox" && !f.checked && CONSENT_RE.test(f.name))) {
-          const judged = judgmentAnsweredBy(judgments, cb, s.page.heading)[0];
+          const judged = judgmentAnsweredBy(judgments, cb)[0];
           if (finalActions.some((a) => a.target === cb.key)) continue;
           finalActions.push({ kind: "check", target: cb.key, targetName: cb.name, targetRole: "checkbox", value: judged ? `{{req:${judged.id}}}` : "true", label: judged ? `${cb.name} ← requirement ${judged.id.replace("r", "")}` : `Confirm "${cb.name}"` });
         }
@@ -748,13 +754,15 @@ function judgmentWords(r: Requirement): Set<string> {
 }
 
 const isBox = (f: SemanticElement) => f.role === "checkbox" || f.role === "switch";
-/** A heading that says what the person does on the whole screen ("Review and create", "Step 3 of 3 · Confirm") is the screen's own. */
-const SCREEN_TASK_RE = /^(step \d+( of \d+)?\s*[·:–—-]?\s*)?(review|verify|confirm|check)( (and|&) \w+| (your|the) .*)?$/i;
-/** What a field stands under: the group the form puts it in, and the section, unless its heading is that of the whole screen. */
-const standsUnder = (f: SemanticElement, heading?: string): string[] => [f.group, f.region !== heading && !SCREEN_TASK_RE.test(f.region ?? "") ? f.region : undefined].filter((x): x is string => Boolean(x) && !f.name.toLowerCase().includes(x!.toLowerCase()));
+/** The sections around a field, from the outermost: without what stands over every field of the screen. */
+export const sectionsOf = (f: SemanticElement): string[] => f.under ?? [...(f.path ?? []), ...(f.region ? [f.region] : [])];
+/** What a field stands under directly: the group the form puts it in, and its section. */
+const standsUnder = (f: SemanticElement): string[] => [f.group, sectionsOf(f).includes(f.region ?? "") ? f.region : undefined].filter((x): x is string => Boolean(x) && !f.name.toLowerCase().includes(x!.toLowerCase()));
+/** The same with every group and section around those. Only what asks for care reads this far: it never lets a value in. */
+const standsWithin = (f: SemanticElement): string[] => Array.from(new Set([...standsUnder(f), ...(f.outerGroups ?? []), ...sectionsOf(f)]));
 
 /** How far a field asks for what a requirement asks for: by its name alone, with its help text or with what it stands under. Each can add evidence, none removes it. */
-function answerScore(r: Requirement, f: SemanticElement, heading?: string): number {
+function answerScore(r: Requirement, f: SemanticElement): number {
   // The lexicon has the word "name" for "contact", and nearly every form has a field called so.
   const plain = (name: string) => (/\bname\b/i.test(r.expectation?.fieldHint ?? r.text) ? name : name.replace(/\bname\b/gi, " ").trim());
   const of = (name: string) => {
@@ -763,17 +771,16 @@ function answerScore(r: Requirement, f: SemanticElement, heading?: string): numb
     const says = score >= WITH_JUDGMENT_WORD && !SIDE_RE.test(name) && termsOf(name).some((t) => judgmentWords(r).has(t));
     return says ? Math.max(score, ANSWERS) : score;
   };
-  return Math.max(of(f.name), ...(isBox(f) ? [] : standsUnder(f, heading).map((x) => of(`${x} ${f.name}`))));
+  return Math.max(of(f.name), ...(isBox(f) ? [] : standsWithin(f).map((x) => of(`${x} ${f.name}`))));
 }
 
 /**
  * The flagged requirements a field may answer, for the wording of a question and for the ledger. It reads this field
- * alone. Whether an agent may enter something does not depend on it: see `boundTo` in the runner. `heading` is
- * that of the whole screen, which says nothing about one field.
+ * alone. Whether an agent may enter something does not depend on it: see `boundTo` in the runner.
  */
-export function judgmentAnsweredBy(requirements: Requirement[], f: SemanticElement, heading?: string): Requirement[] {
+export function judgmentAnsweredBy(requirements: Requirement[], f: SemanticElement): Requirement[] {
   return requirements.filter((r) => {
-    if (!r.judgment || answerScore(r, f, heading) < ANSWERS) return false;
+    if (!r.judgment || answerScore(r, f) < ANSWERS) return false;
     // "I confirm this refund follows the policy" is a statement of its own; "I confirm the budget is approved" states the judgment.
     const words = judgmentWords(r);
     const said = termsOf(f.name);
@@ -783,23 +790,24 @@ export function judgmentAnsweredBy(requirements: Requirement[], f: SemanticEleme
 
 /**
  * Whether a field carries words of a requirement: in its name, its group or section, or its help text. Its choices do not
- * count, since an accepted value fits many lists.
+ * count, since an accepted value fits many lists. Nor does `heading`, that of the page, even where it stands over a part of
+ * the fields only: these words let a value in.
  */
 export function carriesWordsOf(r: Requirement, f: SemanticElement, heading?: string): boolean {
-  const own = [f.name, ...standsUnder(f, heading), f.description ?? ""].join(" · ");
+  const own = [f.name, ...standsUnder(f).filter((x) => x !== heading), f.description ?? ""].join(" · ");
   const asked = collapseAcronyms(termsOf(r.text.replace(/\([^)]*\)/g, " ")), acronymsIn(own));
   const said = new Set(collapseAcronyms(termsOf(own), acronymsIn(r.text)));
   return asked.some((t) => said.has(t));
 }
 
-/** A box whose wording is a statement by whoever ticks it: "I confirm …", "This requisition is not split …". It is shown as one at approval. */
+/** A box whose wording is a statement by whoever ticks it: "I confirm …", "This requisition is not split …". It words a line and decides nothing. */
 export const isStatement = (f: Pick<SemanticElement, "role" | "name">) => f.role === "checkbox" && CONSENT_RE.test(f.name) && /^(i|we|this|by)\b/i.test(f.name);
 
 /**
  * Whether a field asks for a judgment by its own words: its name, what it stands under or its help text has a word that
- * flags a requirement. What the objective says does not matter here. `heading` is that of the whole screen.
+ * flags a requirement. What the objective says does not matter here, and no name is exempt.
  */
-export const asksForJudgment = (f: SemanticElement, heading?: string) => !isStatement(f) && needsJudgment([f.name, ...standsUnder(f, heading), f.description ?? ""].join(" · "));
+export const asksForJudgment = (f: SemanticElement) => needsJudgment([f.name, ...standsWithin(f), f.description ?? ""].join(" · "));
 
 function orderChain(list: DiscoveredState[]): DiscoveredState[] {
   const byId = new Map(list.map((s) => [s.id, s]));
@@ -828,9 +836,13 @@ function ancestorsOf(state: DiscoveredState, all: DiscoveredState[]): Discovered
   return chain;
 }
 
-function revealAction(s: DiscoveredState, name: string): Action {
+/** Shows what a switch, a section or a tab hides. A switch that a requirement asks for is turned on for that requirement. */
+function revealAction(s: DiscoveredState, name: string, mappedTo: (key: string) => Requirement | undefined): Action {
   const el = s.page.actions.find((a) => a.name === name) ?? s.page.fields.find((f) => f.name === name) ?? s.page.elements.find((e) => e.name === name);
-  if (el && (el.role === "switch" || el.role === "checkbox")) return { kind: "check", target: el.key, targetName: name, targetRole: el.role, value: "true", label: `Turn on ${name}` };
+  if (el && (el.role === "switch" || el.role === "checkbox")) {
+    const r = mappedTo(el.key);
+    return { kind: "check", target: el.key, targetName: name, targetRole: el.role, value: r ? `{{req:${r.id}}}` : "true", label: `Turn on ${name}${r ? ` ← requirement ${r.id.replace("r", "")}` : ""}` };
+  }
   return { kind: "expand", target: el?.key, targetName: name, targetRole: el?.role === "tab" ? "tab" : "button", label: `Expand ${name}` };
 }
 
@@ -851,8 +863,6 @@ export interface ResolveOptions {
   simulatePerson?: boolean;
   /** The keys of the context a person wrote. Without them nobody wrote anything. */
   personKeys?: readonly string[];
-  /** The heading of the screen the field is on; it says nothing about one field. */
-  heading?: string;
 }
 
 /** The value of a templated action; see `resolveValueFrom`. */
@@ -876,9 +886,9 @@ export function resolveValueFrom(action: Action, requirements: Requirement[], co
   if (!options.simulatePerson && (dateMatch || reqMatch || fieldMatch)) {
     // An entry for a requirement nobody flagged is the plan's, whatever else scores on the field.
     const own = requirements.find((r) => r.id === (dateMatch ?? reqMatch)?.[1]);
-    const judged = own ? (own.judgment ? [own] : []) : field ? judgmentAnsweredBy(requirements, field, options.heading) : [];
-    if (judged.length || (field && asksForJudgment(field, options.heading))) {
-      const given = personEntryFor(personEntries(context, options.personKeys), { name: field?.name ?? action.targetName ?? "" }, judged.map((requirement) => ({ requirement, date: Boolean(dateMatch) })));
+    const judged = own ? (own.judgment ? [own] : []) : field ? judgmentAnsweredBy(requirements, field) : [];
+    if (judged.length || (field && asksForJudgment(field))) {
+      const given = personEntryFor(personEntries(context, options.personKeys), { name: field?.name ?? action.targetName ?? "" });
       const usable = given && (field ? usableAnswer(given.value, field) : given.value);
       return { value: usable ?? "", source: "person" };
     }
@@ -917,7 +927,7 @@ export function resolveValueFrom(action: Action, requirements: Requirement[], co
       }
       return byRules(opts[0] ?? "");
     }
-    if (field?.role === "checkbox") return byRules("true");
+    if (field && isBox(field)) return byRules("true");
     const dateLike = field?.inputType === "date" || /date/i.test(field?.name ?? "");
     if (dateLike && r.expectation?.atLeastDays) return byRules(isoDate(r.expectation.atLeastDays + 4));
     if (dateLike && r.expectation?.withinDays) return byRules(isoDate(Math.max(1, Math.min(7, r.expectation.withinDays - 7))));

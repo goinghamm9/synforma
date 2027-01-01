@@ -2,6 +2,7 @@ import type { ChecklistItem } from "@/lib/synforma/engine/observer";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import type { PlannerWait } from "@/lib/synforma/planner/types";
 import type {
+  ApprovalDecision,
   ApprovalRequest,
   AssistanceLevel,
   AssistancePreference,
@@ -44,7 +45,7 @@ export interface FrameBox {
 }
 
 export interface PendingApproval extends ApprovalRequest {
-  resolve: (decision: "granted" | "denied") => void;
+  resolve: (decision: ApprovalDecision) => void;
   /** Judgment fields Synforma left to the person (Get It Done). */
   leftForYou?: string[];
   /** Label for the non-approving button. */
@@ -138,7 +139,7 @@ export interface GuideRunApi extends GuideRunState {
   dismissIntervention: (feedback?: AssistanceFeedback | "got_it" | "resolved") => void;
   assistStep: (stepId: string) => Promise<void>;
   showAssistanceAnyway: () => void;
-  decideApproval: (decision: "granted" | "denied") => void;
+  decideApproval: (decision: ApprovalDecision) => void;
   reloadFrame: () => Promise<void>;
   /** The person interacted with the panel: counts as activity for the hesitation timer. */
   touch: () => void;
