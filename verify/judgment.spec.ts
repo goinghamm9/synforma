@@ -56,8 +56,10 @@ function valueCases() {
   const review = one("Review outcome recorded");
   check("resolveValue: a key that only resembles the field is not an entry for it [INV-6]", v(review, outcome, { reviewer: "Marcus" }, ["reviewer"]) === "" && v(R2, f("Approved budget amount", "textbox"), { amount: "60000" }, ["amount"]) === "" && v(R2, f("Budget status", "textbox"), { status: "x", budget: "y" }, ["status", "budget"]) === "");
   const routine = { ...R1, judgment: false };
-  check("resolveValue: the senior title is gone for everyone but a simulated person", resolveValue(fill(DM, "{{req:r1}}"), [routine], {}, DM) === TOM && resolveValue(fill(DM, "{{req:r1}}"), [routine], {}, DM, { simulatePerson: true }) === HELEN);
-  check("resolveValue: a disabled option is not chosen by the rules either", resolveValue(fill(DM, "{{req:r1}}"), [routine], {}, { ...DM, disabledOptions: [TOM] }) === HELEN);
+  const lead = people("Account lead");
+  check("resolveValue: the senior title is gone for everyone but a simulated person", resolveValue(fill(lead, "{{req:r1}}"), [routine], {}, lead) === TOM && resolveValue(fill(lead, "{{req:r1}}"), [routine], {}, lead, { simulatePerson: true }) === HELEN);
+  check("resolveValue: a disabled option is not chosen by the rules either", resolveValue(fill(lead, "{{req:r1}}"), [routine], {}, { ...lead, disabledOptions: [TOM] }) === HELEN);
+  check("resolveValue: a field whose own words ask for a judgment has no defaults, whatever the objective flags [S1]", v(routine, DM, {}) === "" && v(routine, DM, { decisionMaker: TOM }, ["decisionMaker"]) === TOM);
   const owner = f("Escalation owner", "combobox", { options: PEOPLE });
   const pick = (personKeys: string[]) => resolveValue(fill(owner, `{{field:${owner.key}}}`), [], { r1: HELEN }, owner, { personKeys });
   check("resolveValue: a person's entry is not looked up by its value for another field [J1-7]", pick(["r1"]) === TOM && pick([]) === HELEN);
@@ -412,7 +414,7 @@ async function contextCases() {
   const email = f("Contact email", "textbox", { required: true });
   const signer = people("Contact");
   const mail = await run(savingApp([signer, email, CREATE]), flow(step("s1", [fill(email, `{{field:${email.key}}}`), fill(signer, "{{req:r1}}"), commit])), { requirements: reqs("1. The signatory", "r1"), context: { contact: TOM }, personKeys: ["contact"] });
-  check("context: nor into a routine field of a similar name", mail.app.saved[0]?.Contact === TOM && mail.app.saved[0]?.["Contact email"] !== TOM, mail.shown);
+  check("context: nor into a routine field of a similar name", mail.value("Contact") === TOM && !mail.value("Contact email") && mail.left.join() === "Contact email: left for you", mail.shown);
   const [mine, theirs] = [people("Contact", { region: "Buyer" }), people("Contact", { region: "Sponsor", key: "combobox:contact@sponsor" })];
   const namesakes = await run(savingApp([mine, theirs, CREATE]), flow(step("s1", [fill(mine, "{{req:r1}}"), fill(theirs, "{{req:r2}}"), commit])), { requirements: reqs("1. The signatory\n2. The countersigner", "r1", "r2"), context: { contact: TOM }, personKeys: ["contact"], ask: nobody });
   check("context: an entry under a name that two fields have answers neither; both are asked about [INV2-6, records-R2-5]", !namesakes.ledger.some((e) => e.after) && namesakes.questions[0]?.fields.length === 2, namesakes.shown);

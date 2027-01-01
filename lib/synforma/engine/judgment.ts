@@ -22,10 +22,17 @@ export const JUDGMENT_STOP = "judgment left to a person";
 /** "2" for the requirement "r2": the number it has in the objective. */
 export const requirementNumber = (id: string) => id.replace(/^r/, "");
 
+type Statement = NonNullable<ApprovalRequest["statements"]>[number];
+
+/** What Synforma knows about the field of a judgment requirement that no field answers. It is not said to be missing where a rule chose a value. */
+export function statementReason({ maybe = [], chosen = [] }: Pick<Statement, "maybe" | "chosen">): string {
+  const found = maybe.length ? `Synforma cannot tell which field it is about; ${maybe.map((n) => `"${n}"`).join(", ")} may be.` : chosen.length ? "Synforma cannot tell which field it is about." : "Synforma found no field for it.";
+  return chosen.length ? `${found} A rule of Synforma's, not a person, chose ${chosen.map((c) => `"${c.value}" for "${c.name}"`).join(", ")}.` : found;
+}
+
 /** What a person states by approving when no field asks for a judgment requirement; `maybe` names fields that could be about it. */
-export function statementText(id: string, text: string, maybe: string[] = []): string {
-  const found = maybe.length ? `Synforma cannot tell which field it is about; ${maybe.map((n) => `"${n}"`).join(", ")} may be` : "Synforma found no field for it";
-  return `Requirement ${requirementNumber(id)} ("${text}") needs your judgment and ${found}. Approving means you have judged it.`;
+export function statementText(s: Statement): string {
+  return `Requirement ${requirementNumber(s.requirementId)} ("${s.text}") needs your judgment and ${statementReason(s)} Approving means you have judged it.`;
 }
 
 /** What a run did that cannot be taken back, in words, from the list in its result. */

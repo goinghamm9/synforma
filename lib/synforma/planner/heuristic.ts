@@ -700,7 +700,6 @@ const SIDE_RE = /\b(role|e-?mail|phone|date|code|id|notes?|comments?|address|tit
 /** A name with one of these in front of a preposition states a decision ("Agreed with the sponsor"), not a setting. */
 const STATES_DECISION_RE = /\b(agree|sign|decid|decision|confirm|accept|authori[sz]|approv|review|verif|assess|consent)/i;
 const PERSON_RE = /\b(decision[- ]?maker|economic buyer|buyer|stakeholder|champion|sponsor|approver|reviewer|contact|signatory|manager|director|owner)\b/i;
-const TIME_RE = /\b(date|days?|weeks?|months?|when|deadline|timeline|time ?frame|schedule)/i;
 const FIRST_PERSON_RE = /^(i|we)\b/i;
 
 /** The words in front of the first preposition: what a name is about, without what qualifies it. */
@@ -747,7 +746,7 @@ function answerScore(r: Requirement, field: SemanticElement): number {
 /**
  * Whether a field is, without doubt, the one a judgment requirement asks for: it carries the word that makes it a
  * judgment ("Economic buyer", "Funding stage"), or where there is none most of its subject. "Contact" and "Status" share a
- * word with a requirement and may be something else. While no field is clear, no other value may be made up (see the runner).
+ * word with a requirement and may be something else. While no field is clear, no value is made up (see the runner).
  */
 export function clearlyAnswers(r: Requirement, field: SemanticElement): boolean {
   const f = called(field);
@@ -799,15 +798,14 @@ export function judgmentAnsweredBy(requirements: Requirement[], f: SemanticEleme
   });
 }
 
+/** A box whose wording is a statement by whoever ticks it: "I confirm …", "This requisition is not split …". It is shown as one at approval. */
+export const isStatement = (f: Pick<SemanticElement, "role" | "name">) => f.role === "checkbox" && CONSENT_RE.test(f.name) && /^(i|we|this|by)\b/i.test(f.name);
+
 /**
- * Whether a field whose name says nothing could still be the one a judgment requirement asks for, by what it can hold: a
- * number, a date, an address or a box is no person, and a date answers only what speaks of time.
+ * Whether a field asks for a judgment by its own words: its name, its group or its help text has a word that flags a
+ * requirement. What the objective says does not matter here.
  */
-export function couldAnswer(r: Requirement, f: SemanticElement): boolean {
-  const date = f.inputType === "date" || /\bdate\b/i.test(f.name);
-  if (date) return TIME_RE.test(r.text);
-  return !(PERSON_RE.test(r.text) && (isBox(f) || SIDE_RE.test(f.name) || /^(number|email|tel|url)$/.test(f.inputType ?? "") || /\b(amount|value|quantity|price|total)\b/i.test(f.name)));
-}
+export const asksForJudgment = (f: SemanticElement) => !isStatement(f) && needsJudgment([called(f).name, f.description ?? ""].join(" · "));
 
 function orderChain(list: DiscoveredState[]): DiscoveredState[] {
   const byId = new Map(list.map((s) => [s.id, s]));
@@ -883,7 +881,7 @@ export function resolveValueFrom(action: Action, requirements: Requirement[], co
   if (!options.simulatePerson && (dateMatch || reqMatch || fieldMatch)) {
     const own = requirements.find((r) => r.id === (dateMatch ?? reqMatch)?.[1] && r.judgment);
     const judged = own ? [own] : field ? judgmentAnsweredBy(requirements, field, options.form) : [];
-    if (judged.length) {
+    if (judged.length || (field && asksForJudgment(field))) {
       const given = personEntryFor(personEntries(context, options.personKeys), { name: field?.name ?? action.targetName ?? "" }, judged.map((requirement) => ({ requirement, date: Boolean(dateMatch) })));
       const usable = given && (field ? usableAnswer(given.value, field) : given.value);
       return { value: usable ?? "", source: "person" };

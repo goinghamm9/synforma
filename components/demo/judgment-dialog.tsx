@@ -50,7 +50,7 @@ function Field({ field, answer, describedBy, onChange }: { field: JudgmentField;
   const choices = choicesOf(field);
   const chosen = choices?.find((c) => c.value === answer);
   const current = field.current === undefined ? undefined : (choices?.find((c) => c.value === field.current)?.label ?? field.current);
-  const facts = [field.unsure ? "Synforma cannot tell whether this field answers the requirement, so it does not fill it in" : undefined, field.section, field.description, field.plannedName ? `Called “${field.plannedName}” when Synforma observed it` : undefined].filter(Boolean);
+  const facts = [field.unsure ? "Synforma is not sure which field the requirement asks for. This one has no value from you" : field.requirements.length ? undefined : "Its name or help text asks for a judgment", field.section, field.description, field.plannedName ? `Called “${field.plannedName}” when Synforma observed it` : undefined].filter(Boolean);
   const described = [describedBy, facts.length || current !== undefined ? `${id}-facts` : undefined].filter(Boolean).join(" ") || undefined;
   const text = { id, value: answer ?? "", "aria-describedby": described, autoComplete: "off", className: "mt-1.5", "data-testid": "judgment-text" };
   return (
