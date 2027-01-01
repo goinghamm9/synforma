@@ -231,6 +231,38 @@ satisfying it need a person's judgment; at or above `JUDGMENT_PROBABILITY` (0.9)
 added, never removed, and the probability is kept whatever the answer. A requirement the rules map
 confidently is never put to the model.
 
+### Several readers of one objective (`lib/synforma/ensemble`)
+
+One planner can misread an objective, and nothing in its plan says so. The planning ensemble puts several readers side by
+side for the two jobs that decide what a run does: reading the objective, and matching requirements to fields. It is off
+unless the server names models for it or a person chooses "Several readers" in Settings.
+
+**Readers.** The rules as they are; the rules by field names only; the rules by offered options only; each model the server
+names, at most five; and the decision model, when there is one. Each reads alone and once: no reader sees another's answer, and every
+model gets the same request.
+
+**Items.** One table holds every question with every reader's answer and whether the answer counts (a model below 0.5 does not, nor does a
+name two fields fit almost equally well):
+
+| item | what follows |
+|---|---|
+| where a requirement goes | all counted answers name one field: it is used as a hint, when the plan with it changes nothing else. They name several: a dispute |
+| which form the objective is about | a model whose reading of it leads the rules to another form opens a dispute; the rules' form stands |
+| whether it needs a person's judgment | any reader's flag is enough, and none is ever taken away |
+| how much of a step Synforma does | the most careful mode said, never more than the rules give |
+| requirements, constraints, title and other words | the rules' list stands where they found one; a constraint the objective does not state is left out; words only a person reads come from the first model that gave any |
+
+**What a reader cannot do.** There is no vote: two readers against one is a dispute and not a decision. No answer moves a
+requirement onto or off the last step, moves one that needs a judgment, puts one where Synforma would do more by itself, turns a switch or
+changes where the plan ends. What a person may allow of this becomes a dispute, with the reason; the rest is given up, and the
+item's note says why (`planner/plan-guard.ts` is the one list of what may change, for a single model too).
+
+**Budget.** At most 5 models, 10 calls, 60,000 tokens and 60 s of waiting a plan. A reader that is late, fails or answers in
+a wrong shape is out of that job with the reason, and the plan is made from the others. Without any model the three readings by the rules are left.
+
+What it does not do: it does not say which reader is right, it measures no reader, and readers that agree can all be wrong. It
+changes no gate: the rules for judgment fields, approvals and contested claims hold for its plans as for any other.
+
 ## 6. Execution (`runner.ts`, `judgment.ts`)
 
 A run is governed by a **RunPolicy**, one object instead of a pile of flags:
@@ -606,6 +638,15 @@ After a ruling the program is planned again from what its readers had already sa
 the planner of the last plan, which the page keeps in memory; after a reload a ruling plans in full and the readers
 are asked again. The program's requirements take every judgment flag of the report, whoever set it.
 
+**In Mission Control** the questions stand in the Understand phase, above the contested claims, the one about the form first
+(`components/demo/readers/rulings.tsx`). Every option has the same button and the names of its readers; one on another form is listed
+without a button, because this plan cannot fill it. "None of these: I do this myself" stands among the choices. The block says
+before a ruling whether anyone is asked again, and whom. A ruled question shows what was ruled, by whom and when, with "Change
+my ruling"; one the plan could not follow stays open and says why; one that no longer fits is listed and can be removed. The
+Simple view has one line, "3 readers planned this and agree" or "1 disagreement needs your ruling", with the way there. It says "agree" only
+where nothing in the report was left unused or answered differently. The Readers table below the evidence shows who did
+what, and every item with every answer and note.
+
 Runs are held to what the program says at that moment (`claimsForRun`), not to the claims stored with it, which are
 derived later and can have been imported. Report and rulings are read through a schema; an entry that does not fit is ignored.
 
@@ -869,13 +910,14 @@ Takes about 10–20 s on the sandbox. `discoveryValue(field)` is the never-commi
 
 ```ts
 import { fetchPlannerStatus, resolvePlannerKind, createPlanner, configuredLlmKind, plannerKindOf, plannerLabel, plannerVendor } from "@/lib/synforma/planner";
-const status = await fetchPlannerStatus();               // { configured, provider, model?, jobs?, models? } from /api/planner/status (cached; { configured: false, provider: "none" } when unreachable)
-const kind = resolvePlannerKind(settings.plannerPreference, status); // "heuristic", a vendor, or "open"
+const status = await fetchPlannerStatus();               // { configured, provider, model?, jobs?, models?, ensemble? } from /api/planner/status (cached; { configured: false, provider: "none" } when unreachable)
+const kind = resolvePlannerKind(settings.plannerPreference, status); // "heuristic", a vendor, "open", or "ensemble"
 const planner = createPlanner(kind);                     // HeuristicPlanner, or RemotePlanner(kind) with the jobs of the cached status
+createPlanner("ensemble", status, { decider });          // EnsemblePlanner: the participants of the status, the decision model as one more reader, the other two jobs with a delegate
 configuredLlmKind(status);                               // the kind of the overall provider, or null
 plannerKindOf(provider);                                 // the four vendor names map to themselves, "heuristic" and "none" to "heuristic", any other name to "open"
-plannerVendor(kind);                                     // "Claude" | "OpenAI" | "Gemini" | "Grok" | "Open model" | "Heuristic"
-plannerLabel(kind, status);                              // "Claude planner · claude-opus-5-6", "Open model planner · local · qwen3", "Heuristic planner"
+plannerVendor(kind);                                     // "Claude" | "OpenAI" | "Gemini" | "Grok" | "Open model" | "Ensemble" | "Heuristic"
+plannerLabel(kind, status);                              // "Claude planner · claude-opus-5-6", "Open model planner · local · qwen3", "Ensemble planner · 3 readers", "Heuristic planner"
 planner.kindFor?.("mapFields") ?? planner.kind;          // what did that job
 
 const parsed = await planner.parseObjective({ objectiveText, appName });
@@ -884,13 +926,17 @@ const diagnosis = await planner.diagnose({ step, workflow, requirements, signals
 const content = await planner.composeAssistance({ step, workflow, requirements, hypothesis, technique, policyConstraints });
 ```
 
+The preference `"ensemble"` ("Several readers") always gives the ensemble, with the three readings by the rules when the server names
+no participant; `"auto"` gives it when the server names one that may do either of the two jobs. `"heuristic"` and `"llm"` never do. `EnsemblePlanner`
+has `takeEnsemble()`, the report, and `replan(input, rulings)`, the mapping job again from the answers it already has.
+
 `RemotePlanner` (`planner/remote.ts`) POSTs `{ task: "parseObjective" | "mapFields" | "diagnose" |
 "composeAssistance", ... }` to `/api/planner`, validates the reply with the schemas in
 `planner/protocol.ts`, and returns the heuristic result on any failure (`lastError` says why). Every
 call has a client deadline (`REMOTE_DEADLINE_MS`, 28 s): a slow host never stalls a run. `planner.onWait`, when set, is
 called with `{ kind, task, since, deadlineMs }` when a call starts and with null when it ends (`kind` is that of the job's own model; a
 job without a model makes no call and announces nothing); `PlannerWaitLine`
-(`components/planner`) shows it. The model's
+(`components/planner`) shows it. An ensemble announces a job's calls as one wait of the kind `"ensemble"`, and the line then says how many readers are awaited. The model's
 answer is additive (`mergeParsed`, `applyMappings`): the heuristic's requirement list stays the
 executable contract (ids, wording, expectations) and the model contributes title, population,
 constraints and judgment flags, or the whole list only when the heuristic found none. A flag is read by the text it
@@ -924,7 +970,8 @@ them on `program.plannerCalls`, a run stores them as `planner_call` events. Temp
 
 `PLANNER_JOBS` (`models/jobs.ts`) lists the four jobs with label and purpose. `buildModelMatrix(status, preference)`
 (`models/matrix.ts`) → `{ columns, rows }` for Settings: the rules first, then the server's models; each cell is
-`active`, `fallback` (the rules, where a model does the job) or `none`. It holds no scores, because no model has been measured.
+`active`, `fallback` (the rules, where a model does the job), `reader` (one of several that do it side by side) or `none`. A model in
+`status.ensemble` is a column marked `participant`, whatever the preference. `askedFor(status, job)` (`models/participants.ts`) → the models several readers ask for a job. The matrix holds no scores, because no model has been measured.
 
 `modelActivity(program, runs, events)` → one row per source (`planning`, or the run's actor: `human`, `synthetic`,
 `agent`), job, provider and model asked for: `calls`, `answered`, `askedAgain` (answered at the second attempt), `fellBack` (`answered + fellBack = calls`),
@@ -1282,7 +1329,7 @@ trust, observedAt, by? }`; show it in node details as "How Synforma knows this" 
 
 Presentational components (no store access) plus one hook:
 
-- `EvidencePanel({ claims, onValidate?, compact? })`: truth report by authority, contested claims first, confirm/reject.
+- `EvidencePanel({ claims, onValidate?, compact? })`: truth report by authority, contested claims first, confirm/reject. A claim about readers that disagree has neither: it points to the ruling.
 - `AutonomyContractTable({ contract, onChange?, onApprove?, readOnly? })`: per action class, person / Synforma (auto · ask · never); C and D can never be "auto".
 - `TrustDecisions({ workflow, contract, claims })`: per-step decision with risk bar and reasons.
 - `LedgerTable({ entries, stepTitle?, undo, onUndo?, undoing? })`: provenance rows with before → after, approval, result, undo capability. `undo` is the last run's `undoScope`, narrowed to an open form; the button shows only when it has something restorable.

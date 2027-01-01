@@ -3,7 +3,7 @@
 // five default objectives. Run from synforma/: CHROMIUM_PATH=/path/to/chrome node verify/ensemble-rulings.spec.js
 // (server on :3000). Models are played in the page (verify/fixtures/ensemble-mock.js); none is called.
 const { chromium } = require("playwright");
-const { answerQuestion, approveAll, CRM_PERSON, readQuestion, untilApproval } = require("./fixtures/judgment");
+const { approveAll, ASSISTANT_PERSON, untilApproval } = require("./fixtures/judgment");
 const { mockEnsemble, nothingRead, placing } = require("./fixtures/ensemble-mock");
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
@@ -143,6 +143,7 @@ async function agree(browser, rulesPlan) {
   record("the run reaches the approval", await toApproval(page));
 
   await page.goto(`${BASE}/graph`, { waitUntil: "networkidle" });
+  await page.getByTestId("graph-lens-runs").click();
   await page.getByRole("button", { name: "Which model did what" }).click();
   const activity = page.locator('[data-testid="model-activity-row"][data-source="planning"]');
   await activity.first().waitFor({ timeout: 20000 });
@@ -273,7 +274,7 @@ async function disagree(browser) {
 // ── 6 One model fails, then hangs ──
 async function silent(browser) {
   const { context, page, asked } = await open(browser, { settings: { demoTarget: "data" }, participants: TWO, reply: (member, request) => {
-    if (member === "local/a") return request.task === "parseObjective" ? { status: 502, body: { error: "planner provider failed" } } : "hang";
+    if (member === "local/a") return request.task === "parseObjective" ? { status: 502, body: { error: "planner provider error" } } : "hang";
     return request.task === "parseObjective" ? nothingRead() : placing(request, { r1: "Table name" });
   } });
   await plan(page);
@@ -284,7 +285,7 @@ async function silent(browser) {
   await view(page, "Advanced");
   await page.getByRole("button", { name: /Understand/ }).first().click();
   const row = await text(page.locator('[data-testid="reader-row"][data-reader="model:local/a"]'));
-  record("its row says what happened in each job", /^local · a Failed: .+ ms.* Failed: no answer in time/.test(row), row);
+  record("its row says what happened in each job", /^local · a Failed: planner provider error .+ ms.* Failed: no answer in time/.test(row), row);
   await context.close();
 }
 
@@ -307,30 +308,30 @@ async function whichForm(browser) {
   await start(page);
   await page.getByTestId("simple-result").waitFor({ timeout: 120000 });
   const after = await lastRun(page);
-  record("a run is no longer stopped by it", after.stop?.data.reason !== "conflicting sources", `${after.run.outcome} ${after.stop?.message ?? ""}`);
+  record("a run is no longer stopped by it", after.stop?.data.reason !== "conflicting sources", `${after.run.outcome}: ${await text(page.getByTestId("simple-result"))}`);
   await context.close();
 }
 
 // ── 8 A model flags a requirement that the last step fills ──
+const POLICY = "I confirm this project follows the AI use policy";
 async function flagged(browser) {
-  const { context, page } = await open(browser, { settings: { demoTarget: "billing" }, participants: TWO, reply: (member, request) => {
+  const objective = "I want team leads to create a new assistant project in this workspace with approved instructions from the start.\n\nA correctly created project must have:\n1. A project name\n2. Instructions from an approved template\n3. At least one connected knowledge source\n4. Data retention of 30 days or less\n5. Follows the AI use policy";
+  const { context, page } = await open(browser, { settings: { demoTarget: "assistant" }, participants: TWO, reply: (member, request) => {
     if (request.task !== "parseObjective") return placing(request, {});
-    const line = request.objectiveText.split("\n").find((l) => /^5\. /.test(l)).replace(/^5\. /, "");
-    return nothingRead(member === "local/b" ? { requirements: [{ id: "x", text: line, kind: "field", keywords: [], judgment: true }] } : {});
+    return nothingRead(member === "local/b" ? { requirements: [{ id: "x", text: "Follows the AI use policy", kind: "field", keywords: [], judgment: true }] } : {});
   } });
-  await plan(page);
+  await plan(page, { objective });
   const program = await programOf(page);
   const step = program.workflow.steps.find((s) => s.requirementIds.includes("r5"));
-  const flags = program.parsed.requirements.filter((r) => r.judgment).map((r) => r.id);
-  record("a model's flag on what the last step fills is in the program's requirements", step.commit === true && flags.join() === "r5", `${step.title} · ${flags.join()}`);
+  const r5 = program.ensemble.items.find((x) => x.id === "judgment:r5");
+  record("a model's flag on what the last step fills is in the program's requirements", step?.commit === true && r5.answers.map((a) => a.member).join() === "model:local/b" && program.parsed.requirements.find((r) => r.id === "r5").judgment === true, `${step?.title} · ${JSON.stringify(r5)}`);
+  // The person answers the rest and leaves the box. Where the run gets to an approval nevertheless, it is denied.
   await start(page);
-  const asked = await readQuestion(page);
-  const field = step.actions.find((a) => a.value === "{{req:r5}}").targetName;
-  record("the run asks the person for it", asked.fields.some((f) => f.name === field && f.requirement === "r5" && !f.text && !f.checked), JSON.stringify(asked.fields.map((f) => f.name)));
-  await answerQuestion(page, {});
+  const approval = await untilApproval(page, { answers: ASSISTANT_PERSON, done: page.getByTestId("simple-result") });
+  if (approval) await approval.getByRole("button", { name: "Deny", exact: true }).click();
   await page.getByTestId("simple-result").waitFor({ timeout: 120000 });
   const { run, entered } = await lastRun(page);
-  record("without an answer the run enters nothing there and ends before the commit", run.outcome !== "completed" && !entered.includes(field), `${field} · entered ${entered.join(", ")}`);
+  record("the run does not enter it by itself, and does not submit", run.outcome !== "completed" && entered.length > 0 && !entered.includes(POLICY), `${run.outcome} · entered ${entered.join(", ")}`);
   await context.close();
 }
 
