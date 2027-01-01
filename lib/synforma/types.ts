@@ -401,6 +401,8 @@ export interface PlannerCallRecord {
   provider: string;
   /** The model asked for; absent when the route never got as far as naming one. */
   model?: string;
+  /** Of a model the status did not name: its place in the list of readers. */
+  place?: number;
   /** The model the vendor says answered. */
   modelReported?: string;
   /** As measured by the route; by the browser when the route reported none. */

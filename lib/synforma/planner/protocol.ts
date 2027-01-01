@@ -115,10 +115,11 @@ export const PlannerRequestSchema = z.discriminatedUnion("task", [
 export type PlannerRequest = z.infer<typeof PlannerRequestSchema>;
 
 /**
- * A participant of the planning ensemble as a request names it, in `member` beside the request's own fields. The route
- * accepts only what the server lists itself; `PlannerRequest` has no such field, so that it reaches no prompt.
+ * A participant of the planning ensemble as a request names it, in `member` beside the request's own fields: its provider and
+ * its place in the status's list, from 1. Never by its model, whose name the status may not give. The route accepts only what
+ * the server lists itself; `PlannerRequest` has no such field, so that it reaches no prompt.
  */
-export const memberText = ({ provider, model }: { provider: string; model?: string }): string => (model ? `${provider}/${model}` : provider);
+export const memberText = ({ provider, place }: { provider: string; place: number }): string => `${provider}#${place}`;
 
 const labelText = z.string().max(120).optional().catch(undefined);
 const count = z.number().int().nonnegative().optional().catch(undefined);
@@ -133,7 +134,7 @@ export const PlannerCallMetaSchema = z.object({
   usage: z.object({ inputTokens: count, outputTokens: count }).optional().catch(undefined),
 });
 
-/** All the browser learns about a model. */
+/** All the browser learns about a model before it has answered. `model` is there only when its id is one that the code ships. */
 export const ModelStatusSchema = z.object({ configured: z.boolean(), provider: z.string(), model: z.string().optional() });
 export type ModelStatus = z.infer<typeof ModelStatusSchema>;
 

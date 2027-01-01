@@ -6,6 +6,7 @@
  * browser decider's deadline, failure cut-off and the question it builds; and the runner acting on a confident
  * choice while recording a "none", a weak choice and an unreachable model.
  */
+import { describeDecisionProvider, getDecisionProvider, modelServed, probeDecisionProvider } from "../lib/synforma/decisions/server/index";
 import { acceptable, buildCommitQuestions, buildControlQuestion, buildFieldQuestion, buildJudgmentQuestions, eligibleCandidates, eligibleControls, MAX_FAILURES, NONE_LABEL, RemoteDecider } from "../lib/synforma/decisions";
 import { CONFIDENT_MAPPING, decidePlan, summarizePlanDecisions } from "../lib/synforma/decisions/planning";
 import type { DiscoveredState } from "../lib/synforma/engine/explorer";
@@ -68,7 +69,7 @@ const sdkAnswer = { type: "choice", choice: "f1", confidence: 0.81, probabilitie
   calls.length = 0;
   const catalog = cf(() => json(200, { success: true, result: { answers: { field: sdkAnswer } } }));
   const out2 = await catalog.decide({ state: "s", questions: question });
-  check("catalog form accepted: model + input in the body, configured model id reported", out2.route === "catalog" && out2.model === "typesafe/jev" && (calls[0].body as { model: string; input: { state: string } }).model === "typesafe/jev" && (calls[0].body as { input: { state: string } }).input.state === "s");
+  check("catalog form accepted: model + input in the body, and a host that names no model is not said to have named one", out2.route === "catalog" && out2.model === undefined && modelServed({ model: "typesafe/jev" }, out2.model) === "typesafe/jev" && (calls[0].body as { model: string; input: { state: string } }).model === "typesafe/jev" && (calls[0].body as { input: { state: string } }).input.state === "s");
   for (const [status, kind] of [[401, "auth"], [403, "auth"], [402, "billing"], [500, "transport"]] as const) {
     try {
       await cf(() => json(status, { success: false, errors: [{ code: 10000, message: `status ${status} for ${TOKEN}` }] })).decide({ state: "s", questions: question });
@@ -122,7 +123,6 @@ const sdkAnswer = { type: "choice", choice: "f1", confidence: 0.81, probabilitie
   }
 
   // ── 4. Registry and probe (global fetch mocked; fake credentials) ──
-  const { describeDecisionProvider, probeDecisionProvider } = await import("../lib/synforma/decisions/server/index");
   const env = process.env;
   env.CLOUDFLARE_ACCOUNT_ID = ""; env.CLOUDFLARE_API_TOKEN = ""; env.TYPESAFE_API_KEY = ""; env.DECISION_PROVIDER = ""; env.JEV_MODEL = "";
   check("no credentials → not configured", JSON.stringify(describeDecisionProvider()) === JSON.stringify({ configured: false, provider: "none" }));
@@ -131,7 +131,11 @@ const sdkAnswer = { type: "choice", choice: "f1", confidence: 0.81, probabilitie
   env.TYPESAFE_API_KEY = "ts-FAKE-KEY-0123456789abcdef";
   check("both → TypeSafe's API preferred", describeDecisionProvider().via === "typesafe" && describeDecisionProvider().model === "jev-latest");
   env.DECISION_PROVIDER = "cloudflare"; env.JEV_MODEL = "typesafe/jev-1.13";
-  check("DECISION_PROVIDER pins Cloudflare; JEV_MODEL overrides the id", describeDecisionProvider().via === "cloudflare" && describeDecisionProvider().model === "typesafe/jev-1.13");
+  check("DECISION_PROVIDER pins Cloudflare; JEV_MODEL overrides the id", describeDecisionProvider().via === "cloudflare" && getDecisionProvider()?.model === "typesafe/jev-1.13");
+  check("52: an id of its own is not in the status, and is named once a host has answered under it", !("model" in describeDecisionProvider()) && modelServed(getDecisionProvider()!, undefined) === undefined && modelServed(getDecisionProvider()!, "typesafe/jev-1.13") === "typesafe/jev-1.13");
+  env.JEV_MODEL = "sk-proj-OTHER-KEY-9999999999";
+  check("32, 52: a key in its place switches the decision model off: it would go to the host as a name", getDecisionProvider() === null && describeDecisionProvider().configured === false);
+  env.JEV_MODEL = "typesafe/jev-1.13";
   env.TYPESAFE_API_KEY = ""; env.DECISION_PROVIDER = ""; env.JEV_MODEL = "";
   let probeAnswer: unknown = { type: "choice", choice: "f1", confidence: 0.8, probabilities: { f1: 0.93, f2: 0.03, f3: 0.02, none_of_these: 0.02 } };
   let probeStatus = 200;

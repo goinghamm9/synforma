@@ -1,5 +1,6 @@
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui";
 import { buildModelMatrix, type MatrixColumn, type MatrixRole } from "@/lib/synforma/models/matrix";
+import { modelWord } from "@/lib/synforma/models/participants";
 import { plannerKindOf, plannerVendor } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
 import type { SynformaSettings } from "@/lib/synforma/types";
@@ -30,9 +31,9 @@ export function ModelMatrix({ status, preference }: { status: PlannerStatus; pre
                 Job
               </TableHead>
               {columns.map((c) => (
-                <TableHead key={`${c.provider}/${c.model ?? ""}`} scope="col" className="min-w-36 py-2.5 align-top normal-case tracking-normal">
+                <TableHead key={`${c.provider}/${c.model ?? c.place ?? ""}`} scope="col" className="min-w-36 py-2.5 align-top normal-case tracking-normal">
                   <span className="block text-[13px] text-ink">{c.rules ? "Rules" : vendorName(c)}</span>
-                  <span className={cn("mt-0.5 block max-w-52 break-words text-[11px] font-normal text-slate", !c.rules && "mono-data")}>{c.rules ? "no model" : (c.model ?? "model not named")}</span>
+                  <span className={cn("mt-0.5 block max-w-52 break-words text-[11px] font-normal text-slate", !c.rules && "mono-data")}>{c.rules ? "no model" : (c.place ? modelWord(c) : (c.model ?? "model not named"))}</span>
                   {c.participant ? (
                     <span className="mt-0.5 block text-[11px] font-normal text-graphite" data-testid="matrix-participant">
                       Named as a reader
@@ -51,7 +52,7 @@ export function ModelMatrix({ status, preference }: { status: PlannerStatus; pre
                 {columns.map((c, i) => {
                   const role = r.roles[i];
                   return (
-                    <TableCell key={`${c.provider}/${c.model ?? ""}`} className={cn("align-top", (role === "active" || role === "reader") && "bg-verdant-soft/60")} data-testid="model-cell" data-job={r.job} data-provider={c.provider} data-model={c.model ?? ""} data-role={role}>
+                    <TableCell key={`${c.provider}/${c.model ?? c.place ?? ""}`} className={cn("align-top", (role === "active" || role === "reader") && "bg-verdant-soft/60")} data-testid="model-cell" data-job={r.job} data-provider={c.provider} data-model={c.model ?? ""} data-place={c.place} data-role={role}>
                       <span className={cn("block", role === "active" || role === "reader" ? "font-medium text-verdant" : role === "fallback" ? "text-graphite" : "text-slate")}>{ROLE_TEXT[role]}</span>
                       {c.rules ? null : <span className="mt-0.5 block text-[11px] text-slate">Not measured</span>}
                     </TableCell>

@@ -47,6 +47,6 @@ export class JevTypeSafeProvider implements DecisionProvider {
     if (!res.ok) throw new DecisionProviderError(`TypeSafe answered ${res.status}`, "transport");
     const found = extractAnswers(json);
     if (!found) throw new DecisionProviderError("the reply carries no answers", "output");
-    return { answers: normalizeAnswers(found.answers, input.questions), model: found.model ?? this.model, route: "v1/systemone" };
+    return { answers: normalizeAnswers(found.answers, input.questions), model: found.model, route: "v1/systemone" };
   }
 }

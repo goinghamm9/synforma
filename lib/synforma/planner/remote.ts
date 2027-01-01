@@ -3,6 +3,7 @@ import type { DiscoveredState } from "../engine/explorer";
 import { annotateNode, createGraph, nodeId } from "../graph/work-graph";
 import { keywordsOf } from "../interaction/grounding";
 import { similarity } from "../interaction/text";
+import { rememberName } from "../models/answered-names";
 import type { PlannerTask } from "../models/jobs";
 import type { ParsedObjective, PlannerCallRecord, PlannerKind, Requirement, Workflow } from "../types";
 import { HeuristicPlanner, hintedAt, needsJudgment, requirementFieldScore } from "./heuristic";
@@ -202,6 +203,7 @@ export class RemotePlanner implements Planner {
     const meta = PlannerCallMetaSchema.safeParse(body).data;
     const provider = meta?.provider ?? this.providerOf(task);
     this.did.set(task, fallbackReason ? "heuristic" : plannerKindOf(provider));
+    if (!fallbackReason) rememberName({ provider, job: task }, meta?.modelReported);
     this.calls.push({
       at,
       task,

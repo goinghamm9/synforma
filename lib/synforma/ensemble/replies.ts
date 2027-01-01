@@ -157,6 +157,7 @@ export function callRecord(task: PlannerCallRecord["task"], at: number, { member
     task,
     provider: member.provider,
     model: member.model,
+    ...(member.model === undefined && { place: member.place }),
     modelReported: reportable(meta?.modelReported, member),
     latencyMs,
     inputTokens: meta?.usage?.inputTokens,

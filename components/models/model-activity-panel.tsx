@@ -79,13 +79,13 @@ export function ModelActivityPanel({ rows, decision, hasReaders = false }: { row
                 </TableHeader>
                 <TableBody>
                   {own.map((r) => (
-                    <TableRow key={`${r.task}/${r.provider}/${r.model ?? ""}`} className="hover:bg-transparent [&>td]:align-top" data-testid="model-activity-row" data-source={r.source} data-task={r.task} data-provider={r.provider} data-model={r.model ?? ""}>
+                    <TableRow key={`${r.task}/${r.provider}/${r.model ?? r.place ?? ""}`} className="hover:bg-transparent [&>td]:align-top" data-testid="model-activity-row" data-source={r.source} data-task={r.task} data-provider={r.provider} data-model={r.model ?? ""}>
                       <th scope="row" className="min-w-44 px-3 py-2.5 text-left align-top font-normal">
                         <span className="block font-medium text-ink">{JOB_LABEL[r.task]}</span>
                         <span className="mono-data mt-0.5 block max-w-56 [overflow-wrap:anywhere] text-[11px] text-slate">
-                          {r.provider} · {r.model ?? "model not named"}
+                          {r.provider} · {r.model ?? (r.place ? `model ${r.place}` : "model not named")}
                         </span>
-                        {r.modelsReported.length ? <Note>{`Reported as ${r.modelsReported.join(", ")}`}</Note> : null}
+                        {r.modelsReported.length ? <Note>{`${r.model ? "Reported as" : "Answered as"} ${r.modelsReported.join(", ")}`}</Note> : null}
                       </th>
                       <TableCell className="mono-data">{r.calls}</TableCell>
                       <TableCell>

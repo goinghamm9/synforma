@@ -1,3 +1,4 @@
+import type { ModelMember } from "../ensemble/budget";
 import { resolvePlannerKind } from "../planner";
 import { plannerKindOf, type ModelStatus, type PlannerStatus } from "../planner/protocol";
 import type { SynformaSettings } from "../types";
@@ -17,6 +18,8 @@ export interface MatrixColumn {
   provider: string;
   /** Absent for the rules, and for a model the server gave no id for. */
   model?: string;
+  /** Of a reader the server gave no id for: its place in the list of readers, which tells it from the others. */
+  place?: number;
   rules: boolean;
   /** The server names it as one of several readers, whether or not this browser plans with them. */
   participant?: true;
@@ -43,17 +46,24 @@ const isModel = (s: ModelStatus | undefined): s is ModelStatus => Boolean(s?.con
 export function buildModelMatrix(status: PlannerStatus, preference: SynformaSettings["plannerPreference"]): ModelMatrix {
   const assigned = PLANNER_JOBS.map(({ id }) => (status.jobs ? status.jobs[id] : status));
   const columns: MatrixColumn[] = [{ provider: "heuristic", rules: true }];
-  const same = (c: MatrixColumn, m: ModelStatus) => !c.rules && c.provider === m.provider && c.model === m.model;
-  const participants = participantsOf(status).map((m): ModelStatus => ({ configured: true, provider: m.provider, model: m.model }));
-  for (const m of [...(status.models ?? []), ...assigned, ...participants]) {
-    if (isModel(m) && !columns.some((c) => same(c, m))) columns.push({ provider: m.provider, model: m.model, rules: false, ...(participants.some((p) => same({ ...m, rules: false }, p)) && { participant: true }) });
+  const same = (c: MatrixColumn, m: Pick<ModelStatus, "provider" | "model">) => !c.rules && c.place === undefined && c.provider === m.provider && c.model === m.model;
+  const participants = participantsOf(status);
+  const isReader = (c: MatrixColumn, m: ModelMember) => (m.model === undefined ? c.place === m.place && c.provider === m.provider : same(c, m));
+  for (const m of [...(status.models ?? []), ...assigned]) {
+    if (isModel(m) && !columns.some((c) => same(c, m))) columns.push({ provider: m.provider, model: m.model, rules: false });
+  }
+  // One without a name can be the same model as one that does a job, or another: nobody can say, so it has a column of its own.
+  for (const m of participants) {
+    const column = columns.find((c) => isReader(c, m));
+    if (column) column.participant = true;
+    else columns.push({ provider: m.provider, model: m.model, ...(m.model === undefined && { place: m.place }), rules: false, participant: true });
   }
   const severalReaders = resolvePlannerKind(preference, status) === "ensemble";
   const rows = PLANNER_JOBS.map(({ id, label, purpose }, i): MatrixRow => {
     if (severalReaders && (READER_JOBS as readonly PlannerTask[]).includes(id)) {
       // The model a route names is asked only when it is a participant too. Without one the rules do the job by themselves.
       const asked = askedFor(status, id);
-      return { job: id, label, purpose, roles: columns.map((c) => (c.rules ? (asked.length ? "reader" : "active") : asked.some((m) => c.provider === m.provider && c.model === m.model) ? "reader" : "none")) };
+      return { job: id, label, purpose, roles: columns.map((c) => (c.rules ? (asked.length ? "reader" : "active") : asked.some((m) => isReader(c, m)) ? "reader" : "none")) };
     }
     const model = preference !== "heuristic" && isModel(assigned[i]) ? assigned[i] : null;
     return { job: id, label, purpose, roles: columns.map((c) => (c.rules ? (model ? "fallback" : "active") : model && same(c, model) ? "active" : "none")) };

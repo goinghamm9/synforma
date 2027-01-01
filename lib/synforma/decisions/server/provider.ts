@@ -21,8 +21,8 @@ export interface DecideInput {
 
 export interface DecideOutput {
   answers: Record<string, DecisionAnswer>;
-  /** The model the host reports it ran ("jev-1.13"); falls back to the configured id. */
-  model: string;
+  /** The model the host reports it ran ("jev-1.13"). Absent when it reports none. */
+  model?: string;
   /** Which request form the host accepted, for diagnostics. */
   route?: string;
 }

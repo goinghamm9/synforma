@@ -82,6 +82,6 @@ export class JevCloudflareProvider implements DecisionProvider {
     if (json && typeof json === "object" && (json as { success?: unknown }).success === false) throw new DecisionProviderError(`Cloudflare reported an error`, "output");
     const found = extractAnswers(json);
     if (!found) throw new DecisionProviderError("the reply carries no answers", "output");
-    return { answers: normalizeAnswers(found.answers, input.questions), model: found.model ?? this.model };
+    return { answers: normalizeAnswers(found.answers, input.questions), model: found.model };
   }
 }

@@ -1,5 +1,6 @@
 import { DEFAULT_ENSEMBLE_BUDGET, modelMembers, type ModelMember } from "../ensemble/budget";
 import type { PlannerStatus } from "../planner/protocol";
+import { answeredName, type ModelPlace } from "./answered-names";
 import type { PlannerTask } from "./jobs";
 
 /** The two jobs that several readers do side by side. The other two stay with the model their route names. */
@@ -14,5 +15,8 @@ export function askedFor(status: PlannerStatus | null | undefined, job: PlannerT
   return open ? participantsOf(status).slice(0, DEFAULT_ENSEMBLE_BUDGET.maxMembers) : [];
 }
 
-/** "local · org/small", as a reader is named in a report. */
-export const modelName = ({ provider, model }: Pick<ModelMember, "provider" | "model">): string => [provider, model].filter(Boolean).join(" · ");
+/** What a page calls a model beside its provider: the id the status gives, or the name it has answered under, or its place in the list. */
+export const modelWord = ({ model, ...at }: ModelPlace & { model?: string }): string | undefined => model ?? answeredName(at) ?? (at.place === undefined ? undefined : `model ${at.place}`);
+
+/** "local · org/small", as a reader is named in a report; "local · model 2" while nobody knows the name of the second in the list. */
+export const modelName = (m: ModelPlace & { model?: string }): string => [m.provider, modelWord(m)].filter(Boolean).join(" · ");
