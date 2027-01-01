@@ -268,7 +268,7 @@ async function endInFront(page, version, before, names, label) {
     try {
       await page.getByTestId("simple-run").click();
       const questions = [];
-      const dialog = await untilApproval(page, { answers: { ...crmPersonForAll(), ...PERSON, "Expected close date": inDays(30), "Decision timeline": "This quarter" }, questions });
+      const dialog = await untilApproval(page, { answers: { ...crmPersonForAll(), ...PERSON, Amount: "48000", "Expected close date": inDays(30), "Decision timeline": "This quarter" }, questions });
       const fields = questions.flatMap((q) => q.fields);
       const unsure = fields.filter((f) => f.requirement === "r6");
       check("no field for a judgment requirement: what the rules would have made up is asked about, with the reason and nothing selected", questions.length === 2 && unsure.some((f) => f.name === "Expected close date") && unsure.some((f) => f.name === "Decision timeline") && unsure.every((f) => f.checked === 0 && f.words.includes("Synforma is not sure which field the requirement asks for")), JSON.stringify(questions.map((q) => q.fields.map((f) => `${f.requirement} ${f.name}`))));
