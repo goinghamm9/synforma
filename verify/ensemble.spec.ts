@@ -1440,7 +1440,6 @@ async function ruledTogether() {
 async function reviewedThird() {
   const ADDS = "given up: it would add a value the rules did not enter";
   const HOLDS = "given up: the field already holds another requirement";
-  const IN_FRONT = "given up: the switch in front of it holds another requirement";
   const RULED_ON = "given up: a person ruled on this";
   const FILLS = "needs a person: it would change what the commit step fills";
   const LESS_CARE = "needs a person: it would be filled with less care";
@@ -1474,7 +1473,20 @@ async function reviewedThird() {
     ["safety-r3-2", "1. A table name in snake_case\n2. zzz qqq\n3. Row level security, after approval by the security team", "r3", "r2"],
   ]) {
     const m = await inData(list, id);
-    check(`${finding}: a switch that a judgment requirement holds is not turned on to reach the field behind it`, same(entered(m.rules, "switch:row-level-security"), [`{{req:${holder}}}`]) && m.report.judgment.includes(holder) && quiet(m, id, IN_FRONT) && m.report.disputes.length === 0, JSON.stringify(m.report.items));
+    // Since the judgment rule the rules turn a switch that a requirement holds with that requirement's own value and with nothing
+    // else (`revealAction`). A hint for the field behind it therefore adds nothing to the switch and is followed: the switch
+    // is still set by the person's own answer alone, and its step is the person's.
+    const step = m.wf.steps.find((x) => x.actions.some((a) => a.target === "switch:row-level-security"));
+    check(
+      `${finding}: a switch that a judgment requirement holds is set by that requirement's own answer alone, also with a hint for the field behind it`,
+      same(entered(m.rules, "switch:row-level-security"), [`{{req:${holder}}}`]) &&
+        same(entered(m.wf, "switch:row-level-security"), [`{{req:${holder}}}`]) &&
+        m.report.judgment.includes(holder) &&
+        step?.mode === "guide" &&
+        fieldOf(m.wf, id) === "textbox:policy-name" &&
+        m.report.disputes.length === 0,
+      JSON.stringify(m.report.items),
+    );
   }
   const free = await inData("1. A table name in snake_case\n2. zzz qqq", "r2");
   check("safety-r3-2: nor one that nobody holds", entered(free.rules, "switch:row-level-security").length === 0 && quiet(free, "r2", `${ADDS}: ${positionLabel(`${table.route}::switch:row-level-security`, data.states)} would be switched on`), JSON.stringify(free.report.items));

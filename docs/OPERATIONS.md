@@ -81,8 +81,8 @@ route; a static host works with `npm run build:static`.
 
 - Discovery takes about ten seconds and drives the embedded CRM visibly.
 - Everything is per browser: two people opening the same URL each get their own state. Use Settings →
-  Export / Import to move a program between browsers. What a person decided in a judgment field is not in the file:
-  an imported program asks again.
+  Export / Import to move a program between browsers. What a person decided in a run, or wrote in the work
+  context, is not in the file: an imported program asks again.
 - The Work Graph's 3D view needs WebGL; the default process map does not.
 
 ### If the Connect stage does not connect
@@ -520,12 +520,17 @@ latency, the corrective retry, the unchanged retry, what is not retried, the fie
 deadlines. `model-mesh.spec.ts` covers the named endpoints, the
 route of each job, the planner route with an endpoint behind it (rate limits, budget, deadline, content checks, counts nobody can
 believe), the status and the model ids it may show, which jobs the browser sends, the label of a plan, the Settings matrix and the counts of which model did what, against a
+<<<<<<< HEAD
 stand-in on 127.0.0.1 (`verify/fixtures/openai-compatible-mock.ts`). `ensemble-wiring.spec.ts` covers the planning ensemble between server and
 browser with the same stand-in: the entries of `PLANNER_ENSEMBLE`, the status, `member` on the route with every guard in its place,
 the browser's call over every kind of answer, which planner a preference and a stored program get, and that without the variable no request names a
 member and a plan is what it was. `ensemble-disputes.spec.ts` covers what becomes of such a plan: the stored report and rulings, also of a wrong shape,
 planning again without asking anyone, the claims, that what is open stops a whole run, a single step, a routine run and a simulation, and the counts. `ensemble-interface.spec.ts` covers what a person reads about it: the line in the Simple view, every kind of item in the Readers table, the question and the ruling with every button alike, the waiting line, the participants in the Settings table, and what the three readings by the rules disagree about on the five default objectives. `prompts.spec.ts` covers the planner prompts: poisoned names, options, labels and objectives stay inside their
 data block, no instruction line is lost, and the model is not asked for the fields the route fills in. `judgment.spec.ts` covers the rule for judgment fields: who may enter a value, the question, the commit gate, who wrote the work context, what events, approval records and exports leave out, and what a run says at its end. `judgment-rules.spec.ts` covers which field is one (the fields of the five demo applications, each requirement flagged), the values nobody may make up on a form that needs a judgment, choices built from tabs and buttons, what the gate reads and when, when a changed field is the same one, a source per branch of `resolveValue`, and the filter in the store with the guide's own writers. `judgment-bound.spec.ts` covers what an agent may enter on such a form: nine forms with the names their fields had and with names no list knows, and entry by entry what is bound to a requirement and what is not. `judgment-screens.spec.ts` covers the screens of a form a run leaves, by whatever way, what a review screen says, two fields of similar names, and the next record. `judgment-stored.spec.ts` covers an approval given outside a run, what a run says it left and how it ended, and what the store and the guide keep. `undo.spec.ts` covers what a run can still undo, what the ledger says after retries, repairs and refusals, and that Undo writes only into its own form. `text.spec.ts` covers acronym-aware matching and
+=======
+stand-in on 127.0.0.1 (`verify/fixtures/openai-compatible-mock.ts`). `prompts.spec.ts` covers the planner prompts: poisoned names, options, labels and objectives stay inside their
+data block, no instruction line is lost, and the model is not asked for the fields the route fills in. `judgment.spec.ts` covers the rule for judgment fields: who may enter a value, the question, the commit gate, who wrote the work context, what events, approval records and exports leave out, and what a run says at its end. `judgment-rules.spec.ts` covers which field is one (the fields of the five demo applications, each requirement flagged), the values nobody may make up, choices built from tabs and buttons, what the gate reads and when, when a changed field is the same one, a source per branch of `resolveValue`, and the filter in the store with the guide's own writers. `judgment-bound.spec.ts` covers what an agent may enter: nine forms with the names their fields had and with names no list knows, and entry by entry what is bound to a requirement and what is not. `judgment-anyform.spec.ts` covers that no form is special and no name lets a value in: which field an entry goes into, who ticks a box, how long an answer stands, and what an approval shows and covers. `judgment-readback.spec.ts` covers an answer that can be read nowhere before a commit, and what follows from a heading being the screen's own (how it is found in a document is in `judgment-forms.spec.js`). `judgment-screens.spec.ts` covers the screens of a form a run leaves, by whatever way, what a review screen says, two fields of similar names, and the next record. `judgment-stored.spec.ts` covers an approval given outside a run, what a run says it left and how it ended, and what the store and the guide keep. `undo.spec.ts` covers what a run can still undo, what the ledger says after retries, repairs and refusals, and that Undo writes only into its own form. `text.spec.ts` covers acronym-aware matching and
+>>>>>>> origin/claude/enhanced-judgment
 requirement kinds. `trust.spec.ts` covers the control-name vocabulary in English and Spanish with its inflected forms, links with and
 without a destination, dialog context, what discovery flips and how it leaves a dialog, the action classes with and without evidence, whose evidence and whose approval counts, and the runner's gate before every click. `decider.spec.ts` covers the decision model without credentials: reply normalisation
 across the shapes the two hosts return, the Cloudflare transport's two request forms and its auth and
@@ -711,14 +716,14 @@ Privacy is therefore architecture, not a legal page.
 | Validation | alert text shown by the application | field values that failed |
 | Pointer | 1-second aggregates: distance, path efficiency, direction changes, hover dwell per semantic element, approaches/withdrawals to the current target | raw coordinates or movement traces |
 | Keyboard | 1-second METADATA aggregates: counts by category (character, backspace, enter, escape, shortcut, navigation), median inter-key interval, bursts | key values, typed text, clipboard, anything on password / secret / card / token fields (those emit only a suppressed count) |
-| Outcome verification | labels present on the outcome screen and which requirements were met | record values. The approval record holds the values Synforma entered; of a field a person decided, only that they did |
+| Outcome verification | labels present on the outcome screen and which requirements were met | record values. The approval record holds the values Synforma entered; of a field a person decided, only that they did; of one the form held already, only that; of one nobody decided, its name and the reason |
 | Demonstration capture | route, state, control clicked, which field changed | the typed value |
 | Gaze / webcam / physiology | nothing (a provider interface exists; nothing implements it) | — |
 
-### Where a judgment a person gave is kept
+### Where a value a person gave is kept
 
-The value a person gives for a judgment field (in the question "Your call", or in an entry of the work context they wrote)
-goes into the application's form and is kept in this browser in two places:
+The value a person gives for a field (in the question "Your call", in an entry of the work context they wrote, or by
+typing it in a guided run) goes into the application's form and is kept in this browser in two places:
 
 - the **ledger**, as the before and after value of that entry, because Undo puts the previous value back only while the
   field still holds the run's own. Deleting the program or "Reset everything" removes it.
@@ -726,16 +731,18 @@ goes into the application's form and is kept in this browser in two places:
 
 It never goes into an event, its message or an address in it, a struggle signal, the audit log (which says that a judgment was
 given, and for which fields), the record of an approval, granted or denied, or a file written by Export or Copy. Such a file says that a
-person decided the field; the ledger entry in it has no values and offers no Undo, and the entry of the work context is
-left out. The open approval dialog and the ledger table show the person their own values.
+person decided the field; the ledger entry in it has no values and offers no Undo, and everything they wrote in the work
+context is left out, with the record of who wrote it. An imported file has no such record: whoever runs it is asked. The open approval dialog and the ledger table show the person their own values.
 
 The store holds this, not the writers: `addEvent`, `addSignal`, `addAudit` and `addApproval` put the field's name in the place of
 the value, with one filter per program (`lib/synforma/store/person-values.ts`). The runs of Mission Control and of the
 employee guide add to it what a person decided; so does the guide, for every screen the person is on, before
-anything else is read from it, with what its judgment fields hold: from the moment it stands there it is the person's, because
-an application often complains on a later screen. An address is stored without its parameters and identifiers, whoever writes it.
+anything else is read from it, with what they entered there in any field (not what the field held before, nor what Synforma
+entered): from the moment it stands there it is the person's, because an application often complains on a later screen.
+Text that is typed over or cleared again is no longer looked for, unless the application has repeated it or the screen was
+left with it. Where the pointer rests on one of several choices, the name of the field is recorded, not the choice. An address is stored without its parameters and identifiers, whoever writes it.
 A value that is no longer the one Synforma entered (the person may have typed it over) is shown in the open approval and
-stored nowhere: event and record say only that the field was changed. The filter lives in memory. After a reload it starts from the stored ledger and
+stored nowhere: event and record say only that the field was changed, or that the form held it already. The filter lives in memory. After a reload it starts from the stored ledger and
 work context; the guide's own ledger is not stored, so what was entered in a guided run before a reload is not known after it.
 
 Limits: text that stood on a screen before the person answered is not theirs and is not searched; a value of one or two
@@ -809,7 +816,7 @@ and audit log; the ability to act in target applications; the optional language-
 | Model hallucination leading to action | Actions resolve only to elements present in the live snapshot; commit actions are approval-gated; a judgment step can never become `act`, and no value is entered in a judgment field unless a person gave it for that field; DO_NOTHING is a first-class policy outcome | Golden evaluation suite on every prompt or model change |
 | A control whose name Synforma does not recognise, or not in its languages | In a run, an unknown button or menu item asks for approval unless discovery saw that same control, on that same screen, only navigate or disclose (no status message, no record page), or it has disclosure semantics; a safe word in front of an unknown one ("Open dispute") does not make a name safe; destructive wording in English and Spanish, in the name or in the dialog's name or heading, is never performed; the check reads the live control in the moment before the click, so a rename cannot turn a routine click into a deletion | Vocabulary per tenant language; effect observed at the network layer (a click that writes is seen to write) |
 | Discovery activates something that writes | Commit and destructive controls are never tried whatever their role, unknown buttons are never tried, dialogs are left by an unambiguous Cancel, Close or No, else by Escape; switches and checkboxes outside a form, or with such wording, are not flipped. **Not covered:** an unknown menu item is still tried, so one that writes at once under a neutral name, or a name in another language, can be activated (a decision model, when configured, stops those it puts at 0.95 or above); a form that saves each switch immediately has it flipped and flipped back | Discover against a test tenant or with a read-only account; block writes at the network layer during discovery |
-| An agent decides what only a person knows | One guard on the live field, a question without a recommendation, and no approval request while a judgment field is unanswered or holds something else. On a form that needs a judgment nothing is entered but what the plan binds to a requirement nobody flagged; the approval names that requirement for each value. **Not covered:** a form on which neither the rules nor a model flagged anything and no field's words ask for a judgment gets the rules' defaults, marked as such in the approval request; a plan can bind a requirement to the wrong field | Objective review that confirms the flags; per-tenant list of fields that are always a person's |
+| An agent decides what only a person knows | One guard on the live field, a question without a recommendation, and no approval request while a judgment field is unanswered or holds something else. On every form nothing else is entered but what the plan binds to a requirement nobody flagged, in the field just found for it; the approval names that requirement for each value, and its boxes are ticked by the person. **Not covered:** a plan can bind a requirement to the wrong field, and a bound value is what a rule made of the requirement; both show in the approval | Objective review that confirms the flags; per-tenant list of fields that are always a person's |
 | Unauthorized autonomous writes | Discovery never executes a control recognised as a commit; the runner's default policy asks before any commit and any click of unknown effect; an approval counts for one live control (name, dialog, section, address) and is stored with it and the payload, without what a person decided; `commits: "auto"` only for simulations and when the person turned approvals off | Approval tokens bound to user, action, target, parameter hash, expiry; policy classes A–D enforced server-side |
 | Sensitive data in telemetry | Keyboard metadata only; sensitive fields suppressed; no screenshots; labels-only outcome events; verification scripts check for typed values in events | Org deny-lists, redaction at the client, retention classes |
 | Cross-tenant leakage | Single-tenant local store | `org_id` on every row, row-level security, per-user private collections |
@@ -854,7 +861,7 @@ windows also carry their own duration. A production stream adds `orgId`, `sessio
 | `assistance_shown` / `assistance_dismissed` | UI | interventionId, helpful? |
 | `intervention_withheld` | UI | candidates[], reason (DO_NOTHING won, or control cohort) |
 | `assist_requested` / `assist_completed` | UI + runner | stepId, via (assist / get_it_done) |
-| `approval_requested` / `approval_granted` / `approval_denied` | runner | payload (field → value, without what a person decided), sources (field → person · context · rule · application · statement), decidedByPerson[], statements[] (requirement ids), actionClass, control (its name now), why, and plannedName when the plan has another name |
+| `approval_requested` / `approval_granted` / `approval_denied` | runner | payload (field → value, without what a person decided), sources (field → person · context · suggested · rule · application · changed), decidedByPerson[], statements[] (requirement ids), boxes[] and undecided[] (names), actionClass, control (its name now), why, and plannedName when the plan has another name |
 | `outcome_verified` | runner, observer | url, onOutcomeScreen, requirementsMet[], labels[] |
 | `run_completed` / `run_abandoned` / `run_failed` | runner, observer, UI | requirementsMet, reason (approval denied · validation · conflicting sources · contract forbids autonomy · needs approval · judgment left to a person, with fields[] and why · outcome screen not reached) |
 | `proficiency_updated` | UI | stepId, level, unassistedSuccesses, faded |
