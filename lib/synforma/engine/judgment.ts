@@ -9,9 +9,9 @@ import { slug, SLUG_LENGTH } from "../interaction/text";
  * decide that somebody must have chosen it.
  */
 
-/** The words of a name, a key or a value: capitals and separators aside, "decisionMaker" and "Decision-maker" are the same. */
+/** The words of a name, a key or a value: capitals and separators aside, "decisionMaker" and "Decision-maker" are the same. A unit counts: "Budget %" is not "Budget €". */
 export function wordsOf(text: string): string[] {
-  return (text.replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+  return (text.replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2").toLowerCase().match(/[\p{L}\p{N}]+|[\p{Sc}%‰+#°]/gu) ?? []);
 }
 
 /** Why a judgment field is open when nothing went wrong with it: nobody has decided it for this run. */
@@ -41,23 +41,27 @@ export function statementReason({ decided = [], left = [], maybe = [] }: Pick<St
 
 /** What a person states by approving when no field could be put under a judgment requirement. */
 export function statementText(s: Statement): string {
+  if (s.pending) return `Requirement ${requirementNumber(s.requirementId)} ("${s.text}") needs your judgment and has no answer yet. ${PENDING}`;
   return `Requirement ${requirementNumber(s.requirementId)} ("${s.text}") needs your judgment and ${statementReason(s)} Approving means you have judged it.`;
 }
+
+/** What is said about a judgment requirement whose field the run has not reached. */
+export const PENDING = "Synforma asks you about it when it reaches its field. Approving this decides nothing about it.";
 
 /** What goes along with an approval although nobody decided it in this run, field by field. */
 export const undecidedText = (fields: NonNullable<ApprovalRequest["undecided"]>): string =>
   fields.length ? `Nobody decided in this run: ${fields.map((u) => `"${u.name}" (${u.value ? `"${u.value}", ` : ""}${u.why})`).join("; ")}. Approving sends ${fields.length === 1 ? "it" : "them"} as ${fields.length === 1 ? "it is" : "they are"}.` : "";
 
-/** What a run did that cannot be taken back, in words, from the list in its result. */
-export function submittedText(done: { name: string; keptFormOpen: boolean }[]): string {
-  if (!done.length) return "Synforma submitted nothing.";
+/** What a run did that cannot be taken back, in words, from the list in its result. `said`: a message with which the application reported that something was done. */
+export function submittedText(done: { name: string; keptFormOpen: boolean }[], said?: string): string {
+  if (!done.length) return said ? `The application said: "${said.replace(/[.\s]+$/, "")}".` : "Synforma submitted nothing.";
   return done.map((c) => (c.keptFormOpen ? `"${c.name}" was clicked and the application kept the form open.` : `"${c.name}" was already performed in this run.`)).join(" ");
 }
 
 /** How a run ended, in why (without what it had done by then, when the result says that apart), and what `done`, the ledger of everything before, says it did. */
-export function endText(result: { outcome: string; error?: string; reason?: string; consequential: { name: string; keptFormOpen: boolean }[] }, done = result.consequential): string {
+export function endText(result: { outcome: string; error?: string; reason?: string; said?: string; consequential: { name: string; keptFormOpen: boolean }[] }, done = result.consequential): string {
   const why = (result.reason ?? result.error ?? (result.outcome === "completed" ? "" : `Run ${result.outcome}`)).trim();
-  return `${why && !/[.!?]$/.test(why) ? `${why}.` : why} ${submittedText(done)}`.trim();
+  return `${why && !/[.!?]$/.test(why) ? `${why}.` : why} ${submittedText(done, result.said)}`.trim();
 }
 
 /**
@@ -212,7 +216,7 @@ export function reviewSays(f: Answered, answer: string, shown: Definitions, befo
 /** Keys of the work context that name a requirement: its id, or its field hint as written. */
 export const namesRequirement = (key: string, r: Requirement) => key === r.id || key === `${r.id}:date` || key === fieldHintOf(r);
 
-/** Whether a context key names a field: exactly the words of its name, capitals and separators aside. */
+/** Whether a context key names a field: exactly the words of its name with its unit, capitals and separators aside. */
 export function namesField(key: string, name: string): boolean {
   const words = wordsOf(key);
   return words.length > 0 && words.join(" ") === wordsOf(name).join(" ");
@@ -228,13 +232,9 @@ export function personEntries(context: Record<string, string>, personKeys: reado
   return Object.fromEntries(Object.entries(context).filter(([k, v]) => personKeys?.includes(k) && k !== "entryUrl" && v.trim()));
 }
 
-/**
- * A person's entry for one judgment field: under the field's own name, or under a requirement it answers. `byRequirement`
- * is the requirement key that may stand for this field, or none when several fields answer it; `byName` is false when
- * another field has the same name, since nobody can tell which of them was meant. Entries that disagree are no answer.
- */
-export function personEntryFor(entries: Record<string, string>, f: { name: string }, byRequirement: { requirement: Requirement; date: boolean }[], byName = true): { key: string; value: string } | null {
-  const found = Object.entries(entries).filter(([key]) => (byName && namesField(key, f.name)) || byRequirement.some(({ requirement: r, date }) => (date ? key === `${r.id}:date` : key === r.id || key === fieldHintOf(r))));
+/** What a person wrote for one field: under that field's own name and no other. Entries that disagree are no answer. */
+export function personEntryFor(entries: Record<string, string>, f: { name: string }): { key: string; value: string } | null {
+  const found = Object.entries(entries).filter(([key]) => namesField(key, f.name));
   if (!found.length || new Set(found.map(([, v]) => v.trim().toLowerCase())).size > 1) return null;
   return { key: found[0][0], value: found[0][1] };
 }
@@ -264,8 +264,8 @@ interface Secret {
   /** For a value of one word: Synforma's own sentences are searched for it as written. In the application's text, in a key and in an address, `pattern` applies. */
   word?: RegExp;
   slug: string;
-  /** Read while the person was at it, not given as an answer. */
-  typed?: boolean;
+  /** Read while the person was at it, not given as an answer: the field it stands in. */
+  typed?: string;
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -321,7 +321,7 @@ export class PersonValues {
     return this.secrets.length;
   }
 
-  add(name: string, value: string, typed = false): void {
+  add(name: string, value: string, typed?: string): void {
     for (const v of [value, ...partsOf(value)]) {
       const secret = secretOf(name, v);
       if (secret && !this.secrets.some((s) => s.value === secret.value && s.name === name)) this.secrets.push({ ...secret, typed });
@@ -330,12 +330,19 @@ export class PersonValues {
   }
 
   /**
-   * What a person has in a field of the application right now. While they type, a longer value takes the place of its
-   * beginning, so that half a word is not looked for.
+   * What a person has in a field of the application right now; `field` tells two fields of one name apart. It takes the
+   * place of what stood there while they typed, so that half a word is not looked for.
    */
-  typed(name: string, value: string): void {
-    this.secrets = this.secrets.filter((s) => !(s.typed && s.name === name && s.value !== value && (value.startsWith(s.value) || s.value.startsWith(value))));
-    this.add(name, value, true);
+  typed(name: string, value: string, field = name): void {
+    const parts = [value, ...partsOf(value)].map((v) => v.trim());
+    this.secrets = this.secrets.filter((s) => s.typed !== field || parts.includes(s.value));
+    this.add(name, value, field);
+  }
+
+  /** What was typed and has left the field since, but not the application: from now on it is looked for like an answer. `gone`: the fields that are no longer on the screen. */
+  keepTyped(gone: (field: string) => boolean, shown: string): void {
+    this.secrets = this.secrets.map((s) => (s.typed && (gone(s.typed) || s.pattern.test(shown)) ? { ...s, typed: undefined } : s));
+    for (const s of this.secrets) s.pattern.lastIndex = 0;
   }
 
   /** Texts a sentence of Synforma's may quote whole, although a word in them is an answer as well. */
@@ -413,26 +420,36 @@ export function decidedValues(entries: LedgerEntry[], values = new PersonValues(
   return values;
 }
 
+/** Whether a value is a person's own: an answer, or an entry they wrote for that field. */
+export const byPerson = (f: Pick<ApprovalField, "source">) => f.source === "person" || f.source === "context";
+
+/** What is kept in the place of a value a person gave or may have typed; undefined where the value is Synforma's own. */
+const inPlaceOf = (f: Pick<ApprovalField, "source">): string | undefined => (byPerson(f) ? DECIDED_BY_PERSON : f.source === "changed" ? CHANGED_SINCE : f.source === "application" ? IN_THE_FORM : undefined);
+
 /**
  * What is kept of an approval request: for a field a person decided, that a person decided it and not the value. `values`
  * are those the run already knows from forms this request no longer lists.
  */
 export function storedApproval<T extends Omit<ApprovalRequest, "id" | "runId" | "requestedAt">>(request: T, values = new PersonValues()): T {
-  const decided = (request.fields ?? []).filter((f) => f.source === "person");
+  const decided = (request.fields ?? []).filter(byPerson);
   for (const f of decided) values.add(f.label, f.value);
-  const { payload, fields, ...rest } = request;
+  const { payload, fields, undecided, summary, ...rest } = request;
   const names = new Set(decided.map((f) => f.label));
-  const changed = new Set((request.fields ?? []).filter((f) => f.source === "changed").map((f) => f.label));
+  const instead = new Map((request.fields ?? []).map((f) => [f.label, inPlaceOf(f)]));
+  // Nobody can say who chose what an undecided field holds: its name and the reason are kept.
+  const open = undecided?.map(({ name, why }) => ({ name, why }));
   return {
-    ...(values.in(rest) as unknown as T),
-    payload: Object.fromEntries(Object.entries(payload).map(([k, v]) => [names.has(k) ? k : values.text(k), names.has(k) ? DECIDED_BY_PERSON : changed.has(k) ? CHANGED_SINCE : values.text(v)])),
-    ...(fields ? { fields: fields.map((f) => ({ ...f, ...(f.source === "person" ? {} : { key: values.text(f.key), name: values.text(f.name), label: values.text(f.label) }), value: f.source === "person" ? DECIDED_BY_PERSON : f.source === "changed" ? CHANGED_SINCE : values.text(f.value) })) } : {}),
+    ...(values.in(withoutAddresses({ ...rest, ...(open ? { undecided: open } : {}), summary: open ? summary.replace(undecidedText(undecided!), () => undecidedText(open)) : summary })) as unknown as T),
+    payload: Object.fromEntries(Object.entries(payload).map(([k, v]) => [names.has(k) ? k : values.text(k), instead.get(k) ?? values.text(v)])),
+    ...(fields ? { fields: fields.map((f) => ({ ...f, ...(byPerson(f) ? {} : { key: values.text(f.key), name: values.text(f.name), label: values.text(f.label) }), value: inPlaceOf(f) ?? values.text(f.value) })) } : {}),
   };
 }
 
 export const DECIDED_BY_PERSON = "Decided by a person (value not stored)";
 /** Kept in the place of a value that is not the one Synforma entered: a person may have typed it. */
 export const CHANGED_SINCE = "Changed since Synforma filled it (value not stored)";
+/** The same for a value the form held already. */
+export const IN_THE_FORM = "Already in the form (value not stored)";
 
 /** The values of an approval as an event may hold them. */
-export const storedPayload = (fields: ApprovalField[]): Record<string, string> => Object.fromEntries(fields.filter((f) => f.source !== "person").map((f) => [f.label, f.source === "changed" ? CHANGED_SINCE : f.value]));
+export const storedPayload = (fields: ApprovalField[]): Record<string, string> => Object.fromEntries(fields.filter((f) => !byPerson(f)).map((f) => [f.label, inPlaceOf(f) ?? f.value]));

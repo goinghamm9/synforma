@@ -1,5 +1,5 @@
 import type { ElementRole, PageModel, SemanticElement } from "../types";
-import { accessibleDescription, accessibleName, groupName, isFormControl } from "./accessible-name";
+import { accessibleDescription, accessibleName, groupName, groupNames, isFormControl } from "./accessible-name";
 import { hashString, normalizeText, slug } from "./text";
 import { classifyControl, DIALOG_NAME_SEPARATOR, explainVerdict } from "./vocabulary";
 
@@ -301,6 +301,7 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
       noteDisabled(model, group.map((r) => ({ text: accessibleName(r, doc), disabled: isOff(r) })));
       // The model is built on the first choice; the group is disabled only when every choice is.
       if (!group.every(isOff)) delete model.disabled;
+      if (group.some((r) => r.hasAttribute("required"))) model.required = true;
       register(model, el);
       continue;
     }
@@ -360,8 +361,9 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     if (isOff(el)) model.disabled = true;
     else if (notChangeable(el)) model.readOnly = true;
     if (FIELD_ROLES.has(role)) {
-      const group = groupName(el, d);
-      if (group) model.group = group;
+      const groups = groupNames(el, d);
+      if (groups.length) model.group = groups[0];
+      if (groups.length > 1) model.outerGroups = groups.slice(1);
     }
     const invalid = el.getAttribute("aria-invalid") === "true";
     if (invalid) model.invalid = true;
@@ -369,6 +371,8 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     if (expanded !== null) model.expanded = expanded === "true";
     const pressed = el.getAttribute("aria-pressed");
     if (pressed !== null) model.pressed = pressed === "true";
+    // An item of a menu that is ticked or not is a value, whatever it is called.
+    if (role === "menuitem" && /^menuitem(radio|checkbox)$/i.test(el.getAttribute("role") ?? "")) model.checked = el.getAttribute("aria-checked") === "true";
     if (role === "tab") model.expanded = el.getAttribute("aria-selected") === "true";
     if (el.hasAttribute("required") || el.getAttribute("aria-required") === "true") model.required = true;
     if (role === "link") {

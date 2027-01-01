@@ -164,7 +164,7 @@ export function useGetItDone({
     // The request names the control that is on the screen now; without one the runner asks once it finds it.
     const control = liveCommit(driver, g.actions[0]) ?? undefined;
     const { page } = driver.snapshot();
-    const entered = asHeldNow(page, g.entered, again);
+    const entered = asHeldNow(page, g.entered);
     const shown = shownValues(page, entered);
     const name = control?.name ?? g.targetName;
     const plannedName = sameControlName(name, g.targetName) ? undefined : g.targetName;
