@@ -50,6 +50,8 @@ export interface Usage {
   /** The same for each model. What one reports about itself counts against its own share only. */
   tokensBy: Map<string, number>;
   waitedMs: number;
+  /** Calls to the decision model. */
+  decisions: number;
 }
 
 export interface Roll {

@@ -131,7 +131,8 @@ export interface EnsembleReport {
   proposals?: ProposedList[];
   /** Of the objective job, for a later plan of the same objective: who read it, and what leads the rules to another form. */
   objective?: { readBy: string[]; leads: Lead[] };
-  budget: { limit: EnsembleBudget; calls: number; tokens: number; waitedMs: number };
+  /** `decisions`: questions put to the decision model, which no limit but the time holds for. Absent without one. */
+  budget: { limit: EnsembleBudget; calls: number; tokens: number; waitedMs: number; decisions?: number };
 }
 
 export interface EnsembleOptions {

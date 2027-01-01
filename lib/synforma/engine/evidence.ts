@@ -1,5 +1,6 @@
 import type { DiscoveredState } from "./explorer";
-import { authorOf, claimsForRun, isReadersClaim, writtenBy } from "./disputes";
+import { authorOf, claimsForRun, isReadersClaim } from "./disputes";
+import { listIn, storedReading } from "./own-list";
 import { similarity } from "../interaction/text";
 import { requirementFieldScore } from "../planner/heuristic";
 import { nodeId } from "../graph/work-graph";
@@ -59,23 +60,24 @@ export function claimsFromProgram(program: Program, graph: WorkGraph, states: Di
   const now = Date.now();
   const scope = parsed?.population ?? "all users";
 
-  // 1. Objective claims: requirements and policy constraints. What only a model of several readers wrote is its own word, and
-  // as sure as the rules are of an objective in which they found no list: what a model says of itself is no evidence.
-  const stated = { source: "objective", sourceRef: "objective", authority: "ORGANIZATION_APPROVED", confidence: 1 } as const;
-  const modelled = { source: "planner_inference", sourceRef: "planner:ensemble", authority: "MODEL_INFERRED", confidence: parsed?.confidence ?? 0 } as const;
-  const writers = writtenBy(program);
+  // 1. Objective claims: requirements and policy constraints. What only a model wrote is its own word, and as sure as the rules
+  // are of an objective in which they found no list: what a model says of itself is no evidence. A list that a person here
+  // accepted is that person's, and not the objective's.
+  const stated = { source: "objective", sourceRef: "objective", authority: "ORGANIZATION_APPROVED", confidence: 1, observedAt: program.createdAt } as const;
+  const modelled = { source: "planner_inference", sourceRef: "planner:ensemble", authority: "MODEL_INFERRED", confidence: parsed?.confidence ?? 0, observedAt: program.createdAt } as const;
+  const reading = storedReading(program);
+  const day = reading && new Date(reading.at).toISOString().slice(0, 10);
+  const origin = listIn(program.objectiveText).length ? stated : reading && !reading.imported ? ({ ...stated, source: "human_confirmation", sourceRef: "person", observedAt: reading.at } as const) : modelled;
+  const whose = origin === stated ? "" : reading ? ` (your list, as ${reading.reader} read your objective; accepted ${reading.imported ? "in the imported file" : `by ${reading.by}`} on ${day})` : " (as a model read the objective; nobody accepted it)";
   for (const r of parsed?.requirements ?? []) {
-    const names = writers.get(r.id)?.map((w) => w.reader).join(", ");
-    const origin = names ? modelled : stated;
     claims.push(
       mk(program.id, {
         subject: `requirement:${r.id}`,
         predicate: "requires",
         object: r.text,
-        statement: names ? `A qualified record requires, as ${names} read${names.includes(", ") ? "" : "s"} the objective, which has no list: ${r.text}` : `A qualified record requires: ${r.text}`,
+        statement: `A qualified record requires: ${r.text}${whose}`,
         ...origin,
         scope,
-        observedAt: program.createdAt,
       }),
     );
     if (r.expectation?.acceptedValues?.length) {
@@ -84,10 +86,9 @@ export function claimsFromProgram(program: Program, graph: WorkGraph, states: Di
           subject: `requirement:${r.id}`,
           predicate: "accepts",
           object: r.expectation.acceptedValues.join(" | "),
-          statement: `Requirement ${r.id.replace("r", "")} counts as met only with: ${r.expectation.acceptedValues.join(", ")}${names ? ` (as ${names} read${names.includes(", ") ? "" : "s"} the objective)` : ""}`,
+          statement: `Requirement ${r.id.replace("r", "")} counts as met only with: ${r.expectation.acceptedValues.join(", ")}${whose}`,
           ...origin,
           scope,
-          observedAt: program.createdAt,
         }),
       );
     }
@@ -102,7 +103,6 @@ export function claimsFromProgram(program: Program, graph: WorkGraph, states: Di
         statement: author ? `${pc} (as ${author} words it)` : pc,
         ...(author ? modelled : stated),
         scope,
-        observedAt: program.createdAt,
       }),
     );
   }

@@ -288,7 +288,7 @@ export interface Requirement {
   judgment: boolean;
   /** A person took it on ("I do this myself"). It stays a judgment until they take that back or reword it. */
   takenOn?: { by: string; at: number };
-  /** A reader called it a judgment in an earlier plan of the same objective, and none did in this one. */
+  /** A reader called it a judgment in an earlier plan of the same list, and none did in this one. */
   flaggedBefore?: Omit<KeptFlag, "text">;
   /** Optional structured expectation used to verify outcomes. */
   expectation?: {
@@ -418,8 +418,26 @@ export interface KeptFlag {
   /** Who called it one, by name. */
   by: string[];
   at: number;
-  /** The lines it was set on, where a model has worded the list anew since and nobody can say which line is meant now. */
-  for?: string[];
+}
+
+/** The list that one reader made of an objective in which the rules read none. Nothing is planned from it until a person accepts it. */
+export interface ProposedReading {
+  /** By name. */
+  reader: string;
+  /** Empty when it was too long to be kept. */
+  requirements: Requirement[];
+  /** Its characters, when there are more than a program keeps. */
+  tooLong?: number;
+}
+
+/** A proposed reading that a person accepted: the program's list for as long as the objective has the words it was accepted for. */
+export interface AcceptedReading extends Omit<ProposedReading, "tooLong"> {
+  by: string;
+  at: number;
+  /** The objective. */
+  about: string;
+  /** It came with an imported program, so it is not this person's until they accept it again. */
+  imported?: true;
 }
 
 /** A person's ruling as a program keeps it. */
@@ -433,11 +451,13 @@ export interface StoredRuling extends Ruling {
 }
 
 /** The report of several readers as a program keeps it. */
-export interface StoredEnsemble extends EnsembleReport {
+export interface StoredEnsemble extends Omit<EnsembleReport, "proposals"> {
   /** The workflow it was made with. About another one it says nothing. */
   workflowId?: string;
   /** Words for every answer a person ruled for that the plan follows. */
   words?: Record<string, string>;
+  /** How many of its entries were left out, because a program keeps only so much of what readers wrote. */
+  cut?: number;
 }
 
 export type ProgramStatus = "draft" | "discovering" | "understood" | "active" | "paused";
@@ -464,6 +484,10 @@ export interface Program {
   rulings?: StoredRuling[];
   /** What a reader called a judgment, beyond what the rules flag in their own list by themselves. A later plan of the same objective keeps these flags. Read it with `storedFlags`. */
   flagged?: KeptFlag[];
+  /** What readers made of an objective that has no list of its own, in the order the server names them. Read it with `storedProposals` (engine/own-list.ts). */
+  proposals?: ProposedReading[];
+  /** The one of them that a person accepted. Read it with `storedReading`. */
+  accepted?: AcceptedReading;
   createdAt: number;
   updatedAt: number;
   /** Discovery statistics, from actual crawl. */

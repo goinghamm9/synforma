@@ -152,6 +152,6 @@ export function composeReport(models: ModelMember[], hasDecider: boolean, jobs: 
     judgment: (mapping ?? jobs.parseObjective)?.judgment ?? [],
     ...(jobs.parseObjective?.objective?.proposals.length && { proposals: jobs.parseObjective.objective.proposals }),
     ...(jobs.parseObjective?.objective && { objective: { readBy: jobs.parseObjective.objective.readBy, leads: jobs.parseObjective.objective.leads } }),
-    budget: { limit, calls: used.calls, tokens: used.tokens, waitedMs: used.waitedMs },
+    budget: { limit, calls: used.calls, tokens: used.tokens, waitedMs: used.waitedMs, ...(hasDecider && { decisions: used.decisions }) },
   });
 }

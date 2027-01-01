@@ -1,39 +1,36 @@
 "use client";
 import * as React from "react";
-import { rulingsAfterEdit, storedFlags } from "@/lib/synforma/engine/disputes";
-import { HeuristicPlanner } from "@/lib/synforma/planner/heuristic";
-import type { Program, StoredRuling } from "@/lib/synforma/types";
+import { afterEdit, type AfterEdit } from "@/lib/synforma/engine/disputes";
+import type { Program } from "@/lib/synforma/types";
 import { Note } from "../bits";
-import { some } from "./words";
+import { some, when } from "./words";
 
-/** Says before an edited objective is planned which rulings the new wording ends. Nothing while the words are those of the plan, or nothing would be lost. */
-export function LostRulings({ program, text }: { program: Program | null; text: string }) {
-  const [lost, setLost] = React.useState<{ text: string; rulings: StoredRuling[] } | null>(null);
-  const isEdited = program !== null && text !== program.objectiveText;
-  React.useEffect(() => {
-    if (!program || !isEdited) return;
-    let isOver = false;
-    const timer = window.setTimeout(async () => {
-      const { requirements } = await new HeuristicPlanner().parseObjective({ objectiveText: text, appName: program.application.name });
-      if (!isOver) setLost({ text, rulings: rulingsAfterEdit(program, text, requirements.map((r) => r.text)).lost });
-    }, 200);
-    return () => {
-      isOver = true;
-      window.clearTimeout(timer);
-    };
-  }, [program, text, isEdited]);
-  const rulings = isEdited && lost?.text === text ? lost.rulings : [];
-  const hasFlags = isEdited && storedFlags(program).some((f) => f.by.join() !== "the rules");
+/** What ends, each by name. The objective page shows it for another wording, and the plan's page for reading the same one anew. */
+export function Losses({ lost: { rulings, flags, list } }: Pick<AfterEdit, "lost">) {
   return (
-    <div role="status" data-testid="lost-rulings" data-lost={rulings.length}>
-      {rulings.length || hasFlags ? (
+    <ul className="list-disc space-y-0.5 pl-4 [overflow-wrap:anywhere]">
+      {list ? <li>The list you accepted on {when(list.at)}, as {list.reader} read the objective: {some(list.requirements.length, "requirement")}</li> : null}
+      {rulings.map((r, i) => (
+        <li key={`r${i}`}>{r.itemId === "destination" ? "Your ruling on which form the objective is about" : r.answer === null ? `“${r.about}”: that you do this yourself` : `“${r.about}”: your ruling${r.label ? ` for “${r.label}”` : ""}`}</li>
+      ))}
+      {flags.map((f, i) => (
+        <li key={`f${i}`}>“{f.text}”: that {f.by.join(", ") || "a reader"} called it a judgment</li>
+      ))}
+    </ul>
+  );
+}
+
+export const losesAnything = ({ rulings, flags, list }: AfterEdit["lost"]): boolean => rulings.length + flags.length > 0 || list !== undefined;
+
+/** Says before an edited objective is planned what the new wording ends. Nothing while the words are those of the plan, or nothing would be lost. */
+export function LostRulings({ program, text }: { program: Program | null; text: string }) {
+  const lost = React.useMemo(() => (program ? afterEdit(program, text).lost : null), [program, text]);
+  return (
+    <div role="status" data-testid="lost-rulings" data-lost={lost ? lost.rulings.length + lost.flags.length + (lost.list ? 1 : 0) : 0}>
+      {lost && losesAnything(lost) ? (
         <Note tone="amber">
-          {rulings.length ? (
-            <>
-              Planning with this wording ends {some(rulings.length, "ruling")} of yours, because the words it was about are gone: {rulings.map((r) => (r.itemId === "destination" ? "which form the objective is about" : `“${r.about}”`)).join("; ")}.{" "}
-            </>
-          ) : null}
-          {hasFlags ? "What a model called a judgment in the old wording is asked anew." : null}
+          Planning with this wording ends what belongs to words that are gone:
+          <Losses lost={lost} />
         </Note>
       ) : null}
     </div>

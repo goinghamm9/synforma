@@ -2,7 +2,8 @@
 import * as React from "react";
 import { useSynforma } from "@/lib/synforma/store";
 import { PanelSkeleton } from "./bits";
-import { asksAgain, asksForNewPlan, whyNoRuling } from "./session/can-rule";
+import { asksAgain, asksForNewPlan, asksOnAccepting, toBeRead, whyNoAccepting, whyNoRuling } from "./session/can-rule";
+import { acceptedFrom, storedProposals, storedReading } from "@/lib/synforma/engine/own-list";
 import { useMissionSession } from "./session/context";
 import { TargetPicker } from "./target-picker";
 import { ConnectPanel } from "./phases/connect-panel";
@@ -73,6 +74,7 @@ export function AdvancedView() {
       />
     );
   if (!program) return <PanelSkeleton />;
+  const proposed = storedReading(program) ?? storedProposals(program).find((p) => p.requirements.length);
   const readers = { plannerStatus: s.plannerStatus, preference: settings.plannerPreference, hasDecider: s.hasDecider };
   if (phase === "understand")
     return (
@@ -91,13 +93,24 @@ export function AdvancedView() {
           error: discovery.state.status === "error" ? discovery.state.error : null,
           blocked: whyNoRuling(program, readers),
           asksAgain: asksAgain(program, readers, s.deciderLabel),
-          asksForNewPlan: asksForNewPlan(readers, s.deciderLabel),
+          asksForNewPlan: asksForNewPlan(program, readers, s.deciderLabel),
           onRule: discovery.rule,
           onWithdraw: discovery.withdrawRuling,
           onRenew: discovery.renewRuling,
           onSetAside: discovery.setReportAside,
           // The panel is gone while this plans, and with it the button: afterwards the focus goes to where the button stood.
           onPlanAgain: () => void discovery.planAgain({ values: s.context, personKeys: s.personKeys }).then((isPlanned) => isPlanned && s.reviewEvidence()),
+        }}
+        reading={{
+          blocked: act.state.status === "running" || synth.state.status === "running" ? "A run is under way. You can decide about the list when it has ended." : whyNoAccepting(readers),
+          planning: discovery.state.status === "planning",
+          wait: discovery.state.waiting,
+          awaited: discovery.state.awaited,
+          error: discovery.state.status === "error" ? discovery.state.error : null,
+          asksOnAccepting: proposed ? asksOnAccepting(program, acceptedFrom(proposed, program.objectiveText, "you"), readers, s.deciderLabel) : [],
+          asksToRead: asksForNewPlan(toBeRead(program), readers, s.deciderLabel),
+          onAccept: discovery.accept,
+          onReadAgain: () => void discovery.readAgain({ values: s.context, personKeys: s.personKeys }).then((isPlanned) => isPlanned && s.reviewEvidence()),
         }}
         states={states}
         onReviewEvidence={s.reviewEvidence}

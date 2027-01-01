@@ -1,6 +1,6 @@
 import { useSynforma } from "@/lib/synforma/store";
 import { bumpVersion } from "@/lib/synforma/engine/demonstration";
-import { storedReport } from "@/lib/synforma/engine/disputes";
+import { reportOf } from "@/lib/synforma/engine/disputes";
 import { mappingCalls } from "@/lib/synforma/engine/model-activity";
 import { plannerKindOf, plannerLabel, plannerWord, readersNow } from "@/lib/synforma/planner";
 import type { PlannerStatus } from "@/lib/synforma/planner/protocol";
@@ -62,7 +62,7 @@ export const isDemonstrated = (program: Program): boolean => program.workflow?.o
 export function plannerLabelFor(kind: PlannerKind | null, status: PlannerStatus | null, program: Program | null, hasDecider = false): string {
   if (!kind) return "Resolving planner…";
   if (program && isDemonstrated(program)) return "Demonstrated by a person";
-  const report = program?.workflow ? storedReport(program) : undefined;
+  const report = program?.workflow ? reportOf(program) : undefined;
   // Who planned is in the plan's report and not in the status, which can have changed since.
   if (kind === "ensemble") return plannerLabel(kind, null, program?.workflow ? report && plannedBy(report).length : status ? readersNow(status, hasDecider) : undefined);
   const calls = program?.workflow ? mappingCalls(program) : [];
@@ -103,13 +103,13 @@ export function patchProgram(id: string, patch: Partial<Program>) {
  * Why a program is planned another time. After a ruling, or one that was taken back: `said` from what the readers had
  * already said, `asked` when a model was asked once more, `rules` when only the rules read again.
  */
-export type Replanned = "rediscovered" | "replanned" | `${"ruling" | "taken-back"}:${"said" | "asked" | "rules"}`;
+export type Replanned = "rediscovered" | "replanned" | `${"ruling" | "taken-back" | "accepted"}:${"said" | "asked" | "rules"}`;
 const AGAIN = { said: "no reader was asked again", asked: "the readers were asked again", rules: "the rules read again and no model was asked" };
 function reasonFor(how: Replanned, by: string): string {
   if (how === "rediscovered") return `Re-discovered and re-planned by the ${by}`;
   if (how === "replanned") return `Re-planned from the existing discovery by the ${by}`;
-  const [why, who] = how.split(":") as ["ruling" | "taken-back", keyof typeof AGAIN];
-  return `Planned again after a person ${why === "ruling" ? "ruled" : "took a ruling back"}; ${AGAIN[who]}`;
+  const [why, who] = how.split(":") as ["ruling" | "taken-back" | "accepted", keyof typeof AGAIN];
+  return `Planned again after a person ${why === "ruling" ? "ruled" : why === "accepted" ? "accepted a reading of the objective" : "took a ruling back"}; ${AGAIN[who]}`;
 }
 
 /**

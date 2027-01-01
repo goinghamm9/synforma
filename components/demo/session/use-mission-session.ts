@@ -321,7 +321,7 @@ export function useMissionSession(): MissionSession {
 
   // Reconnecting, a discovery and a simulation take the frame away from the last run's form.
   const { resetTargetData, goto } = connection;
-  const { start: startDiscovery, restart: restartDiscovery, rule, withdrawRuling, renewRuling, setReportAside } = discovery;
+  const { start: startDiscovery, restart: restartDiscovery, rule, withdrawRuling, renewRuling, setReportAside, accept } = discovery;
   const { run: runSynthetic } = synth;
   const reconnect = React.useCallback<ConnectionApi["connect"]>(
     (t, silent) => {
@@ -354,6 +354,7 @@ export function useMissionSession(): MissionSession {
     withdrawRuling: (key) => !runs && withdrawRuling(key),
     renewRuling: (key) => !runs && renewRuling(key),
     setReportAside: () => !runs && setReportAside(),
+    accept: (which) => !runs && accept(which),
   };
   const sessionSynth: SyntheticRunsApi = {
     ...synth,

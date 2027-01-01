@@ -13,7 +13,8 @@ import { EnsemblePlanner, type EnsembleJob, type MemberCall, type MemberReply } 
 import { HeuristicPlanner } from "@/lib/synforma/planner/heuristic";
 import type { PlannerRequest } from "@/lib/synforma/planner/protocol";
 import { disputesOf, rulingOn, withRuling, type DisputeView } from "@/lib/synforma/engine/disputes";
-import { planAgain, planProgram, type PlannedProgram } from "@/lib/synforma/engine/plan-program";
+import { acceptedFrom } from "@/lib/synforma/engine/own-list";
+import { earlierReading, planAgain, planProgram, type PlannedProgram } from "@/lib/synforma/engine/plan-program";
 import { runProgram } from "@/lib/synforma/engine/run-program";
 import { HumanObserver } from "@/lib/synforma/engine/observer";
 import { decide } from "@/lib/synforma/engine/adoption";
@@ -74,7 +75,7 @@ export default function EngineHarness() {
     /** The program as Mission Control would have stored it. */
     const programNow = (objective?: ParsedObjective): Program => {
       const { planned, parsed, workflow, report, rulings } = api as unknown as { planned?: PlannedProgram; parsed: ParsedObjective; workflow: Workflow; report?: PlannedProgram["report"]; rulings: StoredRuling[] };
-      return { id: "p_test", title: "t", objectiveText: planned?.objectiveText ?? "", application: { name: T.name, baseUrl: T.baseUrl }, parsed: objective ?? parsed, workflow, graphId: "g", status: "active", planner: report ? "ensemble" : "heuristic", ensemble: report, rulings, createdAt: Date.now(), updatedAt: Date.now() };
+      return { id: "p_test", title: "t", objectiveText: planned?.objectiveText ?? "", application: { name: T.name, baseUrl: T.baseUrl }, parsed: objective ?? parsed, workflow, proposals: planned?.proposals, accepted: planned?.accepted, flagged: planned?.flagged, graphId: "g", status: "active", planner: report ? "ensemble" : "heuristic", ensemble: report, rulings, createdAt: Date.now(), updatedAt: Date.now() };
     };
     const api = {
       driver,
@@ -109,7 +110,7 @@ export default function EngineHarness() {
        * With `readers`, also an empty list, the ensemble plans: the three rule readers, the decision model when there is one,
        * and a scripted model for each entry. `deadlineMs` is how long it waits for them. Without `readers` the rules plan alone.
        */
-      async plan(objective = T.objective, extra: { noDecider?: boolean; readers?: ScriptedReader[]; deadlineMs?: number; rulings?: StoredRuling[] } = {}): Promise<Kept> {
+      async plan(objective = T.objective, extra: { noDecider?: boolean; readers?: ScriptedReader[]; deadlineMs?: number; rulings?: StoredRuling[]; /** The person accepts this one of the lists that readers make of an objective without one. */ accept?: number } = {}): Promise<Kept> {
         const states = (api as Record<string, unknown>).states as DiscoveredState[];
         const graph = (api as Record<string, unknown>).graph as ReturnType<typeof createGraph>;
         const decider = extra.noDecider ? undefined : (createDecider(await fetchDecisionStatus(), "auto") ?? undefined);
@@ -122,7 +123,12 @@ export default function EngineHarness() {
         const ensemble = readers && new EnsemblePlanner({ models: readers.map(({ provider, model }) => ({ configured: true, provider, model })), call, decider, callDeadlineMs: extra.deadlineMs });
         api.asked = [];
         api.rulings = extra.rulings ?? [];
-        return api.keep(await planProgram({ planner: ensemble ?? planner, objectiveText: objective, appName: T.name, states, graph, startUrl: T.baseUrl, decider, rulings: api.rulings }));
+        const input = { planner: ensemble ?? planner, objectiveText: objective, appName: T.name, states, graph, startUrl: T.baseUrl, decider, rulings: api.rulings };
+        const planned = await planProgram(input);
+        const list = extra.accept === undefined ? undefined : planned.proposals?.[extra.accept];
+        if (!list) return api.keep(planned);
+        api.keep(planned);
+        return api.keep(await planProgram({ ...input, accepted: acceptedFrom(list, objective, "you"), earlier: earlierReading(programNow()) }));
       },
       keep(plan: PlannedProgram): Kept {
         const { parsed, workflow, decisions, report } = plan;
@@ -134,7 +140,7 @@ export default function EngineHarness() {
         const { planned, states } = api as unknown as { planned: PlannedProgram; states: DiscoveredState[] };
         const ruling = answer === undefined ? null : rulingOn(programNow(), itemId, answer, "you");
         if (answer !== undefined && !ruling) throw new Error(`"${answer}" is not a choice for ${itemId}`);
-        api.rulings = ruling ? withRuling(api.rulings, ruling, programNow()) : api.rulings.filter((r) => r.itemId !== itemId);
+        api.rulings = ruling ? withRuling(api.rulings, ruling) : api.rulings.filter((r) => r.itemId !== itemId);
         const again = await planAgain(planned, states, (api as Record<string, unknown>).graph as ReturnType<typeof createGraph>, api.rulings);
         if (!again) throw new Error("the last plan was not made by several readers");
         return api.keep(again);

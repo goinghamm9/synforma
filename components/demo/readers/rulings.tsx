@@ -44,7 +44,7 @@ const isQuestion = (d: DisputeView) => needsRuling(d) || d.status === "ruled" ||
 /** Where the focus goes when the whole block is gone. */
 export const EVIDENCE_HEADING = "evidence-heading";
 /** Whether the plan has anything for a person to settle, or to take back. */
-export const hasRulings = (program: Program): boolean => disputesOf(program).length > 0;
+export const hasRulings = (program: Program): boolean => disputesOf(program).some((d) => d.kind !== "list");
 
 /** What a button under a question or a point does to the plan: whether it is made again. */
 function plansAgain(program: Program, d: DisputeView): { remove: boolean; renew: boolean } {
@@ -60,7 +60,8 @@ const NOT_STORED = "Nothing was stored: the question has changed, or Synforma is
  * field's name, every button looks the same, and the readers behind an option are named and not counted.
  */
 export function Rulings({ program, states = NO_STATES, busy, blocked = null, planning, wait, awaited, error, asksAgain, asksForNewPlan, onRule, onWithdraw, onRenew, onSetAside, onPlanAgain }: RulingsProps) {
-  const questions = React.useMemo(() => disputesOf(program, states), [program, states]);
+  // Whether the list is the person's is a question of its own, above this block.
+  const questions = React.useMemo(() => disputesOf(program, states).filter((d) => d.kind !== "list"), [program, states]);
   const [notStored, setNotStored] = React.useState(false);
   const top = React.useRef<HTMLDivElement>(null);
   const open = questions.filter((d) => d.status !== "ruled");
@@ -160,7 +161,7 @@ function AsksAgain({ who: asked, isBySeveral }: { who: RulingsProps["asksAgain"]
     <p className="text-xs leading-relaxed text-slate [overflow-wrap:anywhere]" data-testid="rulings-asks" data-asks={asked === "nobody" ? "nobody" : asked.length}>
       {asked === "nobody"
         ? "When you rule, or take a ruling back, the plan is made again from what the readers already said: nobody is asked a second time."
-        : `${isBySeveral ? "This page no longer holds what the readers said, so a ruling, or one that is taken back or renewed, makes them read again." : "This plan is not the readers’. A ruling, or one that is taken back or renewed, has a new plan made."} ${asked.length ? `That sends the objective and the field names once more to ${asked.join(", ")}. If they answer differently, the plan may not follow the ruling, and the question stays open.` : "No model is asked."}`}
+        : `${isBySeveral ? "This page no longer holds what the readers said, so a ruling, or one that is taken back or renewed, makes them read again." : "This plan is not the readers’. A ruling, or one that is taken back or renewed, has a new plan made."} ${asked.length ? `That sends the objective’s list and the field names once more to ${asked.join(", ")}. If they answer differently, the plan may not follow the ruling, and the question stays open.` : "No model is asked."}`}
     </p>
   );
 }
@@ -182,7 +183,7 @@ const nameOf = (d: DisputeView) => (d.kind === "destination" ? "which form this 
 /** What was ruled for, in words that come from the screens where they have any. */
 const chosenIn = ({ ruling, chosen }: DisputeView) => (ruling?.answer === null ? "“None of these”" : `for “${chosen ?? ruling?.label ?? "a field that is on no discovered screen"}”`);
 
-function Heading({ question: d, program }: { question: DisputeView; program: Program }) {
+function Heading({ question: d }: { question: DisputeView }) {
   const r = d.requirement;
   return (
     <>
@@ -191,8 +192,6 @@ function Heading({ question: d, program }: { question: DisputeView; program: Pro
           "Which form is this objective about?"
         ) : !r ? (
           `Requirement ${d.itemId.replace(/^mapping:r?/, "")}`
-        ) : r.wordedBy ? (
-          `Requirement ${r.number}: where does this go?`
         ) : (
           <>
             Requirement {r.number}
@@ -200,24 +199,11 @@ function Heading({ question: d, program }: { question: DisputeView; program: Pro
           </>
         )}
       </h4>
-      {r?.wordedBy ? (
-        <div className="space-y-1 text-xs leading-relaxed text-graphite [overflow-wrap:anywhere]" data-testid="worded-by">
-          <p>The objective: “{program.objectiveText}”</p>
-          <p>The rules found no list in it. What a model made of it, in its own words:</p>
-          <ul className="space-y-1 border-l border-line pl-3">
-            {r.wordedBy.map((w, i) => (
-              <li key={i}>
-                {w.reader}: <q>{w.text}</q>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
     </>
   );
 }
 
-function Question({ question: d, program, disabled, blocked, planning, onRule, onWithdraw }: BlockProps & { onRule: (answer: string | null, at: HTMLElement | null) => void; onWithdraw: (at: HTMLElement | null) => void }) {
+function Question({ question: d, disabled, blocked, planning, onRule, onWithdraw }: BlockProps & { onRule: (answer: string | null, at: HTMLElement | null) => void; onWithdraw: (at: HTMLElement | null) => void }) {
   const at = React.useRef<HTMLDivElement>(null);
   const isForm = d.kind === "destination";
   const why = d.status === "ruled" ? null : whyAPerson(d);
@@ -226,7 +212,7 @@ function Question({ question: d, program, disabled, blocked, planning, onRule, o
   return (
     <div ref={at} tabIndex={-1} role="group" aria-labelledby={idOf(d)} className={BLOCK} data-testid="dispute" data-item={d.itemId} data-kind={d.kind} data-status={d.earlier ? "earlier" : d.status}>
       <div className="space-y-1 px-3 py-2.5">
-        <Heading question={d} program={program} />
+        <Heading question={d} />
         {why ? (
           <p className="text-xs leading-relaxed text-graphite" data-testid="needs-a-person">
             {why}
@@ -310,6 +296,7 @@ function Ruled({ question: d, ruling }: { question: DisputeView; ruling: NonNull
 const TITLE: Partial<Record<DisputeView["status"], string>> = {
   unfollowed: "A ruling that this plan does not follow",
   imported: "A ruling from an imported file",
+  stray: "A reader’s flag without its requirement",
   unfounded: "A ruling that is not on record",
   unreadable: "Something that cannot be read",
   replaced: "The plan was replaced",
@@ -332,6 +319,8 @@ function Point({ question: d, questions, program, disabled, blocked, planning, p
         return `${who(r!.by)} ruled ${chosenIn(d)} on ${when(r!.at)}, about ${about}. ${whyUnfollowed(program, d, questions)}, so the ruling has no effect. It stays open until you remove it${d.requirement ? ", or rule on the question again" : ""}.`;
       case "imported":
         return `Whoever made the file ruled ${chosenIn(d)} on ${when(r!.at)}, about ${about}. It is not your ruling until you renew it.`;
+      case "stray":
+        return `${capital(d.flag!.by.join(", ") || "a reader")} called “${d.flag!.text}” a judgment${d.flag!.at ? ` on ${when(d.flag!.at)}` : ""}. No requirement of the list has these words, so nobody can say which step it is about.`;
       case "unfounded":
         return planning ? "The ruling was taken back; the plan is being made again." : `The plan follows a ruling about ${about} that nobody here has on record. Plan again to see the question.`;
       case "replaced":
@@ -351,12 +340,13 @@ function Point({ question: d, questions, program, disabled, blocked, planning, p
       <div className="mt-2 flex flex-wrap gap-2">
         {d.status === "imported" ? <Settle name={name} disabled={disabled || (blocked && again.renew)} label="Make it my ruling" onPress={() => onRenew(at.current)} /> : null}
         {d.entry !== undefined ? <Settle name={name} disabled={disabled || (blocked && again.remove)} label="Remove this ruling" onPress={() => onWithdraw(at.current)} /> : null}
+        {d.status === "stray" ? <Settle name={name} disabled={disabled} label="Remove this flag" onPress={() => onWithdraw(at.current)} /> : null}
         {d.status === "replaced" ? <Settle name={name} disabled={disabled} label="Keep this plan" onPress={() => onSetAside(at.current)} /> : null}
         {canPlan ? <Settle name={name} disabled={disabled} label="Plan again" onPress={onPlanAgain} /> : null}
       </div>
       {canPlan ? (
         <p className="mt-2 [overflow-wrap:anywhere]" data-testid="plan-again-asks">
-          {!asked ? "“Plan again” asks the models the server names, and Synforma does not know yet which." : asked.length ? `“Plan again” makes a new plan and sends the objective and the field names to ${asked.join(", ")}.` : "“Plan again” makes a new plan. No model is asked."}
+          {!asked ? "“Plan again” asks the models the server names, and Synforma does not know yet which." : asked.length ? `“Plan again” makes a new plan and sends the objective or its list, and the field names, to ${asked.join(", ")}.` : "“Plan again” makes a new plan. No model is asked."}
         </p>
       ) : null}
     </div>

@@ -12,8 +12,10 @@ import { ModeBadge, Note, PanelHeader, Stat, TrustBadge } from "../bits";
 import { ReadersSection } from "../readers/readers-section";
 import { ReadingLine } from "../readers/reading-line";
 import { EVIDENCE_HEADING, hasRulings, Rulings, type RulingsProps } from "../readers/rulings";
+import { LIST_HEADING, OwnList, ReadingQuestion, type ReadingProps } from "../readers/reading-question";
 import { flaggedBefore, needsRuling } from "../readers/words";
-import { authorOf, disputesOf, writtenBy } from "@/lib/synforma/engine/disputes";
+import { authorOf, disputesOf } from "@/lib/synforma/engine/disputes";
+import { storedReading } from "@/lib/synforma/engine/own-list";
 
 interface Props {
   program: Program;
@@ -26,6 +28,8 @@ interface Props {
   contract?: AutonomyContract;
   /** What a ruling needs, where several readers made the plan. */
   rulings: Omit<RulingsProps, "program" | "states">;
+  /** What a list needs that a reader made of an objective without one. */
+  reading: Omit<ReadingProps, "onEdit">;
   /** The program's discovered screens: they name the fields in the Readers table. */
   states?: DiscoveredState[];
   onReviewEvidence: () => void;
@@ -140,7 +144,7 @@ function StepCard({ step, requirements, node, planner }: { step: WorkflowStep; r
   );
 }
 
-export function UnderstandPanel({ program, graph, plannerLabel, plannerName, claims = EMPTY_CLAIMS, contract, rulings, states, onReviewEvidence, evidenceFocus = 0, onValidateClaim, onContractChange, onApproveContract, onApprove, onEdit, onDiscover }: Props) {
+export function UnderstandPanel({ program, graph, plannerLabel, plannerName, claims = EMPTY_CLAIMS, contract, rulings, reading, states, onReviewEvidence, evidenceFocus = 0, onValidateClaim, onContractChange, onApproveContract, onApprove, onEdit, onDiscover }: Props) {
   const parsed = program.parsed;
   const workflow = program.workflow;
   const nodeById = React.useMemo(() => new Map((graph?.nodes ?? []).map((n) => [n.id, n] as const)), [graph]);
@@ -153,9 +157,9 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
   const contested = React.useMemo(() => claims.filter((c) => c.status === "contested").length, [claims]);
   React.useEffect(() => {
     if (evidenceFocus <= 0) return;
-    evidenceRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    (document.getElementById("reading-question") ?? evidenceRef.current)?.scrollIntoView({ block: "start", behavior: "smooth" });
     // With the keyboard, too, the way to an open question ends at the question.
-    (evidenceRef.current?.querySelector<HTMLElement>('[data-testid="rulings"]') ?? document.getElementById(EVIDENCE_HEADING))?.focus({ preventScroll: true });
+    (document.getElementById("reading-question") ?? evidenceRef.current?.querySelector<HTMLElement>('[data-testid="rulings"]') ?? document.getElementById(EVIDENCE_HEADING))?.focus({ preventScroll: true });
   }, [evidenceFocus]);
   if (!parsed || !workflow) {
     return (
@@ -184,7 +188,7 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
   const policyReqs = parsed.requirements.filter((r) => r.kind !== "field");
   const active = program.status === "active";
   // Where several readers planned, what a model wrote is shown as its words.
-  const writers = writtenBy(program);
+  const accepted = storedReading(program);
   const author = (field: "title" | "population" | "successDefinition") => authorOf(program, "wording", field, parsed[field]);
   const titledBy = author("title");
   const wordsOf = (field: "population" | "successDefinition") => {
@@ -207,6 +211,7 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
       />
 
       <ReadingLine program={program} onOpen={onReviewEvidence} />
+      <ReadingQuestion program={program} states={states} {...reading} onEdit={onEdit} />
 
       <div className="grid grid-cols-2 gap-2">
         <Stat label="Objective confidence" value={formatPercent(parsed.confidence)} hint="Current hypothesis" />
@@ -229,11 +234,12 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
 
       <section className="space-y-2">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <span className="eyebrow">Requirements</span>
+          <span id={LIST_HEADING} tabIndex={-1} className="eyebrow rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/40">Requirements</span>
           <span className="text-[11px] text-slate" data-testid="provenance-legend">
-            How Synforma knows this: <span className="text-ink">organization-approved</span> from the objective · <span className="text-ink">observed</span> on the live interface · <span className="text-amber">model-inferred</span> by the planner
+            How Synforma knows this: {accepted ? <><span className="text-ink">accepted by a person</span> as a reader’s list</> : <><span className="text-ink">organization-approved</span> from the objective</>} · <span className="text-ink">observed</span> on the live interface · <span className="text-amber">model-inferred</span> by the planner
           </span>
         </div>
+        <OwnList program={program} {...reading} />
         <ul className="space-y-1.5" data-testid="requirements">
           {fieldReqs.map((r) => {
             const mapped = mappedIds.has(r.id);
@@ -246,11 +252,6 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
                   <span className="mono-data mt-0.5 text-xs text-slate">{r.id}</span>
                   <div className="min-w-0 flex-1">
                     <div className="text-sm text-ink">{r.text}</div>
-                    {writers.has(r.id) ? (
-                      <div className="text-[11px] text-slate [overflow-wrap:anywhere]" data-testid="requirement-listed-by">
-                        Listed by {[...new Set(writers.get(r.id)!.map((w) => w.reader))].join(", ")}, in the words of {writers.get(r.id)![0].reader}. The objective has no list.
-                      </div>
-                    ) : null}
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
                       {mapped ? (
                         <span className="inline-flex items-center gap-1 text-verdant">

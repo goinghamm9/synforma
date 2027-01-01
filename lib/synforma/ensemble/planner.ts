@@ -32,9 +32,13 @@ function answeredIn(decisions: PlanDecisions, fieldIds: Set<string>): { some: bo
   return { some: answers > 0, all: answers >= decisions.asked };
 }
 
-/** The decision model, silent once its time is up: an abandoned planning pass then asks it nothing more. */
-function untilAborted(decider: Decider, signal: AbortSignal): Decider {
-  const ask = <I, O>(method: (input: I) => Promise<O | null>) => async (input: I) => (signal.aborted ? null : method.call(decider, input));
+/** The decision model, silent once its time is up: an abandoned planning pass then asks it nothing more. `onAsk` is told of each call. */
+function untilAborted(decider: Decider, signal: AbortSignal, onAsk: () => void): Decider {
+  const ask = <I, O>(method: (input: I) => Promise<O | null>) => async (input: I) => {
+    if (signal.aborted) return null;
+    onAsk();
+    return method.call(decider, input);
+  };
   return {
     name: decider.name,
     get lastError() {
@@ -104,7 +108,7 @@ export class EnsemblePlanner implements Planner {
   private readonly callDeadlineMs: number;
   private readonly now: () => number;
 
-  private readonly used: Usage = { calls: 0, tokens: 0, tokensBy: new Map(), waitedMs: 0 };
+  private readonly used: Usage = { calls: 0, tokens: 0, tokensBy: new Map(), waitedMs: 0, decisions: 0 };
   private readonly jobs: Partial<Record<EnsembleJob, JobResult>> = {};
   private readonly did = new Map<PlannerTask, PlannerKind>();
   private calls: PlannerCallRecord[] = [];
@@ -203,7 +207,7 @@ export class EnsemblePlanner implements Planner {
     const context = objective && { objective: objective.objectiveText, appName: objective.appName };
     const ask = async (signal: AbortSignal) => {
       const { parsed, states } = structuredClone({ parsed: input.parsed, states: input.states });
-      return (await decidePlan(untilAborted(decider, signal), parsed, states, context)).decisions;
+      return (await decidePlan(untilAborted(decider, signal, () => (this.used.decisions += 1)), parsed, states, context)).decisions;
     };
     const { results, waitedMs } = await gather([ask], deadlineMs, this.now);
     const [settled] = results;

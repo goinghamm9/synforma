@@ -2,8 +2,9 @@ import { z } from "zod";
 import { destinationOf } from "../ensemble/end";
 import type { Dispute, EnsembleItem, EnsembleReport, MemberReport, Ruling } from "../ensemble/types";
 import { Positions } from "../planner/positions";
-import type { AutonomyContract, Claim, KeptFlag, Program, Requirement, StoredRuling } from "../types";
+import type { AcceptedReading, AutonomyContract, Claim, KeptFlag, Program, Requirement, StoredRuling, Workflow } from "../types";
 import type { DiscoveredState } from "./explorer";
+import { listInQuestion, listIn, storedReading } from "./own-list";
 
 /**
  * What a program keeps of its readers, and which questions about its plan are open. Report and rulings can have been
@@ -11,13 +12,16 @@ import type { DiscoveredState } from "./explorer";
  *
  * A question is open until the plan follows a ruling that is on record, of the person who uses this browser. Everything
  * that is not plainly settled is open: a dispute, a ruling the plan does not follow for whatever reason, a report or a
- * ruling that cannot be read, a report about another workflow. While one is open no agent commits (./trust.ts).
+ * ruling that cannot be read, a report about another workflow, a list that no person wrote or accepted (./own-list.ts).
+ *
+ * What a person decided, and what a reader called a judgment, belongs to a requirement by its exact words. Its number is the
+ * handle of the plan in front of the person and no key: one line more at the top gives every requirement another. While one is open no agent commits (./trust.ts).
  */
 
 type About = Pick<Program, "objectiveText" | "parsed">;
-type WithReaders = About & Pick<Program, "ensemble" | "rulings" | "workflow" | "planner">;
+type WithReaders = About & Pick<Program, "ensemble" | "rulings" | "workflow" | "planner" | "flagged" | "proposals" | "accepted">;
 /** A report as it was stored. The budget is absent when it could not be read. */
-export type StoredReport = Omit<EnsembleReport, "budget"> & { budget?: EnsembleReport["budget"]; workflowId?: string; words?: Record<string, string> };
+export type StoredReport = Omit<EnsembleReport, "budget" | "proposals"> & { budget?: EnsembleReport["budget"]; workflowId?: string; words?: Record<string, string>; cut?: number };
 
 // ─────────────── reading ───────────────
 
@@ -68,7 +72,9 @@ const Report = z.object({
   rulingsIgnored: listOf(z.string()),
   rulingsUnmet: listOf(z.string()),
   judgment: listOf(z.string()),
-  budget: z.object({ limit: Limit, calls: count, tokens: count, waitedMs: z.number().nonnegative() }).optional().catch(undefined),
+  objective: z.object({ readBy: z.array(z.string()), leads: z.array(z.object({ member: z.string(), objectHints: z.array(z.string()), entryHints: z.array(z.string()) })) }).optional().catch(undefined),
+  cut: count.optional().catch(undefined),
+  budget: z.object({ limit: Limit, calls: count, tokens: count, waitedMs: z.number().nonnegative(), decisions: count.optional() }).optional().catch(undefined),
   workflowId: z.string().optional().catch(undefined),
   words: z.record(z.string(), z.string()).optional().catch(undefined),
 });
@@ -106,28 +112,51 @@ const textIn = (entry: unknown, key: string): string | undefined => {
 
 const kindIn = (itemId: string): string => itemId.split(":")[0];
 
-/**
- * The questions of a report that are there and cannot be read, by item id where at least that can be. So is one whose parts
- * contradict each other or the program: a report has an item for where each requirement goes, an item's id says its kind,
- * and every flag of a report is in the program's requirements. Where one of these is missing nobody can say what was asked.
- */
-function faultsIn(raw: NonNullable<Program["ensemble"]>, report: StoredReport, requirements: readonly Requirement[]): (string | undefined)[] {
+/** The questions of a report that are there and cannot be read, by item id where at least that can be. */
+function faultsIn(raw: NonNullable<Program["ensemble"]>, report: StoredReport): (string | undefined)[] {
   const open = new Set(report.disputes.map((d) => d.itemId));
-  const ids = new Set(report.items.map((x) => x.id));
   const bad = [
-    ...requirements.filter((r) => r.kind === "field" && !ids.has(`mapping:${r.id}`)).map((r) => `mapping:${r.id}`),
-    ...report.judgment.filter((id) => !requirements.some((r) => r.id === id && r.judgment)).map((id) => `mapping:${id}`),
-    ...report.items.filter((x) => x.kind !== kindIn(x.id)).map((x) => (QUESTION.test(x.id) ? x.id : undefined)),
-    ...report.disputes.filter((d) => d.kind !== kindIn(d.itemId) || (d.kind === "mapping" && d.itemId !== `mapping:${d.requirementId}`)).map(() => undefined),
     ...raw.disputes.filter((x) => !DisputeEntry.safeParse(x).success).map((x) => textIn(x, "itemId")),
     // An item of another kind is no question about where something goes.
     ...raw.items.filter((x) => !Item.safeParse(x).success).map((x) => textIn(x, "id")).filter((id) => id === undefined || QUESTION.test(id)),
-    ...report.items.filter((x) => x.outcome === "disputed").map((x) => x.id),
   ];
   return [...new Set(bad)].filter((id) => id === undefined || !open.has(id));
 }
 
-const Flag = z.object({ text: z.string().min(1), by: listOf(z.string().min(1)), at: z.number().nonnegative(), for: listOf(z.string()).optional() }) satisfies z.ZodType<KeptFlag>;
+/**
+ * Whether the parts of a report contradict each other, or the program it is stored with. Every report has one item for where
+ * each requirement goes, an item's id says its kind, each open question is there as an item and as a dispute, what is in force
+ * is where the plan has it, and every flag is in the program's requirements. Where one of these does not hold nobody can say
+ * what was asked, so the report cannot be read as a whole.
+ */
+function isContradictory(raw: NonNullable<Program["ensemble"]>, report: StoredReport, program: WithReaders): boolean {
+  const requirements = program.parsed?.requirements ?? [];
+  const ids = report.items.map((x) => x.id);
+  // What is there and cannot be read is named by itself.
+  const named = new Set([...raw.items, ...raw.disputes].flatMap((x) => textIn(x, "id") ?? textIn(x, "itemId") ?? []));
+  const disputed = (list: { id: string }[]) => list.map((x) => x.id);
+  const [open, asked] = [new Set(disputed(report.items.filter((x) => x.outcome === "disputed"))), new Set(report.disputes.map((d) => d.itemId))];
+  return (
+    new Set(ids).size !== ids.length ||
+    requirements.some((r) => r.kind === "field" && !named.has(`mapping:${r.id}`)) ||
+    report.judgment.some((id) => !requirements.some((r) => r.id === id && r.judgment)) ||
+    report.items.some((x) => x.kind !== kindIn(x.id)) ||
+    report.disputes.some((d) => d.kind !== kindIn(d.itemId) || (d.kind === "mapping" && d.itemId !== `mapping:${d.requirementId}`) || (ids.includes(d.itemId) && !open.has(d.itemId))) ||
+    [...open].some((id) => !asked.has(id) && !raw.disputes.some((x) => textIn(x, "itemId") === id)) ||
+    report.items.some((x) => (x.outcome === "agreed" || x.outcome === "single") && x.applied !== undefined && ((x.kind === "mapping" && !entryFor(program, x.subject, x.applied)) || (x.kind === "destination" && destinationOf(program.workflow!) !== x.applied)))
+  );
+}
+
+/** Whether the report is about the workflow the program has now. */
+const isOfThisPlan = (report: StoredReport, workflow: Workflow): boolean => workflow.origin !== "demonstration" && report.workflowId === workflow.id;
+
+/** The report where it can be read and does not contradict itself: what every page shows of it, and every count. */
+export function reportOf(program: WithReaders): StoredReport | undefined {
+  const report = storedReport(program);
+  return report && program.workflow && isOfThisPlan(report, program.workflow) && isContradictory(program.ensemble!, report, program) ? undefined : report;
+}
+
+const Flag = z.object({ text: z.string().min(1), by: listOf(z.string().min(1)), at: z.number().nonnegative() }) satisfies z.ZodType<KeptFlag>;
 /** What readers called a judgment earlier. One of which only the words can be read counts like any other. */
 export function storedFlags(program: { flagged?: unknown }): KeptFlag[] {
   return (Array.isArray(program.flagged) ? program.flagged : []).flatMap((x): KeptFlag[] => {
@@ -148,15 +177,12 @@ const aboutOf = (program: About, itemId: string): string | undefined => (itemId 
 const isTakenOn = (r: Pick<StoredRuling, "answer" | "itemId">): boolean => r.answer === null && r.itemId !== "destination";
 
 /**
- * The requirements a ruling is about: those with its words, wherever they stand in the list now. Its id says only where the
- * requirement stood when the person ruled, so it decides nothing but between two with the same words; what a person took on is
- * theirs in both. None when no requirement has these words, and when nobody can say which of two is meant.
+ * The requirements a ruling is about: those with its words, wherever they stand in the list now. Of two with the same words
+ * nobody can say which one a field was ruled for, so that ruling is about none; what a person took on is theirs in both.
  */
 function holdersOf(r: StoredRuling, requirements: readonly Requirement[]): Requirement[] {
-  if (r.itemId === "destination") return [];
-  const alike = requirements.filter((x) => x.text === r.about);
-  if (isTakenOn(r) || alike.length < 2) return alike;
-  return alike.filter((x) => `mapping:${x.id}` === r.itemId);
+  const alike = r.itemId === "destination" ? [] : requirements.filter((x) => x.text === r.about);
+  return isTakenOn(r) || alike.length < 2 ? alike : [];
 }
 /** The questions a ruling answers, by the ids they have now. */
 const itemsOf = (r: StoredRuling, program: About): string[] => (r.itemId === "destination" ? (r.about === program.objectiveText ? ["destination"] : []) : holdersOf(r, program.parsed?.requirements ?? []).map((x) => `mapping:${x.id}`));
@@ -182,26 +208,43 @@ export function rulingOn(program: WithReaders, itemId: string, answer: string | 
 }
 
 /**
- * One ruling a question: a new one takes the place of every earlier one about the same requirement, wherever that one stood
- * in the list then, and of no other. What cannot be read goes only when nothing in it says that it is about something else.
+ * One ruling a question: a new one takes the place of every earlier one about the same words, or of every earlier one about
+ * the form, and of no other. What cannot be read goes only when nothing in it says that it is about something else.
  */
-export function withRuling(entries: readonly unknown[], ruling: StoredRuling, program: About): StoredRuling[] {
-  const answered = itemsOf(ruling, program);
+export function withRuling(entries: readonly unknown[], ruling: StoredRuling): StoredRuling[] {
+  const isForm = ruling.itemId === "destination";
   const goes = (x: unknown): boolean => {
     const r = readRuling(x);
-    if (!r) return textIn(x, "itemId") === ruling.itemId && (textIn(x, "about") ?? ruling.about) === ruling.about;
-    if (ruling.itemId === "destination") return r.itemId === "destination";
-    return itemsOf(r, program).some((id) => answered.includes(id));
+    if (r) return isForm ? r.itemId === "destination" : r.itemId !== "destination" && r.about === ruling.about;
+    const about = textIn(x, "about");
+    return kindIn(textIn(x, "itemId") ?? "") === kindIn(ruling.itemId) && (isForm || (about !== undefined ? about === ruling.about : textIn(x, "itemId") === ruling.itemId));
   };
   return [...(entries.filter((x) => !goes(x)) as StoredRuling[]), ruling];
 }
 
-/** The rulings that an edit of the objective leaves: about requirements that keep their words. `texts` are those of the new objective. */
-export function rulingsAfterEdit(program: Pick<Program, "objectiveText" | "rulings">, objectiveText: string, texts: readonly string[]): { kept: unknown[]; lost: StoredRuling[] } {
-  const entries = rulingEntries(program);
-  if (objectiveText === program.objectiveText) return { kept: entries, lost: [] };
+/** What a person decided and what readers flagged, as a program keeps it, and what of it is lost. */
+export interface AfterEdit {
+  kept: Pick<Program, "rulings" | "flagged" | "accepted">;
+  lost: { rulings: StoredRuling[]; flags: KeptFlag[]; list?: AcceptedReading };
+}
+
+/**
+ * What another wording of the objective leaves. A requirement whose words are unchanged keeps what was decided about it,
+ * wherever it stands in the list now; one whose words changed, or that is gone, loses it. The page that says so beforehand and
+ * what is done both come from here. `null` is the same wording read anew: then nothing stays but what cannot be read.
+ */
+export function afterEdit(program: Pick<Program, "objectiveText" | "rulings" | "flagged" | "accepted">, objectiveText: string | null): AfterEdit {
+  const { rulings, flagged, accepted } = program;
+  const list = storedReading(program);
+  if (objectiveText === program.objectiveText) return { kept: { rulings, flagged, accepted }, lost: { rulings: [], flags: [] } };
+  const texts = objectiveText === null ? [] : listIn(objectiveText).map((r) => r.text);
   const goes = (r: StoredRuling | undefined) => r !== undefined && (r.itemId === "destination" || !texts.includes(r.about));
-  return { kept: entries.filter((x) => !goes(readRuling(x))), lost: entries.flatMap((x) => readRuling(x) ?? []).filter(goes) };
+  const entries = rulingEntries(program);
+  const flags = storedFlags(program);
+  return {
+    kept: { rulings: entries.filter((x) => !goes(readRuling(x))) as StoredRuling[], flagged: flags.filter((f) => texts.includes(f.text)), accepted: undefined },
+    lost: { rulings: entries.flatMap((x) => readRuling(x) ?? []).filter(goes), flags: flags.filter((f) => !texts.includes(f.text)), ...(list && { list }) },
+  };
 }
 
 // ─────────────── what is open and what is settled ───────────────
@@ -239,9 +282,10 @@ export function wordsFor(itemId: string, answer: string, states: DiscoveredState
 
 /**
  * Why nobody can rule for an option: it is on another form, which this plan cannot fill; the plan would end with a control
- * that destroys, closes, sends or pays; or a person ruled for it and the plan could not follow.
+ * that is no plain commit; a person ruled for it and the plan could not follow; or several requirements have the same words, so
+ * that nobody could say later which one was meant.
  */
-export type Barred = "elsewhere" | "destructive" | "unmet";
+export type Barred = "elsewhere" | "destructive" | "unmet" | "twice";
 
 export interface DisputeOption {
   answer: string;
@@ -255,23 +299,22 @@ export interface DisputeOption {
  * `open`: nobody ruled, or the plan was not made again yet · `unmet`: a person ruled and the plan could not follow ·
  * `unfollowed`: a ruling on record that the plan does not follow, because the question changed or another planner made the
  * plan · `imported`: a ruling that came with a file · `unfounded`: the plan follows a ruling that is not on record, or not
- * any more · `unreadable`: a question, a report or a ruling is there and cannot be read · `replaced`: the report is about
+ * any more · `proposed`: the program's list is one that no person here wrote or accepted · `stray`: a reader's flag whose words
+ * no requirement has · `unreadable`: a question, a report or a ruling is there and cannot be read · `replaced`: the report is about
  * another workflow than the program has now · `ruled`: the plan follows the ruling. Only the last is settled.
  */
-export type QuestionStatus = "open" | "unmet" | "unfollowed" | "imported" | "unfounded" | "unreadable" | "replaced" | "ruled";
+export type QuestionStatus = "open" | "unmet" | "unfollowed" | "imported" | "unfounded" | "proposed" | "stray" | "unreadable" | "replaced" | "ruled";
 
 export interface DisputeView {
   /** Its own, among the questions of a program. */
   key: string;
   itemId: string;
-  /** `plan`: about the plan as a whole. */
-  kind: Dispute["kind"] | "plan";
+  /** `plan`: about the plan as a whole. `list`: about the list it is made from. */
+  kind: Dispute["kind"] | "plan" | "list";
   requirement?: {
     id: string;
     number: string;
     text: string;
-    /** Where no list was found in the objective: the models that listed it, each with its words. `text` is the first one's. */
-    wordedBy?: { reader: string; text: string }[];
   };
   status: QuestionStatus;
   /** By label. Empty where there is nothing to choose. */
@@ -282,6 +325,8 @@ export interface DisputeView {
   note?: string;
   commitStep?: Dispute["commitStep"];
   ruling?: StoredRuling;
+  /** Of `stray`. */
+  flag?: KeptFlag;
   /** What does not run while it is open: no step at all, the steps that enter the requirement and the one that submits, or only that one. */
   stops: "workflow" | "requirement" | "commit";
   /** Where the ruling stands among `rulingEntries`, also of one that cannot be read. */
@@ -313,15 +358,13 @@ const kindOf = (itemId: string | undefined): DisputeView["kind"] => (itemId === 
 export function disputesOf(program: WithReaders, states: DiscoveredState[] = []): DisputeView[] {
   const { workflow } = program;
   if (!workflow) return [];
-  const report = storedReport(program);
-  const isReplaced = report !== undefined && (workflow.origin === "demonstration" || report.workflowId !== workflow.id);
+  const report = reportOf(program);
+  const isReplaced = report !== undefined && !isOfThisPlan(report, workflow);
   /** What the report says of the plan the program has now. */
   const items = new Map((report && !isReplaced ? report.items : []).map((x) => [x.id, x]));
 
-  const writers = writtenBy(program);
   const view = (itemId: string, key: string, status: QuestionStatus, requirement: Requirement | undefined, isRuling = false) => {
     const item = report?.items.find((x) => x.id === itemId);
-    const wordedBy = requirement && writers.get(requirement.id);
     const kind = kindOf(itemId);
     // Of what cannot be read nobody can say that it is not about the form, and of a ruling whose requirement is not in the plan any more nobody can say which step it is about.
     const stops: DisputeView["stops"] = status === "replaced" ? "commit" : kind === "mapping" && (requirement || !isRuling) ? "requirement" : "workflow";
@@ -332,11 +375,18 @@ export function disputesOf(program: WithReaders, states: DiscoveredState[] = [])
       status,
       stops,
       options: [] as DisputeOption[],
-      ...(requirement && { requirement: { id: requirement.id, number: requirement.id.replace("r", ""), text: requirement.text, ...(wordedBy?.length && { wordedBy }) } }),
+      ...(requirement && { requirement: { id: requirement.id, number: requirement.id.replace("r", ""), text: requirement.text } }),
       ...(item?.note !== undefined && { note: item.note }),
     };
   };
   const views: DisputeView[] = [];
+
+  // The list all else is made from.
+  if (listInQuestion(program)) views.push({ ...view("", "list", "proposed", undefined), kind: "list" });
+  const listed = new Set((program.parsed?.requirements ?? []).filter((r) => r.judgment).map((r) => r.text));
+  storedFlags(program).forEach((flag, entry) => {
+    if (!listed.has(flag.text)) views.push({ ...view("", `flag:${entry}`, "stray", undefined), flag });
+  });
 
   // The report as a whole.
   const isLost = program.planner === "ensemble" && workflow.origin !== "demonstration" && (program.ensemble === undefined || program.ensemble === null);
@@ -352,9 +402,10 @@ export function disputesOf(program: WithReaders, states: DiscoveredState[] = [])
     const last = own.reduce<(typeof own)[number] | undefined>((a, r) => (a && a.ruling!.at > r.ruling!.at ? a : r), undefined);
     if (last) used.add(last.entry);
     const isUnmet = last !== undefined && report!.rulingsUnmet.includes(d.itemId);
+    const isTwice = (program.parsed?.requirements ?? []).filter((r) => r.text === requirementOf(program, d.itemId)?.text).length > 1;
     const options = d.options
       .map((o): DisputeOption => {
-        const barred: Barred | undefined = o.elsewhere ? "elsewhere" : o.destructive ? "destructive" : isUnmet && o.answer === last.ruling!.answer ? "unmet" : undefined;
+        const barred: Barred | undefined = isTwice ? "twice" : o.elsewhere ? "elsewhere" : o.destructive ? "destructive" : isUnmet && o.answer === last.ruling!.answer ? "unmet" : undefined;
         return { answer: o.answer, label: o.label, readers: o.members.map((id) => readerName(id, report!.members)), ...(barred && { barred }) };
       })
       .sort((a, b) => a.label.localeCompare(b.label));
@@ -363,7 +414,7 @@ export function disputesOf(program: WithReaders, states: DiscoveredState[] = [])
     const chosen = options.find((o) => o.answer === last?.ruling?.answer)?.label;
     views.push({ ...view(d.itemId, d.itemId, isUnmet ? "unmet" : "open", requirementOf(program, d.itemId)), options, ...(isReplaced ? { earlier: true as const } : { now }), ...(d.commitStep && { commitStep: d.commitStep }), ...(last && { ruling: last.ruling, entry: last.entry }), ...(chosen !== undefined && { chosen }) });
   }
-  if (report) faultsIn(program.ensemble!, report, isReplaced ? [] : (program.parsed?.requirements ?? [])).forEach((itemId, i) => views.push(view(itemId ?? "", `unreadable:${itemId ?? i}`, "unreadable", requirementOf(program, itemId ?? ""))));
+  if (report) faultsIn(program.ensemble!, report).forEach((itemId, i) => views.push(view(itemId ?? "", `unreadable:${itemId ?? i}`, "unreadable", requirementOf(program, itemId ?? ""))));
 
   // What a person ruled, and whether the plan follows it, whoever made the plan.
   // The workflow alone says so. What the report says of itself can have been written for another one, or by somebody else.
@@ -397,23 +448,9 @@ export function disputesOf(program: WithReaders, states: DiscoveredState[] = [])
 
   const place = (d: DisputeView) => {
     const at = program.parsed?.requirements.findIndex((r) => r.id === d.requirement?.id) ?? -1;
-    return d.kind === "plan" && !d.ruling && d.entry === undefined ? -2 : d.kind === "destination" ? -1 : at < 0 ? Infinity : at;
+    return d.kind === "list" ? -3 : d.kind === "plan" && !d.ruling && d.entry === undefined ? -2 : d.kind === "destination" ? -1 : at < 0 ? Infinity : at;
   };
   return views.sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
-}
-
-/**
- * Who wrote a requirement that the rules found no list for, by its id: the readers with the words of each, the first one's
- * in force. Nothing for a requirement whose words are other ones now.
- */
-export function writtenBy(program: Pick<Program, "ensemble" | "parsed">): Map<string, { reader: string; text: string }[]> {
-  const report = storedReport(program);
-  return new Map(
-    (program.parsed?.requirements ?? []).flatMap((r) => {
-      const item = report?.items.find((x) => x.id === `requirement:${r.id}` && x.applied !== undefined && r.text.startsWith(x.applied));
-      return item?.answers.length ? [[r.id, item.answers.map((a) => ({ reader: readerName(a.member, report!.members), text: a.answer }))] as const] : [];
-    }),
-  );
 }
 
 /** Who wrote a text of the parse that is not the rules' own: its title, population or success definition, or one of its constraints. */
@@ -436,15 +473,19 @@ export function withoutRuling(program: WithReaders, { entry, itemId, status, rul
 export function renewedRuling(program: WithReaders, { ruling: old, itemId }: DisputeView & { ruling: StoredRuling }, by: string, at = Date.now()): { ruling: StoredRuling; rulings: StoredRuling[]; plansAgain: boolean } {
   const { answer, among, about, label } = old;
   const ruling: StoredRuling = { itemId, answer, among, about, ...(label !== undefined && { label }), by, at };
-  const rulings = withRuling(rulingEntries(program), ruling, program);
+  const rulings = withRuling(rulingEntries(program), ruling);
   return { ruling, rulings, plansAgain: !disputesOf({ ...program, rulings }).some((d) => d.status === "ruled" && d.itemId === itemId && d.ruling?.at === at) };
 }
 
+/** The program's flags without one that is about no requirement of its list. */
+export const withoutFlag = (program: WithReaders, { key }: DisputeView): KeptFlag[] => storedFlags(program).filter((_, i) => key !== `flag:${i}`);
+
+/** All that is open, for every run and for every sentence that says whether something is. */
 export const openQuestions = (program: WithReaders): DisputeView[] => disputesOf(program).filter((d) => d.status !== "ruled");
 
 // ─────────────── claims ───────────────
 
-export const DISPUTED = { mapping: "placement_disputed", destination: "destination_disputed", plan: "plan_in_question" } as const;
+export const DISPUTED = { mapping: "placement_disputed", destination: "destination_disputed", plan: "plan_in_question", list: "list_proposed" } as const;
 const RULED = { mapping: "placement_ruled", destination: "destination_ruled" } as const;
 const OWN_PREDICATES = new Set<string>([...Object.values(DISPUTED), ...Object.values(RULED)]);
 export const DISPUTE_REASON = "Readers disagree. Synforma does not choose between them; a person rules.";
@@ -455,9 +496,9 @@ export const isReadersClaim = (claim: Pick<Claim, "predicate">): boolean => OWN_
 
 type ReadersClaim = Omit<Claim, "programId" | "contradicts">;
 
-/** A requirement in a sentence. Where only a model worded it, the sentence says whose words they are. */
+/** A requirement in a sentence. */
 const named = ({ requirement: r, itemId, ruling }: DisputeView): string =>
-  !r ? (ruling ? `"${ruling.about}", which is no requirement of the plan now` : itemId || "the plan") : r.wordedBy ? `requirement ${r.number} (as ${r.wordedBy[0].reader} words it: "${r.text}")` : `requirement ${r.number} (${r.text})`;
+  !r ? (ruling ? `"${ruling.about}", which is no requirement of the plan now` : itemId || "the plan") : `requirement ${r.number} (${r.text})`;
 
 /** What a person has to read to know what is open: every option, and who is behind it. */
 function statementOf(d: DisputeView): string {
@@ -467,6 +508,10 @@ function statementOf(d: DisputeView): string {
   switch (status) {
     case "replaced":
       return "The plan was replaced since its readers reported, so their report says nothing about it.";
+    case "proposed":
+      return "The objective has no list of its own, and nobody here accepted one that a reader made of it, so there is no plan in force.";
+    case "stray":
+      return `A reader called "${d.flag?.text}" a judgment, and no requirement of the list has these words, so nobody can say which step it is about.`;
     case "unreadable":
       return d.entry !== undefined ? `A stored ruling about ${ruling} cannot be read.` : d.itemId ? `A question of the readers about ${ruling} cannot be read.` : "What the readers of this plan said cannot be read.";
     case "imported":
@@ -489,7 +534,7 @@ export function readersClaims(program: WithReaders & Pick<Program, "updatedAt">)
     const subject = d.stops === "commit" ? "plan" : d.stops === "requirement" ? `requirement:${d.requirement?.id ?? d.itemId.replace(/^mapping:/, "")}` : "workflow";
     const id = `clm_readers_${d.key}`;
     const { ruling } = d;
-    if (d.status !== "ruled" || !ruling || d.kind === "plan") {
+    if (d.status !== "ruled" || !ruling || d.kind === "plan" || d.kind === "list") {
       const object = d.options.map((o) => o.label).join(" | ") || "not settled";
       // Nothing says which of them is right, so there is no confidence to give.
       return { id, subject, predicate: DISPUTED[d.kind], object, statement: statementOf(d), source: "planner_inference", sourceRef: "planner:ensemble", authority: "MODEL_INFERRED", confidence: 0, observedAt: program.updatedAt, status: "contested", reason: d.options.length ? DISPUTE_REASON : OPEN_REASON };

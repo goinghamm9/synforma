@@ -58,7 +58,7 @@ export function Readers({ status, decider }: { status: PlannerStatus; decider: s
           </p>
         ) : null}
         <p className="mt-2 text-[13px] leading-relaxed text-slate" data-testid="settings-reader-budget">
-          A plan may use {LIMIT.maxMembers} models, {LIMIT.maxCalls} calls, {number.format(LIMIT.maxTokens)} tokens and {seconds(LIMIT.maxWallClockMs)} s of waiting. {decider ? "The questions to the decision model are not counted in this. " : ""}Each model that is asked does each of the two jobs once and alone. Where the rules find no list in the objective, the list the models wrote goes to every reader for the second job.
+          A plan may use {LIMIT.maxMembers} models, {LIMIT.maxCalls} calls, {number.format(LIMIT.maxTokens)} tokens and {seconds(LIMIT.maxWallClockMs)} s of waiting. {decider ? "The questions to the decision model are not counted in this. " : ""}Each model that is asked does each of the two jobs once and alone. Where the rules find no list in the objective, each model’s list is shown to you, and the one you accept goes to every reader for the second job.
         </p>
       </div>
     </FieldRow>
