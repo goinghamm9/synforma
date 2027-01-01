@@ -655,3 +655,6 @@ retention", which the plan binds, and "Visibility", an optional choice that goes
 
 A person's answer to a judgment field that can be read nowhere right before a commit now ends the run, whoever would approve.
 No default run has such an answer.
+
+Since then toggle buttons and tabs that show nothing count as fields where a heading's place is told, and a menu marks a
+section. Measured again, the "after" columns are the same.

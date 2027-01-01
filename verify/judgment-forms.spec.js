@@ -260,6 +260,8 @@ const NEW = "/judgment-fixture/new";
     check("on a step called Review the plan enters what it binds, and nobody is asked [X2]", stepped.outcome === "completed" && !stepped.asked.length && Boolean(stepped.sent?.outcome), JSON.stringify(stepped));
     const inPart = await run("a step with a part", { ...review, answers: {} });
     check("but not in the part of it that asks for a judgment [X2]", inPart.asked.flat().join() === "Outcome" && !inPart.sent, JSON.stringify(inPart));
+    const firstPart = await run("a part of the same rank after a part", { ...review, answers: { Title: "x" } });
+    check("nor in a first part that a second one of its rank follows [X2]", firstPart.asked.flat().includes("Outcome") && !firstPart.sent, JSON.stringify(firstPart));
     // [commit-R4-C6, R4-C8]
     const NAME = "This account is exempt from the travel policy";
     const open = await run("a box to tick", { objective: DECIDER, fills: [DM], answers: A });
