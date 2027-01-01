@@ -145,3 +145,54 @@ the other one.
 - Without models, parse and steps equal the rules' own on all five recorded applications; one dispute (crm, r2).
 - Breaking one line at a time: the specs caught 23 of 24 breaks in one reviewer's set, and the last changes nothing that
   can be seen.
+
+## What became of them
+
+The brief was amended after this round (its points 18 to 28). The repair follows the amended text, also where a reviewer
+suggested something else. The checks in `verify/ensemble.spec.ts` carry the reviewers' ids or the number of the point, and
+fail on the code of `5b87712`. Grouped by cause:
+
+- **The rules listed harms, and each move found another.** (rules-r3-1, safety-r3-2, safety-r3-1, honesty-r3-3; earlier
+  rules-10, safety-r2-1, honesty-1, honesty-2.) `lib/synforma/ensemble/changes.ts` makes one list of everything a plan
+  does, from its actions. Following a hint or a ruling may change what the brief lists, and anything else stops it,
+  whatever it is. What holds a field is compared by the field itself, its screen and key. The notes come from the same
+  list: a date that is no longer entered, a default in a required field that was left. No line of it is about one
+  finding. A switch, a second requirement in a row and an action of an unknown kind are all stopped because they are not
+  on the list. 1,500 generated forms, each planned with hints and then with rulings, are compared by a second
+  implementation of the brief's list in the spec. It found one more case while this was written: two rulings in a ring, one of which
+  took a field whose option the other's text names.
+- **A field that asks for a judgment.** (safety-r3-5.) A hint onto it becomes a question; a ruling for it is followed and
+  makes the requirement a judgment requirement.
+- **A question nobody can answer.** (honesty-r3-8 a.) What binds a ruling is looked at first, so a dispute is offered only
+  where a ruling could be followed.
+- **Rulings that were tried once and then forgotten.** (rules-r3-4, rules-r3-5, safety-r3-6, honesty-r3-2.) Each is tried
+  again while that helps, then each ring by itself, and a hint stays away from what a person ruled on.
+- **Ids taken for a statement about the rules' list.** (safety-r3-4, honesty-r3-1; earlier rules-9, safety-r2-4,
+  honesty-3.) A model's list is aligned by its words alone.
+- **A position known by its first state only.** (rules-r3-2.) A position has every name and option its states show, and the
+  rules' answer is scored on the field of the step that fills it.
+- **Work that grows with a reply.** (safety-r3-3; earlier safety-r2-3.) At most 20 accepted and 20 rejected values a
+  requirement, of at most 100 characters, and a plan compares only those values and keywords that a field of the form
+  has. Measured on a shared machine with the largest replies of five models, 300 requirements in the joined list: 10 to
+  13 times the rules' own plan on the five recorded applications; the check allows 40.
+- **Items of another parse or another job.** (honesty-r3-4, honesty-r3-5; earlier honesty-7.) An item goes when the caller
+  replaced what it is about. The entries of both jobs change together, at the end of the mapping job.
+- **A model's name known by its looks.** (honesty-r3-6; earlier honesty-8.) The reported name must begin with the family
+  name of the model that was asked, with its number when the family name is a letter or two, and be no host name.
+- **A mode without a reason.** (honesty-r3-7.) The item says that the rules give this mode now that something is filled
+  there.
+
+Two are not changed in the code:
+
+- rules-r3-3 is what the brief asks for: "A ruling in no ring stays unmet." The ruling for r1 is stopped by rule 7 and waits
+  for nobody, so the two form no ring. Each note now says what is in the way.
+- honesty-r3-8 b: where members disagree, every counted position is an option, also one of two fields with one name that
+  the plan cannot tell apart. The brief's dispute has no place for a remark on an option. A ruling for it is unmet, with
+  the reason.
+
+Every rule under "Rules that no spec held" has a check, or the brief changed it: rule 6 is now measured against the plan
+before, which never automates more than the plan of reference.
+
+In the examination four cases changed with the brief. `objective-align-position` and `objective-judgment-outcomes` counted
+on places (point 23). `property-1-plan` compared positions where the field itself is meant (point 19): two rows are two
+fields. `property-2` knows the new reason for a question (point 21).
