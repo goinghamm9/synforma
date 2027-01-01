@@ -236,30 +236,35 @@ const stepState = (page, id) => attr(page, `step-${id}`, "data-state");
     return fr;
   };
   const reach = (p, id) => p.waitForFunction((x) => document.querySelector(`[data-testid="step-${x}"]`)?.dataset.state === "current", id, { timeout: 30000 });
-  const endCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const end = await endCtx.newPage();
-  try {
-    await seedStore(end, { ui: "v2" });
-    const ef = await startIn(end);
-    await reach(end, "s2");
-    await end.getByTestId("assist-step").click();
-    const ask = end.getByTestId("approval-dialog");
-    await ask.waitFor({ timeout: 30000 });
-    await end.getByTestId("approve-commit").click();
-    await reach(end, "s3");
-    await end.waitForFunction(() => { const b = document.querySelector('[data-testid="assist-step"]'); return b && !b.disabled; }, null, { timeout: 30000 });
-    await end.getByTestId("assist-step").click();
-    await reach(end, "s4");
-    await end.waitForFunction(() => (JSON.parse(localStorage.getItem("synforma-store-v1") || "{}").state?.events ?? []).some((e) => e.type === "assist_completed" && e.stepId === "s3"), null, { timeout: 30000 });
-    // The rest up to the commit, with the judgment left; then the approval is put off.
-    await end.getByTestId("get-it-done").click();
-    await ask.waitFor({ timeout: 60000 });
-    const said = (await ask.innerText()).replace(/\s+/g, " ");
-    check("Get It Done approval: each value says where it comes from", /Chosen by Synforma's rules/.test(said) && !/Decided by you/.test(said), said);
-    await end.getByTestId("deny-commit").click();
-    const ready = (await end.getByTestId("get-it-done-status").innerText()).replace(/\s+/g, " ");
-    check("Get It Done, stopped before the commit: it names what Synforma already performed in this run", /"Create opportunity from lead" was already performed in this run\. Synforma saves nothing else until you approve\./.test(ready), ready);
-    await shot(end, "08-gid-after-one-commit");
+  const assisted = (p, id) => p.waitForFunction((x) => (JSON.parse(localStorage.getItem("synforma-store-v1") || "{}").state?.events ?? []).some((e) => e.type === "assist_completed" && e.stepId === x), id, { timeout: 45000 });
+  // On the updated interface the renamed menu item commits by its name: Synforma performs it after an approval, and the basics.
+  const afterOneCommit = async (part) => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const end = await ctx.newPage();
+    try {
+      await seedStore(end, { ui: "v2" });
+      const ef = await startIn(end);
+      const ask = end.getByTestId("approval-dialog");
+      await reach(end, "s2");
+      await end.getByTestId("assist-step").click();
+      await ask.waitFor({ timeout: 30000 });
+      await end.getByTestId("approve-commit").click();
+      await reach(end, "s3");
+      await assisted(end, "s2");
+      await end.getByTestId("assist-step").click();
+      await reach(end, "s4");
+      await assisted(end, "s3");
+      await part(end, ef, ask);
+    } catch (e) {
+      check("end-of-run script", false, e.stack || String(e));
+      await shot(end, "99-end");
+    }
+    await ctx.close();
+  };
+  await afterOneCommit(async (end, ef, ask) => {
+    // The person goes on by hand and has the last step done for them, then denies its commit.
+    await ef.getByRole("button", { name: "Continue", exact: true }).click();
+    await reach(end, "s5");
     await end.getByTestId("assist-step").click();
     await ask.waitFor({ timeout: 30000 });
     await end.getByTestId("deny-commit").click();
@@ -271,11 +276,17 @@ const stepState = (page, id) => attr(page, `step-${id}`, "data-state");
     const card = (await end.getByTestId("abandoned-card").innerText()).replace(/\s+/g, " ");
     check("the abandoned run's card names what Synforma performed", /Done by Synforma for you: "Create opportunity from lead" was already performed in this run\./.test(card), card);
     check("the guide's run leaves no entry in the stored ledger", (await readStore(end)).ledger.length === 0 && (await ef.getByRole("button", { name: "Save opportunity" }).count()) === 1);
-  } catch (e) {
-    check("end-of-run script", false, e.stack || String(e));
-    await shot(end, "99-end");
-  }
-  await endCtx.close();
+  });
+  await afterOneCommit(async (end, _frame, ask) => {
+    await end.getByTestId("get-it-done").click();
+    await ask.waitFor({ timeout: 60000 });
+    const said = (await ask.innerText()).replace(/\s+/g, " ");
+    check("Get It Done approval: each value says where it comes from", /Chosen by Synforma's rules/.test(said) && !/Decided by you/.test(said), said);
+    await end.getByTestId("deny-commit").click();
+    const ready = (await end.getByTestId("get-it-done-status").innerText()).replace(/\s+/g, " ");
+    check("Get It Done, stopped before the commit: it names what Synforma already performed in this run", /"Create opportunity from lead" was already performed in this run\. Synforma saves nothing else until you approve\./.test(ready), ready);
+    await shot(end, "08-gid-after-one-commit");
+  });
 
   // A person's entry in the work context answers the judgment field of the same name here too; without a record nobody wrote it.
   const HELEN = "Helen Marsh — VP Operations";
@@ -293,10 +304,12 @@ const stepState = (page, id) => attr(page, `step-${id}`, "data-state");
       await of.getByRole("button", { name: "Actions" }).click();
       await of.getByRole("menuitem", { name: "Convert to opportunity" }).click();
       await reach(own, "s3");
+      await of.getByLabel("Amount").fill("61000");
+      await of.getByLabel("Expected close date").fill(new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
       await of.getByRole("button", { name: "Next", exact: true }).click();
       await reach(own, "s4");
       await own.getByTestId("assist-step").click();
-      await own.waitForFunction(() => (JSON.parse(localStorage.getItem("synforma-store-v1") || "{}").state?.events ?? []).some((e) => e.type === "assist_completed" && e.stepId === "s4"), null, { timeout: 45000 });
+      await assisted(own, "s4");
       const events = (await readStore(own)).events;
       const mine = events.filter((e) => e.type === "action_executed" && e.data?.decidedByPerson);
       check(`'Do this step for me', ${label}: ${personKeys ? "entered, marked as a person's, and in no event" : "left for the person"}`, personKeys ? mine.length === 1 && !JSON.stringify(events).includes("Helen") : mine.length === 0 && events.some((e) => e.data?.skippedJudgment === "Decision-maker"), JSON.stringify(events.filter((e) => e.stepId === "s4").map((e) => e.message)).slice(0, 600));

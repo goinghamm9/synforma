@@ -114,7 +114,7 @@ the heuristic planner.
 
 - **Simple** is one screen with three stages. Connect is automatic. Objective offers
   "Discover and plan", which runs discovery and planning together. Run offers "Run it" (execution with
-  the approval gate), Undo when the last run left fills that can still be put back (never for a submitted
+  a question, "Your call", for the judgment fields and the approval gate), Undo when the last run left fills that can still be put back (never for a submitted
   record; the card says so), and "Vendor update" plus "Run again" to show self-healing. A one-line
   trust summary shows claims, contested count and contract status, and a "Details" link opens the
   advanced view.
@@ -174,7 +174,8 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `planner/index.ts` | `fetchPlannerStatus`, `resolvePlannerKind`, `createPlanner`, `configuredLlmKind`, `plannerLabel`, `plannerVendor` |
 | `planner/server/*` + `app/api/planner` | Provider registry (`getProvider`, `describeProvider`), `AnthropicProvider`, `GeminiProvider`, prompts and response schemas, content checks on model answers, the route handler with validation, retry, rate limit and deadline |
 | `server/guard/*` | What stands in front of the model routes: same-origin check, rate limits per client and per instance, daily budget over a usage store (memory or Netlify Blobs) |
-| `engine/runner.ts` | Executes a workflow or selected steps under a `RunPolicy` (commits ask/auto, scope all/routine, trust gate) with an approval gate in front of every commit and every click of unknown effect, validation repair, outcome verification and optional ledger entries |
+| `engine/runner.ts` | Executes a workflow or selected steps under a `RunPolicy` (commits ask/auto, scope all/routine, trust gate) with a write guard on judgment fields, a question to the person, an approval gate in front of every commit and every click of unknown effect, validation repair, outcome verification and optional ledger entries |
+| `engine/judgment.ts` | What counts as a person's answer to a judgment field, whether a form or a review screen holds it, who wrote an entry of the work context, and the filter that keeps a person's values out of events, approvals and exports |
 | `engine/observer.ts` | Watches a human: step inference from anchors, live requirement checklist, struggle signals, friction inference, completion |
 | `engine/friction.ts` | Observable interaction states from semantic context and telemetry windows (rule version `friction-v0.1`) |
 | `engine/adoption.ts` | Diagnose → score techniques (DO_NOTHING included) → compose → cohort assignment → evaluate |
@@ -188,7 +189,7 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `engine/demonstration.ts` | Demonstration recorder (semantic trace, no typed values) and workflow reconstruction with clarification questions |
 | `science/techniques.ts`, `science/citations.ts` | The only sources of techniques and citations |
 | `analysis/stimulus.ts` | Stimulus analysis contract (Zod): the predicted cortical response of an average subject to recorded screen content, produced offline by the TRIBE v2 bridge (`services/tribe-bridge`) and imported as JSON; `parseStimulusAnalysis`, per-step means, the verbatim disclaimer. A property of the screens, never a measurement of a person |
-| `store/index.ts` | zustand + localStorage persistence (programs, graphs, discoveries, runs, events, signals, hypotheses, interventions, audit, approvals, proficiency, claims, ledger, contracts, analyses, settings), export/import, settings migration |
+| `store/index.ts` | zustand + localStorage persistence (programs, graphs, discoveries, runs, events, signals, hypotheses, interventions, audit, approvals, proficiency, claims, ledger, contracts, analyses, settings), export/import, settings migration. `store/export.ts` says what an approval record and an export leave out |
 | `demo.ts` | Demo defaults for the CRM: descriptor, default objective and context |
 | `targets.ts` | Target-application registry: the four replica apps with base URL, entry record, UI-version key, objective, work context, context fields and presenter notes; `targetForProgram`, `contextFor` |
 
@@ -199,7 +200,7 @@ and row-level security added):
 
 | Collection | Table (future) | Notes |
 |---|---|---|
-| `programs` | `programs` | objective, parsed program, workflow, planner kind, planner call records, discovery stats |
+| `programs` | `programs` | objective, parsed program, workflow, work context and which entries of it a person wrote (`personKeys`), planner kind, planner call records, discovery stats |
 | `graphs` | `work_graph_nodes`, `work_graph_edges` | typed nodes with confidence, status and provenance |
 | `discoveries` | `application_states` | serialized PageModels + replay paths |
 | `runs` | `runs` | actor (agent / human / synthetic), mode, cohort, uiVariant, requirementsMet, regroundings, preference, getItDone |
@@ -207,11 +208,11 @@ and row-level security added):
 | `signals` | `struggle_signals` | hesitation, validation_error, backtrack, wrong_screen, abandon, visual_search, decision_uncertainty, error_recovery |
 | `hypotheses` | `hypotheses` | barrier, confidence, evidence, alternatives |
 | `interventions` | `interventions` | technique id, content, score components, experiment config, status |
-| `approvals` | `approvals` | payload shown, decision, timestamps |
+| `approvals` | `approvals` | payload shown with the source of each value, decision, timestamps; for a field a person decided only that they did |
 | `audit` | `audit_log` | every action, approval and run lifecycle event |
 | `settings` | `org_settings` | planner preference, assistance preference, sensing, thresholds, cohort share, demo view |
 | `claims` | `claims` | evidence per program with authority, status, contradictions |
-| `ledger` | `action_ledger` | before/after, approval, rollback capability, rolled-back marker |
+| `ledger` | `action_ledger` | before/after, who decided, approval, rollback capability, rolled-back marker. The one place that keeps a value a person decided |
 | `contracts` | `autonomy_contracts` | per workflow, versioned, approver |
 | `proficiency` | `proficiency_state` | per person × workflow × step (employee-private) |
 | `analyses` | `stimulus_analyses` | imported TRIBE v2 predictions about the screens of a run (research use); linked to a run/program when known |
@@ -222,8 +223,8 @@ Enforced in code, not policy text.
 
 - **Discovery never commits.** `snapshot.ts` classifies commit controls by one vocabulary (`interaction/vocabulary.ts`): submit buttons, buttons and menu items with commit or destructive wording, links with destructive wording, links that lead nowhere with either, and buttons in a dialog whose name or heading proposes either. `explorer.ts` records them with the reason and never executes them; it also leaves alone every switch and checkbox outside a form, since those take effect at once. A menu item the vocabulary does not recognise is still tried; ENGINE.md §3 states that gap.
 - **Unknown fails closed.** In a run, a click nothing vouches for (its name, its role, or what discovery observed) is treated as consequential and asks; a destructive one is never performed.
-- **Commits are approval-gated.** With the default `RunPolicy` (`commits: "ask"`), `runner.ts` requests approval before the committing action of any step flagged `commit`; denial abandons the run. An approval counts for the one live control it names and is stored with it and the exact payload shown. `commits: "auto"` exists only for simulations and for a person who turned approvals off in Settings.
-- **Judgment is never automated away.** Steps with judgment requirements are `guide`; the adoption engine gives `act` techniques zero context fit there; the routine scope leaves judgment fields to the person; a language-model answer can lower a step's automation, never raise it above the mode the rules give without it, neither by a mode nor by mapping a judgment requirement elsewhere.
+- **Commits are approval-gated.** With the default `RunPolicy` (`commits: "ask"`), `runner.ts` requests approval before the committing action of any step flagged `commit`; denial abandons the run. An approval counts for the one live control it names and is stored with it and the payload shown, except what a person decided. `commits: "auto"` exists only for simulations and for a person who turned approvals off in Settings.
+- **Judgment is never automated.** An agent enters a value in a judgment field only when a person gave it for that very field: in the question, or in an entry of the work context they wrote themselves. One guard on the live field holds this for every scope and caller. A whole-workflow agent run asks for approval only when every judgment field was answered for this run and holds the answer; otherwise it ends in front of the commit and names them. The question preselects and recommends nothing. Steps with judgment requirements are `guide`; the adoption engine gives `act` techniques zero context fit there; the routine scope leaves judgment fields to the person; a language-model answer can lower a step's automation, never raise it above the mode the rules give without it, neither by a mode nor by mapping a judgment requirement elsewhere. What nobody flagged as judgment the rules still fill, marked as theirs in the approval request (ENGINE.md §6).
 - **Undo is offered only where it is real.** Fills can be put back while the frame is on their form and the fields still hold what the run put there. Consequential and destructive actions cannot be undone here; the plan and the approval request say so before they happen, and no Undo is offered for what came before them.
 - **Application text is data.** The planner prompt marks everything that comes with a request (application and technique names, everything read from an application, the objective) as data inside delimiters that the text cannot close (`planner/server/prompts.ts`).
 - **Conflicting sources stop autonomy.** A contested claim on a step makes the trust decision `stop` and the runner abandons the run.

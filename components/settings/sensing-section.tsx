@@ -39,7 +39,7 @@ const COLLECTION: { category: string; collected: string; never: string }[] = [
   {
     category: "Outcome verification",
     collected: "Labels present on the outcome screen and which requirements were met",
-    never: "Record values, except in the approval payload the person explicitly approved",
+    never: "Record values; the approval record keeps the values Synforma entered, and of a field you decided only that you did",
   },
   {
     category: "Gaze, webcam, physiology",

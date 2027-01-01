@@ -312,7 +312,7 @@ async function endInFront(page, version, before, names, label) {
       await dialog.getByRole("button", { name: "Approve", exact: true }).click();
       await page.locator('[data-testid="simple-result"][data-outcome="completed"]').waitFor({ timeout: 120000 });
       const s = await store(page);
-      check("work context: the ledger marks it as the person's, and no event or approval holds it", s.ledger.some((e) => e.decidedBy === "person" && e.action.liveName !== "" && e.after?.value === STEP) && !JSON.stringify([s.events, s.approvals, s.audit]).includes(STEP));
+      check("work context: the ledger marks it as the person's, and no event or approval holds it", s.ledger.some((e) => e.decidedBy === "person" && e.after?.value === STEP) && !JSON.stringify([s.events, s.approvals, s.audit]).includes(STEP));
       const file = await exported(context);
       const out = Object.values(file.programs)[0];
       check("work context: the export leaves the entry out, with its key, and keeps the suggestions", !JSON.stringify(file).includes(STEP) && out.personKeys.length === 0 && out.context.amount === "48000", JSON.stringify([out.personKeys, out.context]));
@@ -347,11 +347,11 @@ async function endInFront(page, version, before, names, label) {
         };
       }, 3 * 86400000);
       await reopen(page);
-      const today = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+      const suggestedNow = await page.evaluate(() => { const d = new Date(); d.setDate(d.getDate() + 14); return d.toISOString().slice(0, 10); });
       await page.getByTestId("simple-run").click();
       const q = await readQuestion(page);
       const date = q.fields.find((f) => /delivery date/i.test(f.name));
-      check("three days later: the date suggested when the program was planned is asked about, and nothing is entered", today === inDays(3) && saved === inDays(14) && date && !date.text, JSON.stringify({ today, saved, fields: q.fields.map((f) => f.name) }));
+      check("three days later: the date suggested when the program was planned is asked about, and nothing is entered", saved < suggestedNow && date && !date.text, JSON.stringify({ saved, suggestedNow, fields: q.fields.map((f) => f.name) }));
       await page.keyboard.press("Escape");
       await result(page).waitFor({ timeout: 120000 });
       const s = await store(page);

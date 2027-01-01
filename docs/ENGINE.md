@@ -196,9 +196,12 @@ them; keywords are always recomputed. When the rules find no list and the model'
 
 | condition | mode | rationale shown |
 |---|---|---|
-| any mapped requirement needs judgment | **guide** | who decides / what is funded is human knowledge; Synforma never guesses |
+| any field of the step answers a requirement that needs judgment | **guide** | who decides / what is funded is human knowledge; Synforma never guesses |
 | fields to fill, no judgment | **assist** | values derivable from the record and defaults; the person reviews |
 | navigation / menu / commit | **act** | mechanical; commits are approval-gated and audited |
+
+The mode says who leads when a person works through the step. In an agent run a `guide` step is performed too, except for
+its judgment fields: those are put to the person, or left ("Judgment fields", §6).
 
 With a language-model planner, the model proposes requirement→field mappings (applied as field hints
 when confidence ≥ 0.5) and per-state modes; a proposed mode can lower a step's automation (`act` → `assist` → `guide`), never raise
@@ -207,9 +210,10 @@ and so is its judgment flag: a hint that empties a step does not turn it into `a
 the rules have placed stays on its field; if the hints together would make another form win and take it
 along, none of them is used. The executable workflow is still built by the heuristic planner.
 
-Values at run time (`resolveValue`): context first; then accepted values that exist as options; for
-people-requirements, an option with a decision-making title (VP, Director, Chief, Head…); dates within
-the requirement's window; sensible defaults otherwise.
+Values at run time (`resolveValue`), **for a field nobody has to judge**: context first; then accepted values that
+exist as options; dates within the requirement's window; sensible defaults otherwise. For a judgment field there is none
+of this: the value is what a person wrote for exactly that field, or nothing. Only a simulated person (`actor:
+"synthetic"`) makes one up, and then prefers an option with a decision-making title for a people-requirement.
 
 **Planning decisions (`lib/synforma/decisions/planning.ts`).** Before the workflow is inferred, and only
 when a decision model is configured, `decidePlan` asks two questions where the rules are weak. A field
@@ -222,16 +226,17 @@ satisfying it need a person's judgment; at or above `JUDGMENT_PROBABILITY` (0.9)
 added, never removed, and the probability is kept whatever the answer. A requirement the rules map
 confidently is never put to the model.
 
-## 6. Execution (`runner.ts`)
+## 6. Execution (`runner.ts`, `judgment.ts`)
 
 A run is governed by a **RunPolicy**, one object instead of a pile of flags:
 
 | field | values | meaning |
 |---|---|---|
 | `commits` | `"ask"` (default) / `"auto"` | `ask`: every commit control, and every other class C click (§11), waits for `hooks.requestApproval`. `auto`: commits proceed without asking; used only for simulations and when the person turned approvals off in Settings |
-| `scope` | `"all"` (default) / `"routine"` | `routine` is Get It Done: judgment requirements are left for the person and the run stops in front of the commit control |
+| `scope` | `"all"` (default) / `"routine"` | `routine` is Get It Done: judgment fields are left for the person, whoever wrote what in the work context, and the run stops in front of the commit control |
 | `steps` | step ids, optional | limit the run to these steps (single-step assist, resuming after a stop); no outcome verification afterwards |
 | `approved` | a `ControlIdentity`, optional | a live control the person approved outside the run (Get It Done): clicking that one does not ask again, any other does |
+| `leave` | field names, optional | the fields an earlier run left to the person (the commit step of Get It Done). Given, even empty, the run enters nothing in any judgment field and asks nothing |
 | `trust` | `{ contract?, claims }`, optional | the Autonomy Contract and evidence that gate autonomy; omitted for simulations and single-step assists, which are never blocked by a contested claim |
 
 `DEFAULT_POLICY = { commits: "ask", scope: "all" }`; callers pass a `Partial<RunPolicy>` that is merged over it.
@@ -239,8 +244,7 @@ A run is governed by a **RunPolicy**, one object instead of a pile of flags:
 For each selected step: emit `step_entered`. If `policy.trust` is set, compute the trust decision
 (§11) and emit `trust_decision`; `stop` (conflicting sources) abandons the run; for an agent running the
 whole workflow, `guide` on an action class the contract sets to `never` abandons it too ("contract
-forbids autonomy"). Then for each action: in routine scope, skip actions whose requirement needs
-judgment (`note { skippedJudgment }`) and stop before the commit click (`note { stoppedBeforeCommit }`,
+forbids autonomy"). Then for each action: set a judgment field aside (next section); in routine scope, stop before the commit click (`note { stoppedBeforeCommit }`,
 outcome `completed`, nothing verified). Resolve the live field (re-grounding by meaning if the key is
 gone; the requirement's own wording joins the grounding hints, and a candidate is accepted only when it
 is recognisably the same field: a similar name (≥ 50%), the same acronym, or overlapping options, help
@@ -254,10 +258,66 @@ start of each later step, so a field the vendor moved to a tab on the review ste
 a step, the wizard re-sync moves forward only when the live screen matches this or an earlier step's
 anchor (a real jump back); a screen that matches no known step is a renamed heading and is left alone.
 Menu items are reached by opening the popup buttons first, again after an approval, whose dialog takes the
-focus and so closes the menu. If a click does not advance and alerts appear → `validation_error`,
-repair invalid fields once (dates → ISO, selects → first real option) and retry. Before a commit click
-with `commits: "ask"` → `approval_requested` with the collected payload; denial → `approval_denied`,
+focus and so closes the menu. If the application answers a click with an alert that was not there before, or marks a field
+invalid → `validation_error`, repair invalid fields once (dates → ISO, selects → first real option; never a judgment
+field) and retry. A banner that was on the page before ends nothing. Before a commit click
+with `commits: "ask"` → `approval_requested` with the values entered; denial → `approval_denied`,
 `run_abandoned`.
+
+### Judgment fields
+
+**An agent enters a value in a judgment field only when a person gave it for that very field. Without one it leaves the
+field, says so, and does not submit.**
+
+- **Which fields.** The live field decides, not the planned action. A field is a judgment field when this run met it as
+  one, when the plan leads to it for a flagged requirement, when `policy.leave` names it, or when it asks for what a
+  flagged requirement asks for: a `requirementFieldScore` of 0.5 or more against any flagged requirement, even where an
+  unflagged one fits better. A first-person statement ("I confirm the budget is approved") counts in full here. The
+  word "name" in a field's name counts only when the requirement asks for a name. When in doubt it is a judgment field:
+  asking once too often is the cheap mistake.
+- **One write guard.** Every entry, and every click whose target holds a value (a box, a switch, a radio button, a list
+  option), is checked on the live control in the moment before it is made, in every scope and for every caller. In a
+  judgment field nothing but a person's value for that field is entered, and nothing overwrites it later in the run.
+- **The question.** `hooks.requestJudgment` gets every judgment field that is on the screen and undecided, in one
+  question, before the run moves on from the screen (a click, a navigation, the end of the step). It is not asked about a
+  screen the run only found when it started. A field that appears after a click inside the step is asked about when it
+  appears; each field is asked about at most once in a run. The question holds the field's live name, its options in the
+  application's order without placeholder and disabled ones, what it holds now as a fact, and the requirement. It
+  recommends and preselects nothing. Each box of a group is its own field. A missing answer means "I will enter it
+  myself": the field is left. Without the hook, and in the routine scope, every judgment field is left.
+- **The work context.** An entry answers a judgment field only when a person wrote it (`personKeys`) and its key is the
+  requirement's id, the requirement's field hint, or exactly the words of the field's live name ("nextStep" and "Next
+  step"). Under a requirement it stands for one field only. Anything looser is asked about. What Synforma suggested is
+  nobody's decision, on any day; a missing record means nobody wrote anything.
+- **The commit gate.** An agent performing a whole workflow asks for approval of a class C click only when every judgment
+  field it met, or that the plan still has in this step, was answered for this run, and each of them holds exactly that
+  answer now. The fields are read again right before the request and once more right before the click; where a field is
+  no longer on the screen, a review screen counts when it repeats the answer under the field's name without
+  contradiction. Otherwise the run ends in front of the click (`abandoned`, reason `judgment left to a person`) and
+  names each field with why: left for you, not found on the form, not yet reached, changed by the application, or not
+  readable on the review screen. No value in a form is ever taken as proof that somebody decided it. So who enters a
+  judgment field in the application also submits the form.
+- **A requirement without a field** cannot be asked about. The approval lists it as a statement the person makes by
+  approving; where nobody approves, the run ends in front of the click.
+- **After an accepted commit** the gate is over: an empty form at the same address is not left for anyone.
+- **The end.** `result.consequential` holds the class C and D controls the run activated, read from its ledger entries,
+  and `result.leftForYou` the open fields. "Nothing was submitted" is said only when the first list is empty
+  (`submittedText`, `endText`).
+- **What leaves the runner.** Events, the error of the result and thrown errors carry the field's name in square brackets
+  wherever a person's value of three characters or more would stand; addresses in events are generalised.
+
+**Not covered.** The rule protects flagged requirements only. What the rules or a model did not flag, the rules still
+fill, and that is not a person's decision either: an accepted value or an option the text names, else the first option
+not rejected (on the CRM "This quarter" for the decision timeline); a box for an unflagged requirement is ticked (on the
+CRM "None identified" for competitors); dates are computed; free text becomes a stock sentence; a required field no requirement asks for gets a date 30 days ahead, "100", the first
+option or "Synforma"; an acknowledgement box on the commit screen is ticked; a switch that reveals fields is turned on;
+and the repair after a refusal sets dates, first options and a number. Each of these is marked with its source in the
+approval request ("Chosen by Synforma's rules", "You make this statement by approving"), the one moment a person sees them all.
+Two more limits: an application whose review screen does not repeat an answer in readable form ends the run there (ERP
+quantity, price and date share one line), and the filter does not know a value the application rewrites (a first name
+alone, a date in words).
+
+### The approval gate
 
 Every click passes one gate, judged on the control it would land on right now (its live name, role, dialog and, for
 a link, destination), not on the one the plan remembers. That includes retries, the repeated click after a validation
@@ -269,7 +329,10 @@ is D by default and also when no contract was passed, is not performed whatever 
 **An approval counts for one live control**: its key, name, role, dialog, section and address (`ControlIdentity`). If
 the control about to be clicked is another one, or its class got worse, class C asks again and says so, and class D is
 not performed. The request names the control as it is called now, and the name the plan has when that differs
-(`plannedName`). It does not cover the values: a repair after a rejected commit repeats the approved click with the
+(`plannedName`). Every value in it carries its source (`ApprovalRequest.fields`): `person`, `context`, `rule`,
+`application` (the form held it already) or `statement` (a first-person box ticked for the person). The dialogs say it in
+words: Decided by you · From your work context · Chosen by Synforma's rules · Already in the form · You make this
+statement by approving. An approval does not cover the values: a repair after a rejected commit repeats the approved click with the
 repaired fields.
 
 **Evidence counts for the control it was observed on** (`evidenceFor` in `trust.ts`): the same role, dialog and
@@ -392,7 +455,7 @@ interruption multiplier so DO_NOTHING wins more often for steps a person complet
 
 Fills routine inputs, leaves judgment fields to the person, stops before the commit and asks for approval.
 The request names the commit control that is on the screen at that moment (`liveCommit`). The employee view then runs
-the step with that control as `approved`; if another one is there by the time of the click, the runner asks about it. The recap (handled / decided / approvals) is computed from events.
+the step with that control as `approved`; if another one is there by the time of the click, the runner asks about it. The recap (handled, left to the person, approvals) is computed from events; it does not claim that the person decided what was left. What the guide says when an assist or the commit ends is read from the ledger entries of the whole guided run, which are kept in memory only: what Synforma performed, or that nothing was submitted. Once a commit went through, the prepared commit is dropped and cannot be approved a second time.
 
 ### Admin diagnosis (`recommend.ts`)
 
@@ -445,7 +508,7 @@ otherwise **act**. The runner records every decision and abandons a run whose ev
 ## 12. Provenance and rollback ledger (`ledger.ts`)
 
 Every performed attempt becomes a ledger entry: who requested it, the believed intent, what it relied on
-(requirement or claim ids), who decided (planner or rule), action class, the action, before and after
+(requirement or claim ids), who decided (planner, rule, or `person` for a judgment field), action class, the action, before and after
 field values, approval status, result, re-grounding flag, and rollback capability (restore value for
 fills; none for navigation; a class C or D action needs a compensating action in the application, which
 Synforma does not have, so it cannot be undone here).
@@ -475,7 +538,7 @@ Shadow mode in miniature: a person performs the workflow once while the recorder
 trace (route, state, control clicked, field changed, never the typed value). Reconstruction groups the
 trace by screen state, turns clicks and changes into actions (a disclosure only when the control had
 `aria-expanded`, never by its name; discovery's evidence only for the same control on the same screen), maps changed fields to requirements, detects
-the commit, marks judgment, and produces up to three clarification questions (an unplanned click:
+the commit, binds every changed field that asks for a judgment to its requirement (also one discovery never saw) and marks the step, and produces up to three clarification questions (an unplanned click:
 required or convenient? the commit: always ask? which fields needed judgment?) plus the deviations from the
 planned workflow. The result is a new semantic version of the workflow with a changelog entry and
 governance status "discovered" (→ reviewed → approved → governed).
@@ -486,7 +549,7 @@ Skill status is never mastery after one success: unknown → learning → master
 → stale (mastered on an older workflow version, or not executed for 45 days). The intervention budget
 (3 per run by default) makes DO_NOTHING win once spent. Modes: learning (default), performance (Get It
 Done or explicit deadline), recovery (after a failure: concrete help preferred). The teach-after recap is
-computed from events: what Synforma handled, what the person decided, approvals.
+computed from events: what Synforma handled, which judgment fields it left to the person, approvals.
 
 ---
 
@@ -499,7 +562,8 @@ computed from events: what Synforma handled, what the person decided, approvals.
 `WorkflowStep`, `ExecutionMode` ("guide" | "assist" | "act"), `PlannerKind` ("heuristic" | "claude" |
 "gemini"), `Run`, `RunEvent`, `RunEventType`, `StruggleSignal`, `FrictionState`, `Hypothesis`,
 `Intervention`, `InterventionScore`, `InterventionTechnique`, `Claim`, `AutonomyContract`, `ActionClass`,
-`LedgerEntry`, `ProficiencyState`, `AssistancePreference`, `AuditEntry`, `ApprovalRequest`,
+`LedgerEntry`, `ProficiencyState`, `AssistancePreference`, `AuditEntry`, `ApprovalRequest`, `ApprovalField`,
+`ValueSource`, `JudgmentRequest`, `JudgmentField`, `JudgmentAnswer`, `LeftJudgment`,
 `ProgramMetrics`, `StepMetrics`, `SynformaSettings`, `DEFAULT_SETTINGS`.
 
 Settings: `plannerPreference` ("auto" | "heuristic" | "llm"; "gemini" values from older builds migrate
@@ -529,6 +593,11 @@ discovery, needed by the planner), `runs`, `events`, `signals`, `hypotheses`, `i
 `approvals`, `proficiency[`${programId}/${stepId}`]`, `claims[programId]`, `ledger`,
 `contracts[workflowId]`, `settings`, `activeProgramId`. Persisted state rehydrates after mount: render a
 skeleton until `useHydrated()` is true. Never read the store during SSR.
+
+`program.personKeys` are the keys of `program.context` a person edited, recorded by the edit (`useWorkContext` in
+`components/demo/session`) and stored with the context. Read them with `personKeysOf(program)` and pass them to every
+run. `addApproval(request)` keeps the record without what a person decided; show the dialog from the request itself.
+`exportJSON()` leaves those values out of the ledger, the approvals and the work context (`store/export.ts`).
 
 ## Interaction layer
 
@@ -602,8 +671,8 @@ automates no more than the mode the rules give without the model (§5). `verify/
 `kind` is only used for labels and provenance. Every call leaves a `PlannerCallRecord` (model, tokens,
 latency, attempts, fallback reason; no text), handed over once by `planner.takeCalls?.()`: planning stores
 them on `program.plannerCalls`, a run stores them as `planner_call` events. Templated action values `{{req:r1}}`, `{{req:r5:date}}`,
-`{{field:key}}` are resolved at run time by `resolveValue(action, requirements, context, field)` from
-`@/lib/synforma/planner/heuristic`.
+`{{field:key}}` are resolved at run time by `resolveValue(action, requirements, context, field, { personKeys })` from
+`@/lib/synforma/planner/heuristic` (`resolveValueFrom` also says where the value comes from).
 
 ### Server side — `@/lib/synforma/planner/server` and `app/api/planner` (never import from client code)
 
@@ -735,7 +804,8 @@ variables.
 ```ts
 const result = await runWorkflow({
   driver, workflow, requirements, context, actor: "agent" | "human" | "synthetic",
-  policy: { commits: "ask" | "auto", scope: "all" | "routine", steps?: [stepId], approved?: ControlIdentity, trust?: { contract?, claims } }, // Partial<RunPolicy>, merged over DEFAULT_POLICY
+  personKeys?,                                         // personKeysOf(program); omitted: nobody wrote any of the context
+  policy: { commits: "ask" | "auto", scope: "all" | "routine", steps?: [stepId], approved?: ControlIdentity, leave?: [fieldName], trust?: { contract?, claims } }, // Partial<RunPolicy>, merged over DEFAULT_POLICY
   ledger: { runId, programId, intent?, decidedBy? },  // LedgerProvenance; omit and no ledger entries are written
   capabilities?,                                       // RunCapabilities for synthetic personas (FULL_CAPABILITIES by default)
   signal?,
@@ -743,26 +813,37 @@ const result = await runWorkflow({
   hooks: {
     onEvent(type, data, stepId, message) {/* store.addEvent({ runId, type, data, stepId, message }) */},
     requestApproval: async (req) => "granted" | "denied",  // show the approval dialog; store.addApproval
+    requestJudgment?: async (req) => ({ [field.key]: value }) | null,  // ask the person; a missing key or null: they enter it themselves
     onStep?(step, "entered" | "completed" | "failed") {},
     onLedger?(entry) {/* store.addLedger(entry) */},
   },
 });
-// result: { outcome: "completed" | "abandoned" | "failed", requirementsMet, regroundings, decisions: { asked, accepted }, failedStepId?, error?, outcomeUrl? }
+// result: { outcome: "completed" | "abandoned" | "failed", requirementsMet, regroundings, decisions: { asked, accepted }, failedStepId?, error?, outcomeUrl?,
+//           consequential: [{ name, keptFormOpen }], entered?: ApprovalField[] (nothing a person decided), leftForYou?: [{ name, why, requirementIds }] }
 ```
 
 Semantics of `policy` are in §6. How the UI uses it:
 
 | caller | policy | ledger |
 |---|---|---|
-| Mission Control, Act | `{ commits: settings.requireApprovalForCommit ? "ask" : "auto", scope: "all", trust: { contract, claims } }` | `{ runId, programId, intent: workflow.title, decidedBy: program.planner }` |
+| Mission Control, Act | `{ commits: settings.requireApprovalForCommit ? "ask" : "auto", scope: "all", trust: { contract, claims } }` | `{ runId, programId, intent: workflow.title, decidedBy: program.planner }`; the only caller with `requestJudgment` |
 | Mission Control, synthetic users | `{ commits: "auto", scope: "all" }` plus `capabilities: persona.capabilities` | none |
-| Employee view, Assist one step | `{ commits: …, scope: "all", steps: [stepId] }` | none |
-| Employee view, Get It Done | `{ commits: "ask", scope: "routine", steps: remainingStepIds }`, then for the approved commit `{ commits: "ask", scope: "all", steps: [stepId], approved: liveCommit(driver, action) }` | none |
+| Employee view, Assist one step | `{ commits: …, scope: "all", steps: [stepId] }` | `{ runId, programId }`, kept in memory for the end of the run, not stored |
+| Employee view, Get It Done | `{ commits: "ask", scope: "routine", steps: remainingStepIds }`, then for the approved commit `{ commits: "ask", scope: "all", steps: [stepId], approved: liveCommit(driver, action), leave: namesLeft }` | as above |
 
 `context` is `Record<string, string>`; `DEFAULT_CONTEXT`, `DEFAULT_OBJECTIVE`, `SANDBOX_APP`,
 `CONTEXT_FIELDS`, `withBase` are in `@/lib/synforma/demo`. `verifyRequirements(page, requirements)`
 checks an outcome screen; `requirementIdOfAction(action)` reads the `{{req:…}}` template. `explore()`
 takes the same `decider?` for the menu-item assessment (§3) and reports `stats.decisions`.
+
+## Judgment — `@/lib/synforma/engine/judgment`
+
+Pure rules, no DOM: `offeredOptions(field)`, `usableAnswer(answer, field)`, `holds(field, answer)`, `repeatsAnswer(field,
+answer, shown, before)`, `personKeysOf(program)`, `personEntries(context, personKeys)`, `personEntryFor(entries, field,
+byRequirement)`, `routineContext(...)`, `submittedText(consequential)`, `endText(result, done?)`, `JUDGMENT_STOP`,
+`PersonValues` (the filter), `decidedValues(ledgerEntries)` and `storedApproval(request, values?)`. Which field answers a
+judgment requirement is `judgmentAnsweredBy(requirements, field)` in `planner/heuristic`.
+`verify/judgment.spec.ts` holds every rule of "Judgment fields" in place.
 
 ## Human observer (Guide) — `@/lib/synforma/engine/observer`
 
@@ -812,8 +893,8 @@ candidates so the UI can show why nothing appeared. Techniques `do_nothing`, `cl
 run finishes; emit `proficiency_updated`), `interruptionMultiplier(p)`, `LEVEL_LABEL`, `LEVEL_ORDER`,
 `levelIndex`. `skillStatus(p, workflow.version, now)` → `{ status: unknown | learning | mastered | stale,
 reason }`, `SKILL_LABEL`. `DEFAULT_INTERVENTION_BUDGET` (3 per run). `deriveMode({ getItDone,
-recentFailure, deadlineSoon? })` → learning | performance | recovery. `composeRecap(events, workflow,
-runId)` → `{ handled, decided, approvals, skipped, text }` for teach-after.
+recentFailure, deadlineSoon? })` → learning | performance | recovery. `composeRecap(events,
+runId)` → `{ handled, left, approvals, text }` for teach-after.
 
 ## Metrics and recommendation — `@/lib/synforma/engine/metrics`, `.../recommend`
 
@@ -861,7 +942,7 @@ word?, from? }`; pass a link's `href` as written, because without the field a li
 entries, screens?)` → `{ restored, skipped }` restores fills newest-first (steps back through a wizard via
 Back/Previous when needed) on the given addresses; mark restored entries with `updateLedger(id, { rolledBackAt })` and record the
 rollback in the audit log. `undoScope(runEntries)` → `{ restorable, consequential, keptOpen, screens }` says what to pass it: call
-it with one run's entries. `formStillOpen(page, scope)` and `afterLeavingTheForm(scope)` keep the offer to the open form. `stepCannotBeUndone(step)` and `CANNOT_BE_UNDONE` are for the plan and the approval
+it with one run's entries. `performedControls(runEntries)` lists the class C and D controls a run activated, for what it says at its end. `formStillOpen(page, scope)` and `afterLeavingTheForm(scope)` keep the offer to the open form. `stepCannotBeUndone(step)` and `CANNOT_BE_UNDONE` are for the plan and the approval
 request. `verify/undo.spec.ts` covers the scope, the step mark, and the ledger and Undo of real runs over a fake application.
 
 ## Demonstration — `@/lib/synforma/engine/demonstration`
@@ -901,7 +982,7 @@ Presentational components (no store access) plus one hook:
 - `TrustDecisions({ workflow, contract, claims })`: per-step decision with risk bar and reasons.
 - `LedgerTable({ entries, stepTitle?, undo, onUndo?, undoing? })`: provenance rows with before → after, approval, result, undo capability. `undo` is the last run's `undoScope`, narrowed to an open form; the button shows only when it has something restorable.
 - `UndoNote({ scope })`: what Undo will and will not restore for that run.
-- `ApprovalControl({ request })`: in both approval dialogs, the control's name now, the planned name when it differs, and its dialog.
+- `ApprovalControl({ request })`: in both approval dialogs, the control's name now, the planned name when it differs, and its dialog. `SOURCE_TEXT` has the words for where a value comes from.
 - `GovernanceBadge({ workflow })`: version + governance status with the changelog popover.
 - `DemonstrationPanel({ status, trace, reconstruction, answers, onStart, onStop, onAnswer, onAdopt, onDiscard })`: teach by doing.
 - `ToneBadge` and `trust-tone.ts`: consistent tones for trust states and decisions.
@@ -915,7 +996,7 @@ Presentational components (no store access) plus one hook:
 ## Engine harness for tests
 
 `/dev/engine` exposes `window.__synforma` with `driver`, `planner`, `snapshot(url)`, `discover()`,
-`plan()`, `act(context?, approve?, { routineOnly?, useTrust?, onlySteps?, workflowOverride? })` (the
+`plan()`, `act(context?, approve?, { routineOnly?, useTrust?, onlySteps?, workflowOverride?, answers?, personKeys? })` (`answers` plays the person for the judgment question; the
 harness maps these to a `RunPolicy` and always passes a test `ledger`), `rollback()`, `claims()`,
 `trust()`, `recap()`, `skill()`, `replan(objective)`, `observe(onSignal, sensing?)`, `decide(signal,
 opts?)`, `startRecording()`, `reconstruct()`, `events`, `ledger`, `frictions`, `checklist`. The scripts
