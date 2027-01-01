@@ -90,7 +90,7 @@ function recognitionCases() {
   const reviewer = reqs("1. A reviewer assigned", "r1");
   check("beside the clear field, a box that states a decision about it counts, a setting about it does not", judgmentAnsweredBy(reviewer, box("Approved by the reviewer"), [people("Reviewer")]).length === 1 && judgmentAnsweredBy(reviewer, box("Notify by mail the reviewer"), [people("Reviewer")]).length === 0);
   check("a field is a judgment field by its own words: its name, its group or its help text [S1]", asksForJudgment(f("Budget approval", "combobox")) && asksForJudgment(box("Approved", { description: "Budget" })) && asksForJudgment(text("Remark", { description: "Say who the sponsor is" })) && asksForJudgment(f("Status", "combobox", { region: "Budget" })) && !asksForJudgment(text("Cost center")));
-  check("a statement is no such field: what it says is shown at approval. A box that only names the judgment is one [S1]", isStatement(box("I confirm the budget is approved")) && isStatement(box("This requisition is not split to stay under an approval limit")) && !asksForJudgment(box("I confirm the budget is approved")) && !isStatement(box("Budget confirmed")) && asksForJudgment(box("Budget confirmed")) && !isStatement(f("I confirm the budget", "switch")));
+  check("a statement is no such field: what it says is shown at approval. A box that only names the judgment is one [S1]", isStatement(box("I confirm the budget is approved")) && isStatement(box("This requisition is not split to stay under an approval limit")) && !asksForJudgment(box("I confirm the budget is approved")) && !isStatement(box("Budget confirmed")) && !isStatement(box("This quarter")) && asksForJudgment(box("Budget confirmed")) && !isStatement(f("I confirm the budget", "switch")));
   for (const [app, { fields }] of Object.entries(FORMS)) {
     const own = fields.filter(([name, role, extra]) => asksForJudgment(f(name, role, extra))).map(([name]) => name).join();
     check(`${app}: by their own words only the CRM's two fields are judgment fields [S1]`, own === (app === "crm" ? "Decision-maker,Funding stage" : ""), own);
@@ -153,8 +153,8 @@ async function inventionCases() {
   check("but for a statement, which the approval shows as one [S3]", asked(says) === "" && rows(says) === "I confirm the terms were read=true (statement)" && says.app.saved.length === 1, says.shown);
 
   // [S5] The statement about a requirement without a field
-  const told = await run(savingApp([text("Reader two", { required: true }), CREATE]), flow(step("s1", [fill(text("Reader two"), "{{req:r2}}"), commit])), { requirements: [R1, second], ask: nobody });
-  check("the approval does not say that no field was found where a rule chose a value: it names field and value [S5]", !/found no field/.test(told.approvals[0].summary) && /A rule of Synforma's, not a person, chose "Confirmed" for "Reader two"/.test(told.approvals[0].summary) && told.approvals[0].statements![0].chosen![0].name === "Reader two", told.approvals[0]?.summary);
+  const told = await run(savingApp([text("Reader two", { required: true }), text("Region"), CREATE]), flow(step("s1", [fill(text("Reader two"), "{{req:r2}}"), byKey(text("Region")), commit])), { requirements: [R1, second], context: { region: "EMEA" }, personKeys: ["region"], ask: nobody });
+  check("the approval does not say that no field was found where a rule chose a value: it names field and value [S5]", !/found no field/.test(told.approvals[0].summary) && /A rule of Synforma's, not a person, chose "Confirmed" for "Reader two"/.test(told.approvals[0].summary) && told.approvals[0].statements![0].chosen!.map((c) => c.name).join() === "Reader two", told.approvals[0]?.summary);
 
   // [S1] By its own words, whatever the objective says
   const approval = f("Budget approval", "combobox", { options: ["Select", "Approved", "Refused"], value: "Select", required: true });
@@ -264,6 +264,12 @@ async function choiceCases() {
   check("a section opened only to look is closed again [S4]", lookedOnly.app.clicked.join() === "Cost notes,Cost notes,Create opportunity", lookedOnly.shown);
   const foundLeft = await section("Decision-maker details", [DM], [fill(DM, "{{req:r1}}")], { ask: nobody });
   check("so is one behind which the person left the field [S4]", asked(foundLeft) === "Decision-maker" && foundLeft.app.clicked.join() === "Decision-maker details,Decision-maker details" && foundLeft.app.page.actions[0].expanded === false, foundLeft.shown);
+  const refusedAnswer = await section("Extra", [DM], [], { ask: answers({ "Decision-maker": "Nobody we know" }) });
+  check("and one opened to enter an answer the field cannot take [S4]", asked(refusedAnswer) === "Decision-maker" && refusedAnswer.app.clicked.join() === "Extra,Extra,Extra,Extra" && refusedAnswer.app.page.actions[0].expanded === false, refusedAnswer.shown);
+  const note = text("Note");
+  const noted = (on: string) => [tab("Main", on === "Main"), tab("Files", on === "Files"), ...(on === "Main" ? [note] : []), CREATE];
+  const order = await run(savingApp(noted("Main"), {}, (n, a) => { if (n === "Main" || n === "Files") a.show(noted(n), FORM); }), flow(step("s1", [byKey(text("Cost code")), byKey(note)])), { requirements: [], actor: "human", policy: { steps: ["s1"] } });
+  check("a tab is put back before the next field is looked for [S4]", order.app.clicked.join() === "Files,Main" && order.value("Note") === "Synforma" && !order.events.some((e) => e.type === "action_regrounded"), order.shown);
   let keep: SemanticElement = DM;
   const entered = await run(savingApp(sections("Decision-maker details", false), {}, (n, a) => { if (n !== "Decision-maker details") return; keep = a.page.fields[0] ?? keep; a.show(sections("Decision-maker details", a.page.actions[0].expanded !== true, [keep]), FORM); }), flow(step("s1", [fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: BOTH });
   check("where something was entered it stays open [S4]", entered.outcome === "completed" && entered.app.clicked.join() === "Decision-maker details,Create opportunity", entered.shown);
