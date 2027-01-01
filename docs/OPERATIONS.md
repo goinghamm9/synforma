@@ -325,7 +325,7 @@ for its HTTP API, the refusals of the route handlers themselves, and that `build
 `planner-route.spec.ts` calls the route handler with the vendor's API replaced: reported model, usage and
 latency, the corrective retry, the unchanged retry, what is not retried, the fields the route fills in, and the
 deadlines. `prompts.spec.ts` covers the planner prompts: poisoned names, options, labels and objectives stay inside their
-data block, no instruction line is lost, and the model is not asked for the fields the route fills in. `judgment.spec.ts` covers the rule for judgment fields: who may enter a value, the question, the commit gate, who wrote the work context, what events, approval records and exports leave out, and what a run says at its end. `undo.spec.ts` covers what a run can still undo, what the ledger says after retries, repairs and refusals, and that Undo writes only into its own form. `text.spec.ts` covers acronym-aware matching and
+data block, no instruction line is lost, and the model is not asked for the fields the route fills in. `judgment.spec.ts` covers the rule for judgment fields: who may enter a value, the question, the commit gate, who wrote the work context, what events, approval records and exports leave out, and what a run says at its end. `judgment-rules.spec.ts` covers which field is one (the fields of the five demo applications, each requirement flagged), the values nobody may make up while a requirement has no clear field, choices built from tabs and buttons, what the gate reads and when, when a changed field is the same one, a source per branch of `resolveValue`, and the filter in the store with the guide's own writers. `undo.spec.ts` covers what a run can still undo, what the ledger says after retries, repairs and refusals, and that Undo writes only into its own form. `text.spec.ts` covers acronym-aware matching and
 requirement kinds. `trust.spec.ts` covers the control-name vocabulary in English and Spanish with its inflected forms, links with and
 without a destination, dialog context, what discovery flips and how it leaves a dialog, the action classes with and without evidence, whose evidence and whose approval counts, and the runner's gate before every click. `decider.spec.ts` covers the decision model without credentials: reply normalisation
 across the shapes the two hosts return, the Cloudflare transport's two request forms and its auth and
@@ -430,6 +430,7 @@ CHROMIUM_PATH=/path/to/chrome node verify/decider-browser.spec.js
 |---|---|
 | `demo-simple.spec.js` | Mission Control simple view from empty storage: auto-connect → Discover and plan → Run it, deny → Undo → Run again, approve (no Undo offered) → Vendor update → Run again with self-healed changes and a second approval for the renamed menu item → denied runs whose form is then left (Undo withdrawn) → Details into the advanced view → mobile width → Start over |
 | `demo-advanced.spec.js` | Advanced view end to end: Connect → Objective → Discover → Understand → Approve → Act → vendor update → synthetic users → Adapt → Measure → run drawer and audit → reload persistence → mobile → Start over |
+| `judgment-forms.spec.js` | Judgment fields only a real document shows (`verify/fixtures/judgment-forms.html`, served by the spec, not part of the product): a radio group with a disabled choice, a choice of tabs or toggle buttons, a default behind a tab, two choices of one name, a disabled option, a review screen that repeats nothing |
 | `demo-judgment.spec.js` | The question "Your call" on both interface versions and with every requirement flagged: no preselection, each way to leave it, a partial answer, Stop; the sources in the approval; stored events, approvals and the exported file after a denied and an approved run; an entry of the work context the person wrote, a program without that record, and a date suggested days earlier |
 | `demo-trust.spec.js` | Trust layer in the advanced view: claims and authority badges, autonomy contract (class C never "auto"), trust decisions, ledger, undo after a denied run and none after a committed one, contested claims → Stop, self-heal claims after v2, teach by doing → adopted workflow |
 | `demo-trust-extra.spec.js` | Contract regeneration after a reload without contracts; the employee link; claims kept |
@@ -518,13 +519,19 @@ goes into the application's form and is kept in this browser in two places:
   field still holds the run's own. Deleting the program or "Reset everything" removes it.
 - the program's **work context**, if they wrote it there themselves, next to the list of entries they wrote.
 
-It never goes into an event, its message or an address in it, the audit log (which says that a judgment was given, and for
-which fields), the record of an approval, granted or denied, or a file written by Export or Copy. Such a file says that a
+It never goes into an event, its message or an address in it, a struggle signal, the audit log (which says that a judgment was
+given, and for which fields), the record of an approval, granted or denied, or a file written by Export or Copy. Such a file says that a
 person decided the field; the ledger entry in it has no values and offers no Undo, and the entry of the work context is
 left out. The open approval dialog and the ledger table show the person their own values.
 
+The store holds this, not the writers: `addEvent`, `addSignal`, `addAudit` and `addApproval` put the field's name in the place of
+the value, with one filter per program (`lib/synforma/store/person-values.ts`). The runs of Mission Control and of the
+employee guide add to it what a person decided; so does the guide, before it records a complaint of the application, with
+what the judgment fields on the screen hold. The filter lives in memory. After a reload it starts from the stored ledger and
+work context; the guide's own ledger is not stored, so what was entered in a guided run before a reload is not known after it.
+
 Limits: text that stood on a screen before the person answered is not theirs and is not searched; a value of one or two
-characters, and one the application rewrote ("Tom" for "Tom Reyes", a date in words), is not recognised inside other text.
+characters, an everyday word in a sentence of Synforma's own ("Open tab …" for the answer "Open"), and one the application rewrote ("Tom" for "Tom Reyes", a date in words), is not recognised inside other text.
 A later discovery reads the application's records like any other screen, and a screen recording shows what was on the screen.
 
 Enforced in code: `lib/synforma/interaction/telemetry.ts` (`isSensitiveField`, `classifyKey`; key values

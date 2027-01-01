@@ -1,0 +1,53 @@
+<!doctype html>
+<!--
+  Forms whose judgment fields a page model alone does not show, for verify/judgment-forms.spec.js: a radio group with a
+  disabled choice, a choice built from tabs or toggle buttons, a field behind a tab, two choices of one name, a review
+  screen that repeats nothing. The spec serves it from the browser (Playwright route) at /judgment-fixture/new; it is not
+  part of the product. The view is read from localStorage ("judgment-fixture"), what was submitted is kept there.
+-->
+<html lang="en">
+<head><meta charset="utf-8" /><title>Deals</title><style>body{font:16px sans-serif;margin:24px} [hidden]{display:none!important} p,fieldset,div{margin:8px 0}</style></head>
+<body>
+<main><h1>New opportunity</h1><form id="form" onsubmit="return false"></form></main>
+<script>
+  const PEOPLE = ["Select a contact", "Tom Reyes — Procurement Analyst", "Helen Marsh — VP Operations"];
+  const select = (id, label, options, value, off = []) => `<p><label for="${id}">${label}</label> <select id="${id}">${options.map((o) => `<option ${o === value ? "selected" : ""} ${off.includes(o) ? "disabled" : ""}>${o}</option>`).join("")}</select></p>`;
+  const DM = select("dm", "Decision-maker", PEOPLE);
+  const SUBMIT = `<button type="button" onclick="submitForm()">Create opportunity</button>`;
+  const radios = (off) => `<fieldset><legend>Budget approval</legend>${["Not reviewed", "Approved", "Allocated"].map((o) => `<label><input type="radio" name="budget" value="${o}" ${off.includes(o) ? "disabled" : ""} ${o === "Approved" ? "checked" : ""}>${o}</label>`).join(" ")}</fieldset>`;
+  const group = (role, on) => `<h2>Budget status</h2><div ${role === "tab" ? 'role="tablist"' : ""}>${["Requested", "Approved"].map((o, i) => `<button type="button" ${role === "tab" ? `role="tab" aria-selected="${!i}"` : `aria-pressed="${!i}"`} data-choice onclick="choose(this, '${on}')">${o}</button>`).join(" ")}</div>`;
+  const pane = (name, on, html) => `<div data-pane="${name}" ${on ? "" : "hidden"}>${html}</div>`;
+  const tabs = (names) => `<div role="tablist">${names.map((n, i) => `<button type="button" role="tab" aria-selected="${!i}" data-tab onclick="show('${n}')">${n}</button>`).join("")}</div>`;
+  const VIEWS = {
+    plain: DM + SUBMIT,
+    "first radio disabled": DM + radios(["Not reviewed"]) + SUBMIT,
+    "all radios disabled": DM + radios(["Not reviewed", "Approved", "Allocated"]) + SUBMIT,
+    "choice of tabs": group("tab", "aria-selected") + SUBMIT,
+    "choice of buttons": group("button", "aria-pressed") + SUBMIT,
+    "behind a tab": tabs(["Main", "People", "Notes"]) + pane("Main", true, DM) + pane("People", false, select("eb", "Economic buyer", PEOPLE, PEOPLE[2])) + pane("Notes", false, `<p><label for="ref">Internal reference</label> <input id="ref" required></p>`) + SUBMIT,
+    "two of one name": select("dm", "Decision-maker", ["Select a contact", "John Smith", "John Smith"]) + SUBMIT,
+    "a disabled option": select("dm", "Decision-maker", PEOPLE, PEOPLE[0], [PEOPLE[2]]) + SUBMIT,
+    "a silent review": pane("Edit", true, DM + `<button type="button" onclick="show('Review')">Next</button>`) + pane("Review", false, `<h2>Review</h2><p>Check the opportunity.</p><button type="button" onclick="show('Edit')">Back</button> ${SUBMIT}`),
+  };
+  function show(name) {
+    document.querySelectorAll("[data-tab]").forEach((t) => t.setAttribute("aria-selected", String(t.textContent === name)));
+    document.querySelectorAll("[data-pane]").forEach((p) => { p.hidden = p.dataset.pane !== name; });
+  }
+  function choose(button, attribute) {
+    for (const b of button.parentElement.children) b.setAttribute(attribute, String(b === button));
+  }
+  function submitForm() {
+    const sent = {};
+    document.querySelectorAll("select, input:not([type=radio])").forEach((e) => { sent[e.id] = e.value; });
+    const radio = document.querySelector("input[type=radio]:checked");
+    if (radio) sent.budget = radio.value;
+    const choice = document.querySelector('[data-choice][aria-selected="true"], [data-choice][aria-pressed="true"]');
+    if (choice) sent.budget = choice.textContent;
+    localStorage.setItem("judgment-fixture-sent", JSON.stringify(sent));
+    document.querySelector("main").innerHTML = "<h1>Opportunity created</h1><dl><dt>Id</dt><dd>O-1</dd><dt>State</dt><dd>Open</dd><dt>Owner</dt><dd>Ana</dd></dl>";
+    history.replaceState(null, "", "/judgment-fixture/done");
+  }
+  document.getElementById("form").innerHTML = VIEWS[localStorage.getItem("judgment-fixture") || "plain"];
+</script>
+</body>
+</html>

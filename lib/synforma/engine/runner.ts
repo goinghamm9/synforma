@@ -148,6 +148,8 @@ const isKeyPress = (a: Action) => a.kind === "press" && isGated(classifyAction(a
 const isFill = (a: Action) => a.kind === "type" || a.kind === "select" || a.kind === "check";
 const FIELD_ROLES = new Set(["textbox", "textarea", "combobox", "checkbox", "radio", "switch"]);
 const isEmpty = (f: SemanticElement) => (f.options ? !offeredOptions(f)!.includes(f.value ?? "") : !f.value && !f.checked);
+/** Whether a field nobody is asked about holds something, also where the application has disabled every choice. */
+const holdsSomething = (f: SemanticElement) => Boolean(f.checked || (f.value && (!f.options || offeredOptions({ options: f.options })!.includes(f.value))));
 /** A box or a field that looks through records holds nothing that is submitted. */
 const isSearch = (f: SemanticElement) => f.inputType === "search" || /^(search|filter)\b/i.test(f.name);
 const isGated = (cls: ActionClass) => cls === "C_consequential_write" || cls === "D_external_or_destructive";
@@ -604,8 +606,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     return met.find((m) => {
       if (!m.key) return false;
       if (!exact(m, f)) {
-        const all = fieldsOf(on);
-        if (!alike(m, f) || all.some((x) => exact(m, x)) || all.filter((x) => alike(m, x)).length !== 1) return false;
+        if (!alike(m, f) || fieldsOf(on).filter((x) => alike(m, x)).length !== 1) return false;
       }
       return m.route === route || m.state !== "answered" || holds(f, m.answer!);
     });
@@ -618,6 +619,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
    */
   const plannedFor = (f: SemanticElement, on: PageModel) =>
     plannedJudgment.filter((p) => {
+      if (met.some((m) => m.key && m.planned === p.action)) return false; // it has led to its field already
       if (p.route && p.route !== generalizeRoute(on.url)) return false;
       if (stepActions.includes(p.action)) return findField(on, p.action, FULL_CAPABILITIES, requirements)?.key === f.key;
       return (p.action.target === f.key || sameControlName(p.action.targetName, f.name)) && (!p.action.targetRegion || p.action.targetRegion === f.region);
@@ -662,9 +664,9 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   /** The judgment requirements that have no field of their own and that this field, which says nothing about them, could be the one for. */
   const doubtsAbout = (f: SemanticElement, on: PageModel): Requirement[] => (simulated || isBound(f) ? [] : requirements.filter((r) => r.judgment && couldAnswer(r, f) && !hasItsField(r, on)));
 
-  /** Whether a fill enters something nobody gave, nobody wrote and the application did not hold. */
+  /** Whether a fill enters something nobody gave, nobody wrote and the application did not hold: what the rules choose, and what Synforma suggested. */
   const isMadeUp = (live: SemanticElement, action: Action, ctx: ClickContext | undefined): boolean => {
-    if (!isFill(action) || ctx?.person || (ctx?.source && ctx.source !== "rule")) return false;
+    if (!isFill(action) || ctx?.person || (ctx?.source && ctx.source !== "rule" && ctx.source !== "suggested")) return false;
     if (live.role === "checkbox" && CONSENT_RE.test(live.name)) return false; // a statement the approval shows as one
     return !ctx || ctx.planned.value === undefined || /^(true$|\{\{)/.test(ctx.planned.value);
   };
@@ -757,8 +759,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       const answers = m ? null : judgmentOf(f, page);
       if (!answers) continue;
       if (isSearch(f) || !(isForm || f.inForm || f.required)) {
-        if (!isEmpty(f)) passedBy.set(f.name, answers);
-      } else if (!f.disabled || !isEmpty(f)) meet(f, page, answers);
+        if (holdsSomething(f)) passedBy.set(f.name, answers);
+      } else if (!f.disabled || holdsSomething(f)) meet(f, page, answers);
     }
   };
 
@@ -1240,15 +1242,18 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   const gate = async (action: Action, step: WorkflowStep, ctx: ClickContext): Promise<RunnerResult | null> => {
     let live = judge(action, ctx);
     if (!live || !isGated(live.actionClass)) return null;
-    const { actionClass, name, why } = live;
+    const { name } = live;
     const abandon = (error: string): RunnerResult => {
       hooks.onStep?.(step, "failed");
       return { outcome: "abandoned", requirementsMet: [], ...ending(), failedStepId: step.id, error };
     };
-    if (policyFor(policy.trust?.contract, actionClass) === "never") {
+    const forbidden = ({ actionClass, name, why }: Verdict): RunnerResult | null => {
+      if (policyFor(policy.trust?.contract, actionClass) !== "never") return null;
       hooks.onEvent("run_abandoned", { reason: "contract forbids autonomy", actionClass, control: name, why }, step.id, `Synforma did not activate "${name}" (${why}): the Autonomy Contract never lets it perform ${actionClass} actions`);
       return abandon("Autonomy Contract: never");
-    }
+    };
+    const never = forbidden(live);
+    if (never) return never;
     let unanswered = unansweredRequirements();
     if (!wholeAgentRun) {
       // Nobody may read "Decided by you" next to a value the form does not hold.
@@ -1264,8 +1269,11 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       // Looking for an answer behind a tab can have changed the screen.
       live = judge(action, ctx);
       if (!live) return null;
+      const changed = forbidden(live);
+      if (changed) return changed;
     }
     const now = live;
+    const { actionClass, why } = now;
     const stated = unanswered.every((r) => ctx.stated?.includes(r.id));
     const fields = approvalFields();
     // An approval counts for the values it showed: one that changed since, and one a person has decided since, is shown again.
