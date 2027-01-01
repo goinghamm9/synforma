@@ -1,6 +1,7 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
+import { authorOf } from "@/lib/synforma/engine/disputes";
 import { Cpu, Loader2, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Skeleton } from "@/components/ui";
 import { cn } from "@/lib/utils";
@@ -35,6 +36,7 @@ export function MissionControl() {
   const session = useMissionSession();
   const { ready, program, settings, plannerLabel, busyLabel, connection, phase, setPhase, demoView, setDemoView } = session;
   const advanced = demoView === "advanced";
+  const titledBy = program?.parsed && authorOf(program, "wording", "title", program.title);
   const { approval, question } = session.act;
   const stepOf = (request: { stepId: string } | null) => (request ? program?.workflow?.steps.find((s) => s.id === request.stepId) : undefined);
 
@@ -52,6 +54,7 @@ export function MissionControl() {
                 <span className="truncate text-sm font-medium text-ink" data-testid="program-title">
                   {program?.title ?? "New program"}
                 </span>
+                {titledBy ? <span className="hidden truncate text-[11px] text-slate xl:inline">as {titledBy} words it</span> : null}
                 {program ? (
                   <Badge variant={program.status === "active" ? "verdant" : "muted"} data-testid="program-status">
                     {program.status}

@@ -62,14 +62,14 @@ async function planned(target: DiscoveredTargetId, models: Record<string, Model>
 }
 async function ruled(c: Case, itemId: string, pick: string | null): Promise<Case> {
   const answer = pick === null ? null : disputesOf(c.program).find((d) => d.itemId === itemId)!.options.find((o) => o.label.startsWith(pick))!.answer;
-  const rulings = withRuling(storedRulings(c.program), rulingOn(c.program, itemId, answer, "you", Date.UTC(2026, 0, 1, 12))!);
+  const rulings = withRuling(storedRulings(c.program), rulingOn(c.program, itemId, answer, "you", Date.UTC(2026, 0, 1, 12))!, c.program);
   const plan = (await planAgain(c.plan, c.found.states, createGraph("g"), rulings))!;
   return { ...c, plan, program: programOf(plan, rulings) };
 }
 const reportOf = (c: Case) => storedReport(c.program)!;
-/** Just enough of a report to put one item in the table. */
-const withItems = (c: Case, items: EnsembleItem[], over: Partial<EnsembleReport> = {}): Program => ({ ...c.program, ensemble: { ...c.program.ensemble!, items, disputes: [], ...over } });
-const html = (c: Case, over: Partial<RulingsProps> = {}) => renderToStaticMarkup(createElement(Rulings, { program: c.program, busy: null, planning: false, asksAgain: "nobody", states: c.found.states, onRule: () => true, onWithdraw: () => true, onRenew: () => true, onSetAside: () => true, onPlanAgain: () => {}, ...over }));
+/** Just enough of a report to put one item in the table. The program has the requirements it speaks of: one without its item would be a question that was lost. */
+const withItems = (c: Case, items: EnsembleItem[], over: Partial<EnsembleReport> = {}): Program => ({ ...c.program, parsed: { ...c.program.parsed!, requirements: c.program.parsed!.requirements.filter((r) => items.some((x) => x.id === `mapping:${r.id}`)) }, ensemble: { ...c.program.ensemble!, items, disputes: [], ...over } });
+const html = (c: Case, over: Partial<RulingsProps> = {}) => renderToStaticMarkup(createElement(Rulings, { program: c.program, busy: null, planning: false, asksAgain: "nobody", asksForNewPlan: [], states: c.found.states, onRule: () => true, onWithdraw: () => true, onRenew: () => true, onSetAside: () => true, onPlanAgain: () => {}, ...over }));
 const textOf = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
 // ─────────────── 1 The measurement and the line ───────────────
@@ -84,8 +84,8 @@ async function measured() {
   check("1 the three readings by the rules disagree about one requirement of the CRM's objective and nothing else", same(said, { crm: ["2: Funding stage on New opportunity (the rules + the rules by offered options) | Status on Leads (the rules by field names) elsewhere"], billing: [], data: [], erp: [], assistant: [] }), JSON.stringify(said));
   const line = async (target: DiscoveredTargetId, models?: Record<string, Model>) => readingLine((await planned(target, models)).program)?.text;
   const counted = (text: string | undefined) => { const [, n, list = ""] = /Of (\d+) items?: (.*?)\. /.exec(text ?? "") ?? []; return Number(n) === (list.match(/ on \d+/g) ?? []).reduce((sum, x) => sum + Number(x.slice(4)), 0); };
-  check("honesty-1: readers that name different fields do not agree, also where their answers did not count", (await line("data")) === "2 readers planned this. Of 6 items: the readers said the same on 2, one reader's answer was used on 1, they differed and the rules' plan stands on 3. Nothing needs your ruling" && counted(await line("data")), await line("data"));
-  check("1 a reading that the plan has no use for is no agreement", /^3 readers planned this\. Of 7 items: .*an answer was given and not used on 1\. Nothing needs your ruling$/.test((await line("billing")) ?? "") && counted(await line("billing")), await line("billing"));
+  check("honesty-1: readers that name different fields do not agree, also where their answers did not count", (await line("data")) === "2 readers planned this. Of 11 items: the readers said the same on 2, one reader's answer was used on 1, they differed and the rules' plan stands on 3, nobody called a requirement a judgment on 5. Nothing needs your ruling" && counted(await line("data")), await line("data"));
+  check("1 a reading that the plan has no use for is no agreement", /^3 readers planned this\. Of 12 items: .*an answer was given and not used on 1, nobody called a requirement a judgment on 5\. Nothing needs your ruling$/.test((await line("billing")) ?? "") && counted(await line("billing")), await line("billing"));
   check("1 one question is open", (await line("crm")) === "1 disagreement needs your ruling", await line("crm"));
   check("1 a reader that failed did not plan, and is counted as one that gave no answer", /^2 readers planned this\..* Nothing needs your ruling\. 1 reader gave no usable answer in at least one job$/.test((await line("data", { a: { error: "planner timed out" } })) ?? ""), await line("data", { a: { error: "planner timed out" } }));
   check("honesty-1: nor did one that answered and said nothing", /^2 readers planned this\..* 1 reader had no part in placing anything$/.test((await line("data", { a: {} })) ?? ""), await line("data", { a: {} }));
@@ -158,7 +158,7 @@ async function table() {
   check("2 what each reader did, with time and tokens where there are any", jobWords(member("rules:names"), "parseObjective").text === "Not its job" && jobWords(member("model:local/b"), "mapFields").text === "Failed: daily planner budget reached" && /^\d+ ms · 120 tokens$/.test(jobWords(member("model:local/a"), "mapFields").cost ?? "") && jobWords(member("rules"), "mapFields").cost === undefined, JSON.stringify(report.members));
   check("2 why one was not asked, in words", jobWords({ id: "x", kind: "model", jobs: { mapFields: { status: "dropped", reason: "budget: members" } } }, "mapFields").text === "Not asked: more models than a plan asks" && jobWords({ id: "x", kind: "model", jobs: { mapFields: { status: "not_asked", reason: "job left to the rules" } } }, "mapFields").text === "Not asked: job left to the rules");
   check("2 the counts add up to the items", countsLine(report).startsWith(`4 readers answered · ${report.items.length} items: `) && countsLine(report).match(/ \d+(?=,|$)/g)!.reduce((n, x) => n + Number(x), 0) === report.items.length, countsLine(report));
-  check("2 the budget used, from the report", /^Used for this plan: 4 of 10 model calls · [\d,]+ of 60,000 tokens · [\d.]+ of 60 s of waiting$/.test(budgetLine(report) ?? "") && budgetLine({ ...report, budget: undefined }) === null, budgetLine(report) ?? "");
+  check("2 the budget used, from the report", /^Used for this plan: 4 of 10 calls to planning models · [\d,]+ of 60,000 tokens · [\d.]+ of 60 s of waiting$/.test(budgetLine(report) ?? "") && budgetLine({ ...report, budget: undefined }) === null, budgetLine(report) ?? "");
   const markup = renderToStaticMarkup(createElement(ReadersSection, { program: c.program, states: c.found.states }));
   check("2 a header for every column, every row and every kind", (markup.match(/scope="col"/g) ?? []).length === 7 && (markup.match(/scope="row"/g) ?? []).length === report.members.length + report.items.length && (markup.match(/scope="rowgroup"/g) ?? []).length === groups.length);
   check("2 what a model wrote is text and never markup", markup.includes("Qualify &lt;b&gt;well&lt;/b&gt;") && !markup.includes("<b>"));

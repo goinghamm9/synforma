@@ -1,10 +1,10 @@
 "use client";
 import * as React from "react";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui";
-import { readerName, storedReport, type StoredReport } from "@/lib/synforma/engine/disputes";
+import { disputesOf, readerName, storedReport, type StoredReport } from "@/lib/synforma/engine/disputes";
 import type { DiscoveredState } from "@/lib/synforma/engine/explorer";
 import type { Program } from "@/lib/synforma/types";
-import { budgetLine, countsLine, heading, itemGroups, jobWords, listWrittenBy, type JobWords } from "./words";
+import { budgetLine, countsLine, heading, itemGroups, jobWords, leftOut, listWrittenBy, type JobWords } from "./words";
 
 const NO_STATES: DiscoveredState[] = [];
 const SCROLLS = "overflow-x-auto rounded-lg border border-line bg-surface scrollbar-thin focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/30";
@@ -15,14 +15,22 @@ export function ReadersSection({ program, states = NO_STATES }: { program: Progr
   if (!report) return null;
   const budget = budgetLine(report);
   const writers = listWrittenBy(report);
+  const incomplete = leftOut(report);
+  const isReplaced = disputesOf(program).some((d) => d.status === "replaced");
   return (
     <section aria-labelledby="readers-heading" className="space-y-2" data-testid="readers-section">
       <h3 id="readers-heading" className="eyebrow">
         Readers
       </h3>
+      {isReplaced ? (
+        <p className="text-xs leading-relaxed text-ink" data-testid="readers-replaced">
+          This is about an earlier plan. The program has another workflow now, and nothing below says what that one does.
+        </p>
+      ) : null}
       <p className="text-xs leading-relaxed text-graphite">Within each of the two jobs every reader answered alone.{" "}
         {writers.length ? <span data-testid="readers-list-written">The rules found no list in the objective, so all of them matched the list that {writers.join(" and ")} wrote, and that list was sent to every model that was asked. </span> : null}
-        Where the answers that count agree, the plan uses them; where they differ, you rule.
+        {incomplete ? <span data-testid="readers-list-incomplete">{incomplete} </span> : null}
+        About where a requirement goes and which form is meant, the plan uses the answers that count where they agree, and where they differ you rule. Of a title and other words only a person reads, the first model&rsquo;s are shown; of how much of a step Synforma does, the most careful answer holds; one reader is enough for a judgment; and of what a requirement accepts, only what the objective says.
       </p>
       <p className="text-xs leading-relaxed text-ink" data-testid="readers-counts">
         {countsLine(report)}
@@ -34,7 +42,7 @@ export function ReadersSection({ program, states = NO_STATES }: { program: Progr
       ) : null}
       <MembersTable report={report} />
       <p className="text-[11px] leading-relaxed text-slate">Tokens are what the model&rsquo;s server reported; without a report they are estimated from the length of the texts. No model is counted with more than its request and its answer could hold, so this can be less than in the activity table.</p>
-      <ItemsTable program={program} report={report} states={states} />
+      <ItemsTable program={program} report={report} states={states} isReplaced={isReplaced} />
     </section>
   );
 }
@@ -77,7 +85,8 @@ function MembersTable({ report }: { report: StoredReport }) {
   );
 }
 
-function ItemsTable({ program, report, states }: { program: Program; report: StoredReport; states: DiscoveredState[] }) {
+/** `isReplaced`: what was in force is not any more, so the table does not say what is. */
+function ItemsTable({ program, report, states, isReplaced }: { program: Program; report: StoredReport; states: DiscoveredState[]; isReplaced: boolean }) {
   const groups = React.useMemo(() => itemGroups(program, report, states), [program, report, states]);
   if (!groups.length) return null;
   return (
@@ -88,13 +97,13 @@ function ItemsTable({ program, report, states }: { program: Program; report: Sto
             <TableHead scope="col">Item</TableHead>
             <TableHead scope="col">Answers</TableHead>
             <TableHead scope="col">Outcome</TableHead>
-            <TableHead scope="col">In force</TableHead>
+            {isReplaced ? null : <TableHead scope="col">In force</TableHead>}
           </TableRow>
         </TableHeader>
         {groups.map((g) => (
           <TableBody key={g.kind} className="border-b border-line last:border-0" data-testid="item-group" data-kind={g.kind}>
             <TableRow className="bg-surface-2 hover:bg-surface-2">
-              <th scope="rowgroup" colSpan={4} className="px-3 py-1.5 text-left text-[11px] font-medium text-graphite">
+              <th scope="rowgroup" colSpan={isReplaced ? 3 : 4} className="px-3 py-1.5 text-left text-[11px] font-medium text-graphite">
                 {g.title}
               </th>
             </TableRow>
@@ -122,7 +131,7 @@ function ItemsTable({ program, report, states }: { program: Program; report: Sto
                   {r.outcome}
                   {r.note ? <span className="mt-0.5 block text-[11px] text-slate">{r.note}</span> : null}
                 </TableCell>
-                <TableCell className="min-w-28 [overflow-wrap:anywhere]">{r.inForce}</TableCell>
+                {isReplaced ? null : <TableCell className="min-w-28 [overflow-wrap:anywhere]">{r.inForce}</TableCell>}
               </TableRow>
             ))}
           </TableBody>

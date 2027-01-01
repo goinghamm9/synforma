@@ -1,6 +1,6 @@
 "use client";
 import * as React from "react";
-import { rulingsAfterEdit } from "@/lib/synforma/engine/disputes";
+import { rulingsAfterEdit, storedFlags } from "@/lib/synforma/engine/disputes";
 import { HeuristicPlanner } from "@/lib/synforma/planner/heuristic";
 import type { Program, StoredRuling } from "@/lib/synforma/types";
 import { Note } from "../bits";
@@ -23,7 +23,7 @@ export function LostRulings({ program, text }: { program: Program | null; text: 
     };
   }, [program, text, isEdited]);
   const rulings = isEdited && lost?.text === text ? lost.rulings : [];
-  const hasFlags = isEdited && Boolean(program?.flagged?.length);
+  const hasFlags = isEdited && storedFlags(program).some((f) => f.by.join() !== "the rules");
   return (
     <div role="status" data-testid="lost-rulings" data-lost={rulings.length}>
       {rulings.length || hasFlags ? (
@@ -33,7 +33,7 @@ export function LostRulings({ program, text }: { program: Program | null; text: 
               Planning with this wording ends {some(rulings.length, "ruling")} of yours, because the words it was about are gone: {rulings.map((r) => (r.itemId === "destination" ? "which form the objective is about" : `“${r.about}”`)).join("; ")}.{" "}
             </>
           ) : null}
-          {hasFlags ? "What the readers called a judgment in the old wording is asked anew." : null}
+          {hasFlags ? "What a model called a judgment in the old wording is asked anew." : null}
         </Note>
       ) : null}
     </div>

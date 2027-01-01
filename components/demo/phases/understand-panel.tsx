@@ -12,8 +12,8 @@ import { ModeBadge, Note, PanelHeader, Stat, TrustBadge } from "../bits";
 import { ReadersSection } from "../readers/readers-section";
 import { ReadingLine } from "../readers/reading-line";
 import { EVIDENCE_HEADING, hasRulings, Rulings, type RulingsProps } from "../readers/rulings";
-import { needsRuling } from "../readers/words";
-import { disputesOf } from "@/lib/synforma/engine/disputes";
+import { flaggedBefore, needsRuling } from "../readers/words";
+import { authorOf, disputesOf, writtenBy } from "@/lib/synforma/engine/disputes";
 
 interface Props {
   program: Program;
@@ -155,7 +155,7 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
     if (evidenceFocus <= 0) return;
     evidenceRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
     // With the keyboard, too, the way to an open question ends at the question.
-    evidenceRef.current?.querySelector<HTMLElement>('[data-testid="rulings"]')?.focus({ preventScroll: true });
+    (evidenceRef.current?.querySelector<HTMLElement>('[data-testid="rulings"]') ?? document.getElementById(EVIDENCE_HEADING))?.focus({ preventScroll: true });
   }, [evidenceFocus]);
   if (!parsed || !workflow) {
     return (
@@ -183,6 +183,14 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
   const unmapped = fieldReqs.filter((r) => !mappedIds.has(r.id));
   const policyReqs = parsed.requirements.filter((r) => r.kind !== "field");
   const active = program.status === "active";
+  // Where several readers planned, what a model wrote is shown as its words.
+  const writers = writtenBy(program);
+  const author = (field: "title" | "population" | "successDefinition") => authorOf(program, "wording", field, parsed[field]);
+  const titledBy = author("title");
+  const wordsOf = (field: "population" | "successDefinition") => {
+    const name = author(field);
+    return name ? <span className="text-slate" data-testid="worded-by-model"> (as {name} words it)</span> : null;
+  };
 
   return (
     <div className="space-y-5 p-5">
@@ -191,6 +199,7 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
         title={parsed.title}
         description={
           <>
+            {titledBy ? <span data-testid="titled-by">The title above is worded by {titledBy}. </span> : null}
             How Synforma understood the objective, decided by the <span className="text-ink" title={plannerLabel}>{plannerName}</span>. Everything below is inference with a stated confidence; approving makes it the program of record.
           </>
         }
@@ -208,11 +217,11 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
         <span className="eyebrow">Program</span>
         <dl className="grid grid-cols-[minmax(0,140px)_1fr] gap-x-4 gap-y-1.5 text-sm">
           <dt className="text-slate">Population</dt>
-          <dd className="text-ink">{parsed.population}</dd>
+          <dd className="text-ink">{parsed.population}{wordsOf("population")}</dd>
           <dt className="text-slate">Target behavior</dt>
           <dd className="text-ink">{parsed.targetBehavior}</dd>
           <dt className="text-slate">Success</dt>
-          <dd className="text-ink">{parsed.successDefinition}</dd>
+          <dd className="text-ink">{parsed.successDefinition}{wordsOf("successDefinition")}</dd>
           <dt className="text-slate">Objects</dt>
           <dd className="text-ink">{[...parsed.objectHints, ...parsed.entryHints.map((h) => `from ${h}`)].join(" · ") || <span className="text-mist">none inferred</span>}</dd>
         </dl>
@@ -237,6 +246,11 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
                   <span className="mono-data mt-0.5 text-xs text-slate">{r.id}</span>
                   <div className="min-w-0 flex-1">
                     <div className="text-sm text-ink">{r.text}</div>
+                    {writers.has(r.id) ? (
+                      <div className="text-[11px] text-slate [overflow-wrap:anywhere]" data-testid="requirement-listed-by">
+                        Listed by {[...new Set(writers.get(r.id)!.map((w) => w.reader))].join(", ")}, in the words of {writers.get(r.id)![0].reader}. The objective has no list.
+                      </div>
+                    ) : null}
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
                       {mapped ? (
                         <span className="inline-flex items-center gap-1 text-verdant">
@@ -265,6 +279,11 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
                           <User className="h-3 w-3" aria-hidden="true" />
                           needs human judgment
                         </Badge>
+                      ) : null}
+                      {r.flaggedBefore ? (
+                        <span className="text-slate [overflow-wrap:anywhere]" data-testid="requirement-flagged-before">
+                          {flaggedBefore(r.flaggedBefore)}
+                        </span>
                       ) : null}
                       {r.decided?.fieldName ? (
                         <span className="text-slate" data-testid="requirement-decided">
@@ -306,7 +325,10 @@ export function UnderstandPanel({ program, graph, plannerLabel, plannerName, cla
             {[...policyReqs.map((r) => r.text), ...parsed.policyConstraints].map((p, i) => (
               <li key={i} className="flex items-start gap-2 text-sm text-graphite">
                 <Scale className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate" aria-hidden="true" />
-                {p}
+                <span>
+                  {p}
+                  {authorOf(program, "constraint", "", p) ? <span className="text-slate" data-testid="worded-by-model"> (as {authorOf(program, "constraint", "", p)} words it)</span> : null}
+                </span>
               </li>
             ))}
           </ul>

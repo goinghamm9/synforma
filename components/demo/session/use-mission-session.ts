@@ -21,7 +21,7 @@ import { useActRun, type ActRunApi } from "./use-act-run";
 import { useSyntheticRuns, type SyntheticRunsApi } from "./use-synthetic-runs";
 import { useRecording, type RecordingApi } from "./use-recording";
 import type { WorkContextInput } from "./use-work-context";
-import { defaultPhaseFor, errorMessage, maxPhaseIndex, patchProgram, plannerLabelFor } from "./helpers";
+import { defaultPhaseFor, errorMessage, isDemonstrated, maxPhaseIndex, patchProgram, plannerLabelFor } from "./helpers";
 
 export type DemoView = SynformaSettings["demoView"];
 
@@ -170,9 +170,10 @@ export function useMissionSession(): MissionSession {
   const recording = useRecording({ programId, currentRunId: act.state.runId });
 
   const connected = connection.connected;
-  const plannerKind: PlannerKind | null = program ? program.planner : plannerStatus ? resolvePlannerKind(settings.plannerPreference, plannerStatus) : null;
-  const plannerLabel = plannerLabelFor(plannerKind, plannerStatus, program, decision.decider !== null);
-  const plannerName = plannerKind === "heuristic" ? "heuristic planner" : `${plannerVendor(plannerKind)} planner`;
+  const planningWith = discovery.state.status === "planning" ? discovery.state.planningWith : undefined;
+  const plannerKind: PlannerKind | null = planningWith ?? (program ? program.planner : plannerStatus ? resolvePlannerKind(settings.plannerPreference, plannerStatus) : null);
+  const plannerLabel = plannerLabelFor(plannerKind, plannerStatus, planningWith ? null : program, decision.decider !== null);
+  const plannerName = !planningWith && program && isDemonstrated(program) ? "demonstration" : plannerKind === "heuristic" ? "heuristic planner" : `${plannerVendor(plannerKind)} planner`;
 
   React.useEffect(() => {
     let cancelled = false;

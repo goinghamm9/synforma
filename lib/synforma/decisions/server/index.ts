@@ -1,3 +1,4 @@
+import { mayBeShown } from "../../models/server/secrets";
 import type { DecisionStatus } from "../protocol";
 import { DEFAULT_CLOUDFLARE_JEV_MODEL, JevCloudflareProvider } from "./jev-cloudflare";
 import { DEFAULT_TYPESAFE_MODEL, JevTypeSafeProvider } from "./jev-typesafe";
@@ -13,7 +14,8 @@ export { DecisionProviderError, redact } from "./provider";
  * configured wins, DECISION_PROVIDER=typesafe|cloudflare pins one:
  *   - TYPESAFE_API_KEY                            → TypeSafe's API (jev-latest)
  *   - CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN → Cloudflare Workers AI (typesafe/jev)
- * JEV_MODEL overrides the model id on either route. Credentials are read here
+ * JEV_MODEL overrides the model id on either route; the browser is told it, so a
+ * key or an address in its place switches the decision model off. Credentials are read here
  * only, never logged, never returned to the client (see /api/decide/status).
  */
 
@@ -32,6 +34,7 @@ function cached(id: string, make: () => DecisionProvider): DecisionProvider {
 export function getDecisionProvider(): DecisionProvider | null {
   const preferred = (process.env.DECISION_PROVIDER ?? "").trim().toLowerCase();
   const model = (process.env.JEV_MODEL ?? "").trim();
+  if (model && !mayBeShown(model)) return null;
   const candidates: (() => DecisionProvider)[] = [];
 
   const typesafeKey = (process.env.TYPESAFE_API_KEY ?? "").trim();

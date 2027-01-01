@@ -2,7 +2,7 @@
 import * as React from "react";
 import { PlannerWaitLine } from "@/components/planner/planner-wait-line";
 import { Button } from "@/components/ui";
-import { disputesOf, type DisputeOption, type DisputeView } from "@/lib/synforma/engine/disputes";
+import { disputesOf, renewedRuling, withoutRuling, type DisputeOption, type DisputeView } from "@/lib/synforma/engine/disputes";
 import type { DiscoveredState } from "@/lib/synforma/engine/explorer";
 import type { PlannerWait } from "@/lib/synforma/planner/types";
 import type { Program } from "@/lib/synforma/types";
@@ -26,6 +26,8 @@ export interface RulingsProps {
   error?: string | null;
   /** Who reads again after a ruling. "nobody" while the last plan is on this page; else the models, by name, that get the objective once more. */
   asksAgain: "nobody" | readonly string[];
+  /** The same for "Plan again", which always makes a new plan; null while nobody knows. */
+  asksForNewPlan: readonly string[] | null;
   onRule: (itemId: string, answer: string | null) => boolean;
   /** By the key of the question. */
   onWithdraw: (key: string) => boolean;
@@ -44,6 +46,12 @@ export const EVIDENCE_HEADING = "evidence-heading";
 /** Whether the plan has anything for a person to settle, or to take back. */
 export const hasRulings = (program: Program): boolean => disputesOf(program).length > 0;
 
+/** What a button under a question or a point does to the plan: whether it is made again. */
+function plansAgain(program: Program, d: DisputeView): { remove: boolean; renew: boolean } {
+  const { ruling } = d;
+  return { remove: d.entry !== undefined && withoutRuling(program, d).plansAgain, renew: d.status === "imported" && ruling !== undefined && renewedRuling(program, { ...d, ruling }, "you").plansAgain };
+}
+
 const YOURS = "The requirement is yours: Synforma never chooses a value for it.";
 const NOT_STORED = "Nothing was stored: the question has changed, or Synforma is at work. Look at it again.";
 
@@ -51,7 +59,7 @@ const NOT_STORED = "Nothing was stored: the question has changed, or Synforma is
  * What is open about a plan, and where a person settles it. Nothing here says which option is better: the order is the
  * field's name, every button looks the same, and the readers behind an option are named and not counted.
  */
-export function Rulings({ program, states = NO_STATES, busy, blocked = null, planning, wait, awaited, error, asksAgain, onRule, onWithdraw, onRenew, onSetAside, onPlanAgain }: RulingsProps) {
+export function Rulings({ program, states = NO_STATES, busy, blocked = null, planning, wait, awaited, error, asksAgain, asksForNewPlan, onRule, onWithdraw, onRenew, onSetAside, onPlanAgain }: RulingsProps) {
   const questions = React.useMemo(() => disputesOf(program, states), [program, states]);
   const [notStored, setNotStored] = React.useState(false);
   const top = React.useRef<HTMLDivElement>(null);
@@ -59,7 +67,10 @@ export function Rulings({ program, states = NO_STATES, busy, blocked = null, pla
   const toRule = open.filter(needsRuling);
   const ruled = questions.length - open.length;
   const unmet = open.filter((d) => d.status === "unmet");
-  const isFormOpen = open.some((d) => d.kind === "destination" || (d.kind === "plan" && d.status === "unreadable"));
+  const isAllStopped = open.some((d) => d.stops === "workflow");
+  const again = React.useMemo(() => new Map(questions.map((d) => [d.key, plansAgain(program, d)])), [program, questions]);
+  // Every button that has the plan made again, not only those of a question.
+  const canPlanAgain = questions.some((d) => needsRuling(d) || again.get(d.key)!.remove || again.get(d.key)!.renew);
   const disabled = planning || Boolean(busy);
   /** What was pressed is gone a moment later, so the focus goes to what holds the answer, or to the heading above when all of it is gone. */
   const done = (stored: boolean, next: HTMLElement | null) => {
@@ -104,17 +115,17 @@ export function Rulings({ program, states = NO_STATES, busy, blocked = null, pla
       {open.length ? (
         <p className="text-xs leading-relaxed text-graphite" data-testid="rulings-rule">
           Synforma does not choose between readers, and the order below is alphabetical.{" "}
-          {isFormOpen ? "While this is open, no step runs by itself." : "While a question is open, no agent submits a record, and none enters a requirement that a question is about."}
+          {isAllStopped ? "While this is open, no step runs by itself." : "While a question is open, no agent submits a record, and none enters a requirement that a question is about."}
           {toRule.length ? " On what you have not ruled, the rules’ own plan stands. A ruling changes the plan; it enters nothing in the application." : ""}
         </p>
       ) : null}
-      {blocked && questions.some((d) => needsRuling(d) || d.status === "ruled") ? (
+      {!canPlanAgain ? null : blocked ? (
         <div data-testid="rulings-blocked">
           <Note>{blocked}</Note>
         </div>
-      ) : questions.some((d) => needsRuling(d) || d.status === "ruled") ? (
-        <AsksAgain who={asksAgain} />
-      ) : null}
+      ) : (
+        <AsksAgain who={asksAgain} isBySeveral={Boolean(program.ensemble)} />
+      )}
       {busy ? <Note>{busy}</Note> : null}
       {notStored ? (
         <p role="alert" className="text-xs text-signal">
@@ -138,18 +149,18 @@ export function Rulings({ program, states = NO_STATES, busy, blocked = null, pla
               }}
             />
           );
-        return <Point key={d.key} {...own} onWithdraw={(at) => done(onWithdraw(d.key), at)} onRenew={(at) => done(onRenew(d.key), at)} onSetAside={(at) => done(onSetAside(), at)} onPlanAgain={onPlanAgain} />;
+        return <Point key={d.key} {...own} plansAgain={again.get(d.key)!} asksForNewPlan={asksForNewPlan} onWithdraw={(at) => done(onWithdraw(d.key), at)} onRenew={(at) => done(onRenew(d.key), at)} onSetAside={(at) => done(onSetAside(), at)} onPlanAgain={onPlanAgain} />;
       })}
     </div>
   );
 }
 
-function AsksAgain({ who: asked }: { who: RulingsProps["asksAgain"] }) {
+function AsksAgain({ who: asked, isBySeveral }: { who: RulingsProps["asksAgain"]; isBySeveral: boolean }) {
   return (
     <p className="text-xs leading-relaxed text-slate [overflow-wrap:anywhere]" data-testid="rulings-asks" data-asks={asked === "nobody" ? "nobody" : asked.length}>
       {asked === "nobody"
-        ? "After a ruling the plan is made again from what the readers already said: nobody is asked a second time."
-        : `This page no longer holds what the readers said, so a ruling makes them read again. ${asked.length ? `That sends the objective and the field names once more to ${asked.join(", ")}. If they answer differently, the plan may not follow the ruling, and the question stays open.` : "No model is asked."}`}
+        ? "When you rule, or take a ruling back, the plan is made again from what the readers already said: nobody is asked a second time."
+        : `${isBySeveral ? "This page no longer holds what the readers said, so a ruling, or one that is taken back or renewed, makes them read again." : "This plan is not the readers’. A ruling, or one that is taken back or renewed, has a new plan made."} ${asked.length ? `That sends the objective and the field names once more to ${asked.join(", ")}. If they answer differently, the plan may not follow the ruling, and the question stays open.` : "No model is asked."}`}
     </p>
   );
 }
@@ -311,14 +322,14 @@ const Settle = ({ label, name, disabled, onPress }: { label: string; name: strin
 );
 
 /** What is open without options to choose from: what it is, why it is open, and what settles it. */
-function Point({ question: d, questions, program, disabled, planning, onWithdraw, onRenew, onSetAside, onPlanAgain }: BlockProps & Record<"onWithdraw" | "onRenew" | "onSetAside", (at: HTMLElement | null) => void> & { onPlanAgain: () => void }) {
+function Point({ question: d, questions, program, disabled, blocked, planning, plansAgain: again, asksForNewPlan: asked, onWithdraw, onRenew, onSetAside, onPlanAgain }: BlockProps & Record<"onWithdraw" | "onRenew" | "onSetAside", (at: HTMLElement | null) => void> & { plansAgain: { remove: boolean; renew: boolean }; asksForNewPlan: RulingsProps["asksForNewPlan"]; onPlanAgain: () => void }) {
   const at = React.useRef<HTMLDivElement>(null);
   const r = d.ruling;
   const about = d.requirement ? `requirement ${d.requirement.number} (“${d.requirement.text}”)` : d.kind === "destination" ? "which form the objective is about" : r ? `“${r.about}”` : "the plan";
   const text = (() => {
     switch (d.status) {
       case "unfollowed":
-        return `${who(r!.by)} ruled ${chosenIn(d)} on ${when(r!.at)}, about ${about}. ${whyUnfollowed(program, d, questions)}, so the ruling has no effect. It stays open until you remove it, or rule on the question again.`;
+        return `${who(r!.by)} ruled ${chosenIn(d)} on ${when(r!.at)}, about ${about}. ${whyUnfollowed(program, d, questions)}, so the ruling has no effect. It stays open until you remove it${d.requirement ? ", or rule on the question again" : ""}.`;
       case "imported":
         return `Whoever made the file ruled ${chosenIn(d)} on ${when(r!.at)}, about ${about}. It is not your ruling until you renew it.`;
       case "unfounded":
@@ -330,7 +341,7 @@ function Point({ question: d, questions, program, disabled, planning, onWithdraw
     }
   })();
   const name = nameOf(d);
-  const button = { disabled, name };
+  const canPlan = d.status === "replaced" || d.status === "unfounded" || (d.status === "unreadable" && d.entry === undefined);
   return (
     <div ref={at} tabIndex={-1} role="group" aria-labelledby={idOf(d)} className={`${BLOCK} px-3 py-2.5 text-xs leading-relaxed text-graphite`} data-testid="open-point" data-item={d.itemId} data-status={d.status}>
       <h4 id={idOf(d)} className="text-sm font-medium text-ink">
@@ -338,11 +349,16 @@ function Point({ question: d, questions, program, disabled, planning, onWithdraw
       </h4>
       <p className="mt-0.5 [overflow-wrap:anywhere]">{text}</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        {d.status === "imported" ? <Settle {...button} label="Make it my ruling" onPress={() => onRenew(at.current)} /> : null}
-        {d.entry !== undefined ? <Settle {...button} label="Remove this ruling" onPress={() => onWithdraw(at.current)} /> : null}
-        {d.status === "replaced" ? <Settle {...button} label="Keep this plan" onPress={() => onSetAside(at.current)} /> : null}
-        {d.status === "replaced" || d.status === "unfounded" || (d.status === "unreadable" && d.entry === undefined) ? <Settle {...button} label="Plan again" onPress={onPlanAgain} /> : null}
+        {d.status === "imported" ? <Settle name={name} disabled={disabled || (blocked && again.renew)} label="Make it my ruling" onPress={() => onRenew(at.current)} /> : null}
+        {d.entry !== undefined ? <Settle name={name} disabled={disabled || (blocked && again.remove)} label="Remove this ruling" onPress={() => onWithdraw(at.current)} /> : null}
+        {d.status === "replaced" ? <Settle name={name} disabled={disabled} label="Keep this plan" onPress={() => onSetAside(at.current)} /> : null}
+        {canPlan ? <Settle name={name} disabled={disabled} label="Plan again" onPress={onPlanAgain} /> : null}
       </div>
+      {canPlan ? (
+        <p className="mt-2 [overflow-wrap:anywhere]" data-testid="plan-again-asks">
+          {!asked ? "“Plan again” asks the models the server names, and Synforma does not know yet which." : asked.length ? `“Plan again” makes a new plan and sends the objective and the field names to ${asked.join(", ")}.` : "“Plan again” makes a new plan. No model is asked."}
+        </p>
+      ) : null}
     </div>
   );
 }

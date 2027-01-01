@@ -288,6 +288,8 @@ export interface Requirement {
   judgment: boolean;
   /** A person took it on ("I do this myself"). It stays a judgment until they take that back or reword it. */
   takenOn?: { by: string; at: number };
+  /** A reader called it a judgment in an earlier plan of the same objective, and none did in this one. */
+  flaggedBefore?: Omit<KeptFlag, "text">;
   /** Optional structured expectation used to verify outcomes. */
   expectation?: {
     fieldHint: string;
@@ -410,6 +412,16 @@ export interface PlannerCallRecord {
   fallbackReason?: string;
 }
 
+/** A requirement that a reader called a judgment, by its words. It outlives the plan (engine/plan-program.ts). */
+export interface KeptFlag {
+  text: string;
+  /** Who called it one, by name. */
+  by: string[];
+  at: number;
+  /** The lines it was set on, where a model has worded the list anew since and nobody can say which line is meant now. */
+  for?: string[];
+}
+
 /** A person's ruling as a program keeps it. */
 export interface StoredRuling extends Ruling {
   /** The words the person ruled about: the requirement's text, or the objective where the question is which form it means. An id alone would also fit another requirement in the same place of the list. */
@@ -450,8 +462,8 @@ export interface Program {
   ensemble?: StoredEnsemble;
   /** What a person decided where the readers disagreed, kept for every later plan, whoever makes it. Read it with `storedRulings`. */
   rulings?: StoredRuling[];
-  /** The words of every requirement that a reader called a judgment. A later plan of the same objective keeps these flags. */
-  flagged?: string[];
+  /** What a reader called a judgment, beyond what the rules flag in their own list by themselves. A later plan of the same objective keeps these flags. Read it with `storedFlags`. */
+  flagged?: KeptFlag[];
   createdAt: number;
   updatedAt: number;
   /** Discovery statistics, from actual crawl. */
