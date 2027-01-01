@@ -86,7 +86,8 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
     crm: "Amount,Expected close date / Decision-maker,Funding stage | Amount,Expected close date / Economic buyer,Budget confirmation",
     // The review step's own heading makes none of its fields a judgment field, on either interface.
     billing: " | ",
-    data: "Role | Role",
+    // Row level security is "recommended" in its help text and an expression is "evaluated": who follows that is a person.
+    data: "Row level security / Using expression / Role | RLS protection / Using expression,Role",
     erp: "Description / Item description,Quantity | Description / Item description,Quantity",
     assistant: "Instruction template,Instructions / Reviewer | Instruction template,Instructions / Reviewer",
   };
