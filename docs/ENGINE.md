@@ -223,6 +223,8 @@ discovered through that item.
   question and never a wrong entry. A model or the decision model can add the flag and never takes it away.
   *Not covered:* the list is English and is a list. A requirement that asks for a person's decision in other words
   ("Signature of the director", "Agreed with legal", "Exception granted", "Aprobado por") is routine unless a model flags it.
+  The step that holds the commit is planned as `act` and without the judgment mark also when a field of a judgment
+  requirement stands on its screen (the assistant's reviewer). What holds there is the guard on the live field, not the step's mode.
 - Population from role nouns (account executives, reps, employees…); object hint from "create a … X";
   entry hint from "from a … lead"; policy constraints = sentences with without/never/must not/
   restricted/confidential/policy; success = the sentence mentioning %, sustained, adoption or success.
