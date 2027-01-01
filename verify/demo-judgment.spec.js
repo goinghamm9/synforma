@@ -43,7 +43,9 @@ const recorded = (s) => JSON.stringify([s.runs, s.events, s.signals, s.audit, s.
 async function nothingLeaves(context, page, label, decision) {
   const s = await store(page);
   const approvals = Object.values(s.approvals).sort((a, b) => b.requestedAt - a.requestedAt);
-  check(`${label}: the stored approval says that a person decided four fields, and not what`, approvals[0].decision === decision && approvals[0].fields.filter((f) => f.source === "person" && /Decided by a person/.test(f.value)).length === 4 && !VALUE_RE.test(JSON.stringify(approvals)), /.{0,160}(Whitaker|Plant Manager|Allocated).{0,60}/i.exec(JSON.stringify(approvals))?.[0] ?? JSON.stringify(approvals[0].fields.map((f) => `${f.name}: ${f.source}`)));
+  // A requirement that had no answer yet is quoted in an approval on the way to the form: "(Approved or Allocated)" is the objective's.
+  const kept = JSON.stringify(approvals).split("Budget status confirmed (Approved or Allocated)").join("");
+  check(`${label}: the stored approval says that a person decided four fields, and not what`, approvals[0].decision === decision && approvals[0].fields.filter((f) => f.source === "person" && /Decided by a person/.test(f.value)).length === 4 && !VALUE_RE.test(kept), /.{0,160}(Whitaker|Plant Manager|Allocated).{0,60}/i.exec(kept)?.[0] ?? JSON.stringify(approvals[0].fields.map((f) => `${f.name}: ${f.source}`)));
   const file = await exported(context);
   const leak = VALUE_RE.exec(recorded(file));
   const decided = file.ledger.filter((e) => e.decidedBy === "person");

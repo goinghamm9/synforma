@@ -864,8 +864,8 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
 
   const isText = (f: SemanticElement) => !isChoice(f);
   const firstLook = () => page.fields.forEach((f) => isText(f) && !firstHeld.has(fieldId(f, page.url)) && firstHeld.set(fieldId(f, page.url), f.value ?? ""));
-  /** A text field that held something when the run first saw it keeps it, unless it asks for a judgment itself. One that may answer a flagged requirement is asked about all the same (`lookAround`). */
-  const heldBefore = (f: SemanticElement, on: PageModel) => isText(f) && Boolean(f.value) && Boolean(firstHeld.get(fieldId(f, on.url))) && !f.invalid && !judgmentOf(f, on);
+  /** A text field that held something when the run first saw it keeps it. One that asks for a judgment, or may answer a flagged requirement, is asked about before this is looked at. */
+  const heldBefore = (f: SemanticElement, on: PageModel) => isText(f) && Boolean(f.value) && Boolean(firstHeld.get(fieldId(f, on.url))) && !f.invalid;
   /** Entries the repair has made once more after the application refused them. What is refused again is the person's. */
   const repaired = new Set<string>();
   /** Whether somebody has given this field a value the application has not refused. */
