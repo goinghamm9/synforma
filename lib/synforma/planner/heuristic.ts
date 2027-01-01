@@ -65,8 +65,28 @@ export function routeNoun(route: string): string | undefined {
 
 const NEXT_RE = /^(next|continue|proceed)\b/i;
 const DISMISS_RE = /^(i understand|got it|ok|okay|close|dismiss|acknowledge|continue|done)\b/i;
-/** In every ending: "Approver", "approved by" and "Reviewed" ask for what "approve" and "review" ask for. */
-const JUDGMENT_RE = /\b(?:decision[- ]?makers?|buyers?|stakeholders?|champion(?:s|ed)?|sponsor\w*|budget\w*|fund(?:s|ed|ing)?|review\w*|accura\w*|appropriate\w*|(?:un|pre|re|dis)?(?:verif(?:y|ies|ied|ying|ications?|iers?)|judg\w*|assess\w*|approv\w*|confirm\w*))\b/i;
+/**
+ * The words that make something a person's judgment, each in all its endings: "Approver", "approved by" and "pre-approved"
+ * ask for what "approve" asks for.
+ */
+const JUDGMENT_WORDS = [
+  "decision[- ]?makers?", // who decides
+  "buyers?", // who buys
+  "stakeholders?", // who has a say
+  "champion(?:s|ed|ing)?", // who speaks for it
+  "sponsor\\w*", // who stands behind it
+  "budget\\w*", // what may be spent
+  "fund(?:s|ed|ing|ings)?", // what is paid for
+  "judg\\w*", // judge, judgment, judgement
+  "(?:pre|re)?assess\\w*", // assess, assessed, assessment
+  "(?:re|pre)?review\\w*", // review, reviewed, reviewer
+  "(?:dis|pre|un)?approv\\w*", // approve, approved, approval, approver
+  "(?:re|un)?confirm\\w*", // confirm, confirmed, confirmation
+  "(?:re|un)?verif(?:y|ying|ie[sd]|iers?|ications?)", // verify, verified, verification
+  "(?:in)?accura\\w*", // accurate, accuracy
+  "(?:in)?appropriate\\w*", // appropriate, appropriately
+];
+const JUDGMENT_RE = new RegExp(`\\b(?:${JUDGMENT_WORDS.join("|")})\\b`, "i");
 /** True when the wording names something only a person can know or decide. */
 export function needsJudgment(text: string): boolean {
   return JUDGMENT_RE.test(text);
@@ -267,7 +287,6 @@ export class HeuristicPlanner implements Planner {
     const chain = best.chain;
     const formStates = chain.filter((s) => !s.page.dialogs.length);
     const first = formStates[0];
-    const formFields = formStates.flatMap((s) => s.page.fields);
     const steps: WorkflowStep[] = [];
     let index = 0;
     const mkId = () => `s${++index}`;
@@ -355,7 +374,7 @@ export class HeuristicPlanner implements Planner {
           actions.push(revealAction(s, rev));
         }
         // Every field that answers a judgment requirement is bound to it, not only the one the requirement is mapped to.
-        const judged = judgmentAnsweredBy(judgments, f, formFields)[0];
+        const judged = judgmentAnsweredBy(judgments, f, s.page.heading)[0];
         if (judged) judgedHere.add(judged);
         actions.push(judged ? fillAction(f, `{{req:${judged.id}}}`, `${f.name} ← requirement ${judged.id.replace("r", "")}`) : isStatement(f) ? fillAction(f, "true", `Confirm "${f.name}"`) : fillAction(f, `{{field:${f.key}}}`, `Fill ${f.name}`));
       }
@@ -446,7 +465,7 @@ export class HeuristicPlanner implements Planner {
         const finalActions: Action[] = [...actions];
         // Consent gates: unchecked acknowledgement boxes on the commit screen are part of the workflow.
         for (const cb of s.page.fields.filter((f) => f.role === "checkbox" && !f.checked && CONSENT_RE.test(f.name))) {
-          const judged = judgmentAnsweredBy(judgments, cb, formFields)[0];
+          const judged = judgmentAnsweredBy(judgments, cb, s.page.heading)[0];
           if (finalActions.some((a) => a.target === cb.key)) continue;
           finalActions.push({ kind: "check", target: cb.key, targetName: cb.name, targetRole: "checkbox", value: judged ? `{{req:${judged.id}}}` : "true", label: judged ? `${cb.name} ← requirement ${judged.id.replace("r", "")}` : `Confirm "${cb.name}"` });
         }
@@ -696,9 +715,6 @@ const WITH_JUDGMENT_WORD = 0.45;
 const PREPOSITION_RE = /\s(of|to|for|from|in|on|with|by|at|about|under|per|within)\s/i;
 /** What belongs to a person or a decision without being it. */
 const SIDE_RE = /\b(role|e-?mail|phone|date|code|id|notes?|comments?|address|title|department|number|language|preference)$/i;
-/** A name with one of these in front of a preposition states a decision ("Agreed with the sponsor"), not a setting. */
-const STATES_DECISION_RE = /\b(agree|sign|decid|decision|confirm|accept|authori[sz]|approv|review|verif|assess|consent)/i;
-const FIRST_PERSON_RE = /^(i|we)\b/i;
 
 /** The words in front of the first preposition: what a name is about, without what qualifies it. */
 const leadOf = (name: string) => name.split(PREPOSITION_RE)[0].trim();
@@ -724,9 +740,6 @@ const ONE_FORM: [RegExp, string][] = [
 ];
 const termsOf = (text: string) => tokenize(ONE_FORM.reduce((t, [from, to]) => t.replace(from, to), text));
 
-/** The words of the subject, with an abbreviation where the name spells it ("RLS protection" is about "Row level security"). */
-const subjectWords = (r: Requirement, name: string) => collapseAcronyms(termsOf(subjectOf(r)), acronymsIn(name));
-
 /** The words of a requirement that make it a judgment: those of its subject, else those of its whole text. */
 function judgmentWords(r: Requirement): Set<string> {
   const from = (text: string) => termsOf(text.split(/[\s,;]+/).filter(needsJudgment).join(" "));
@@ -735,142 +748,57 @@ function judgmentWords(r: Requirement): Set<string> {
 }
 
 const isBox = (f: SemanticElement) => f.role === "checkbox" || f.role === "switch";
-/** A box is called by its group as well: "Contoso" under "Competitors". */
-const withGroup = (f: SemanticElement) => (f.role === "checkbox" && f.description ? `${f.name} ${f.description.split(" · ")[0]}` : f.name);
+/** A heading that says what the person does on the whole screen ("Review and create", "Step 3 of 3 · Confirm") is the screen's own. */
+const SCREEN_TASK_RE = /^(step \d+( of \d+)?\s*[·:–—-]?\s*)?(review|verify|confirm|check)( (and|&) \w+| (your|the) .*)?$/i;
+/** What a field stands under: the group the form puts it in, and the section, unless its heading is that of the whole screen. */
+const standsUnder = (f: SemanticElement, heading?: string): string[] => [f.group, f.region !== heading && !SCREEN_TASK_RE.test(f.region ?? "") ? f.region : undefined].filter((x): x is string => Boolean(x) && !f.name.toLowerCase().includes(x!.toLowerCase()));
 
-/** A name that says nothing without its section: "Name" under "Decision-maker", "Status" under "Budget". */
-const GENERIC_RE = /^(full |first |last )?(name|person|contact|value|status|answer|decision|selection|choice|outcome|result|level|amount|finding|verdict|assigned to)$/i;
-/** A heading that tells the person what to do on the screen ("Review and create", "Step 3 of 3 · Confirm") is not what its fields are about. */
-const SCREEN_TASK_RE = /^(step \d+( of \d+)?\s*[·:–—-]?\s*)?(review|verify|confirm|check|approve)\b(?!\s+(by|of|from|status|date|outcome|result|type|notes?)\b)/i;
-/** The group a field stands in, by its own legend or label, else by the section it is in; the heading of the whole screen is none. */
-const groupOf = (f: SemanticElement, heading?: string): string | undefined => f.group ?? (f.region && f.region !== heading && !SCREEN_TASK_RE.test(f.region) ? f.region : undefined);
-const called = (f: SemanticElement): SemanticElement => {
-  const group = f.group ?? (GENERIC_RE.test(f.name.trim()) ? f.region : undefined);
-  return group && !isBox(f) && !f.name.toLowerCase().includes(group.toLowerCase()) ? { ...f, group: undefined, region: undefined, name: `${group} ${f.name}` } : f;
-};
-
-/** How far a field asks for what a requirement asks for, by its name alone or with its help text: the text can add evidence, never remove it. */
-function answerScore(r: Requirement, field: SemanticElement): number {
-  const f = called(field);
+/** How far a field asks for what a requirement asks for: by its name alone, with its help text or with what it stands under. Each can add evidence, none removes it. */
+function answerScore(r: Requirement, f: SemanticElement, heading?: string): number {
   // The lexicon has the word "name" for "contact", and nearly every form has a field called so.
-  const name = /\bname\b/i.test(r.expectation?.fieldHint ?? r.text) ? f.name : f.name.replace(/\bname\b/gi, " ").trim();
-  const score = Math.max(scoreField(r, { ...f, name }, 1), scoreField(r, { ...f, name, description: undefined }, 1));
-  // "Funding stage" as a text field has no choices to speak for it, but it has the word that makes the requirement a judgment.
-  const says = score >= WITH_JUDGMENT_WORD && !SIDE_RE.test(f.name) && termsOf(f.name).some((t) => judgmentWords(r).has(t));
-  return says ? Math.max(score, ANSWERS) : score;
-}
-
-/** Words of a name that change nothing about what it asks for: "Funding stage" and "Funding" ask for the same. */
-const NEUTRAL = new Set(["contact", "person", "name", "status", "stage", "state", "outcome", "result", "decision", "answer", "value", "column", "field", "entry"].flatMap(tokenize));
-/** "A named contact", "a connected source": how the thing is, not what it is. A judgment word stays: "approved budget". */
-const withoutParticiples = (text: string) => text.split(/\s+/).filter((w) => needsJudgment(w) || !/^\p{L}{3,}ed$/iu.test(w)).join(" ");
-
-/**
- * What a requirement asks for, one by one: "an economic buyer and a champion" are two, and so is what it wants recorded
- * along with its subject ("… recorded with the approver and the approval date").
- */
-function partsOf(r: Requirement, name = ""): string[][] {
-  const text = r.text.replace(/\([^)]*\)/g, " ");
-  const along = /\b(?:with|including|along with|as well as)\s+(.+)$/i.exec(text)?.[1] ?? "";
-  const asked = [subjectOf(r), leadOf(` ${along} `)].flatMap((t) => t.split(/\s*(?:,|&|\band\b|\bor\b)\s*/i));
-  const parts = asked.map((t) => collapseAcronyms(termsOf(withoutParticiples(t)), acronymsIn(name)).filter((w) => !NEUTRAL.has(w))).filter((p) => p.length);
-  return parts.length ? parts : [[]];
+  const plain = (name: string) => (/\bname\b/i.test(r.expectation?.fieldHint ?? r.text) ? name : name.replace(/\bname\b/gi, " ").trim());
+  const of = (name: string) => {
+    const score = Math.max(scoreField(r, { ...f, name: plain(name) }, 1), scoreField(r, { ...f, name: plain(name), description: undefined }, 1));
+    // "Funding stage" as a text field has no choices to speak for it, but it has the word that makes the requirement a judgment.
+    const says = score >= WITH_JUDGMENT_WORD && !SIDE_RE.test(name) && termsOf(name).some((t) => judgmentWords(r).has(t));
+    return says ? Math.max(score, ANSWERS) : score;
+  };
+  return Math.max(of(f.name), ...(isBox(f) ? [] : standsUnder(f, heading).map((x) => of(`${x} ${f.name}`))));
 }
 
 /**
- * What of a requirement a field is, without doubt, the field of (the indexes in `partsOf`; none when it may be something
- * else). Sharing a word is not enough: "Buyer segment", "Budget line" and "Review cadence" share the judgment word of a
- * requirement and ask for something else. The name has to hold all of what is asked for and nothing beyond it; for a
- * person it has to end in that person ("Executive sponsor"). Or its choices are the values the requirement accepts. A
- * requirement nobody's words flag has no judgment word to compare; there a name made only of its words is enough. While a
- * part has no such field, no value is made up (see the runner).
+ * The flagged requirements a field may answer, for the wording of a question and for the ledger. It reads this field
+ * alone. Whether an agent may enter something does not depend on it: see `boundTo` in the runner. `heading` is
+ * that of the whole screen, which says nothing about one field.
  */
-export function clearParts(r: Requirement, field: SemanticElement): number[] {
-  const f = called(field);
-  const subject = new Set(subjectWords(r, f.name));
-  const side = SIDE_RE.exec(f.name)?.[0];
-  if (isBox(f) && r.expectation?.acceptedValues?.some((v) => v.toLowerCase() === f.name.toLowerCase())) return [0];
-  const judgment = judgmentWords(r);
-  // "Budget confirmation" adds to "Budget status confirmed" what the requirement says itself.
-  const said = new Set(termsOf(r.text));
-  const words = termsOf(leadOf(f.name));
-  const own = words.filter((w) => !NEUTRAL.has(w));
-  const listed = [...(r.expectation?.acceptedValues ?? []), ...(r.expectation?.rejectedValues ?? [])].some((v) => f.options?.some((o) => o.toLowerCase() === v.toLowerCase()));
-  // "Budget holder" names somebody, and the requirement asks for something.
-  const namesSomebody = /\b(holder|owner|manager|approver|by)$/i.test(f.name);
-  return partsOf(r, f.name).flatMap((part, i) => {
-    const person = PERSON_WORDS.has(part[part.length - 1]);
-    // A box is no person, and a statement in the first person is no data.
-    if (!own.length || (isBox(f) && (person || FIRST_PERSON_RE.test(f.name))) || (!person && namesSomebody && !part.includes(own[own.length - 1]))) return [];
-    if (side && !termsOf(side).some((t) => subject.has(t) || part.includes(t))) return [];
-    if (listed && own.some((w) => part.includes(w))) return [i];
-    const holdsAll = part.length > 0 && part.every((w) => own.includes(w));
-    if (person) return holdsAll && part.includes(own[own.length - 1]) ? [i] : [];
-    const beyond = own.some((w) => !part.includes(w) && !said.has(w));
-    if (holdsAll && (!beyond || acronymsIn(f.name).some((a) => part.length === 1 && part[0] === a))) return [i];
-    return !judgment.size && !beyond && own.filter((w) => part.includes(w)).length * 2 >= part.length ? [i] : [];
-  });
-}
-const PERSON_WORDS = new Set(["decision-maker", "approver", "reviewer", "signatory", "manager", "director", "owner"].flatMap(tokenize));
-
-export const clearlyAnswers = (r: Requirement, field: SemanticElement): boolean => clearParts(r, field).length > 0;
-
-/** Whether each thing a requirement asks for has a field of its own among these. */
-export function hasClearFields(r: Requirement, fields: SemanticElement[]): boolean {
-  const candidates = partsOf(r).map((_, i) => fields.map((f, n) => (clearParts(r, f).includes(i) ? n : -1)).filter((n) => n >= 0));
-  const assign = (i: number, used: number[]): boolean => i === candidates.length || candidates[i].some((n) => !used.includes(n) && assign(i + 1, [...used, n]));
-  return assign(0, []);
-}
-
-/** Whether a requirement is a judgment by its own words, or only because a person or a model said so. */
-export const hasJudgmentWords = (r: Requirement) => judgmentWords(r).size > 0;
-
-/** Whether a field that shares words with a requirement is about what it asks for, and not only about what qualifies it. */
-function aboutTheSubject(r: Requirement, field: SemanticElement, clear: SemanticElement): boolean {
-  const f = called(field);
-  const subject = new Set([...subjectWords(r, f.name), ...judgmentWords(r)]);
-  const name = termsOf(f.name);
-  // "I confirm this refund follows the policy" is a statement of its own; "I confirm the budget is approved" states the judgment.
-  if (isBox(f) && FIRST_PERSON_RE.test(f.name)) return name.some((t) => judgmentWords(r).has(t)) || subjectWords(r, f.name).every((t) => name.includes(t));
-  const lead = termsOf(leadOf(f.name));
-  const last = lead[lead.length - 1];
-  const shared = new Set(termsOf(called(clear).name).filter((t) => subject.has(t)));
-  // "Approver" in "recorded with the approver and the approval date": the requirement names the field.
-  const named = new Set(termsOf(r.text));
-  return (
-    subject.has(last) ||
-    (name.length > 0 && name.every((t) => named.has(t))) ||
-    lead.some((t) => shared.has(t)) ||
-    (STATES_DECISION_RE.test(leadOf(f.name)) && name.some((t) => subject.has(t))) ||
-    termsOf(withGroup({ ...f, name: "" })).some((t) => subject.has(t))
-  );
-}
-
-/**
- * The judgment requirements a field answers, by what the field asks. It does not matter whether another requirement fits
- * better, nor what kind of requirement it is: asking a person once too often is the cheap mistake, choosing for one is
- * the expensive mistake. `form` holds the other fields known of the form. Where one of them is clearly the field of a
- * requirement, another one counts only when it is about what the requirement asks for as well: beside "Description",
- * "Table name" does not answer "A description recorded for the table".
- */
-export function judgmentAnsweredBy(requirements: Requirement[], f: SemanticElement, form: SemanticElement[] = []): Requirement[] {
+export function judgmentAnsweredBy(requirements: Requirement[], f: SemanticElement, heading?: string): Requirement[] {
   return requirements.filter((r) => {
-    if (!r.judgment) return false;
-    if (clearlyAnswers(r, f)) return true;
-    if (answerScore(r, f) < ANSWERS) return false;
-    const clear = form.filter((g) => !(g.key === f.key && g.name === f.name) && clearlyAnswers(r, g));
-    return !clear.length || clear.some((g) => aboutTheSubject(r, f, g));
+    if (!r.judgment || answerScore(r, f, heading) < ANSWERS) return false;
+    // "I confirm this refund follows the policy" is a statement of its own; "I confirm the budget is approved" states the judgment.
+    const words = judgmentWords(r);
+    return !isStatement(f) || termsOf(f.name).some((t) => (words.size ? words.has(t) : termsOf(subjectOf(r)).includes(t)));
   });
+}
+
+/**
+ * Whether a field carries words of a requirement: in its name, its group or section, or its help text. Its choices do not
+ * count, since an accepted value fits many lists.
+ */
+export function carriesWordsOf(r: Requirement, f: SemanticElement, heading?: string): boolean {
+  const own = [f.name, ...standsUnder(f, heading), f.description ?? ""].join(" · ");
+  const asked = collapseAcronyms(termsOf(r.text.replace(/\([^)]*\)/g, " ")), acronymsIn(own));
+  const said = new Set(collapseAcronyms(termsOf(own), acronymsIn(r.text)));
+  return asked.some((t) => said.has(t));
 }
 
 /** A box whose wording is a statement by whoever ticks it: "I confirm …", "This requisition is not split …". It is shown as one at approval. */
 export const isStatement = (f: Pick<SemanticElement, "role" | "name">) => f.role === "checkbox" && CONSENT_RE.test(f.name) && /^(i|we|this|by)\b/i.test(f.name);
 
 /**
- * Whether a field asks for a judgment by its own words: its name, its group or its help text has a word that flags a
- * requirement. What the objective says does not matter here. `heading` is that of the whole screen, which is no group.
+ * Whether a field asks for a judgment by its own words: its name, what it stands under or its help text has a word that
+ * flags a requirement. What the objective says does not matter here. `heading` is that of the whole screen.
  */
-export const asksForJudgment = (f: SemanticElement, heading?: string) => !isStatement(f) && needsJudgment([f.name, groupOf(f, heading) ?? "", f.description ?? ""].join(" · "));
+export const asksForJudgment = (f: SemanticElement, heading?: string) => !isStatement(f) && needsJudgment([f.name, ...standsUnder(f, heading), f.description ?? ""].join(" · "));
 
 function orderChain(list: DiscoveredState[]): DiscoveredState[] {
   const byId = new Map(list.map((s) => [s.id, s]));
@@ -921,9 +849,7 @@ export interface ResolveOptions {
   simulatePerson?: boolean;
   /** The keys of the context a person wrote. Without them nobody wrote anything. */
   personKeys?: readonly string[];
-  /** The other fields known of the form, for telling whether the field answers a judgment requirement. */
-  form?: SemanticElement[];
-  /** The heading of the screen the field is on; it is no name of a group. */
+  /** The heading of the screen the field is on; it says nothing about one field. */
   heading?: string;
 }
 
@@ -946,8 +872,9 @@ export function resolveValueFrom(action: Action, requirements: Requirement[], co
   const reqMatch = /^\{\{req:(\w+)\}\}$/.exec(v);
   const fieldMatch = /^\{\{field:(.+)\}\}$/.exec(v);
   if (!options.simulatePerson && (dateMatch || reqMatch || fieldMatch)) {
-    const own = requirements.find((r) => r.id === (dateMatch ?? reqMatch)?.[1] && r.judgment);
-    const judged = own ? [own] : field ? judgmentAnsweredBy(requirements, field, options.form) : [];
+    // An entry for a requirement nobody flagged is the plan's, whatever else scores on the field.
+    const own = requirements.find((r) => r.id === (dateMatch ?? reqMatch)?.[1]);
+    const judged = own ? (own.judgment ? [own] : []) : field ? judgmentAnsweredBy(requirements, field, options.heading) : [];
     if (judged.length || (field && asksForJudgment(field, options.heading))) {
       const given = personEntryFor(personEntries(context, options.personKeys), { name: field?.name ?? action.targetName ?? "" }, judged.map((requirement) => ({ requirement, date: Boolean(dateMatch) })));
       const usable = given && (field ? usableAnswer(given.value, field) : given.value);

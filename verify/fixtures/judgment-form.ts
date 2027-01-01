@@ -29,6 +29,8 @@ export const NEXT = button("Next");
 
 export const kindOf = (role: ElementRole): Action["kind"] => (role === "combobox" || role === "radio" ? "select" : role === "checkbox" || role === "switch" ? "check" : "type");
 export const fill = (el: SemanticElement, value: string, extra: Partial<Action> = {}): Action => ({ kind: kindOf(el.role), target: el.key, targetName: el.name, targetRole: el.role, value, label: `Fill ${el.name}`, ...extra });
+/** What an agent may fill on a form that needs a judgment: a field the plan binds to a requirement nobody flagged. */
+export const bound = (el: SemanticElement, id = "n1"): { need: Requirement; fill: Action } => ({ need: { ...parseRequirements(`1. ${el.name}`)[0], id, judgment: false }, fill: fill(el, `{{req:${id}}}`) });
 export const click = (name: string, extra: Partial<Action> = {}): Action => ({ kind: "click", target: `button:${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, targetName: name, targetRole: "button", label: `Click ${name}`, ...extra });
 export const commit = click("Create opportunity", { targetCommit: true });
 export const step = (id: string, actions: Action[], extra: Partial<WorkflowStep> = {}): WorkflowStep => ({ id, index: Number(id.slice(1)) - 1, title: id, route: FORM.url, actions, requirementIds: [], mode: "act", modeRationale: "", commit: actions.some((a) => a.targetCommit), judgment: false, anchor: {}, ...extra });

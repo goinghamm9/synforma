@@ -16,7 +16,7 @@ import { IframeDriver } from "../lib/synforma/interaction/driver";
 import { HeuristicPlanner, judgmentAnsweredBy, parseRequirements, resolveValue } from "../lib/synforma/planner/heuristic";
 import type { Action, ApprovalRequest, ElementRole, JudgmentAnswer, JudgmentRequest, LedgerEntry, PageModel, Program, Requirement, RunActor, RunEvent, SemanticElement, Workflow, WorkflowStep } from "../lib/synforma/types";
 import { fakeApp, pageWith } from "./fixtures/fake-app";
-import { TOM, HELEN, PEOPLE, STAGES, FORM, REQS, R1, R2, reqs, f, people, stage, box, button, CREATE, NEXT, fill, click, commit, step, flow, run, answers, nobody, savingApp, DM, FS, PLAN, BOTH, type Options, type Request } from "./fixtures/judgment-form";
+import { TOM, HELEN, PEOPLE, STAGES, FORM, REQS, R1, R2, reqs, f, people, stage, box, button, CREATE, NEXT, fill, click, commit, step, flow, run, answers, bound, nobody, savingApp, DM, FS, PLAN, BOTH, type Options, type Request } from "./fixtures/judgment-form";
 
 let failed = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -175,12 +175,13 @@ async function questionCases() {
   const mid = await run(opens, flow(step("s1", [fill(DM, "{{req:r1}}"), click("Show details"), commit])), { requirements: [R1], ask: answers({ "Decision-maker": TOM, Champion: HELEN }) });
   check("a field that appears after a click in the step is asked about when it appears, the first one not again", mid.questions.map((x) => x.fields.map((y) => y.name).join()).join(" | ") === "Decision-maker | Champion" && mid.outcome === "completed", mid.shown);
   const sw = f("Budget approved", "switch", { checked: false });
+  const costs = bound(f("Cost code", "textbox"));
   const reveals = savingApp([sw, CREATE], {}, undefined, (n, a) => { if (n === "Budget approved") a.show([...a.page.elements, stage(), f("Cost code", "textbox", { required: true })], FORM); });
-  const behind = await run(reveals, flow(step("s1", [fill(sw, "true"), fill(FS, "{{req:r2}}"), fill(f("Cost code", "textbox"), "{{field:textbox:cost-code}}"), commit])), { requirements: [R2], ask: answers({ "Budget approved": "true", "Funding stage": "Approved" }) });
-  check("a switch that answers a requirement is asked about before what is behind it, and then that [commit-6]", behind.questions.map((x) => x.fields.map((y) => y.name).join()).join(" | ") === "Budget approved | Funding stage" && behind.outcome === "completed" && behind.app.saved[0]["Cost code"] === "Synforma", behind.shown);
+  const behind = await run(reveals, flow(step("s1", [fill(sw, "true"), fill(FS, "{{req:r2}}"), costs.fill, commit])), { requirements: [R2, costs.need], ask: answers({ "Budget approved": "true", "Funding stage": "Approved" }) });
+  check("a switch that answers a requirement is asked about before what is behind it, and then that [commit-6]", behind.questions.map((x) => x.fields.map((y) => y.name).join()).join(" | ") === "Budget approved | Funding stage" && behind.outcome === "completed" && behind.app.saved[0]["Cost code"] === "Confirmed", behind.shown);
   const onlyRoutine = savingApp([sw, CREATE], {}, undefined, (n, a) => { if (n === "Budget approved") a.show([...a.page.elements, f("Cost code", "textbox", { required: true })], FORM); });
-  const routineBehind = await run(onlyRoutine, flow(step("s1", [fill(sw, "true"), fill(f("Cost code", "textbox"), "{{field:textbox:cost-code}}"), commit])), { requirements: [R2], ask: answers({ "Budget approved": "true" }) });
-  check("a routine field behind such a switch is filled once the person has turned it on", routineBehind.outcome === "completed" && routineBehind.app.saved[0]["Cost code"] === "Synforma", routineBehind.shown);
+  const routineBehind = await run(onlyRoutine, flow(step("s1", [fill(sw, "true"), costs.fill, commit])), { requirements: [R2, costs.need], ask: answers({ "Budget approved": "true" }) });
+  check("a routine field behind such a switch is filled once the person has turned it on", routineBehind.outcome === "completed" && routineBehind.app.saved[0]["Cost code"] === "Confirmed", routineBehind.shown);
   const dependent = savingApp([DM, people("Champion", { options: [] }), CREATE], {}, undefined, (n, a) => { if (n === "Decision-maker") a.show(a.page.elements.map((x) => (x.name === "Champion" ? { ...x, options: PEOPLE } : x)), FORM); });
   const later = await run(dependent, flow(step("s1", [fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: answers({ "Decision-maker": TOM, Champion: HELEN }) });
   check("a field without choices waits for the answer that gives it some", later.questions.length === 2 && later.outcome === "completed", later.shown);
@@ -198,6 +199,7 @@ async function questionCases() {
   const stopped = await run(stoppedApp, PLAN, { signal: ac.signal, ask: () => { setTimeout(() => ac.abort(), 20); return new Promise<JudgmentAnswer>((resolve) => setTimeout(() => resolve({ "combobox:decision-maker": TOM }), 400)); } }).then(() => "ended", (e: Error) => e.message);
   check("Stop while the question is open ends the run at once and enters nothing", stopped === "aborted" && Date.now() - asked < 300 && stoppedApp.page.fields.every((x) => x.value === PEOPLE[0] || x.value === "Unknown") && stoppedApp.clicked.length === 0, stopped);
 }
+const askedOf = (r: { questions: { fields: { name: string }[] }[] }) => r.questions.map((q) => q.fields.map((x) => x.name).join()).join(" | ");
 const NEXT_CLICK = click("Next", { targetCommit: false });
 
 // ─────────────── the write guard ───────────────
@@ -288,13 +290,13 @@ async function guardCases() {
   const atCommit = savingApp([box("Budget approval confirmed"), box("I confirm the terms"), button("Submit")], {}, (_n, a) => a.show([...a.page.elements.map((x) => (x.role === "checkbox" ? { ...x, invalid: !x.checked } : x))], { ...FORM, alerts: ["Tick the boxes"] }));
   const ticks = await run(atCommit, flow(step("s1", [click("Submit", { targetCommit: true })])), { requirements: [R2], actor: "human", policy: { steps: ["s1"] } });
   check("repair after a refused commit does not tick a box that states the judgment", ticks.value("Budget approval confirmed") === "false" && ticks.outcome === "abandoned", ticks.shown);
-  const quiet = (r: { events: { data?: Record<string, unknown> }[] }) => !r.events.some((e) => e.data?.notEntered);
+  const quiet = (r: { events: { data?: Record<string, unknown> }[] }) => !r.events.some((e) => e.data?.notEntered && e.data.notEntered !== "Zip");
   const marked = people("Economic buyer", { invalid: true });
   const standing = savingApp([marked, f("Zip", "textbox"), NEXT], {}, (_n, a) => a.show([marked, f("Zip", "textbox", { invalid: !a.page.fields[1].value }), NEXT], { ...FORM, alerts: a.page.fields[1].value ? [] : ["Zip is missing"] }));
   const zip = await run(standing, flow(step("s1", [NEXT_CLICK])), { requirements: [R1], actor: "human", policy: { steps: ["s1"] } });
   const statesIt = savingApp([box("Budget approval confirmed"), box("I accept the terms"), button("Submit")], {}, (_n, a) => a.show(a.page.elements.map((x) => (x.name === "I accept the terms" ? { ...x, invalid: !x.checked } : x)), { ...FORM, alerts: a.page.fields[1].checked ? [] : ["Accept the terms"] }));
   const accepts = await run(statesIt, flow(step("s1", [click("Submit", { targetCommit: true })])), { requirements: [R2], actor: "human", policy: { steps: ["s1"] } });
-  check("repair does the routine part and does not even try a judgment field", zip.ledger.some((e) => e.action.targetName === "Zip" && e.after?.value) && zip.value("Economic buyer") === PEOPLE[0] && quiet(zip) && accepts.value("I accept the terms") === "true" && accepts.value("Budget approval confirmed") === "false" && quiet(accepts), zip.shown + accepts.shown);
+  check("on a form that needs a judgment a repair makes nothing up: the field is named, a statement box is ticked, a judgment field is not even tried", !zip.value("Zip") && /Zip/.test(zip.error ?? "") && zip.value("Economic buyer") === PEOPLE[0] && quiet(zip) && accepts.value("I accept the terms") === "true" && accepts.value("Budget approval confirmed") === "false" && quiet(accepts), zip.shown + accepts.shown);
   const known = savingApp([f("Approver code", "textbox", { required: true }), button("Submit")], {}, (_n, a) => a.show([f("Approver code", "textbox", { required: true, invalid: true }), button("Submit")], { ...FORM, alerts: ["Enter the approver code"] }));
   const leave = await run(known, flow(step("s1", [click("Submit", { targetCommit: true })])), { requirements: [], actor: "human", policy: { steps: ["s1"], leave: ["Approver code"] } });
   check("a field an earlier run left stays untouched, also when only that run knows it", !leave.value("Approver code") && leave.outcome === "abandoned", leave.shown);
@@ -383,8 +385,8 @@ async function gateCases() {
   check("a person's whole run leaves the fields and asks for approval as before", human.approvals.length === 1 && human.app.saved[0]["Decision-maker"] === PEOPLE[0] && human.events.filter((e) => e.data?.skippedJudgment).length === 2, human.shown);
   const single = await run(savingApp([DM, FS, CREATE]), PLAN, { policy: { steps: ["s1"] } });
   check("so does a run of single steps", single.approvals.length === 1 && single.app.saved[0]["Funding stage"] === "Unknown", single.shown);
-  const routine = await run(savingApp([DM, FS, f("Cost code", "textbox", { required: true }), CREATE]), flow(step("s1", [fill(DM, "{{req:r1}}"), fill(f("Cost code", "textbox"), "{{field:textbox:cost-code}}"), fill(FS, "{{req:r2}}"), commit])), { actor: "human", policy: { scope: "routine", steps: ["s1"] }, ask: BOTH, context: { decisionMaker: TOM }, personKeys: ["decisionMaker"] });
-  check("Get It Done: fills the routine field, leaves both judgment fields without a question, stops before the commit", routine.outcome === "completed" && routine.questions.length === 0 && routine.app.saved.length === 0 && routine.value("Cost code") === "Synforma" && routine.value("Decision-maker") === PEOPLE[0] && routine.events.filter((e) => e.data?.skippedJudgment).map((e) => e.data!.skippedJudgment).join() === "Decision-maker,Funding stage" && routine.events.some((e) => e.data?.stoppedBeforeCommit), routine.shown);
+  const routine = await run(savingApp([DM, FS, f("Cost code", "textbox", { required: true }), CREATE]), flow(step("s1", [fill(DM, "{{req:r1}}"), bound(f("Cost code", "textbox")).fill, fill(FS, "{{req:r2}}"), commit])), { requirements: [...REQS, bound(f("Cost code", "textbox")).need], actor: "human", policy: { scope: "routine", steps: ["s1"] }, ask: BOTH, context: { decisionMaker: TOM }, personKeys: ["decisionMaker"] });
+  check("Get It Done: fills the routine field, leaves both judgment fields without a question, stops before the commit", routine.outcome === "completed" && routine.questions.length === 0 && routine.app.saved.length === 0 && routine.value("Cost code") === "Confirmed" && routine.value("Decision-maker") === PEOPLE[0] && routine.events.filter((e) => e.data?.skippedJudgment).map((e) => e.data!.skippedJudgment).join() === "Decision-maker,Funding stage" && routine.events.some((e) => e.data?.stoppedBeforeCommit), routine.shown);
   const synthetic = await run(savingApp([DM, FS, CREATE]), PLAN, { actor: "synthetic", policy: { commits: "auto" }, ask: BOTH });
   check("a simulated person decides alone, as before", synthetic.outcome === "completed" && synthetic.questions.length === 0 && JSON.stringify(synthetic.app.saved) === JSON.stringify([{ "Decision-maker": HELEN, "Funding stage": "Approved" }]), synthetic.shown);
 }
@@ -409,8 +411,8 @@ async function contextCases() {
   const ambiguous = await run(savingApp([champion, DM, CREATE]), both, { requirements: [R1], context: { r1: TOM }, personKeys: ["r1"], ask: nobody });
   check("context: an entry under a requirement that two fields answer is asked about", ambiguous.questions[0]?.fields.length === 2, ambiguous.shown);
   const owner = f("Escalation owner", "combobox", { options: PEOPLE, value: PEOPLE[0], required: true });
-  const reuse = await run(savingApp([DM, owner, CREATE]), flow(step("s1", [fill(owner, `{{field:${owner.key}}}`), fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], context: { r1: HELEN }, personKeys: ["r1"] });
-  check("context: an entry for a judgment field goes into that field and no other [J1-7]", reuse.app.saved[0]?.["Decision-maker"] === HELEN && reuse.app.saved[0]?.["Escalation owner"] === TOM && !/Helen/.test(reuse.text), reuse.shown);
+  const reuse = await run(savingApp([DM, owner, CREATE]), flow(step("s1", [fill(owner, `{{field:${owner.key}}}`), fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], context: { r1: HELEN }, personKeys: ["r1"], ask: answers({ "Escalation owner": TOM }) });
+  check("context: an entry for a judgment field goes into that field and no other [J1-7]", reuse.app.saved[0]?.["Decision-maker"] === HELEN && askedOf(reuse) === "Escalation owner" && reuse.app.saved[0]?.["Escalation owner"] === TOM && !/Helen/.test(reuse.text), reuse.shown);
   const email = f("Contact email", "textbox", { required: true });
   const signer = people("Contact");
   const mail = await run(savingApp([signer, email, CREATE]), flow(step("s1", [fill(email, `{{field:${email.key}}}`), fill(signer, "{{req:r1}}"), commit])), { requirements: reqs("1. The signatory", "r1"), context: { contact: TOM }, personKeys: ["contact"] });
@@ -450,11 +452,11 @@ async function evidenceCases() {
   // [J1-6]
   const one = people("Contact", { region: "Sponsor" });
   const other = f("Contact", "textbox", { region: "Billing", value: "", required: true });
-  const sponsor = reqs("1. The signatory", "r1");
+  const sponsor = reqs("1. The signatory\n2. The billing contact", "r1");
   const twoContacts = savingApp([one, NEXT], {}, (n, a) => { if (n === "Next") a.show([other, CREATE], { ...FORM, definitions: [{ label: "Contact", value: TOM }] }); });
-  const twins = await run(twoContacts, flow(step("s1", [fill(one, "{{req:r1}}", { targetRegion: "Sponsor" }), NEXT_CLICK]), step("s2", [fill(other, "Bo Chen", { targetRegion: "Billing" }), commit])), { requirements: sponsor, ask: answers({ Contact: TOM }), policy: { steps: ["s1", "s2"] } });
+  const twins = await run(twoContacts, flow(step("s1", [fill(one, "{{req:r1}}", { targetRegion: "Sponsor" }), NEXT_CLICK]), step("s2", [fill(other, "{{req:r2}}", { targetRegion: "Billing" }), commit])), { requirements: sponsor, ask: answers({ Contact: TOM }), policy: { steps: ["s1", "s2"] } });
   const rows = (twins.approvals[0]?.fields ?? []).map((x) => `${x.label}=${x.value} (${x.source})`).join("; ");
-  check("approval: two fields of one name are two rows, each with its own source [J1-6]", rows === `Contact (Sponsor)=${TOM} (person); Contact (Billing)=Bo Chen (rule)`, rows + twins.shown);
+  check("approval: two fields of one name are two rows, each with its own source [J1-6]", rows === `Contact (Sponsor)=${TOM} (person); Contact (Billing)=Confirmed (rule)`, rows + twins.shown);
 
   const wasStage = savingApp([f("Stage", "combobox", { options: ["New", "Won"], value: "New" }), NEXT], {}, (n, a) => { if (n === "Next") a.show([FS, CREATE], FORM); });
   const stages = await run(wasStage, flow(step("s1", [fill(f("Name", "textbox"), "{{field:textbox:name}}"), NEXT_CLICK]), step("s2", [fill(FS, "{{req:r2}}"), commit])), { requirements: [R2], ask: answers({ "Funding stage": "Approved" }) });
@@ -463,8 +465,9 @@ async function evidenceCases() {
   // Sources
   const terms = box("I confirm this follows the refund policy");
   const fields = [DM, f("Amount", "textbox", { required: true }), f("Title", "textbox", { required: true, value: "Lead 7" }), f("Cost code", "textbox", { required: true }), terms];
-  const sources = await run(savingApp([...fields, CREATE]), flow(step("s1", [fill(DM, "{{req:r1}}"), ...fields.slice(1, 4).map((x) => fill(x, `{{field:${x.key}}}`)), fill(terms, "true"), commit])), { requirements: [R1], context: { amount: "500" }, ask: BOTH });
-  check("approval: every value says where it comes from", sources.approvals[0].fields!.map((x) => `${x.name}:${x.source}`).sort().join() === ["Decision-maker:person", "Amount:suggested", "Title:application", "Cost code:rule", `${terms.name}:statement`].sort().join(), JSON.stringify(sources.approvals[0].fields));
+  const [amount, code] = [bound(fields[1], "n1"), bound(fields[3], "n2")];
+  const sources = await run(savingApp([...fields, CREATE]), flow(step("s1", [fill(DM, "{{req:r1}}"), amount.fill, fill(fields[2], `{{field:${fields[2].key}}}`), code.fill, fill(terms, "true"), commit])), { requirements: [R1, amount.need, code.need], context: { amount: "500" }, ask: answers({ "Decision-maker": TOM, Title: "Lead 7" }) });
+  check("approval: every value says where it comes from", sources.approvals[0].fields!.map((x) => `${x.name}:${x.source}`).sort().join() === ["Decision-maker:person", "Amount:suggested", "Title:person", "Cost code:rule", `${terms.name}:statement`].sort().join(), JSON.stringify(sources.approvals[0].fields));
   check("approval: the person sees their own values, the event only that they decided", sources.approvals[0].payload["Decision-maker"] === TOM && JSON.stringify(sources.events.find((e) => e.type === "approval_requested")?.data?.decidedByPerson) === '["Decision-maker"]' && !("Decision-maker" in (sources.events.find((e) => e.type === "approval_requested")!.data!.payload as object)));
 }
 
@@ -481,11 +484,12 @@ async function endCases() {
 
   // [J1-2]
   const account = f("Account title", "textbox");
+  const title = bound(account);
   const next = savingApp([DM, button("Save deal")], {}, (n, a) => { if (n === "Save deal") a.show([account, CREATE], FORM); });
-  const over = await run(next, flow(step("s1", [fill(DM, "{{req:r1}}"), click("Save deal", { targetCommit: true })]), step("s2", [fill(account, "Acme"), commit])), { requirements: [R1], ask: BOTH });
+  const over = await run(next, flow(step("s1", [fill(DM, "{{req:r1}}"), click("Save deal", { targetCommit: true })]), step("s2", [title.fill, commit])), { requirements: [R1, title.need], ask: BOTH });
   check("the answers of a form that was submitted do not hold up the next one, nor are its values shown again", over.outcome === "completed" && over.approvals.length === 2 && Object.keys(over.approvals[1].payload).join() === "Account title", over.shown);
   const twoCommits = savingApp([account, button("Create account")], {}, (n, a) => { if (n === "Create account") a.show([DM, FS, CREATE], FORM); });
-  const second = await run(twoCommits, flow(step("s1", [fill(account, "Acme"), click("Create account", { targetCommit: true })]), step("s2", PLAN.steps[0].actions)), { ask: nobody });
+  const second = await run(twoCommits, flow(step("s1", [title.fill, click("Create account", { targetCommit: true })]), step("s2", PLAN.steps[0].actions)), { requirements: [...REQS, title.need], ask: nobody });
   check("a run that stops before its second commit names the first and does not say that nothing was submitted [J1-2]", second.outcome === "abandoned" && second.approvals.length === 1 && !/submitted nothing/.test(second.error ?? "") && /"Create account" was already performed in this run/.test(second.error ?? "") && second.consequential.map((c) => c.name).join() === "Create account", second.error);
   const keptOpen = savingApp([f("Amount", "textbox"), DM, button("Save")], {}, (_n, a) => a.show([f("Amount", "textbox"), { ...DM, invalid: true }, button("Save")], { ...FORM, alerts: ["Choose a decision-maker"] }));
   const refused = await run(keptOpen, flow(step("s1", [save])), { requirements: [R1], actor: "human", policy: { steps: ["s1"] } });
@@ -567,7 +571,10 @@ async function recordCases() {
     store().addRun({ id: "r", programId: "p", workflowId: "w", actor: "agent", mode: "act", startedAt: 0, interventionIds: [], requirementsMet: [], regroundings: 0 });
     const app = savingApp([DM, FS, f("Notes", "textbox"), CREATE], { url: "/app/new?contact=Tom+Reyes" });
     const shown: Request[] = [];
-    const r = await run(app, flow(step("s1", [fill(DM, "{{req:r1}}"), fill(FS, "{{req:r2}}"), fill(f("Notes", "textbox"), "Seen by Ana"), commit])), {
+    const notes = bound(f("Notes", "textbox"));
+    const r = await run(app, flow(step("s1", [fill(DM, "{{req:r1}}"), fill(FS, "{{req:r2}}"), notes.fill, commit])), {
+      requirements: [...REQS, notes.need],
+      context: { notes: "Seen by Ana" },
       ask: BOTH,
       approve: (q) => {
         shown.push(q);

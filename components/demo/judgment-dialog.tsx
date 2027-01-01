@@ -37,7 +37,7 @@ function expectationText(e: JudgmentField["requirements"][number]["expectation"]
 function groupsOf(fields: JudgmentField[]): { ids: string; fields: JudgmentField[] }[] {
   const groups: { ids: string; fields: JudgmentField[] }[] = [];
   for (const f of fields) {
-    const ids = [f.unsure ? "unsure" : "", ...f.requirements.map((r) => r.id)].join(" ");
+    const ids = [f.plain ? "plain" : "", ...f.requirements.map((r) => r.id)].join(" ");
     const last = groups[groups.length - 1];
     if (last?.ids === ids) last.fields.push(f);
     else groups.push({ ids, fields: [f] });
@@ -50,7 +50,7 @@ function Field({ field, answer, describedBy, onChange }: { field: JudgmentField;
   const choices = choicesOf(field);
   const chosen = choices?.find((c) => c.value === answer);
   const current = field.current === undefined ? undefined : (choices?.find((c) => c.value === field.current)?.label ?? field.current);
-  const facts = [field.unsure ? "Synforma is not sure which field the requirement asks for. This one has no value from you" : field.requirements.length ? undefined : "Its name or help text asks for a judgment", field.section, field.description, field.plannedName ? `Called “${field.plannedName}” when Synforma observed it` : undefined].filter(Boolean);
+  const facts = [field.requirements.length || field.plain ? undefined : "Its name or help text asks for a judgment", field.section, field.description, field.plannedName ? `Called “${field.plannedName}” when Synforma observed it` : undefined].filter(Boolean);
   const described = [describedBy, facts.length || current !== undefined ? `${id}-facts` : undefined].filter(Boolean).join(" ") || undefined;
   const text = { id, value: answer ?? "", "aria-describedby": described, autoComplete: "off", className: "mt-1.5", "data-testid": "judgment-text" };
   return (
@@ -92,6 +92,11 @@ function Field({ field, answer, describedBy, onChange }: { field: JudgmentField;
       ) : (
         <Input {...text} type={field.inputType && INPUT_TYPES.has(field.inputType) ? field.inputType : "text"} step={field.inputType === "number" ? "any" : undefined} onChange={(e) => onChange(e.target.value)} />
       )}
+      {!choices && field.current && answer !== field.current ? (
+        <button type="button" className="mt-1 cursor-pointer text-xs text-slate underline underline-offset-2 hover:text-ink" onClick={() => onChange(field.current)} data-testid="judgment-keep" aria-label={`Keep what the form holds in ${field.name}`}>
+          Keep what the form holds
+        </button>
+      ) : null}
     </fieldset>
   );
 }
@@ -110,7 +115,7 @@ function Question({ request, step, onAnswer }: Props & { request: JudgmentReques
           Your call
         </DialogTitle>
         <DialogDescription>
-          {many ? `${fields.length} fields need` : "One field needs"} your judgment{step ? ` in step ${step.index + 1}, ${step.title}` : ""}. Synforma does not choose {many ? "these" : "this"}.
+          {many ? `${fields.length} fields need` : "One field needs"} {fields.some((f) => !f.plain) ? "your judgment" : "a value from you"}{step ? ` in step ${step.index + 1}, ${step.title}` : ""}. Synforma does not choose {many ? "these" : "this"}.
         </DialogDescription>
       </DialogHeader>
       <div className="scrollbar-thin -mx-1 mt-4 min-h-0 flex-1 space-y-5 overflow-y-auto px-1" data-testid="judgment-fields">
@@ -124,9 +129,13 @@ function Question({ request, step, onAnswer }: Props & { request: JudgmentReques
                   </p>
                 ))}
               </div>
+            ) : g.fields[0].plain ? (
+              <p id={`${id}-${i}`} className="text-xs leading-relaxed text-graphite" data-testid="judgment-plain">
+                This form needs your judgment, and no requirement says what belongs here. Synforma made nothing up.
+              </p>
             ) : null}
             {g.fields.map((f) => (
-              <Field key={f.key} field={f} answer={answers[f.key]} describedBy={f.requirements.length ? `${id}-${i}` : undefined} onChange={(value) => setAnswers((a) => ({ ...a, [f.key]: value }))} />
+              <Field key={f.key} field={f} answer={answers[f.key]} describedBy={f.requirements.length || f.plain ? `${id}-${i}` : undefined} onChange={(value) => setAnswers((a) => ({ ...a, [f.key]: value }))} />
             ))}
           </div>
         ))}

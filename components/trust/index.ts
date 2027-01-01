@@ -3,7 +3,7 @@ export { AutonomyContractTable } from "./autonomy-contract";
 export { TrustDecisions } from "./trust-decisions";
 export { LedgerTable } from "./ledger-table";
 export { ApprovalControl } from "./approval-control";
-export { SOURCE_ORDER, SOURCE_TEXT } from "./value-source";
+export { SOURCE_ORDER, SOURCE_TEXT, sourceText } from "./value-source";
 export { UndoNote } from "./undo-note";
 export { GovernanceBadge } from "./governance-badge";
 export { DemonstrationPanel, type DemonstrationStatus } from "./demonstration-panel";

@@ -862,6 +862,8 @@ export interface ApprovalField {
   section?: string;
   value: string;
   source: ValueSource;
+  /** The requirements the value was entered for, or that a person was asked about with this field. */
+  requirementIds?: string[];
 }
 
 /** A judgment field put to a person, as the application shows it now. */
@@ -880,8 +882,8 @@ export interface JudgmentField {
   /** What the field holds now: a fact to show, never a preselection. */
   current?: string;
   requirements: Pick<Requirement, "id" | "text" | "expectation">[];
-  /** Synforma cannot tell whether the field answers the requirements; it asks instead of making a value up. */
-  unsure?: boolean;
+  /** Nothing about the field asks for a judgment: it is asked about because the form needs one and no requirement is bound to it. */
+  plain?: boolean;
 }
 
 /** One question for every judgment field that is open at that moment. */
@@ -910,8 +912,11 @@ export interface ApprovalRequest {
   payload: Record<string, string>;
   /** The same fields with where each value comes from. `label` is the key in `payload`. */
   fields?: ApprovalField[];
-  /** Judgment requirements no field answers: approving is the person's statement that they have judged them. */
-  statements?: { requirementId: string; text: string; /** Fields that may be about it, as the application calls them. */ maybe?: string[]; /** What the rules chose on the same form, where the field is not known. */ chosen?: { name: string; value: string }[] }[];
+  /**
+   * Judgment requirements no field could be put under: approving is the person's statement that they have judged them.
+   * By name: the fields they decided and the ones they left on this form, and others that hold something and may be about it.
+   */
+  statements?: { requirementId: string; text: string; decided?: string[]; left?: string[]; maybe?: string[] }[];
   /** Judgment fields that nobody decided in this run and that go along as they are, with what they hold where it is the application's. */
   undecided?: { name: string; value?: string; why: string }[];
   /** The live control the decision is about; the approval counts for this one only. */
