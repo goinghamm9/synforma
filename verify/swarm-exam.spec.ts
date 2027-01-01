@@ -1,5 +1,7 @@
 /**
- * The examination of the swarm runtime's core, written from the brief alone. Run from synforma/:
+ * The examination of the swarm runtime's core, written from the brief alone before any implementation was seen. The
+ * cases called differ-… were added when three implementations were compared, one for each point where they behaved
+ * differently. Run from synforma/:
  *   npx --yes tsx@4 verify/swarm-exam.spec.ts            # every case
  *   npx --yes tsx@4 verify/swarm-exam.spec.ts frames-    # cases whose id contains a word
  *   npx --yes tsx@4 verify/swarm-exam.spec.ts --list     # ids, sentences and assumptions, nothing run

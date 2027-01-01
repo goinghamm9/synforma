@@ -202,6 +202,15 @@ async function grafts() {
   await runRoot(c, coordinator(async (ctx) => [ctx.charge({ tokens: 1 }), ctx.charge({ tokens: 2 }), ctx.charge({ modelCalls: 1 }), ctx.charge({})]));
   check("a charge by a role without models is reported once for each dimension", same(kinds(c.events, "budget").map((e) => e.data), [{ dimension: "tokens" }, { dimension: "modelCalls" }]), show(kinds(c.events, "budget")));
 
+  // A clock that ticks at every reading. A parent whose grace ended first would need one more timer, of 0 ms.
+  const k = new Clock();
+  const waits: number[] = [];
+  const ticking = new Swarm({ id: "t", limits: { graceMs: 100, budget: { wallClockMs: 1_000 } }, now: () => (k.t += 1), timers: { set: (fn, ms) => (waits.push(ms), k.timers.set(fn, ms)), clear: k.timers.clear } });
+  const deeper = async (ctx: AgentContext): Promise<unknown> => { const h = ctx.spawn(agent("explorer", deeper, { steps: 0 })); return h ? ctx.join([h]) : never(); };
+  void ticking.run({ role: "explorer", goal: "x", task: deeper });
+  await k.advance(5_000);
+  check("grace periods that start together end children first on a ticking clock", waits.length > 4 && !waits.includes(0) && ticking.record().agents.every((x) => x.status === "stopped"), show(waits));
+
   // A clock with fractions, such as performance.now.
   const f = setup();
   f.clock.t += 0.3;
