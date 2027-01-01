@@ -116,6 +116,11 @@ const sdkAnswer = { type: "choice", choice: "f1", confidence: 0.81, probabilitie
     check("TypeSafe 403 → auth, key never in the message", e instanceof DecisionProviderError && e.kind === "auth" && !e.message.includes("ts-FAKE-KEY"));
   }
 
+  for (const status of [403, 402, 500]) {
+    const wrote = await ts(() => json(status, { error: { message: "refused by http://jev-7.internal.corp:9000" } })).decide({ state: "s", questions: question }).catch((e: Error) => e.message);
+    check(`TypeSafe ${status}: nothing of what the server wrote is in the error, because it reaches the browser`, typeof wrote === "string" && !/internal|refused/.test(wrote), String(wrote));
+  }
+
   // ── 4. Registry and probe (global fetch mocked; fake credentials) ──
   const { describeDecisionProvider, probeDecisionProvider } = await import("../lib/synforma/decisions/server/index");
   const env = process.env;
