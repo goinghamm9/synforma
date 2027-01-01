@@ -30,15 +30,15 @@ export interface Standing {
   endsOn?: string;
 }
 
-/** Does a ruling answer this question? The same positions must be on offer, and the choice must be one of them. */
+/** Does a ruling answer this question? The same answers must be on offer, and the choice must be one of them. "None of these" answers where a requirement goes, not where a plan ends. */
 function fits(ruling: Ruling, itemId: string, offered: string[]): boolean {
   if (ruling?.itemId !== itemId || !Array.isArray(ruling.among)) return false;
   const among = new Set(ruling.among);
-  return among.size === offered.length && offered.every((p) => among.has(p)) && (ruling.answer === null || among.has(ruling.answer));
+  return among.size === offered.length && offered.every((p) => among.has(p)) && (ruling.answer === null ? itemId.startsWith("mapping:") : among.has(ruling.answer));
 }
 
 /** The newest ruling that fits; of two with the same time, the later in the list. */
-function rulingFor(rulings: Ruling[], itemId: string, offered: string[]): Ruling | undefined {
+export function rulingFor(rulings: Ruling[], itemId: string, offered: string[]): Ruling | undefined {
   return rulings.filter((r) => fits(r, itemId, offered)).reduce<Ruling | undefined>((newest, r) => (newest && newest.at > r.at ? newest : r), undefined);
 }
 
@@ -46,6 +46,7 @@ function rulingFor(rulings: Ruling[], itemId: string, offered: string[]): Ruling
 function disputeOver(r: Requirement, options: { answer: string; members: string[] }[], { inForce, endsOn }: Standing, positions: Positions): Dispute {
   return {
     itemId: `mapping:${r.id}`,
+    kind: "mapping",
     requirementId: r.id,
     options: options.map(({ answer, members }) => ({ answer, label: positions.label(answer), members, elsewhere: positions.get(answer)?.state.route !== endsOn })),
     ...(inForce !== undefined && { inForce }),

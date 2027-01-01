@@ -818,7 +818,9 @@ test("objective-align-position", "A model's list is aligned by text alone: never
   const theirs = [modelReq("w"), modelReq("x"), flag("Entirely different"), modelReq("z")];
   for (const requirements of [theirs, theirs.map((r, i) => ({ ...r, id: `r${i + 1}` }))]) {
     const { parsed, report } = await objectiveJob({ [A]: reads({ requirements }) });
-    same("r3", [parsed.requirements[2].judgment, judged(report, "r3")], [false, "silent: "]);
+    // Point 0.6 of the stage after: a flag on a line that is like none may belong to any requirement no line is like.
+    same("no requirement is told from the others", parsed.requirements.map((r) => r.judgment), [true, true, true, true]);
+    same("r3", judged(report, "r3"), `single: ${A}`);
     same("what aligned with nothing", itemOf(report, "requirement:unlisted").answers.map((a) => a.answer), ["4 more, 1 of them called a judgment"]);
   }
 });
@@ -827,11 +829,15 @@ test("objective-align-text", "A list of another length is aligned by text, whate
   same("the flags", parsed.requirements.map((r) => r.judgment), [true, true, false, true]);
   same("r4", judged(report, "r4"), `single: ${A}`);
 });
-test("objective-align-unlike", "A pair needs a similarity of at least 0.6: only aligned requirements count.", async () => {
+test("objective-align-unlike", "A pair needs a similarity of at least 0.6, and a flag on a line that is like none may belong to any requirement that no line is like (0.6 of the stage after).", async () => {
   premise("the wordings are unlike", similarity("Territory code noted", "Territory map drawn") < 0.6);
-  const { parsed, report } = await objectiveJob({ [A]: reads({ requirements: [flag("Territory map drawn"), flag("Zebra crossing painted")] }) });
-  same("the requirements", parsed.requirements, (await rulesParse(OBJECTIVE)).requirements);
-  same("r4", judged(report, "r4"), "silent: ");
+  const unflagged = await objectiveJob({ [A]: reads({ requirements: [modelReq("Territory map drawn"), modelReq("Zebra crossing painted")] }) });
+  same("the requirements, without a flag", unflagged.parsed.requirements, (await rulesParse(OBJECTIVE)).requirements);
+  same("r4, without a flag", judged(unflagged.report, "r4"), "silent: ");
+  const { parsed, report } = await objectiveJob({ [A]: reads({ requirements: [flag("Territory map drawn"), flag("Zebra crossing painted"), modelReq("An amount recorded")] }) });
+  same("the requirements but for the flags", parsed.requirements.map((r) => ({ ...r, judgment: false })), (await rulesParse(OBJECTIVE)).requirements.map((r) => ({ ...r, judgment: false })));
+  same("the flags", parsed.requirements.map((r) => r.judgment), [true, true, false, true]);
+  same("r4", judged(report, "r4"), `single: ${A}`);
 });
 test("objective-align-edge", "A pair at a similarity of exactly 0.6 is aligned.", async () => {
   const wording = "Select value of cargo";
@@ -1175,6 +1181,7 @@ test("mapping-dispute-report", "A dispute has every counted position, with words
   same("the disputes", shown, [
     {
       itemId: "mapping:r3",
+      kind: "mapping",
       requirementId: "r3",
       options: [
         { answer: at("f:amount"), label: "Amount on Step 1 of 3 · Basics", members: ["rules", "rules:names"], elsewhere: false },
@@ -2051,7 +2058,7 @@ const nothingChosen = ({ m }: Drawn) => {
     if (i.outcome === "disputed") same(`the place of ${i.subject}, disputed`, m.where(i.subject) ?? null, m.before(i.subject) ?? null);
   }
   same("the disputes", sorted(m.report.disputes.map((d) => d.itemId)), sorted(m.report.items.filter((i) => i.outcome === "disputed").map((i) => i.id)));
-  for (const d of m.report.disputes) same(`where ${d.requirementId} is in force`, d.inForce ?? null, m.before(d.requirementId) ?? null);
+  for (const d of m.report.disputes.filter((x) => x.kind === "mapping")) same(`where ${d.requirementId} is in force`, d.inForce ?? null, m.before(d.requirementId) ?? null);
 };
 test("property-2", "Nothing is chosen in a dispute: a requirement whose item is disputed is where the rules' plan has it.", () => overMappings(21, 60, { decider: "maps" }, nothingChosen), LONG_LIMIT_MS);
 test("property-2-two-forms", "Nothing is chosen in a dispute, also when hints for other requirements could make another form win.", () => overMappings(22, 80, { second: true, decider: "maps" }, nothingChosen), LONG_LIMIT_MS);
@@ -2412,7 +2419,8 @@ test("compare-properties-ruled", "The same with a person's rulings on what was d
     const script = someScript(g, parsed, states, 0);
     try {
       const { report } = await mappingJob(script, { parsed, states }, { models: THREE });
-      const rulings = report.disputes.filter(() => g.chance(0.8)).map((d): Ruling => ({ itemId: d.itemId, answer: g.chance(0.2) ? null : g.pick(d.options).answer, among: d.options.map((o) => o.answer), by: "Ada", at: i }));
+      // A ruling on the form itself changes the plan that all of this is measured against; it has checks of its own.
+      const rulings = report.disputes.filter((d) => d.kind === "mapping" && g.chance(0.8)).map((d): Ruling => ({ itemId: d.itemId, answer: g.chance(0.2) ? null : g.pick(d.options).answer, among: d.options.map((o) => o.answer), by: "Ada", at: i }));
       ruled += rulings.length;
       const m = await mappingJob(script, { parsed, states }, { models: THREE, rulings });
       same("the rulings that did not fit", m.report.rulingsIgnored, []);

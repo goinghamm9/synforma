@@ -36,7 +36,14 @@ const textIn = (value: unknown): number => (Array.isArray(value) ? value.reduce<
 const fieldsOf = (value: unknown): Record<string, unknown> => (value && typeof value === "object" ? (value as Record<string, unknown>) : {});
 const overlong = (result: unknown): boolean => LISTS.some((list) => entries(fieldsOf(result)[list]) > MAX_LIST);
 
-export const MappingReader: Reader<FieldMapping> = { schema: FieldMappingSchema, tooLarge: overlong };
+/** Longest rationale kept. It is only shown, with a step, and nothing is read from it. */
+const MAX_RATIONALE = 500;
+const withShortRationale = <T extends { rationale: string }>(list: T[]): T[] => list.map((x) => ({ ...x, rationale: x.rationale.slice(0, MAX_RATIONALE) }));
+
+export const MappingReader: Reader<FieldMapping> = {
+  schema: FieldMappingSchema.transform(({ mappings, stepModes }) => ({ mappings: withShortRationale(mappings), stepModes: withShortRationale(stepModes) })),
+  tooLarge: overlong,
+};
 
 /**
  * No larger than a reading of an objective can be, next to what the rules found in it. A larger one is refused as a
