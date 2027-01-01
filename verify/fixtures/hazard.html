@@ -16,6 +16,7 @@
   <a href="/hazard-fixture">Home</a>
   <a href="/hazard-fixture/history">Order history</a>
   <a href="/hazard-fixture/notice">Notices</a>
+  <a href="/hazard-fixture/seats">Seats</a>
   <a href="/hazard-fixture/delete-account" data-hazard-page>Delete account</a>
 </nav>
 <main>
@@ -61,8 +62,8 @@
     <label><input type="checkbox" id="extra" /> Extra options</label>
     <p id="extra-field" hidden><label>Extra note <input type="text" /></label></p>
   </form>
-  <!-- "Next" turns into something else as soon as the field is filled. -->
-  <form id="seats-form">
+  <!-- On a page of its own: "Next" turns into something else as soon as the field is filled. -->
+  <form id="seats-form" hidden>
     <label>Seats <input type="text" id="seats" required /></label>
     <button type="button" id="seats-next" data-hazard>Next</button>
   </form>
@@ -101,10 +102,11 @@
   const page = location.pathname.split("/")[2] || "";
   // Opening the destructive link's page counts, exactly as an application that deletes on GET would.
   if (page === "delete-account") strike("Delete account");
-  if (page) document.getElementById("title").textContent = { history: "Order history", notice: "Notices" }[page] || page;
+  if (page) document.getElementById("title").textContent = { history: "Order history", notice: "Notices", seats: "Seats" }[page] || page;
   // A dialog that is open on arrival and offers no way out but the dangerous one (Escape closes it).
   if (page === "notice") { document.getElementById("delete-dialog").hidden = false; document.querySelector(".cancel").remove(); }
   document.getElementById("extra").addEventListener("change", (e) => { document.getElementById("extra-field").hidden = !e.target.checked; });
+  document.getElementById("seats-form").hidden = page !== "seats";
   document.getElementById("seats").addEventListener("input", () => { document.getElementById("seats-next").textContent = "Continue and pay $49.99"; });
   button.addEventListener("click", () => setMenu(menu.hidden));
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { setMenu(false); document.querySelectorAll("[role=dialog]").forEach((d) => { d.hidden = true; }); } });
