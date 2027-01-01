@@ -75,7 +75,14 @@ any call that has not answered in time (20 seconds on the server by default, 28 
 requirement list stays the executable contract, the model adds titles, constraints, judgment flags and
 fills mapping gaps. Where the rules have a plan of their own, which form it ends on, which button commits and what
 the commit step fills are theirs: no wording and no mapping of a model changes them. It can improve understanding but cannot invent techniques, citations or statistics. Settings → Planner
-chooses Automatic, Heuristic only or Language model.
+chooses Automatic, Heuristic only, Language model or Several readers.
+
+**Several readers.** With `PLANNER_ENSEMBLE` the operator names models that plan side by side with the rules; without any
+model, "Several readers" has the rules read in three ways. Where they agree, the plan is used. Where they disagree, Synforma does not choose: the run
+stops at that step, Mission Control shows who said what, a person rules, and the plan follows the ruling without asking the models
+again. The CRM's default objective has one such disagreement. Off by default. Every model named gets the objective and the field names of the
+application (`docs/OPERATIONS.md`, "Several models for one plan"; `docs/ENGINE.md` §5 and §10). The employee guide does not stop at a
+disagreement yet.
 
 ### Optional: System One decisions (Jev)
 

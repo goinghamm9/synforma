@@ -126,11 +126,12 @@ the heuristic planner.
   "Discover and plan", which runs discovery and planning together. Run offers "Run it" (execution with
   a question, "Your call", for the judgment fields and the approval gate), Undo when the last run left fills that can still be put back (never for a submitted
   record; the card says so), and "Vendor update" plus "Run again" to show self-healing. A one-line
-  trust summary shows claims, contested count and contract status, and a "Details" link opens the
+  trust summary shows claims, contested count and contract status, a line says whether several readers agree on the plan, and a "Details" link opens the
   advanced view.
 - **Advanced** is the five-phase layout: Connect, Understand, Act, Guide & Observe, Adapt, Measure, with
   the evidence panel, the Autonomy Contract, trust decisions, the ledger and the demonstration panel.
-  The phase panels live in `components/demo/phases/`; the trust-layer components in `components/trust/`.
+  Where several readers planned, Understand also has their disagreements, which a person rules on, and the Readers table
+  (`components/demo/readers/`). The phase panels live in `components/demo/phases/`; the trust-layer components in `components/trust/`.
 
 Both views drive the same engine and store; the simple view hides panels, it does not skip gates.
 
@@ -187,7 +188,9 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `planner/remote.ts` + `planner/protocol.ts` | Browser client for the server planner, and the Zod wire contract (requests, responses, status) |
 | `planner/deadlines.ts` | How long a planner call may take: route, browser, host limit |
 | `planner/index.ts` | `fetchPlannerStatus`, `resolvePlannerKind`, `createPlanner`, `configuredLlmKind`, `plannerKindOf`, `programPlannerKind`, `plannerLabel`, `plannerVendor` |
-| `models/jobs.ts`, `models/matrix.ts` | The planner's four jobs; the Settings matrix of which model does which job |
+| `ensemble/*` | The planning ensemble: several readers side by side for reading the objective and matching fields, their items, disputes and budget; `ensemble/index.ts` has the stages |
+| `planner/plan-guard.ts`, `planner/positions.ts`, `planner/member-call.ts` | What one reader's placement may change in a plan; how fields are compared and named; the browser's call to one participant |
+| `models/jobs.ts`, `models/matrix.ts`, `models/participants.ts` | The planner's four jobs; the Settings matrix of which model does which job; which models read side by side |
 | `models/server/*` | Registry of the four vendors and the named endpoints; the route that gives each job its model; what may be shown as a model id |
 | `planner/server/*` + `app/api/planner` | `getProvider`, `describePlanner`, `AnthropicProvider`, `GeminiProvider`, `OpenAICompatibleProvider`, prompts and response schemas, content checks on model answers, the route handler with validation, retry, rate limit and deadline |
 | `server/guard/*` | What stands in front of the model routes: same-origin check, rate limits per client and per instance, daily budget over a usage store (memory or Netlify Blobs) |

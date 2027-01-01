@@ -51,8 +51,11 @@ carried forward to later screens of the same form), not per application.
   provider check that needs no key; OpenAI and Grok (xAI) through one OpenAI-compatible provider.
 - A model per planner job, named endpoints for open-weight models, a Settings matrix of which model does
   which job, and counts of which model did what from the stored call records. Not built yet: measuring the models
-  on a fixed task set, so the matrix says "Not measured" everywhere; several models for one job; routes for the
+  on a fixed task set, so the matrix says "Not measured" everywhere; routes for the
   decision model.
+- Several readers of one objective: the rules and the models the operator names plan side by side, their
+  disagreements stop a run, and a person rules. Not built yet: the employee guide ("Do this step for me", Get
+  It Done) does not stop at a disagreement; no measurement says whether several readers plan better than one.
 - Node runtime hosting on Netlify so the planner route works in production.
 - Jev (TypeSafe's System One model) behind one `DecisionProvider` abstraction with two transports, a
   probe endpoint, a Settings section, and the runner's use of a calibrated choice for a field the rules
