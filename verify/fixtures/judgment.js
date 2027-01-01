@@ -99,6 +99,29 @@ async function untilApproval(page, { answers = CRM_PERSON, done, questions = [] 
   }
 }
 
+// What the CRM shows in front of its review screen. Nobody but the person can say that they have understood it.
+const REMINDER = { title: "Data quality reminder", button: "I understand", text: "Opportunities missing qualification details are excluded from forecasting." };
+/** Whether a request puts the reminder to the person: its button, its title and what it says. */
+const isReminder = (text) => Object.values(REMINDER).every((t) => text.replace(/\s+/g, " ").includes(t));
+
+/** Reads the reminder in the open approval and acknowledges it. Anything else there is an error. Returns the request as it was read. */
+async function acknowledge(page, dialog = approvalOf(page), button = "Approve") {
+  await dialog.waitFor({ timeout: 120000 });
+  const text = (await dialog.innerText()).replace(/\s+/g, " ");
+  if (!isReminder(text)) throw new Error(`The request is not about the reminder: ${text.slice(0, 300)}`);
+  await dialog.getByRole("button", { name: button, exact: true }).click();
+  // The next request can follow at once: this one is gone when the reminder is.
+  await dialog.getByTestId("approval-dialog-text").waitFor({ state: "detached", timeout: 15000 });
+  return text;
+}
+
+/** The same as untilApproval for a run on the CRM: the questions and the reminder, up to the approval of the commit. */
+async function untilCommit(page, options = {}) {
+  await untilApproval(page, options);
+  await acknowledge(page);
+  return untilApproval(page, options);
+}
+
 /**
  * Plays the person through a whole run: answers the questions and approves every request (a control whose name now says it
  * commits asks too, not only the step's commit). Returns the texts of the approvals, with `questions` next to them.
@@ -116,11 +139,11 @@ async function approveAll(page, done, answers = CRM_PERSON) {
   }
 }
 
-/** Answers the questions up to the next approval and decides that one. */
-async function decideNext(page, decision, answers = CRM_PERSON) {
-  const dialog = await untilApproval(page, { answers });
+/** Answers the questions on the CRM, acknowledges its reminder, and decides the approval of the commit. */
+async function decideCommit(page, decision, answers = CRM_PERSON) {
+  const dialog = await untilCommit(page, { answers });
   if (decision === "Approve") await tickBoxes(dialog, answers);
   await dialog.getByRole("button", { name: decision, exact: true }).click();
 }
 
-module.exports = { ASSISTANT_PERSON, BILLING_PERSON, DATA_PERSON, ERP_PERSON, CRM_BASICS, CRM_PERSON, crmPersonForAll, inDays, readQuestion, answerQuestion, tickBoxes, untilApproval, approveAll, decideNext };
+module.exports = { ASSISTANT_PERSON, BILLING_PERSON, DATA_PERSON, ERP_PERSON, CRM_BASICS, CRM_PERSON, crmPersonForAll, inDays, readQuestion, answerQuestion, REMINDER, isReminder, acknowledge, tickBoxes, untilApproval, untilCommit, approveAll, decideCommit };

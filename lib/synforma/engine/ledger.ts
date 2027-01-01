@@ -110,13 +110,22 @@ export function keptFormOpen(before: PageModel, after: PageModel, control: { key
   return before.fields.every((f) => fieldValue(after, f.key) === fieldValue(before, f.key));
 }
 
+/**
+ * Whether answering a dialog led back to the form behind it and did nothing else that shows: the same address, the dialog
+ * gone, no new message, and the control that submits the form still there. What the run filled before is still a draft.
+ */
+export function backOnForm(before: PageModel, after: PageModel): boolean {
+  const news = [...after.alerts, ...(after.statuses ?? [])].some((a) => ![...before.alerts, ...(before.statuses ?? [])].includes(a));
+  return !news && after.url === before.url && after.dialogs.length < before.dialogs.length && after.actions.some((a) => a.role === "button" && a.commit && !a.inDialog);
+}
+
 /** What undo can and cannot do for one run. */
 export interface UndoScope {
   /** Fills whose previous value can still be put back, as long as their form is open. */
   restorable: LedgerEntry[];
   /** Actions of class C or D that were performed. Undo never touches what they did. */
   consequential: LedgerEntry[];
-  /** Later clicks of class C or D that the application answered with a message, keeping the form open. */
+  /** Later clicks of class C or D after which the form was still open: refused with a message, or an answer to a dialog in front of it. */
   keptOpen: LedgerEntry[];
   /** Addresses the form had while the run filled it and moved through it; Undo works on these only. */
   screens: string[];

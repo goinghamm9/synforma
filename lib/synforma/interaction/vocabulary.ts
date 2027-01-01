@@ -300,7 +300,7 @@ const DECORATION = /[\p{P}\p{Z}\p{Cc}+<>=|~^`´×÷¬\u2190-\u21FF\u22EE-\u22F1\
  * reference or a number with a point in it; a word or a plain number; and any other character.
  */
 const PARTS = // identifier and its letters, figure, word, other
-  /((?<![\p{L}\p{N}])([A-Z]{1,6})(?:-\d+)+(?![\p{L}\p{N}]))|(\p{Sc}|[%‰‱٪]|#\s*\d+|(?<![\p{L}\p{N}])[Nn]\.?o\.?\s*\d+|\d+(?:[.,:·٫٬⁄]\d+)+|[.,]\d+|\d+[.,][-–—])|([\p{L}\p{N}\p{M}]+)|([^])/gu;
+  /((?<![\p{L}\p{N}])([A-Z]{1,6})(?:-\d+)+(?![\p{L}\p{N}]))|(\p{Sc}(?:\s*\d+(?:[.,]\d+)*)?|[%‰‱٪]|#\s*\d+|(?<![\p{L}\p{N}])[Nn]\.?o\.?\s*\d+|\d+(?:[.,:·٫٬⁄]\d+)+|[.,]\d+|\d+[.,][-–—])|([\p{L}\p{N}\p{M}]+)|([^])/gu;
 
 function takeApart(name: string): Name {
   const plain = name.replace(PRODUCT_NAMES, (p) => p.toLowerCase()).replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2").replace(/['’]/g, ""); // "DeleteAll"
@@ -397,12 +397,17 @@ function endedObject(tokens: Token[], i: number, reading: Reading): string | und
   return reading === "title" ? rest.find((x) => !INTERFACE_WORDS.has(x) && !SMALL_WORDS.has(x)) : undefined;
 }
 
-/** Whether a name says which piece of interface is cancelled or closed: "Close menu for PO-1042", "Close PO-1042 panel". */
-function endsInterface(tokens: Token[], i: number): boolean {
+/**
+ * Whether a name that holds an identifier says which piece of interface is cancelled or closed: "Close menu for PO-1042",
+ * "Close PO-1042 panel". In "Cancel PO-1042: details" it is the record.
+ */
+function endsInterface({ tokens, aside }: Name, i: number): "yes" | "maybe" | "no" {
   const rest = tokens.slice(i + 1).map((t) => t.text);
-  const first = rest.find((t) => !SMALL_WORDS.has(t));
-  const piece = first !== undefined && INTERFACE_WORDS.has(first) && !ALSO_WORK.has(first);
-  return (piece || INTERFACE_NOUNS.has(lastWord(tokens))) && !rest.some((t) => JOINERS.has(t) && t !== "to" && t !== "para");
+  const first = tokens.findIndex((t, n) => n > i && !SMALL_WORDS.has(t.text));
+  const word = tokens[first]?.text;
+  const record = aside.find((a) => a.kind === "identifier" && a.at > i)?.at ?? Infinity;
+  if (!INTERFACE_WORDS.has(word) || (record <= first && (first !== record || first !== tokens.length - 1 || tokens[first].startsClause))) return "no";
+  return ALSO_WORK.has(word) || rest.some((t) => JOINERS.has(t) && t !== "to" && t !== "para") ? "maybe" : "yes";
 }
 
 /** "Cancel PO-1042", "INC-2207: close", "End SUB-12": a record can be ended like a business object. */
@@ -411,10 +416,7 @@ function endsRecord({ tokens, aside }: Name, i: number): boolean {
   const form = CANCEL_OR_CLOSE.get(t) ?? (verbPosition(tokens, i) && !END_OF_TIME.has(tokens[i + 1]?.text) ? END_OR_STOP.get(t) : undefined);
   // "Closed PO-1042" tells of a state.
   if (!form || form === "participle") return false;
-  const rest = tokens.slice(i + 1).map((x) => x.text);
-  // A piece of interface is named, but not clearly as what is ended: that is for `safeName` to say.
-  const last = rest.some((x) => JOINERS.has(x)) ? "" : (rest[rest.length - 1] ?? "");
-  if (INTERFACE_WORDS.has(rest.find((x) => !SMALL_WORDS.has(x)) ?? "") || INTERFACE_WORDS.has(last)) return false;
+  if (endsInterface({ tokens, aside }, i) !== "no") return false;
   // In "Close and view PO-1042" the record belongs to the other verb.
   return aside.some((a) => a.kind === "identifier" && !tokens.slice(i + 1, Math.max(i + 1, a.at)).some((x) => SHOWS_A_RECORD.has(x.text)));
 }
@@ -464,7 +466,7 @@ function safeName(name: Name): NameVerdict {
   const from = phrase ? phrase.split(" ").length : 1;
   const rest = tokens.slice(from).map((t) => t.text);
   const ends = !phrase && CANCEL_OR_CLOSE.has(first);
-  const showsRecord = phrase ? SHOWS_A_RECORD_PHRASES.includes(phrase) : SHOWS_A_RECORD.has(first) || (ends && endsInterface(tokens, 0));
+  const showsRecord = phrase ? SHOWS_A_RECORD_PHRASES.includes(phrase) : SHOWS_A_RECORD.has(first) || (ends && endsInterface(name, 0) === "yes");
   const aside: NonNullable<NameVerdict["aside"]> = name.aside.map((a) => ({ kind: a.kind, accounted: a.kind === "identifier" && showsRecord && a.at >= from }));
   if (tail) aside.push({ kind: "tail", accounted: readsAsName(tail) });
   const safe = word !== undefined && rest.every(accounts) && aside.every((a) => a.accounted)
@@ -476,7 +478,7 @@ function safeName(name: Name): NameVerdict {
 // ── The tail of a menu's name ──
 
 /** Punctuation ends a record's name. A dot inside it does not ("README.md"). */
-const ENDS_A_NAME = /[:;,!?()|–—]|\.(?=\s|$)|\s-+\s|\s\/\s/;
+const ENDS_A_NAME = /[:;,!?()|–—]|\.\s|\s-+\s|\s\/\s/;
 const POINTING = words(`this that these those este esta estos estas ese esa esos esas`);
 
 /** Where wording begins after "More options for". A name ends at punctuation; after "this order" none can stand at all. */

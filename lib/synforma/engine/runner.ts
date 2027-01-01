@@ -34,7 +34,7 @@ import type {
 } from "../types";
 import { asField, besides, choiceKey, choicesOf, choosesValue, isAcceptedValue, type Choice } from "./choices";
 import { byPerson, CHOOSE, hasTwins, holds, holdsChoice, JUDGMENT_STOP, LEFT, locked, namesField, offeredOptions, personEntries, personEntryFor, PersonValues, requirementNumber, reviewSays, routineContext, statementText, shownFor, storedPayload, submittedText, undecidedText, usableAnswer, withoutAddresses, withoutParameters, wordsOf } from "./judgment";
-import { fieldValue, keptFormOpen, makeLedgerEntry, performedControls, saysDone } from "./ledger";
+import { backOnForm, fieldValue, keptFormOpen, makeLedgerEntry, performedControls, saysDone } from "./ledger";
 import { stepHeadingOf } from "./demonstration";
 import { classifyAction, evidenceFor, policyFor, sameControlName, stepTrust } from "./trust";
 
@@ -589,7 +589,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
       action: { ...action, targetName: choice ? ctx!.person!.field.name : (planned.targetName ?? action.targetName) },
       liveName: choice ? undefined : (live?.name ?? before.fields.find((f) => f.key === key)?.name),
       screens: { before: before.url, after: after.url },
-      keptFormOpen: Boolean(consequential && r.ok && keptFormOpen(before, after, live!, ctx?.alertsBefore ?? before.alerts)),
+      keptFormOpen: Boolean(consequential && r.ok && (live!.agrees ? backOnForm(before, after) : keptFormOpen(before, after, live!, ctx?.alertsBefore ?? before.alerts))),
       before: was !== undefined && key ? { key, value: was } : undefined,
       after: is !== undefined && key ? { key, value: is } : undefined,
       approval: live && consequential && ctx?.approvals.some((a) => approvalCovers(a, live)) ? "granted" : "not_required",

@@ -6,7 +6,7 @@
    advanced Understand at the evidence panel → back to Simple keeps the program → reload keeps it → mobile: no overflow. */
 const path = require("path");
 const { chromium } = require("playwright");
-const { approveAll, decideNext } = require("./fixtures/judgment");
+const { approveAll, decideCommit, isReminder } = require("./fixtures/judgment");
 const { mockSlowPlanner } = require("./fixtures/slow-planner-mock");
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
@@ -35,7 +35,7 @@ const oneLine = (t) => t.replace(/\s*\n\s*/g, " | ");
   });
   const frame = page.frameLocator("iframe");
   // The person answers the question about the judgment fields on the way to each approval.
-  const approve = (decision) => decideNext(page, decision);
+  const approve = (decision) => decideCommit(page, decision);
   try {
     await page.goto(`${BASE}/demo`, { waitUntil: "networkidle", timeout: 120000 });
     await page.evaluate(() => localStorage.clear());
@@ -136,7 +136,7 @@ const oneLine = (t) => t.replace(/\s*\n\s*/g, " | ");
     record("Vendor update switches the sandbox to v2 and audits it", v2 === "v2" && (s3.audit || []).some((a) => a.action === "Simulated vendor UI update"), `meridian-ui-version=${v2}`);
     await page.getByTestId("simple-run").click();
     const asked = await approveAll(page, page.locator('[data-testid="simple-result"][data-outcome="completed"]'));
-    record("v2 run asks twice: the menu item now named after a commit, then the commit; each with its name now and before", asked.length === 2 && /Create opportunity from lead/.test(asked[0]) && /Convert to opportunity/.test(asked[0]) && /a commit: "create" in its name/.test(asked[0]) && /Save opportunity/.test(asked[1]) && /Create opportunity/.test(asked[1]), asked.map((a) => a.slice(0, 260)).join(" || "));
+    record("v2 run asks three times: the menu item now named after a commit, the reminder with what it says, then the commit; each with its name now and before", asked.length === 3 && isReminder(asked[1]) && /Create opportunity from lead/.test(asked[0]) && /Convert to opportunity/.test(asked[0]) && /a commit: "create" in its name/.test(asked[0]) && /Save opportunity/.test(asked[2]) && /Create opportunity/.test(asked[2]), asked.map((a) => a.slice(0, 260)).join(" || "));
     await page.getByTestId("simple-self-healed").waitFor({ timeout: 5000 });
     const healed = await page.getByTestId("simple-self-healed").innerText();
     const healedCount = Number(await page.getByTestId("simple-self-healed").getAttribute("data-count"));

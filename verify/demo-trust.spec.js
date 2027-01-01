@@ -3,7 +3,7 @@
 /* Playwright verification of Mission Control (/demo) with the trust layer mounted: evidence, contract, trust decisions, ledger + undo, contested claims, superseded naming claims, teach by doing. */
 const path = require("path");
 const { chromium } = require("playwright");
-const { answerQuestion, approveAll, decideNext } = require("./fixtures/judgment");
+const { answerQuestion, approveAll, decideCommit } = require("./fixtures/judgment");
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
 const OUT = path.join(__dirname, "..", ".verify");
@@ -118,7 +118,7 @@ async function replan(page, from, to) {
     // (b) Act with contract/claims: deny → ledger → undo; then approve → 5/5
     await page.getByTestId("run-workflow").waitFor({ timeout: 10000 });
     await page.getByTestId("run-workflow").click();
-    await decideNext(page, "Deny"); // after the person has answered the question about the judgment fields
+    await decideCommit(page, "Deny"); // after the person has answered the question about the judgment fields and acknowledged the reminder
     await page.getByTestId("act-result").waitFor({ timeout: 30000 });
     const denied = await page.getByTestId("act-result").innerText();
     const log1 = await page.locator(".act-log").innerText();
@@ -149,7 +149,7 @@ async function replan(page, from, to) {
     record("after the undo nothing is offered again", (await page.getByTestId("ledger-undo").count()) === 0);
     const { text: done1, asked: asked1 } = await approveAndRun(page);
     const log2 = await page.locator(".act-log").innerText();
-    record("act v1 with contract completes 5/5 with Trust: lines", asked1.length === 1 && /5\/5/.test(done1) && /Completed/.test(done1) && (log2.match(/Trust: /g) || []).length >= 4, done1.split("\n").slice(0, 6).join(" | "));
+    record("act v1 with contract completes 5/5 with Trust: lines", asked1.length === 2 && /5\/5/.test(done1) && /Completed/.test(done1) && (log2.match(/Trust: /g) || []).length >= 4, done1.split("\n").slice(0, 6).join(" | "));
     await page.getByTestId("ledger-tab").click();
     const rows2 = await page.getByTestId("ledger-row").count();
     record("ledger has ≥ 15 rows after the completed run", rows2 >= 15, `${rows2} rows`);
@@ -207,7 +207,7 @@ async function replan(page, from, to) {
     const v2 = await page.evaluate(() => localStorage.getItem("meridian-ui-version"));
     const { text: done2, asked: asked2 } = await approveAndRun(page);
     const changes = await page.locator('[data-testid="act-result"] [data-testid="changes-counter"]').getAttribute("data-count");
-    record("v2 run asks for the renamed menu item too and self-heals to 5/5 with change records", asked2.length === 2 && v2 === "v2" && /5\/5/.test(done2) && Number(changes) >= 4, `${asked2.length} approvals · changes ${changes}`);
+    record("v2 run asks for the renamed menu item too, before the reminder and the commit, and self-heals to 5/5 with change records", asked2.length === 3 && v2 === "v2" && /5\/5/.test(done2) && Number(changes) >= 4, `${asked2.length} approvals · changes ${changes}`);
     const s3 = await store(page);
     const renamed = ((s3.claims || {})[prog0.id] || []).filter((c) => c.predicate === "is_now_named");
     const retired = ((s3.claims || {})[prog0.id] || []).filter((c) => c.status === "retired");
@@ -300,7 +300,7 @@ async function replan(page, from, to) {
     await page.getByRole("button", { name: /Act/ }).first().click();
     const { text: done3, asked: asked3 } = await approveAndRun(page);
     const log3 = await page.locator(".act-log").innerText();
-    record("act runs the adopted workflow to 5/5, asking for the commit only", asked3.length === 1 && /5\/5/.test(done3) && /Completed/.test(done3) && /Trust: /.test(log3), done3.split("\n").slice(0, 6).join(" | "));
+    record("act runs the adopted workflow to 5/5, asking for the reminder and the commit only", asked3.length === 2 && /5\/5/.test(done3) && /Completed/.test(done3) && /Trust: /.test(log3), done3.split("\n").slice(0, 6).join(" | "));
     await shot(page, "13-act-adopted");
 
     // Reload keeps evidence (including superseded claims) and the contract

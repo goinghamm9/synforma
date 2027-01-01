@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright");
 const seed = require("./fixtures/employee-seed.json");
+const { acknowledge } = require("./fixtures/judgment");
 const OUT = path.join(__dirname, "..", ".verify");
 const BASE = process.env.BASE_URL || "http://localhost:3000";
 const results = [];
@@ -364,6 +365,11 @@ async function wander(page, box, ms) {
     await shot(page, "09-gid-progress");
     const dialog = page.getByTestId("approval-dialog");
     await dialog.waitFor({ state: "visible", timeout: 60000 }).catch(() => {});
+    // The reminder in front of the review screen is the person's to acknowledge; then Synforma stops before the commit.
+    await shot(page, "09b-gid-reminder");
+    const reminder = await acknowledge(page, dialog);
+    check("(d) the reminder is put to the person with its text, and not as a commit", !/Approve and commit/.test(reminder) && /nothing in the dialog's name says what going ahead does/.test(reminder), reminder.slice(0, 300));
+    await dialog.waitFor({ state: "visible", timeout: 60000 }).catch(() => {});
     const dialogShown = (await dialog.count()) === 1;
     check("(d) approval dialog shown when Synforma stops before the commit", dialogShown);
     const badges = await badgeWatch;
@@ -420,7 +426,7 @@ async function wander(page, box, ms) {
       const h = Number(await page.getByTestId("recap-handled").textContent());
       const d = Number(await page.getByTestId("recap-left").textContent());
       const a = Number(await page.getByTestId("recap-approvals").textContent());
-      check("(5) recap numbers match the stored events (handled / left / approvals)", h === handledExpected && d === skipped && a === approvals && h > 0 && d === 4 && a === 1, JSON.stringify({ h, handledExpected, d, skipped, a, approvals }));
+      check("(5) recap numbers match the stored events (handled / left / approvals)", h === handledExpected && d === skipped && a === approvals && h > 0 && d === 4 && a === 2, JSON.stringify({ h, handledExpected, d, skipped, a, approvals }));
       check("(5) recap names the judgment fields left to the person, and claims no decision", /Decision-maker/.test(await recap.textContent()) && /Funding stage/.test(await recap.textContent()) && !/decided/i.test(await recap.textContent()));
       check("(5) run flagged getItDone and approval events via get_it_done", st.runs[runId]?.getItDone === true && evs.some((e) => e.type === "approval_denied" && e.data?.deferred === true) && evs.some((e) => e.type === "approval_granted" && e.data?.via === "get_it_done"));
       check("(5) completion verified 5 of 5 after Get It Done + your judgment", (await page.getByTestId("completion-summary").textContent()).includes("5 of 5"));
