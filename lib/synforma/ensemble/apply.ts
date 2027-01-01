@@ -30,11 +30,11 @@ export async function follow(
   planWith: (hints: Hints) => Promise<Workflow>,
   confirmed: string[] = [],
   start: Workflow = reference,
-): Promise<{ hints: Hints; givenUp: Map<string, string> }> {
+): Promise<{ hints: Hints; givenUp: Map<string, string>; /** Of those that would change the commit step, which way. */ commitStep: Map<string, Stop["commitStep"]> }> {
   const hintsOf = (list: Wanted[]): Hints => new Map(list.map((w) => [w.requirementId, w.position]));
   const first = look(reference, requirements, positions);
   // A plan that exists only because members placed its requirements would end on a form nobody chose.
-  if (!first.placed.size) return { hints: new Map(), givenUp: new Map(wanted.map((w) => [w.requirementId, ENDS_ELSEWHERE])) };
+  if (!first.placed.size) return { hints: new Map(), givenUp: new Map(wanted.map((w) => [w.requirementId, ENDS_ELSEWHERE])), commitStep: new Map() };
   const rulings = wanted.filter((w) => w.by === "ruling");
   const byPerson = new Set(rulings.map((w) => w.requirementId));
   const kept: Wanted[] = [];
@@ -86,7 +86,7 @@ export async function follow(
     if (ruledOn.has(w.position) || current.deeds.some((d) => d.holder === w.requirementId && ruledOn.has(d.position))) stopped.set(w.requirementId, { note: RULED_ON, after: kept.length });
     else await attempt([w]);
   }
-  return { hints: hintsOf(kept), givenUp: new Map([...stopped].map(([id, { note }]) => [id, note])) };
+  return { hints: hintsOf(kept), givenUp: new Map([...stopped].map(([id, { note }]) => [id, note])), commitStep: new Map([...stopped].map(([id, stop]) => [id, stop.commitStep])) };
 }
 
 /**

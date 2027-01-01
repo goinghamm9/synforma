@@ -102,7 +102,7 @@ export class EnsemblePlanner implements Planner {
   private readonly callDeadlineMs: number;
   private readonly now: () => number;
 
-  private readonly used: Usage = { calls: 0, tokens: 0, waitedMs: 0 };
+  private readonly used: Usage = { calls: 0, tokens: 0, tokensBy: new Map(), waitedMs: 0 };
   private readonly jobs: Partial<Record<EnsembleJob, JobResult>> = {};
   private readonly did = new Map<PlannerTask, PlannerKind>();
   private calls: PlannerCallRecord[] = [];
@@ -181,7 +181,9 @@ export class EnsemblePlanner implements Planner {
     this.announce(null);
     const readOne = (settled: Settled<unknown>, i: number): HeardModel<T> => {
       const answer = heard(roll.asked[i], settled, request, reader);
+      const { id } = answer.member;
       this.used.tokens += answer.tokens;
+      this.used.tokensBy.set(id, (this.used.tokensBy.get(id) ?? 0) + answer.tokens);
       this.calls.push(callRecord(task, since, answer));
       return answer;
     };
@@ -403,7 +405,7 @@ export class EnsemblePlanner implements Planner {
       const notes = [...alsoChanged(id, rulesOwn, final, positions), ...(asksFor(id, result.hints) ? ["the field asks for a judgment"] : [])];
       return notes.length ? { ...d, item: { ...d.item, note: [d.item.note ?? [], ...notes].flat().join("; ") } } : d;
     };
-    const settled = decided.map((d) => withNotes(result.givenUp.has(d.item.subject) ? givenUp(d, result.givenUp.get(d.item.subject)!) : d));
+    const settled = decided.map((d) => withNotes(result.givenUp.has(d.item.subject) ? givenUp(d, result.givenUp.get(d.item.subject)!, result.commitStep.get(d.item.subject)) : d));
     const mappingItems = settled.map((d) => d.item);
     // By the words alone: who set a flag that is already in the parse cannot be told from the parse.
     const byRules = new Set(requirements.filter(wordedAsJudgment).map((r) => r.id));

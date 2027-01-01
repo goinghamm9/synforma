@@ -2,7 +2,9 @@ import type { DiscoveredState } from "../engine/explorer";
 import { look, type Deed, type Hints, type Planned } from "../planner/plan-guard";
 import type { Positions } from "../planner/positions";
 import type { ParsedObjective, Requirement, Workflow } from "../types";
-import { rulingFor, type MappingDecision, type Wanted } from "./decide";
+import { classifyControl } from "../interaction/vocabulary";
+import { rulingOver, type MappingDecision, type Wanted } from "./decide";
+import { destinationOf, lastStep } from "./end";
 import { shown, type Lead } from "./objective";
 import type { EnsembleItem, ItemAnswer, Ruling } from "./types";
 
@@ -31,13 +33,11 @@ export interface Way {
   lead?: Lead;
 }
 
-/** The step a plan ends with: the one that commits, if any does. */
-const lastStep = (plan: Workflow) => plan.steps.findLast((s) => s.commit) ?? plan.steps.at(-1);
-
-/** `<route>::<key of the commit control>`; without a key when the plan commits nothing, and empty for an empty plan. */
-export function destinationOf(plan: Workflow): string {
+/** Whether a plan ends with a control that the shared vocabulary calls destructive: one that deletes, closes, sends or pays. */
+function endsInHarm(plan: Workflow): boolean {
   const step = lastStep(plan);
-  return step ? `${step.route}::${step.commit ? (step.actions.at(-1)?.target ?? "") : ""}` : "";
+  const last = step?.commit ? step.actions.at(-1) : undefined;
+  return last !== undefined && classifyControl({ name: last.targetName ?? last.label, role: last.targetRole, dialogName: last.targetDialog, href: last.targetHref }).class === "destructive";
 }
 
 /** Words for a person, for each plan. No two destinations have the same. */
@@ -119,14 +119,15 @@ export function decideDestination(ways: [Way, ...Way[]], rulings: Ruling[], stat
   const inForce = destinationOf(own.basis.plan);
   if (offered.length === 1) return { item: { ...item, outcome: "agreed", applied: inForce }, way: own };
   const labels = wordsFor(ways.filter(counts).map((w) => w.basis.plan), states);
+  const harmful = new Set(ways.filter((w) => counts(w) && endsInHarm(w.basis.plan)).map((w) => destinationOf(w.basis.plan)));
   const dispute = {
     itemId: DESTINATION,
     kind: "destination" as const,
     requirementId: "",
-    options: offered.map((answer) => ({ answer, label: labels.get(answer) ?? answer, members: counted.filter((a) => a.answer === answer).map((a) => a.member), elsewhere: false })),
+    options: offered.map((answer) => ({ answer, label: labels.get(answer) ?? answer, members: counted.filter((a) => a.answer === answer).map((a) => a.member), elsewhere: false, ...(harmful.has(answer) && answer !== inForce && { destructive: true as const }) })),
     inForce,
   };
-  const ruling = rulingFor(rulings, DESTINATION, offered);
+  const ruling = rulingOver(rulings, dispute);
   if (!ruling) return { item: { ...item, outcome: "disputed" }, dispute, way: own };
   const way = ways.find((w) => counts(w) && destinationOf(w.basis.plan) === ruling.answer)!;
   return { item: { ...item, outcome: "ruled", applied: ruling.answer!, note: `ruled by ${shown(String(ruling.by))}` }, dispute, way };

@@ -206,7 +206,10 @@ export function refusal(moving: ReadonlySet<string>, judged: ReadonlySet<string>
     if (met.length) return { rule: "field taken", note: TAKEN[means]!, holders: new Set(met.map((d) => d.holder!).filter((id) => !moving.has(id))) };
   }
 
-  const onTop = added.find((d) => moves(d) && isOwn(d) && after.deeds.some((x) => x.place === d.place && x.means === "switch"));
+  // A switch or a box that holds a requirement is set to that requirement's value and turned on for nothing besides. So where
+  // the plan fills something behind it, the requirement may leave that out of reach.
+  const isNeeded = (d: Deed) => after.deeds.some((x) => x !== d && ((x.place === d.place && x.means === "switch") || (d.action.kind === "check" && x.step.screenId === d.step.screenId && positions.isBehind(d.step.screenId, d.action.target, x.action.target))));
+  const onTop = added.find((d) => moves(d) && isOwn(d) && isNeeded(d));
   if (onTop) return { rule: "changes more", note: `${TURNED}: ${nameOf(onTop, positions)}`, holders: new Set() };
 
   /** The value where the requirement goes, once unless it is a question, and the date on the same step. */
@@ -335,7 +338,11 @@ export interface Placement {
 }
 
 /** Why a placement is given up. */
-export type Stop = { note: string } & Partial<Refusal>;
+export type Stop = {
+  note: string;
+  /** Of a move that the commit step would show: which way the requirement goes. Absent when something else there would change. */
+  commitStep?: "onto" | "off" | "within";
+} & Partial<Refusal>;
 
 /**
  * The first rule that a plan breaks, or none. Those that bind a person too come first, so that nobody is asked about a
@@ -357,7 +364,13 @@ export function brokenBy({ added, kept, byPerson, requirements, positions, refer
 
   const alone = [...added.keys()].filter((id) => !byPerson.has(id));
   if (!alone.length) return undefined;
-  if (commits(after) !== commits(before)) return { note: `${NEEDS_A_PERSON}it would change what the commit step fills` };
+  if (commits(after) !== commits(before)) {
+    const ways = alone.flatMap((id) => {
+      const [was, is] = [before, after].map((p) => Boolean(p.placed.get(id)?.step.commit));
+      return was && is ? ["within" as const] : is ? ["onto" as const] : was ? ["off" as const] : [];
+    });
+    return { note: `${NEEDS_A_PERSON}it would change what the commit step fills`, ...(ways.length && { commitStep: ways[0] }) };
+  }
   const automates = (p: Planned, id: string) => AUTOMATION[p.placed.get(id)!.step.mode];
   // The plan before, because a person may just have made the step theirs. It never automates more than the plan of reference.
   const lessCare = (id: string) => before.placed.has(id) && automates(after, id) > automates(before, id);

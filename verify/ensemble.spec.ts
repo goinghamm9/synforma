@@ -2576,12 +2576,14 @@ async function smaller() {
     const m = await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "zzz qqq")), { [idA]: mapping([map("r2", "g", "f")]) }, {}, states);
     return m.item("mapping:r2")?.note ?? fieldOf(m.wf, "r2");
   };
-  check("0.8: a section called Review makes no field of it a judgment", (await into(el("f", "Shelf", "textbox", { region: "Review" }))) === "f" && (await into(el("f", "Shelf", "textbox", { region: "Step 2 of 3 · Confirm" }))) === "f");
-  check("0.8: nor does the heading of the whole screen", (await into(el("f", "Shelf", "textbox", { region: "Budget approval" }), "Budget approval")) === "f");
+  // As the snapshot gives them: `under` is what a field stands under without what stands over the whole screen.
+  check("0.8: a heading over the whole screen makes no field of it a judgment", (await into(el("f", "Shelf", "textbox", { region: "Review", under: [] }))) === "f" && (await into(el("f", "Shelf", "textbox", { region: "Step 2 of 3 · Confirm", under: [] }))) === "f");
+  check("0.8: nor does the heading of the page", (await into(el("f", "Shelf", "textbox", { region: "Budget approval", path: ["Budget approval"], under: [] }), "Budget approval")) === "f");
+  check("0.8: a section over a part of the screen is read, as the runner reads it", (await into(el("f", "Shelf", "textbox", { region: "Review", under: ["Review"] }))) === ASKS);
   check("0.8: a section or a group that names a judgment does", (await into(el("f", "Shelf", "textbox", { region: "Budget approval" }))) === ASKS && (await into(el("f", "Shelf", "textbox", { group: "Budget approval" }))) === ASKS);
   check("0.8: and so does the help text", (await into(el("f", "Shelf", "textbox", { description: "As approved by the manager" }))) === ASKS);
   const byHand: Ruling = { itemId: "mapping:r2", answer: at("f"), among: [at("f"), at("x")], by: "Ada", at: 1 };
-  const reviewed = [stateOf("g", ORDER, "Goods", [el("x", "Item code", "textbox"), el("f", "Shelf", "textbox", { region: "Review" })], [el("b:next", "Next", "button")]), stateOf("h", ORDER, "Finish", [], [el("b:create", "Create order", "button", { commit: true })], "g")];
+  const reviewed = [stateOf("g", ORDER, "Goods", [el("x", "Item code", "textbox"), el("f", "Shelf", "textbox", { region: "Review", under: [] })], [el("b:next", "Next", "button")]), stateOf("h", ORDER, "Finish", [], [el("b:create", "Create order", "button", { commit: true })], "g")];
   check("0.8: a ruling reads it the same way", (await mapped(parsedOf(reqOf("r1", "Item code"), reqOf("r2", "zzz qqq")), { [idA]: mapping([map("r2", "g", "f")]), [idB]: mapping([map("r2", "g", "x")]) }, { rulings: [byHand] }, reviewed)).report.judgment.length === 0);
 
   const wordy = await mapped(usual(), { [idA]: mapping([{ ...map("r3", "o2", "f:carrier"), rationale: "m".repeat(900) }], [mode("o1", "guide", `${"w".repeat(499)}xyz`)]) });
