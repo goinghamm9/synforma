@@ -1,6 +1,7 @@
-import type { ElementRole } from "../types";
+import type { ElementRole, SemanticElement } from "../types";
 // The two readers use each other at call time only: a link's address is part of what it says, and an address holds words.
 import { readAddress } from "./address";
+import { apart, visible } from "./text";
 
 /**
  * Control-name vocabulary: what a control's own words say about activating it.
@@ -9,9 +10,12 @@ import { readAddress } from "./address";
  * trust engine (action classes) and the runner (the approval gate). Pure: no DOM, no knowledge of any application.
  * English and Spanish only; a name in another language is "unknown", and unknown fails closed where it matters.
  *
- * Nothing in a name is set aside unread. What is no word (a record's identifier, an amount, a symbol, what follows "More
- * options for") is kept beside the words, and "safe" is given in one place (`safeName`), which accounts for every part of
- * the name or does not give it. Where the reader is not sure, the answer is "unknown", never "safe".
+ * Reading a name adds care and never takes it away:
+ *  - A listed word counts wherever it stands, and no other word in the name clears it.
+ *  - Nothing is set aside unread. What is no word (a record's identifier, an amount, a symbol) is kept beside the words,
+ *    and "safe" is given in one place (`safeName`), which accounts for every part of the name or does not give it.
+ *  - Nothing in a dialog is safe by its name, and a word that agrees is safe nowhere.
+ * Where the reader is not sure, the answer is "unknown", never "safe".
  *
  * Every word below is lowercase without diacritics, because names are normalized that way before matching. The lists
  * hold base forms; `englishForms` and `spanishForms` add the inflected ones.
@@ -27,12 +31,18 @@ export interface NameVerdict {
   from?: "name" | "dialog" | "submit" | "role" | "url";
   /** What the name holds besides its words, and whether the verdict could tell what it stands for. */
   aside?: { kind: AsideKind; accounted: boolean }[];
-  /** Why the title of the dialog makes a control unknown that is safe by its own name. */
-  doubt?: "agrees" | "ambiguous";
+  /** What speaks against the control where no listed word does. */
+  doubt?: Doubt;
 }
 
-/** Parts of a name that are no words. `tail`: what follows "More options for", the name of a record or more wording. */
-export type AsideKind = "identifier" | "figure" | "symbol" | "tail";
+/**
+ * `agrees`: its words agree to something, wherever it stands. `answers`: it sits in a dialog and leaves, steps or goes on,
+ * which can be the answer to what the dialog proposes. `ends`: it cancels or closes something that is no piece of interface.
+ */
+export type Doubt = "agrees" | "answers" | "ends";
+
+/** Parts of a name that are no words. */
+export type AsideKind = "identifier" | "figure" | "symbol";
 
 const list = (s: string) => s.trim().split(/\s+/);
 const words = (s: string) => new Set(list(s));
@@ -40,32 +50,38 @@ const words = (s: string) => new Set(list(s));
 // ── Inflection ──
 
 /**
- * How a word stands to the instruction: the instruction itself ("delete", "elimínalo"), or a form that tells what
- * happens or happened ("deletes", "deleting", "deleted").
+ * How a word stands to the instruction: the instruction itself ("delete", "elimínalo"); a form that tells what happens or
+ * happened ("deletes", "deleting", "deleted"); or a noun made from it, for the act, who does it or several of them
+ * ("deletion", "sender", "orders").
  */
-type Form = "instruction" | "telling" | "participle";
+type Form = "instruction" | "telling" | "participle" | "noun";
 type Forms = Map<string, Form>;
 
-/** Verbs whose last consonant doubles before -ed and -ing. */
-const DOUBLING = words(`submit resubmit drop ban stop reset transfer cancel ship`);
+/** Verbs whose last consonant doubles before -ed, -ing and -er. */
+const DOUBLING = words(`submit resubmit drop ban stop reset transfer cancel ship remit`);
 const IRREGULAR_PAST: Record<string, string> = { send: "sent", resend: "resent", pay: "paid", buy: "bought", withdraw: "withdrew withdrawn", reset: "reset" };
-/** Gerunds that name a department or a section rather than something being done. */
+/** Gerunds that name a department or a section as well: nouns, like "orders". */
 const SECTION_GERUNDS = words(`purchasing ordering booking scheduling posting signing`);
+/** Another word altogether that an ending happens to give. */
+const NO_FORM = words(`banner banners`);
+/** Both spellings of a verb in -ize. */
+const spellings = (v: string) => (/ize$/.test(v) ? [v, v.replace(/ize$/, "ise")] : [v]);
 
-/** Base, -s, -ing and -ed. A verb that is also a noun gets no -s form: "Refunds" and "Orders" are lists. */
+/** Base, -s, -ing, -ed, -er and -able, in both spellings. Of a verb that is also a noun the -s form is the plural. */
 function englishForms(verbs: string[], alsoNouns = false): Forms {
   const out: Forms = new Map();
-  for (const v of verbs) {
-    const add = (form: string, as: Form) => { if (!out.has(form) && !(alsoNouns && SECTION_GERUNDS.has(form))) out.set(form, as); };
+  for (const v of verbs.flatMap(spellings)) {
+    const add = (form: string, as: Form) => { if (!out.has(form) && !NO_FORM.has(form)) out.set(form, alsoNouns && SECTION_GERUNDS.has(form) ? "noun" : as); };
     const consonantY = /[^aeiou]y$/.test(v);
     const stem = v.replace(/e$/, "");
     const stems = DOUBLING.has(v) ? [v + v[v.length - 1], ...(v === "cancel" ? [v] : [])] : [stem];
     add(v, "instruction");
-    if (!alsoNouns) add(consonantY ? v.replace(/y$/, "ies") : /(s|x|z|ch|sh)$/.test(v) ? `${v}es` : `${v}s`, "telling");
+    add(consonantY ? v.replace(/y$/, "ies") : /(s|x|z|ch|sh)$/.test(v) ? `${v}es` : `${v}s`, alsoNouns ? "noun" : "telling");
     for (const s of stems) add(`${s}ing`, "telling");
     if (IRREGULAR_PAST[v]) for (const past of list(IRREGULAR_PAST[v])) add(past, "participle");
     else if (consonantY) add(v.replace(/y$/, "ied"), "participle");
     else for (const s of stems) add(`${s}ed`, "participle");
+    for (const s of consonantY ? [v.replace(/y$/, "i")] : stems) for (const end of ["er", "ers", "able", ...(/ate$/.test(v) ? ["or", "ors"] : [])]) add(s + end, "noun");
   }
   return out;
 }
@@ -81,9 +97,13 @@ const ENCLITICS = list(`lo la los las le les me se`);
 const OTHER_WORDS = words(`active done quite cobre importe`);
 const ARTICLES = words(`el la los las lo su sus tu tus este esta estos estas todo toda todos todas`);
 
-/** Infinitive, both imperatives, the gerund, and each of them with an enclitic pronoun ("elimínalo", "bórrelo"). */
+/**
+ * Infinitive, both imperatives, the gerund, and each of them with an enclitic pronoun ("elimínalo", "bórrelo"); the other
+ * persons of the present ("eliminas", "eliminan") and the participle ("eliminado").
+ */
 function spanishForms(infinitives: string[]): Forms {
   const out: Forms = new Map();
+  const add = (form: string, as: Form) => { if (!out.has(form)) out.set(form, as); };
   for (const inf of infinitives) {
     const stem = inf.slice(0, -2);
     const ar = inf.endsWith("ar");
@@ -91,35 +111,43 @@ function spanishForms(infinitives: string[]): Forms {
     const [tu, usted, gerund] = IRREGULAR_ES[inf] ? list(IRREGULAR_ES[inf]) : ar ? [`${stem}a`, `${soft}e`, `${stem}ando`] : [`${stem}e`, `${stem}a`, `${stem}iendo`];
     for (const form of [inf, tu, usted, gerund]) {
       const as: Form = form === gerund ? "telling" : "instruction";
-      if (!out.has(form)) out.set(form, as);
-      for (const e of ENCLITICS) if (!out.has(form + e)) out.set(form + e, as);
+      add(form, as);
+      for (const e of ENCLITICS) add(form + e, as);
     }
+    for (const end of ["s", "n"]) add(tu + end, "telling");
+    for (const end of ["o", "a", "os", "as"]) add(`${stem}${ar ? "ad" : "id"}${end}`, "participle");
   }
   return out;
 }
 
-/** The two halves of a class: verbs that decide anywhere in a name, and words that are also nouns (see `verbPosition`). */
-interface VerbList { anywhere: Forms; whereAVerbStands: Forms; /** As listed, before inflection. */ base: string[] }
+/**
+ * The two halves of a class: words that are nothing but the verb, and words that are also everyday nouns. In a control's
+ * name both count wherever they stand. In a title, a link's name and an address the second half counts only where a verb
+ * stands (`verbPosition`), because "/transfers" and "Purchase history" are places.
+ */
+interface VerbList { anywhere: Forms; alsoNouns: Forms; /** As listed, before inflection. */ base: string[] }
 
-/** Spanish imperatives that are also everyday nouns or adjectives: "Firma", "Página pública", "Lista vacía". */
+/** Spanish forms that are also everyday nouns or adjectives: "Firma", "Página pública", "Lista vacía", "Pedido". */
 const NOUNISH_ES = words(`compra reserva firma programa publica completa vacia limpia activa invite archive reserve`);
+const PLURAL_NOUNS_ES = words(`compras reservas firmas programas publicas completas vacias limpias activas pedido pedidos pedida pedidas`);
 
-function verbList(english: string, englishAlsoNouns: string, spanish: string): VerbList {
+/** `acts`: nouns for what the verbs do, after the list they belong to. */
+function verbList(english: string, englishAlsoNouns: string, spanish: string, acts: string, actsAlsoNouns: string): VerbList {
   const anywhere = englishForms(list(english));
-  const whereAVerbStands = englishForms(list(englishAlsoNouns), true);
-  for (const [form, as] of spanishForms(list(spanish))) {
-    if (whereAVerbStands.has(form) || anywhere.has(form)) continue;
-    (NOUNISH_ES.has(form) ? whereAVerbStands : anywhere).set(form, as);
-  }
-  return { anywhere, whereAVerbStands, base: [...list(english), ...list(englishAlsoNouns), ...list(spanish)] };
+  const alsoNouns = englishForms(list(englishAlsoNouns), true);
+  const add = (to: Forms, form: string, as: Form) => { if (!alsoNouns.has(form) && !anywhere.has(form)) to.set(form, as); };
+  for (const [form, as] of spanishForms(list(spanish))) add(NOUNISH_ES.has(form) || PLURAL_NOUNS_ES.has(form) ? alsoNouns : anywhere, form, PLURAL_NOUNS_ES.has(form) ? "noun" : as);
+  for (const w of list(acts)) add(anywhere, w, "noun");
+  for (const w of list(actsAlsoNouns)) add(alsoNouns, w, "noun");
+  return { anywhere, alsoNouns, base: [...list(english), ...list(englishAlsoNouns), ...list(spanish)] };
 }
 
 // ── Word lists ──
 
 /**
  * External or irreversible: something leaves the organization, moves money, or cannot be taken back. The second list
- * holds words that are also everyday nouns ("Create purchase requisition", "View archive", "Trash"): destructive where a
- * verb stands; elsewhere on a button or menu item the base form still counts as a commit.
+ * holds words that are also everyday nouns ("View archive", "Trash"). In a control's name the word itself is destructive
+ * all the same; its plural and the nouns made from it ("Refunds", "Payment") are a commit.
  */
 const DESTRUCTIVE_NOUNS_TOO = `pay purchase refund charge transfer archive trash`;
 const DESTRUCTIVE = verbList(
@@ -130,6 +158,15 @@ const DESTRUCTIVE = verbList(
   `eliminar borrar quitar enviar reenviar mandar pagar aprobar publicar transferir archivar restablecer revocar rechazar
    reembolsar anular comprar desactivar deshabilitar destruir descartar desinstalar desconectar suspender vaciar cobrar
    donar truncar apagar`,
+  `deletion deletions removal removals erasure erasures termination terminations deactivation deactivations revocation
+   revocations suspension suspensions withdrawal withdrawals destruction disposal uninstallation disconnection rejection
+   rejections unsubscription truncation approval approvals publication donation donations deployment deployments
+   disbursement disbursements remittance remittances
+   eliminacion eliminaciones borrado supresion desactivacion revocacion destruccion desinstalacion desconexion rechazo
+   anulacion anulaciones aprobacion aprobaciones donacion donaciones`,
+  `payment payments payee payees archival transference
+   envio envios pago pagos cobro cobros reembolso reembolsos transferencia transferencias publicacion publicaciones
+   cancellation cancellations cancelation cancelations closure closures cancelacion cancelaciones cierre cierres baja bajas`,
 );
 const DESTRUCTIVE_OR_NOUN = words(DESTRUCTIVE_NOUNS_TOO);
 
@@ -138,16 +175,20 @@ const DESTRUCTIVE_PHRASES = [
   "dar de baja", "darse de baja", "darme de baja", "dando de baja", "a la papelera", "shut down", "shut off", "shutting down", "shuts down",
   "shutdown", "empty trash", "empty the trash", "empty bin", "empty recycle bin", "throw away",
 ];
-/** "Drop files here", "Drag and drop", "Drop-down": the word is about the pointer or a list. */
-const DROP_OF_INTERFACE = words(`here drag down off`);
-
 /** Creates or changes a record inside the application. The second list holds nouns and adjectives too ("Sort order", "Report issue"). */
 const COMMIT = verbList(
-  `create submit resubmit save confirm finish apply assign accept generate grant authorize activate enable clear
+  `create submit resubmit save confirm finish finalize apply assign accept generate grant authorize activate enable clear
    import merge restore share checkout`,
   `order book issue post update complete register invite schedule sign place`,
   `crear guardar confirmar completar finalizar reservar pedir emitir actualizar aplicar registrar invitar asignar
    programar firmar aceptar generar autorizar activar habilitar limpiar importar restaurar compartir terminar`,
+  `creation creations submission submissions confirmation confirmations assignment assignments acceptance generation
+   authorization authorizations authorisation authorisations activation activations enablement importation restoration
+   restorations
+   creacion confirmacion confirmaciones finalizacion emision actualizacion actualizaciones asignacion
+   asignaciones aceptacion generacion autorizacion autorizaciones activacion importacion restauracion`,
+  `placement issuance invitation invitations registration registrations completion completions signature signatures signatory
+   registro registros reservacion invitacion invitaciones programacion`,
 );
 
 /** Nouns of the destructive verbs. They decide in a dialog's title, and after "confirm" in a control's name. */
@@ -170,26 +211,37 @@ const READING = words(`
   ver abrir mostrar ocultar buscar filtrar ordenar editar detalles mas menos volver regresar
 `);
 /**
- * The safe words, each in exactly one of three groups. Outside a dialog they are alike: what is activated changes what is
- * shown, never what is stored. In a dialog they are not (`classifyControl`).
+ * The safe words, each in one of three groups. Outside a dialog a control that starts with one changes what is shown, and
+ * not what is stored, as long as the rest of its name says nothing else. In a dialog none of them is safe: any of them can
+ * be the answer to what the dialog proposes, and no list reads its title to excuse one (`classifyControl`).
  *
- * 1. A way out leaves without doing what the screen or dialog proposes. "Back" and "Previous" both leave and step; leaving
- *    is the reading that holds in every dialog.
+ * 1. A way out leaves without doing what the screen proposes. "Back" and "Previous" both leave and step.
  */
 const WAY_OUT = words(`cancel close dismiss back previous prev no later cancelar cancela cerrar cierra atras volver anterior regresar`);
 const WAY_OUT_PHRASES = ["not now", "keep editing", "keep it", "go back", "never mind", "ahora no", "seguir editando"];
-/** 2. Showing, reading and stepping: the words say themselves what happens, whatever the dialog is about. */
-const SHOW_OR_STEP = words(`
-  next skip expand collapse show hide more less open view see filter search find sort edit details preview refresh reload help
-  siguiente omitir mostrar ocultar mas menos abrir ver filtrar buscar ordenar editar detalles
+/** 2. Going on to the next screen. */
+const STEP = words(`next skip continue proceed siguiente omitir continuar`);
+/** 3. Showing and reading: the words say themselves what happens. */
+const SHOW = words(`
+  expand collapse show hide more less open view see filter search find sort edit details preview refresh reload help
+  mostrar ocultar mas menos abrir ver filtrar buscar ordenar editar detalles
 `);
 const SHOW_PHRASES = ["learn more"];
-/** 3. Agreeing: harmless where nothing is proposed, and otherwise it does what the dialog proposes, which its own words do not say. */
-const AGREE = words(`ok okay continue proceed done continuar`);
-const AGREE_PHRASES = ["got it", "i understand", "entendido"];
 
-const SAFE_WORDS = new Set([...WAY_OUT, ...SHOW_OR_STEP, ...AGREE]);
-const ALL_SAFE_PHRASES = [...WAY_OUT_PHRASES, ...SHOW_PHRASES, ...AGREE_PHRASES];
+const SAFE_WORDS = new Set([...WAY_OUT, ...STEP, ...SHOW]);
+const ALL_SAFE_PHRASES = [...WAY_OUT_PHRASES, ...SHOW_PHRASES];
+
+/**
+ * Agreeing, wherever it stands in a name and whatever stands beside it ("OK to all"). It needs no dialog to be an answer,
+ * because a page does not always mark one. This is a list, and it only ever adds care.
+ */
+const AGREE = words(`
+  ok okay yes yep done accept accepted agree agreed acknowledge acknowledged understand understood sure
+  si vale listo hecho aceptar acepto acepta aceptado entendido entiendo acuerdo conforme
+`);
+const AGREE_PHRASES = ["got it"];
+/** "I understand", "We have read the policy": whoever clicks it says so of themselves. */
+const FIRST_PERSON = words(`i we yo nosotros nosotras`);
 
 /** Words for reading, opening, showing and moving between records: an identifier after one names the record ("View PO-1042"). */
 const SHOWS_A_RECORD = words(`
@@ -212,8 +264,14 @@ const INTERFACE_WORDS = words(`
   listado resultados columnas opciones acciones filtro filtros busqueda seleccion detalle detalles ayuda ajustes
   configuracion inicio edicion cambios informacion siguiente anterior atras
 `);
-/** Pieces of interface that are also work in progress: to cancel or close "actions" or a "step" can end it ("Cerrar acciones"). */
-const ALSO_WORK = words(`actions acciones step steps paso pasos`);
+/**
+ * What can be closed or cancelled on a screen and is nothing else. "Close tab" can end a customer's bill, "Cancel changes"
+ * throws away what was entered, and a section, a list, a selection or an option can be a record: those are left open.
+ */
+const CLOSABLE = words(`
+  menu menus panel panels dialog window sidebar drawer popup modal toolbar navigation details preview help editing edit search
+  ventana ventanas dialogo navegacion detalle detalles ayuda edicion busqueda
+`);
 const SMALL_WORDS = words(`
   the this my all more less to of in for from now and or thanks please
   el la los las este esta mi todo toda todos todas mas menos a al de del en por ahora y o gracias
@@ -271,30 +329,24 @@ interface Token {
 }
 
 interface Aside {
-  kind: "identifier" | "figure" | "symbol";
+  kind: AsideKind;
   /** How many words of the name stand in front of it. */
   at: number;
   /** The letters of an identifier. */
   letters?: string;
 }
 
-/** A name, taken apart without a remainder: its words, what is no word, and what follows "More options for". */
+/** A name, taken apart without a remainder: its words, and what is no word. */
 interface Name {
   tokens: Token[];
   aside: Aside[];
-  tail?: { tokens: Token[]; aside: Aside[] };
 }
 
 /** A product's name that happens to hold a verb is not wording. */
 const PRODUCT_NAMES = /\b(PayPal|SendGrid|SharePoint|ShareFile)\b/g;
 
-/** Characters nobody sees are gone, and full-width or ligature forms are ordinary letters. */
-const visible = (s: string) => s.normalize("NFKC").replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]+/gu, "");
-/** "DELETEAll", "Delete2", "v1delete": the word ends where the capitals or the digits change. */
-const apart = (s: string) => s.replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2").replace(/(\p{L})(?=\p{N})/gu, "$1 ").replace(/(\p{N})(?=\p{L})/gu, "$1 ");
-
 /** Arrows, chevrons, crosses, signs of comparison, dots in a row and punctuation: they decorate a name and say nothing. */
-const DECORATION = /[\p{P}\p{Z}\p{Cc}+<>=|~^`´×÷¬\u2190-\u21FF\u22EE-\u22F1\u25B2-\u25C5\u2715-\u2718\u27F0-\u27FF\u2900-\u297F\u2A2F\u2B05-\u2B0D]/u;
+const DECORATION = /[\p{P}\p{Z}\p{Cc}+<>=|~^`´×÷¬\u2190-\u21FF\u22EE-\u22F1\u25B2-\u25C5\u2715-\u2718\u27F0-\u27FF\u2900-\u297F\u2A2F\u2B05-\u2B0D\u{1F800}-\u{1F8FF}]/u;
 /**
  * The parts of a name, first match first: an identifier ("PO-1042", "INV-2026-17"); an amount, a percentage, a numbered
  * reference or a number with a point in it; a word or a plain number; and any other character.
@@ -302,40 +354,35 @@ const DECORATION = /[\p{P}\p{Z}\p{Cc}+<>=|~^`´×÷¬\u2190-\u21FF\u22EE-\u22F1\
 const PARTS = // identifier and its letters, figure, word, other
   /((?<![\p{L}\p{N}])([A-Z]{1,6})(?:-\d+)+(?![\p{L}\p{N}]))|(\p{Sc}(?:\s*\d+(?:[.,]\d+)*)?|[%‰‱٪]|#\s*\d+|(?<![\p{L}\p{N}])[Nn]\.?o\.?\s*\d+|\d+(?:[.,:·٫٬⁄]\d+)+|[.,]\d+|\d+[.,][-–—])|([\p{L}\p{N}\p{M}]+)|([^])/gu;
 
+/** An amount that is written like an identifier: "USD-50". */
+const CURRENCIES = words(`usd eur gbp jpy chf cad aud mxn brl cop ars clp pen inr cny sek nok dkk pln`);
+/** What makes a number more than a count when it stands in front of it: "+20", "- 5", "~20", "= 20". A hyphen inside "step-2" does not. */
+const SIGNED = /[+\-–—−~=<>≤≥±*×÷^`´]\s*$/;
+
 function takeApart(name: string): Name {
   const plain = name.replace(PRODUCT_NAMES, (p) => p.toLowerCase()).replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2").replace(/['’]/g, ""); // "DeleteAll"
   const tokens: Token[] = [];
   const aside: Aside[] = [];
+  const isNumber = (t: string | undefined) => t !== undefined && /^\d+$/.test(t);
   let before = "";
   for (const [text, identifier, letters, figure, word, other] of plain.matchAll(PARTS)) {
-    if (word && (/^\d+$/.test(word) || !/^\p{N}+$/u.test(word))) {
-      // "49 99" is a price as well as two numbers.
-      if (/^\d+$/.test(word) && /^\s+$/.test(before) && /^\d+$/.test(tokens[tokens.length - 1]?.text ?? "")) aside.push({ kind: "figure", at: tokens.length });
+    // A mark that could not be joined to its letter strikes it out, encloses it or hides it.
+    if (word && /\p{M}/u.test(word)) aside.push({ kind: "symbol", at: tokens.length });
+    if (word && /\p{L}|^\d+$/u.test(word)) {
+      const last = tokens[tokens.length - 1]?.text;
+      // Whatever stands between two numbers, together they are one figure: "49 99", "12, 50", "1/2".
+      if (isNumber(word) && (isNumber(last) || (SIGNED.test(before) && !(before === "-" && last !== undefined)))) aside.push({ kind: "figure", at: tokens.length });
       // A hyphen inside a word does not start a clause ("e-sign"); a spaced one does ("Order - confirm").
       tokens.push({ text: word.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase(), startsClause: !tokens.length || /[^\s\-_/'"“”()]|\s[-/]\s/.test(before), before });
       before = "";
       continue;
     }
-    if (identifier) aside.push({ kind: "identifier", at: tokens.length, letters: letters.toLowerCase() });
-    else if (figure || word) aside.push({ kind: "figure", at: tokens.length });
-    else if (!DECORATION.test(other)) aside.push({ kind: "symbol", at: tokens.length });
+    if (identifier) aside.push(CURRENCIES.has(letters.toLowerCase()) ? { kind: "figure", at: tokens.length } : { kind: "identifier", at: tokens.length, letters: letters.toLowerCase() });
+    else if (figure || (word && /\p{N}/u.test(word))) aside.push({ kind: "figure", at: tokens.length });
+    else if (!word && !DECORATION.test(other)) aside.push({ kind: "symbol", at: tokens.length });
     before += identifier ? " " : text;
   }
-  return withTail({ tokens, aside });
-}
-
-/** "Actions for ci-deploy": what follows is the name of a record, as long as it reads as one (`tailSays`). */
-function withTail(name: Name): Name {
-  const t = name.tokens.map((x) => x.text);
-  const more = /^(more|mas)$/.test(t[0]) ? 1 : 0;
-  const from = more + 2;
-  const isMenu = /^(actions|options|menu|acciones|opciones)$/.test(t[more]) && /^(for|of|de|para)$/.test(t[more + 1]);
-  if (!isMenu || name.tokens.slice(1, from).some((x) => x.startsClause) || (t.length === from && !name.aside.some((a) => a.at >= from))) return name;
-  return {
-    tokens: name.tokens.slice(0, from - 1),
-    aside: name.aside.filter((a) => a.at < from),
-    tail: { tokens: name.tokens.slice(from), aside: name.aside.filter((a) => a.at >= from).map((a) => ({ ...a, at: a.at - from })) },
-  };
+  return { tokens, aside };
 }
 
 /** The name as it is written, and again with its words apart where that reads differently. The stricter reading counts. */
@@ -346,7 +393,11 @@ function readingsOf(name: string): Name[] {
 }
 
 const STRICTNESS: NameClass[] = ["safe", "unknown", "commit", "destructive"];
-const stricter = (a: NameVerdict, b: NameVerdict) => (STRICTNESS.indexOf(b.class) > STRICTNESS.indexOf(a.class) ? b : a);
+/** The stricter of two verdicts; of two alike the one that says what speaks against the control. */
+const stricter = (a: NameVerdict, b: NameVerdict) => {
+  const more = STRICTNESS.indexOf(b.class) - STRICTNESS.indexOf(a.class);
+  return more > 0 || (more === 0 && !a.doubt && b.doubt) ? b : a;
+};
 
 const phraseIn = (tokens: Token[], phrases: string[]) => {
   const text = ` ${tokens.map((t) => t.text).join(" ")} `;
@@ -368,30 +419,39 @@ function verbPosition(tokens: Token[], i: number): boolean {
   return !(i >= 2 && RETURNING.has(tokens[i - 2].text));
 }
 
-/** What is being read. `link`: the name of a real destination, where "Sent" and "Archived projects" are places. */
-type Reading = "control" | "link" | "title";
+/**
+ * What is being read. `control`: a button, a menu item or a field, where a listed word counts wherever it stands. The
+ * others can be names of places, so a word that is also a noun counts only where a verb stands. `title`: of a dialog.
+ * `place`: of a link or a tab that is only described, or the words of an address. `link`: of a link with a real destination,
+ * where "Sent" and "Archived projects" are places too; there the address decides.
+ */
+type Reading = "control" | "title" | "place" | "link";
 
 function listed(verbs: VerbList, tokens: Token[], i: number, reading: Reading): boolean {
   const t = tokens[i].text;
-  const form = verbs.anywhere.get(t) ?? verbs.whereAVerbStands.get(t);
+  const form = verbs.anywhere.get(t) ?? verbs.alsoNouns.get(t);
   if (!form) return false;
-  if (reading === "link" && form !== "instruction") return false;
+  if (OTHER_WORDS.has(t) && !ARTICLES.has(tokens[i + 1]?.text)) return false;
+  if (reading === "control") return true;
+  if (form === "noun" || (reading === "link" && form !== "instruction")) return false;
   // "Show archived", "View sent": the things that were, not something to do.
   if (form === "participle" && i > 0 && READING.has(tokens[0].text)) return false;
-  if (OTHER_WORDS.has(t) && !ARTICLES.has(tokens[i + 1]?.text)) return false;
-  if (t === "drop" && tokens.some((x) => DROP_OF_INTERFACE.has(x.text))) return false;
   return verbs.anywhere.has(t) || verbPosition(tokens, i);
 }
 
-/** "Cancel subscription", "Closing the account", "End trial": the verb and the object it ends. */
+/** In a control's name: the plural of a destructive word that is also a noun, or a noun made from it ("Refunds", "Payment"). */
+const namesTheAct = (t: string) => DESTRUCTIVE.alsoNouns.get(t) === "noun";
+
+/** "Cancel subscription", "Closing the account", "End trial", and in a control's name "Subscription: cancel": the verb and the object it ends. */
 function endedObject(tokens: Token[], i: number, reading: Reading): string | undefined {
   const t = tokens[i].text;
-  const form = CANCEL_OR_CLOSE.get(t) ?? (verbPosition(tokens, i) ? END_OR_STOP.get(t) : undefined);
+  const form = CANCEL_OR_CLOSE.get(t) ?? (reading === "control" || verbPosition(tokens, i) ? END_OR_STOP.get(t) : undefined);
   if (!form || (reading === "link" && form !== "instruction")) return undefined;
   if (form === "participle" && i > 0 && READING.has(tokens[0].text)) return undefined;
   const rest = tokens.slice(i + 1).map((x) => x.text);
   if (EDITING_WORDS.has(rest[0]) || (INTERFACE_NOUNS.has(lastWord(tokens)) && !rest.some((x) => JOINERS.has(x)))) return undefined;
-  const object = rest.find((x) => BUSINESS_OBJECTS.has(x));
+  const isObject = (x: string) => BUSINESS_OBJECTS.has(x);
+  const object = rest.find(isObject) ?? (reading === "control" && form === "instruction" && !rest.length ? tokens.slice(0, i).map((x) => x.text).find(isObject) : undefined);
   if (object) return object;
   // A dialog that asks "Cancel request?" proposes to cancel it, whatever the request is.
   return reading === "title" ? rest.find((x) => !INTERFACE_WORDS.has(x) && !SMALL_WORDS.has(x)) : undefined;
@@ -407,7 +467,7 @@ function endsInterface({ tokens, aside }: Name, i: number): "yes" | "maybe" | "n
   const word = tokens[first]?.text;
   const record = aside.find((a) => a.kind === "identifier" && a.at > i)?.at ?? Infinity;
   if (!INTERFACE_WORDS.has(word) || (record <= first && (first !== record || first !== tokens.length - 1 || tokens[first].startsClause))) return "no";
-  return ALSO_WORK.has(word) || rest.some((t) => JOINERS.has(t) && t !== "to" && t !== "para") ? "maybe" : "yes";
+  return !CLOSABLE.has(word) || rest.some((t) => JOINERS.has(t) && t !== "to" && t !== "para") ? "maybe" : "yes";
 }
 
 /** "Cancel PO-1042", "INC-2207: close", "End SUB-12": a record can be ended like a business object. */
@@ -427,19 +487,19 @@ function destructiveWord(name: Name, reading: Reading): string | undefined {
   if (phrase) return phrase;
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i].text;
-    if (listed(DESTRUCTIVE, tokens, i, reading)) return t;
+    if (listed(DESTRUCTIVE, tokens, i, reading) && !(reading === "control" && namesTheAct(t))) return t;
     const object = endedObject(tokens, i, reading);
     if (object) return `${t} ${object}`;
     if (endsRecord(name, i)) return t;
-    if (RUN_VERBS.has(t) && verbPosition(tokens, i)) {
-      const money = tokens.slice(i + 1).find((x) => MONEY_RUNS.has(x.text));
+    if (RUN_VERBS.has(t) && (reading === "control" || verbPosition(tokens, i))) {
+      const money = (reading === "control" ? tokens : tokens.slice(i + 1)).find((x) => MONEY_RUNS.has(x.text));
       if (money) return `${t} ${money.text}`;
     }
   }
   // "DELETE-42" has the shape of an identifier. Letters that can be nothing but a verb are read as one; "PAY-3020" is a record.
   const letters = reading === "link" ? undefined : aside.find((a) => DESTRUCTIVE.anywhere.get(a.letters ?? "") === "instruction")?.letters;
   if (letters) return letters;
-  if (reading === "title" || (reading === "control" && CONFIRMING.has(tokens[0]?.text))) return titleNoun(tokens, DESTRUCTIVE_TITLE_NOUNS);
+  if (reading === "title" || (reading !== "link" && CONFIRMING.has(tokens[0]?.text))) return titleNoun(tokens, DESTRUCTIVE_TITLE_NOUNS);
   return undefined;
 }
 
@@ -451,15 +511,25 @@ function titleNoun(tokens: Token[], nouns: Set<string>): string | undefined {
 
 const accounts = (t: string) => INTERFACE_WORDS.has(t) || SMALL_WORDS.has(t) || /^\d{1,2}$/.test(t);
 
+/** Whether a name agrees to something, or says something of whoever clicks it. */
+function agreesIn(tokens: Token[]): boolean {
+  return tokens.some((t) => AGREE.has(t.text)) || Boolean(phraseIn(tokens, AGREE_PHRASES)) || (tokens.length > 1 && FIRST_PERSON.has(tokens[0].text));
+}
+
+/** "OK to all", "I have read and accept the terms": agrees from its first word on. */
+function beginsToAgree(name: string): boolean {
+  const { tokens } = takeApart(visible(name));
+  return AGREE.has(tokens[0]?.text) || Boolean(phraseAtStart(tokens, AGREE_PHRASES)) || (FIRST_PERSON.has(tokens[0]?.text) && tokens.some((t) => AGREE.has(t.text)));
+}
+
 /**
- * The only way to "safe". The name starts with a safe word or phrase, and every other part of it is accounted for: words by
- * being pieces of interface, small words or plain numbers of one or two digits; an identifier by standing after a word that
- * shows or opens the record, or after "close" and the piece of interface that is closed; the tail of a menu's name by
- * reading as a record's name. Amounts, percentages, numbered references and symbols are never accounted for: nothing says
- * what a control does with them.
+ * The only way to "safe". The name starts with a safe word or phrase, agrees to nothing, and every other part of it is
+ * accounted for: words by being pieces of interface, small words or plain numbers of one or two digits; an identifier by
+ * standing after a word that shows or opens the record, or after "close" and the piece of interface that is closed. Amounts,
+ * percentages, numbered references and symbols are never accounted for: nothing says what a control does with them.
  */
 function safeName(name: Name): NameVerdict {
-  const { tokens, tail } = name;
+  const { tokens } = name;
   const phrase = phraseAtStart(tokens, ALL_SAFE_PHRASES);
   const first = tokens[0]?.text;
   const word = phrase ?? (SAFE_WORDS.has(first) ? first : undefined);
@@ -467,62 +537,12 @@ function safeName(name: Name): NameVerdict {
   const rest = tokens.slice(from).map((t) => t.text);
   const ends = !phrase && CANCEL_OR_CLOSE.has(first);
   const showsRecord = phrase ? SHOWS_A_RECORD_PHRASES.includes(phrase) : SHOWS_A_RECORD.has(first) || (ends && endsInterface(name, 0) === "yes");
-  const aside: NonNullable<NameVerdict["aside"]> = name.aside.map((a) => ({ kind: a.kind, accounted: a.kind === "identifier" && showsRecord && a.at >= from }));
-  if (tail) aside.push({ kind: "tail", accounted: readsAsName(tail) });
-  const safe = word !== undefined && rest.every(accounts) && aside.every((a) => a.accounted)
-    // "Cancel all" cancels all of something; "Cancel all changes" says what.
-    && !(ends && rest.length > 0 && !rest.some((t) => INTERFACE_WORDS.has(t) && !ALSO_WORK.has(t)));
-  return { ...(safe ? { class: "safe" as const, word, from: "name" as const } : { class: "unknown" as const }), ...(aside.length ? { aside } : {}) };
-}
-
-// ── The tail of a menu's name ──
-
-/** Punctuation ends a record's name. A dot inside it does not ("README.md"). */
-const ENDS_A_NAME = /[:;,!?()|–—]|\.\s|\s-+\s|\s\/\s/;
-const POINTING = words(`this that these those este esta estos estas ese esa esos esas`);
-
-/** Where wording begins after "More options for". A name ends at punctuation; after "this order" none can stand at all. */
-function wordingFrom({ tokens, aside }: NonNullable<Name["tail"]>): number {
-  const end = tokens.findIndex((t, i) => (i > 0 || aside.some((a) => a.at === 0)) && ENDS_A_NAME.test(t.before));
-  const until = end < 0 ? tokens.length : end;
-  if (!POINTING.has(tokens[0]?.text)) return until;
-  // "This purchase order" is one thing.
-  let thing = 2;
-  while (thing < until && BUSINESS_OBJECTS.has(tokens[thing].text)) thing += 1;
-  return Math.min(thing, until);
-}
-
-/** The wording in the tail of a menu's name, read as wording: "More options for this order: submit and pay". */
-function tailSays(tail: NonNullable<Name["tail"]>): NameVerdict | undefined {
-  const n = wordingFrom(tail);
-  const wording: Name = {
-    tokens: tail.tokens.slice(n).map((t, i) => (i ? t : { ...t, startsClause: true })),
-    aside: tail.aside.filter((a) => a.at >= n).map((a) => ({ ...a, at: a.at - n })),
-  };
-  if (!wording.tokens.length && !wording.aside.length) return undefined;
-  return classifyTokens(wording, "control");
-}
-
-/**
- * Whether what follows "More options for" is the name of a record and nothing more. A record can be called "Approve flow",
- * so an instruction in it does not decide the class; it leaves the name open.
- */
-function readsAsName(tail: NonNullable<Name["tail"]>): boolean {
-  const { tokens, aside } = tail;
-  if (aside.some((a) => a.kind !== "identifier" || DESTRUCTIVE.anywhere.has(a.letters ?? "") || COMMIT.anywhere.has(a.letters ?? ""))) return false;
-  const until = wordingFrom(tail);
-  if (!tokens.slice(until).every((t) => accounts(t.text))) return false;
-  const name = tokens.slice(0, until);
-  return !name.some((t, i) => {
-    const verb = [DESTRUCTIVE, COMMIT].some((v) => v.anywhere.get(t.text) === "instruction") || CANCEL_OR_CLOSE.get(t.text) === "instruction";
-    // Joined by a hyphen it is a piece of the name ("ci-deploy").
-    if (verb && !OTHER_WORDS.has(t.text) && (i === 0 || /^\s+$/.test(t.before))) return true;
-    const alsoNoun = [DESTRUCTIVE, COMMIT].some((v) => v.whereAVerbStands.get(t.text) === "instruction") || END_OR_STOP.get(t.text) === "instruction" || RUN_VERBS.get(t.text) === "instruction";
-    if (!alsoNoun) return false;
-    // "Order 42" is the record by its kind; "and order" or "Order seats" may be an instruction.
-    const kind = BUSINESS_OBJECTS.has(t.text) && name.slice(i + 1).every((x) => /^\d+$/.test(x.text));
-    return i === 0 ? !kind : JOINERS.has(name[i - 1].text) || (i > 1 && POINTING.has(name[0].text));
-  }) && !phraseIn(name, DESTRUCTIVE_PHRASES);
+  const aside = name.aside.map((a) => ({ kind: a.kind, accounted: a.kind === "identifier" && showsRecord && a.at >= from }));
+  const named = rest.filter((t) => !SMALL_WORDS.has(t));
+  // "Cancel all" cancels all of something, and "Close tab" may close a bill.
+  const doubt = agreesIn(tokens) ? "agrees" : ends && rest.length && !(named.length && named.every((t) => CLOSABLE.has(t) || /^\d{1,2}$/.test(t)) && CLOSABLE.has(named[0])) ? "ends" : undefined;
+  const safe = word !== undefined && !doubt && rest.every(accounts) && aside.every((a) => a.accounted);
+  return { ...(safe ? { class: "safe" as const, word, from: "name" as const } : { class: "unknown" as const }), ...(doubt ? { doubt } : {}), ...(aside.length ? { aside } : {}) };
 }
 
 // ── What a name says ──
@@ -539,18 +559,15 @@ export function actsOnMany(all: string[]): string | undefined {
 }
 
 function classifyTokens(name: Name, reading: Reading): NameVerdict {
-  const { tokens, tail } = name;
+  const { tokens } = name;
   const destructive = destructiveWord(name, reading);
-  const tailVerdict = tail && tailSays(tail);
   if (destructive) return { class: "destructive", word: destructive, from: "name" };
-  if (tailVerdict?.class === "destructive") return tailVerdict;
-  const commit = tokens.find((_, i) => listed(COMMIT, tokens, i, reading))?.text
+  const commit = tokens.find((t, i) => listed(COMMIT, tokens, i, reading) || (reading === "control" && namesTheAct(t.text)))?.text
     ?? (reading === "title" ? titleNoun(tokens, COMMIT_TITLE_NOUNS) : undefined)
     ?? actsOnMany(tokens.map((t) => t.text));
-  if (commit) return { class: "commit", word: commit, from: "name" };
-  if (tailVerdict?.class === "commit") return tailVerdict;
+  if (commit) return { class: "commit", word: commit, from: "name", ...(agreesIn(tokens) ? { doubt: "agrees" as const } : {}) };
   const read = safeName(name);
-  if (read.class === "safe") return read;
+  if (read.class === "safe" || reading === "control") return read;
   // "Full refund", "Continue refund": the noun of something consequential, with no reading word in front of it.
   const noun = tokens.find((t) => DESTRUCTIVE_OR_NOUN.has(t.text));
   if (noun && !NOUN_HEADS.has(lastWord(tokens)) && !READING.has(tokens[0].text)) return { class: "commit", word: noun.text, from: "name" };
@@ -560,11 +577,41 @@ function classifyTokens(name: Name, reading: Reading): NameVerdict {
 const says = (name: string, reading: Reading) => readingsOf(name).map((n) => classifyTokens(n, reading)).reduce(stricter);
 
 /**
- * What a name says: destructive beats commit, whole words anywhere in it; safe only when every part of it is accounted for
- * (`safeName`). A safe word in front of anything else is unknown.
+ * What a control's name says: destructive beats commit, whole words with their endings anywhere in it; safe only when every
+ * part of it is accounted for (`safeName`). A safe word in front of anything else is unknown.
  */
 export function classifyName(name: string): NameVerdict {
   return says(name, "control");
+}
+
+/** The same for words that can name a place: those of an address, or of a link or a tab that is only described. */
+export function classifyPlaceName(name: string): NameVerdict {
+  return says(name, "place");
+}
+
+const plainWords = (s: string): string[] => takeApart(visible(s)).tokens.map((t) => t.text);
+
+/** What may follow a word that steps through a form. "Back to results" leaves the form, and "Next PO-1043" goes to another record. */
+const OF_THE_FORM = words(`
+  step steps page pages section sections screen details information next previous
+  paso pasos pagina paginas seccion secciones pantalla detalles informacion siguiente anterior
+`);
+const FORWARD = words(`next continue proceed siguiente continuar`);
+const BACKWARD = words(`back previous prev atras volver anterior regresar`);
+
+/** Which way a name steps through the form it stands in; undefined for every name that does anything else. */
+export function stepOf(name: string): "forward" | "back" | undefined {
+  const read = classifyName(name);
+  if (read.class !== "safe" || read.aside) return undefined;
+  const all = plainWords(name);
+  const [first, ...rest] = all[0] === "go" && all[1] === "back" ? all.slice(1) : all;
+  if (!rest.every((t) => OF_THE_FORM.has(t) || SMALL_WORDS.has(t) || /^\d{1,2}$/.test(t))) return undefined;
+  return FORWARD.has(first) ? "forward" : BACKWARD.has(first) ? "back" : undefined;
+}
+
+/** Whether a control of the screen is a step of its form in that direction. The one reader for discovery, runs and Undo. */
+export function isFormStep(m: SemanticElement, direction: "forward" | "back"): boolean {
+  return m.role === "button" && !m.commit && !m.disabled && m.pressed === undefined && m.expanded === undefined && stepOf(m.name) === direction && readControl(m).class === "safe";
 }
 
 // ── Dialogs ──
@@ -577,89 +624,25 @@ function classifyDialog(dialogName: string): NameVerdict {
   return { ...dialogName.split(DIALOG_NAME_SEPARATOR).map((p) => says(p, "title")).reduce(stricter), from: "dialog" };
 }
 
-/** What a title can be about when it is about looking at things. Settings, options, edits and changes are stored, and a selection is made. */
-const VIEWS = words(`
-  filter filters column columns sort sorting step steps help detail details view views tab tabs list page pages search results preview navigation menu
-  filtro filtros columna columnas paso pasos ayuda detalle detalles vista vistas pestana pestanas lista listado pagina paginas busqueda resultados navegacion
-`);
-const CONTAINERS = words(`dialog window panel sidebar drawer popup modal section sections dialogo ventana seccion secciones`);
-const LOOKING = words(`view see show ver mostrar`);
-
-/**
- * Whether a dialog's title is about looking at things and nothing else ("Filters", "Step 2 of 3"), so that agreeing to it
- * changes only what is shown. After the last of the steps comes whatever the steps were for.
- */
-export function isViewTitle(dialogName: string): boolean {
-  return dialogName.split(DIALOG_NAME_SEPARATOR).every((part) => {
-    const { tokens, aside, tail } = takeApart(visible(part));
-    const t = tokens.map((x) => x.text);
-    const [step, of] = t.filter((x) => /^\d+$/.test(x));
-    return !aside.length && !tail && !(of !== undefined && step === of) && t.some((x) => VIEWS.has(x)) && t.every((x) => VIEWS.has(x) || CONTAINERS.has(x) || LOOKING.has(x) || SMALL_WORDS.has(x) || /^\d{1,2}$/.test(x));
-  });
-}
-
-const plainWords = (s: string): string[] => takeApart(visible(s)).tokens.map((t) => t.text);
-
-const CANCEL_NOUNS = words(`cancellation cancelation closure cancelacion cierre`);
-/** To cancel, close or stop, in the languages a title is most often in besides English and Spanish. Only for an ambiguous "Cancel". */
-const CANCEL_ELSEWHERE = words(`
-  annuler resilier annulation resiliation fermer cloturer arreter annulla annullare annullamento disdire disdetta chiudere interrompere
-  annuleren opzeggen opzegging sluiten stoppen stopzetten stornieren stornierung abbrechen kundigen kundigung beenden schließen
-  encerrar cancelamento encerramento fechar parar anular anula anule
-`);
-/** To keep or go on. "No" to one of these is the consequential answer. */
-const KEEPING = new Map([
-  ...englishForms(["keep", "stay", "remain", "retain", "save", "continue", "renew", "extend", "preserve", "hold"]),
-  ...spanishForms(["mantener", "conservar", "guardar", "continuar", "seguir", "quedar", "renovar", "prorrogar"]),
-]);
-const KEEPING_TOO = words(`kept unsaved still sigue siga aun todavia garder conserver behalten behouden houden mantenere conservare tenere manter`);
-const DECLINING = words(`no not never later nunca`);
-const DISMISSING = englishForms(["dismiss"]);
-const BACKWARDS = words(`back previous prev atras volver anterior regresar`);
-
-/**
- * Whether what looks like the way out of a dialog may be the consequential answer: a way out that the title itself speaks
- * of doing ("Cancel" where it speaks of cancelling, closing, stopping or ending in any form; "Dismiss" where of
- * dismissing; "Back" where of going back), and "No" where it asks whether to keep something or go on.
- */
-function ambiguousAnswer(name: string, title: string): boolean {
-  const said = plainWords(name), asked = plainWords(title);
-  if (DECLINING.has(said[0]) || KEEPING.has(said[0]) || (said[0] === "ahora" && said[1] === "no")) return asked.some((w) => KEEPING.has(w) || KEEPING_TOO.has(w));
-  if (said.some((w) => DISMISSING.has(w))) return asked.some((w) => DISMISSING.has(w));
-  if (said.some((w) => BACKWARDS.has(w))) return asked.some((w) => BACKWARDS.has(w));
-  // "Close window" says what it closes, unless the title speaks of the same window.
-  if (!said.some((w) => CANCEL_OR_CLOSE.has(w)) || said.some((w) => INTERFACE_NOUNS.has(w) && !asked.includes(w))) return false;
-  if (PROOF_OF_NOUN.has(asked[asked.length - 1])) return false;
-  return asked.some((w, i) => CANCEL_OR_CLOSE.has(w) || CANCEL_NOUNS.has(w) || CANCEL_ELSEWHERE.has(w) || (END_OR_STOP.has(w) && !END_OF_TIME.has(asked[i + 1])));
-}
-
-/** Which of the three groups a name's own words put it in; undefined when they are not safe. */
-function groupOf(name: string): "leaves" | "shows" | "agrees" | undefined {
-  if (classifyName(name).class !== "safe") return undefined;
+/** Leaves, steps or goes on, whatever the rest of the name says: in a dialog that can be the answer to it. */
+function canAnswer(name: string): boolean {
   const { tokens } = takeApart(visible(name));
-  const starts = (set: Set<string>, phrases: string[]) => Boolean(phraseAtStart(tokens, phrases)) || set.has(tokens[0].text);
-  return starts(AGREE, AGREE_PHRASES) ? "agrees" : starts(WAY_OUT, WAY_OUT_PHRASES) ? "leaves" : "shows";
+  return WAY_OUT.has(tokens[0]?.text) || STEP.has(tokens[0]?.text) || Boolean(phraseAtStart(tokens, WAY_OUT_PHRASES));
 }
 
-/** Cancel, close, back, no: the way out without doing what is proposed. Give the dialog's name to rule out an ambiguous "Cancel". */
-export function isDismissal(name: string, dialogName?: string): boolean {
-  return groupOf(name) === "leaves" && !(dialogName && ambiguousAnswer(name, dialogName));
-}
-
-/** Words that show or step, and in the title of a dialog name something done to a record: "Skip" in "Skip training?". */
-const ALSO_DONE = words(`skip hide open omitir ocultar abrir`);
-
-/** What a dialog makes of a control in it; undefined when the control keeps its own reading. */
-function inDialog(name: string, own: NameVerdict, dialogName: string, role: ElementRole | undefined): NameVerdict | undefined {
-  const group = groupOf(name);
-  const unknown = (doubt: NameVerdict["doubt"]): NameVerdict => ({ class: "unknown", from: "dialog", doubt });
-  if (group === "leaves") return ambiguousAnswer(name, dialogName) ? unknown("ambiguous") : undefined;
+/**
+ * What a control in a dialog does. Nothing is safe there by its name: only the title and the text say what an answer does,
+ * and a person reads them. A title that is destructive or a commit gives its class to every control but a plain way out.
+ */
+function inDialog(name: string, own: NameVerdict, dialogName: string, role: ElementRole | undefined): NameVerdict {
+  const leaves = own.class === "safe" && !STEP.has(own.word!) && canAnswer(name);
   const dialog = classifyDialog(dialogName);
-  // "Continue" in "Delete all records?" deletes the records. An item of a menu does what the item says.
-  if (role !== "menuitem" && (dialog.class === "destructive" || (dialog.class === "commit" && own.class !== "commit"))) return dialog;
-  if (group === "agrees" && !isViewTitle(dialogName)) return unknown("agrees");
-  if (group === "shows" && !isViewTitle(dialogName) && ALSO_DONE.has(own.word!) && plainWords(dialogName).includes(own.word!)) return unknown("agrees");
-  return undefined;
+  // An item of a menu does what the item says, and a link in a dialog leads somewhere.
+  const does = role === "menuitem" || (role === "link" && own.doubt !== "agrees" && !canAnswer(name)) || leaves;
+  if (!does && (dialog.class === "destructive" || (dialog.class === "commit" && own.class !== "commit"))) return { ...dialog, ...(own.doubt ? { doubt: own.doubt } : {}) };
+  if (own.class === "commit") return own;
+  const doubt = own.doubt === "agrees" ? "agrees" : canAnswer(name) ? "answers" : own.doubt;
+  return { class: "unknown", from: "dialog", ...(doubt ? { doubt } : {}), ...(own.class === "unknown" && own.aside ? { aside: own.aside } : {}) };
 }
 
 // ── Controls ──
@@ -674,6 +657,8 @@ const REFUND_FORM_ITEM = /^refund (payment|charge|invoice|order)$/;
 
 export interface ControlDescription {
   name: string;
+  /** The text somebody sees on it, where the name leaves some of it out (`SemanticElement.shows`). Both are read. */
+  shows?: string;
   role?: ElementRole;
   /** Accessible name and first heading of the dialog the control sits in, if any (`SemanticElement.dialogName`). */
   dialogName?: string;
@@ -695,55 +680,78 @@ export function hasDestination(href: string | undefined): boolean {
 /** A link named "Approve requisitions" or "Pay invoices" opens the list of them; the verb is the list's purpose. */
 const WORKLIST_LINK = /^(approve|pay|aprobar|pagar) (?!.*\b(all|every|selected|todo|todos|todas)\b).*s$/;
 
-/** What activating a control would do, judged by its name, role, destination and dialog. */
+/** What activating a control would do, judged by its name, what it shows, its role, destination and dialog. */
 export function classifyControl(c: ControlDescription): NameVerdict {
   // Tabs only switch panels, whatever they are called.
   if (c.role === "tab") return { class: "safe", from: "role" };
+  const names = c.shows ? [c.name, c.shows] : [c.name];
+  const own = names.map((n) => says(n, "control")).reduce(stricter);
   const read = takeApart(visible(c.name));
   const text = read.tokens.map((t) => t.text).join(" ");
-  const wordsOnly = !read.aside.length && !read.tail;
-  const own = says(c.name, "control");
+  const wordsOnly = !read.aside.length;
   if (c.role === "link" && (c.href === undefined || hasDestination(c.href))) {
     // Links navigate; a destructive instruction makes one suspect, and so does an address that does more than show a page.
-    const link = says(c.name, "link");
+    const link = names.map((n) => says(n, "link")).reduce(stricter);
     if (link.class === "destructive" && !(wordsOnly && WORKLIST_LINK.test(text))) return link;
     const leads = c.href === undefined ? undefined : readAddress(c.href, { link: true });
     if (leads && leads.class !== "safe") return { class: leads.class, word: leads.word, from: "url" };
-    // Agreement is never navigation, also where it is drawn as a link.
-    const agreed = c.dialogName && groupOf(c.name) === "agrees" ? inDialog(c.name, own, c.dialogName, c.role) : undefined;
-    return agreed ?? { class: "safe", from: "role" };
+    if (c.dialogName) return inDialog(c.name, own.class === "destructive" || own.class === "commit" ? { class: "unknown", ...(own.doubt ? { doubt: own.doubt } : {}) } : own, c.dialogName, c.role);
+    // Agreement is never navigation, also where it is drawn as a link. "How to accept payments" only holds the word.
+    if (names.some(beginsToAgree)) return { class: "unknown", doubt: "agrees" };
+    return { class: "safe", from: "role" };
   }
   if (c.role === "menuitem" && own.word === "refund" && wordsOnly && REFUND_FORM_ITEM.test(text)) return { class: "unknown" };
   if (own.class === "destructive") return own;
-  const verdict = (c.dialogName && inDialog(c.name, own, c.dialogName, c.role)) || own;
-  return c.submit && verdict.class === "unknown" ? { class: "commit", word: "submit", from: "submit" } : verdict;
+  const verdict = c.dialogName ? inDialog(c.name, own, c.dialogName, c.role) : own;
+  return c.submit && verdict.class === "unknown" ? { class: "commit", word: "submit", from: "submit", ...(verdict.doubt ? { doubt: verdict.doubt } : {}) } : verdict;
 }
 
-const ASIDE_TEXT: Record<AsideKind, string> = { identifier: "the number of a record", figure: "an amount, a percentage or a numbered reference", symbol: "a symbol", tail: "more than the name of a record" };
+/** The same for a control of a screen that was read, so that nobody leaves out a part of it. Its submit type is in `commitReason`. */
+export const readControl = (m: SemanticElement): NameVerdict =>
+  classifyControl({ name: m.name, shows: m.shows, role: m.role, dialogName: m.dialogName, href: m.role === "link" ? (m.href ?? "") : undefined });
+
+/**
+ * Whether something that was seen of a control, that it says it is expanded or what discovery saw it do, can speak for it:
+ * only where the reader does not know the name and has nothing against it. A listed word, an agreement, an amount, a symbol
+ * and a possible answer to a dialog are something against it.
+ */
+export const openToEvidence = (v: NameVerdict): boolean => v.class === "unknown" && v.from !== "url" && !v.doubt && !v.aside?.some((a) => !a.accounted && a.kind !== "identifier");
+
+const ASIDE_TEXT: Record<AsideKind, string> = { identifier: "the number of a record", figure: "an amount, a percentage or a numbered reference", symbol: "a symbol" };
+const DOUBT_TEXT: Record<Doubt, string> = {
+  agrees: "it agrees to something, and that is a person's to say",
+  answers: "in a dialog it can be the answer to what the dialog proposes",
+  ends: "nothing says what it cancels or closes",
+};
 
 /** One phrase saying why, for the Work Graph, the approval request and the audit. */
 export function explainVerdict(v: NameVerdict): string {
-  if (v.class === "unknown" && v.from === "dialog") return v.doubt === "agrees" ? "nothing in the dialog's name says what going ahead does" : "it may leave the dialog or do what the dialog proposes";
+  if (v.class === "destructive" || v.class === "commit") {
+    const what = v.class === "destructive" ? "external or destructive" : "a commit";
+    if (v.from === "submit") return `${what}: it submits a form`;
+    return `${what}: "${v.word}" in ${v.from === "dialog" ? "the dialog's name" : v.from === "url" ? "its address" : "its name"}`;
+  }
+  if (v.class === "unknown" && v.from === "dialog" && v.doubt === "agrees") return "nothing in the dialog's name says what going ahead does";
+  if (v.class === "unknown" && v.doubt) return DOUBT_TEXT[v.doubt];
   if (v.class === "unknown" && v.from === "url") return "its address cannot be read, or is no web page";
   const unread = v.class === "unknown" ? v.aside?.find((a) => !a.accounted) : undefined;
   if (unread) return `its name holds ${ASIDE_TEXT[unread.kind]}, and nothing says what it does with that`;
-  if (v.class !== "destructive" && v.class !== "commit") return "nothing in its name says what it does";
-  const what = v.class === "destructive" ? "external or destructive" : "a commit";
-  if (v.from === "submit") return `${what}: it submits a form`;
-  return `${what}: "${v.word}" in ${v.from === "dialog" ? "the dialog's name" : v.from === "url" ? "its address" : "its name"}`;
+  if (v.class === "unknown" && v.from === "dialog") return "in a dialog its name does not say what it does";
+  return "nothing in its name says what it does";
 }
 
 /**
  * The word lists, for a reader outside the engine: base forms, the words that are also nouns and the phrases included.
- * They are not the whole rule: inflected forms count too, and position, objects ("cancel order") and dialogs matter.
+ * They are not the whole rule: inflected forms count too, and objects ("cancel order") and dialogs matter.
  */
-export function describeVocabulary(): { destructive: string[]; commit: string[]; safe: string[]; dismiss: string[]; languages: string[] } {
+export function describeVocabulary(): { destructive: string[]; commit: string[]; safe: string[]; dismiss: string[]; agree: string[]; languages: string[] } {
   const once = (...parts: Iterable<string>[]) => [...new Set(parts.flatMap((p) => [...p]))];
   return {
     destructive: once(DESTRUCTIVE.base, DESTRUCTIVE_PHRASES),
     commit: once(COMMIT.base),
-    safe: once(SHOW_OR_STEP, AGREE, SHOW_PHRASES, AGREE_PHRASES),
+    safe: once(STEP, SHOW, SHOW_PHRASES),
     dismiss: once(WAY_OUT, WAY_OUT_PHRASES),
+    agree: once(AGREE, AGREE_PHRASES, ["i understand", "i agree"]),
     languages: ["English", "Spanish"],
   };
 }
@@ -763,8 +771,8 @@ export function endingAmong(all: string[]): string | undefined {
 
 /** "Sent", "Archived", "Closing": a form that tells what is or was done, and instructs nobody. */
 export const onlyTells = (w: string): boolean => {
-  const form = [DESTRUCTIVE, COMMIT].flatMap((v) => [v.anywhere.get(w), v.whereAVerbStands.get(w)]).find(Boolean) ?? CANCEL_OR_CLOSE.get(w) ?? END_OR_STOP.get(w);
-  return form !== undefined && form !== "instruction";
+  const form = [DESTRUCTIVE, COMMIT].flatMap((v) => [v.anywhere.get(w), v.alsoNouns.get(w)]).find(Boolean) ?? CANCEL_OR_CLOSE.get(w) ?? END_OR_STOP.get(w);
+  return form === "telling" || form === "participle";
 };
 /** An instruction that is no other word: "delete", not "pay". */
 export const isOnlyAVerb = (w: string): boolean => [DESTRUCTIVE, COMMIT].some((v) => v.anywhere.get(w) === "instruction");
@@ -793,7 +801,7 @@ const isObject = (w: string) => JOINED_OBJECTS.has(w) || PLACES.has(w) || BUSINE
  * `commits` are the commit words that count in an address. "Sender", "payroll", "closet" and "purchaseorder" hold none.
  */
 export function joinedVerb(word: string, commits: Set<string>): string | undefined {
-  const acts = (v: string) => v !== "purchase" && (DESTRUCTIVE.anywhere.get(v) === "instruction" || DESTRUCTIVE.whereAVerbStands.get(v) === "instruction" || CANCEL_OR_CLOSE.get(v) === "instruction" || commits.has(v));
+  const acts = (v: string) => v !== "purchase" && (DESTRUCTIVE.anywhere.get(v) === "instruction" || DESTRUCTIVE.alsoNouns.get(v) === "instruction" || CANCEL_OR_CLOSE.get(v) === "instruction" || commits.has(v));
   for (let i = 2; i <= Math.min(20, word.length - 2); i++) {
     const front = word.slice(0, i), rest = word.slice(i);
     if (END_OR_STOP.get(front) === "instruction" && isObject(rest) && !/^users?$/.test(rest)) return front;
@@ -821,14 +829,16 @@ const PLACES = words(`
 /** Places whose name is also an instruction in front of another noun: "Report customer", "Log activity", "Page people". */
 const VERB_OR_PLACE = words(`report log list page plan lease invoice`);
 
+const LOOKING = words(`view see show ver mostrar`);
+
 const small = (w: string) => SMALL_WORDS.has(w) || /^\d{1,2}$/.test(w);
 /** Whether a word names a place or a thing of the business, so that finding it in an address says nothing about an action. */
 export const isPlaceWord = (w: string): boolean => small(w) || PLACES.has(w) || BUSINESS_OBJECTS.has(w) || INTERFACE_WORDS.has(w) || NOUN_HEADS.has(w);
 
 /** Whether a name is only words for places in an application: "Orders", "Payment history", "View all invoices". */
 export function namesAPlace(name: string): boolean {
-  const { tokens, aside, tail } = takeApart(visible(name));
-  if (aside.length || tail) return false;
+  const { tokens, aside } = takeApart(visible(name));
+  if (aside.length) return false;
   const all = tokens.map((t) => t.text);
   const shows = LOOKING.has(all[0]);
   const rest = shows ? all.slice(1) : all;

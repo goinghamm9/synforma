@@ -1,7 +1,7 @@
 import type { ElementRole, PageModel, SemanticElement } from "../types";
-import { accessibleDescription, accessibleName, groupName, groupNames, isFormControl } from "./accessible-name";
+import { accessibleDescription, accessibleName, groupName, groupNames, isFormControl, shownBeside } from "./accessible-name";
 import { hashString, normalizeText, slug } from "./text";
-import { classifyControl, DIALOG_NAME_SEPARATOR, explainVerdict } from "./vocabulary";
+import { classifyControl, DIALOG_NAME_SEPARATOR, explainVerdict, type ControlDescription } from "./vocabulary";
 
 /**
  * Universal Interaction Layer — DOM observer.
@@ -133,14 +133,32 @@ export function isVisible(el: Element): boolean {
   return r.width > 0 && r.height > 0;
 }
 
+type Sees = (el: Element) => boolean;
+
+/** The parts of a page that an open dialog hides from everybody else: what stands beside it, on any level above it. */
+function coveredBy(dialogs: Element[]): Element[] {
+  const covers = new Set<Element>();
+  for (const d of dialogs) for (let node = d.parentElement; node; node = node.parentElement) for (const beside of Array.from(node.children)) if (!beside.contains(d) && beside.matches("[aria-hidden='true'], [inert]")) covers.add(beside);
+  return [...covers];
+}
+
+/** Whether an element would be seen if the dialogs were gone. Covered is not gone: a form behind a dialog still holds its values. */
+function seenBehind(dialogs: Element[], covers: Element[]): Sees {
+  return (el) => {
+    if (dialogs.some((d) => d.contains(el)) || !isRendered(el)) return false;
+    for (let node = el.closest("[aria-hidden='true'], [inert]"); node; node = node.parentElement?.closest("[aria-hidden='true'], [inert]") ?? null) if (!covers.includes(node)) return false;
+    return el.ownerDocument.defaultView?.getComputedStyle(el).opacity !== "0";
+  };
+}
+
 /**
  * The box or the radio button behind a styled label: the application hides the input itself and shows its label, which
  * ticks it. What is hidden from everybody (aria-hidden, inert) stays hidden.
  */
-function hasVisibleLabel(el: Element, doc: Document): boolean {
-  if (el.tagName.toLowerCase() !== "input" || !/^(checkbox|radio)$/.test((el as HTMLInputElement).type) || el.closest("[aria-hidden='true'], [hidden], [inert]")) return false;
+function hasVisibleLabel(el: Element, doc: Document, sees: Sees): boolean {
+  if (el.tagName.toLowerCase() !== "input" || !/^(checkbox|radio)$/.test((el as HTMLInputElement).type) || el.matches("[aria-hidden='true'], [inert]") || el.closest("[hidden]")) return false;
   const label = el.closest("label") ?? (el.id ? doc.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
-  return Boolean(label && isVisible(label));
+  return Boolean(label && sees(label));
 }
 
 /** The buttons of a radio group an application has built itself: the ones in the same group. */
@@ -194,7 +212,7 @@ interface Above {
 }
 
 /** What stands above an element, from outermost to innermost: landmarks, preceding headings, disclosure/tab labels. */
-function namesAbove(el: Element, doc: Document): Above[] {
+function namesAbove(el: Element, doc: Document, sees: Sees): Above[] {
   const path: Above[] = [];
   const seen = new Set<Element>();
   let node: Element | null = el.parentElement;
@@ -214,7 +232,7 @@ function namesAbove(el: Element, doc: Document): Above[] {
     else if (label && node.tagName.toLowerCase() === "section") local.push({ text: label, by: "name", from: node, aside: true });
     // Nearest preceding heading inside this container (not containing the element).
     const headings = Array.from(node.querySelectorAll(HEADINGS)).filter(
-      (h) => !seen.has(h) && !h.contains(el) && precedes(h, el) && isVisible(h),
+      (h) => !seen.has(h) && !h.contains(el) && precedes(h, el) && sees(h),
     );
     if (headings.length) {
       const h = headings[headings.length - 1];
@@ -242,10 +260,10 @@ const textsOf = (names: Above[]) => names.map((n) => n.text).filter((t, i, all) 
  * made there, but do not count among every field: a menu in the page's header would make every step's heading a part's,
  * and a list would change what a heading is while it is open.
  */
-function standing(doc: Document, fields: Element[], choices: Element[], menus: Element[]): (names: Above[]) => string[] {
+function standing(doc: Document, sees: Sees, fields: Element[], choices: Element[], menus: Element[]): (names: Above[]) => string[] {
   const every = [...fields, ...choices];
   const marks = [...every, ...menus];
-  const headings = Array.from(doc.querySelectorAll(HEADINGS)).filter(isVisible);
+  const headings = Array.from(doc.querySelectorAll(HEADINGS)).filter(sees);
   const first = headings.find((h) => h.tagName.toLowerCase() === "h1");
   const rank = (h: Element) => Number(h.getAttribute("aria-level") ?? /^h([1-6])$/i.exec(h.tagName)?.[1] ?? 2);
   const partOf = (h: Element) => {
@@ -328,8 +346,8 @@ export function dialogTextAt(el: Element | undefined): string | undefined {
 }
 
 /** The commit side of a button, a menu item or a link; undefined when its words do not put it there. */
-function classifyCommit(role: ElementRole, name: string, el: Element, dialogName?: string): SemanticElement["commitReason"] {
-  const verdict = classifyControl({ name, role, dialogName, submit: el.getAttribute("type") === "submit", href: role === "link" ? (el.getAttribute("href") ?? "") : undefined });
+function classifyCommit(control: ControlDescription, el: Element): SemanticElement["commitReason"] {
+  const verdict = classifyControl({ ...control, submit: el.getAttribute("type") === "submit", href: control.role === "link" ? (el.getAttribute("href") ?? "") : undefined });
   if (verdict.class !== "destructive" && verdict.class !== "commit") return undefined;
   return { class: verdict.class, why: explainVerdict(verdict) };
 }
@@ -345,13 +363,16 @@ function noteDisabled(model: SemanticElement, options: { text: string; disabled:
   if (off.length) model.disabledOptions = off;
 }
 
-export function snapshotDocument(doc: Document, url: string): Snapshot {
+/** `behind`: read what the open dialogs cover instead, for `PageModel.behind`. */
+export function snapshotDocument(doc: Document, url: string, behind = false): Snapshot {
   const elements = new Map<string, Element>();
   const models: SemanticElement[] = [];
   const above = new Map<SemanticElement, Above[]>();
   const keyCounts = new Map<string, number>();
 
   const openDialogs = Array.from(doc.querySelectorAll(DIALOG_SELECTOR)).filter(isVisible);
+  const covers = coveredBy(openDialogs);
+  const sees = behind ? seenBehind(openDialogs, covers) : isVisible;
   const dialogTitles = openDialogs.map((d) => dialogNameOf(d, doc) || NAMELESS_DIALOG);
 
   const nodes = Array.from(doc.querySelectorAll(INTERACTIVE_SELECTOR));
@@ -361,7 +382,7 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
   for (const el of nodes) {
     const role = roleOf(el);
     if (role === "unknown" || role === "heading") continue;
-    const visible = isVisible(el) || hasVisibleLabel(el, doc);
+    const visible = sees(el) || hasVisibleLabel(el, doc, sees);
     if (!visible) continue;
     // Skip elements that are only containers of other interactive elements (e.g. a link wrapping a button).
     let name = accessibleName(el, doc);
@@ -435,7 +456,7 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     visible: boolean,
     extra: { options?: string[]; value?: string },
   ): SemanticElement {
-    const names = namesAbove(el, d);
+    const names = namesAbove(el, d, sees);
     const path = textsOf(names.filter((n) => !n.aside));
     const rect = el.getBoundingClientRect();
     const dialog = el.closest(DIALOG_SELECTOR);
@@ -454,6 +475,8 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     // One without a name says nothing about what agreeing to it does, which is not the same as no dialog.
     const dialogName = dialog ? dialogTitleOf(dialog, d) || NAMELESS_DIALOG : "";
     if (dialogName) model.dialogName = dialogName;
+    const shows = role === "button" || role === "link" || role === "menuitem" ? shownBeside(el, name) : undefined;
+    if (shows) model.shows = shows;
     if (el.closest("form,[role='form']") || (el as HTMLInputElement).form) model.inForm = true;
     const desc = accessibleDescription(el, d);
     if (desc) model.description = desc;
@@ -481,7 +504,7 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     if (role === "link") {
       const href = (el as HTMLAnchorElement).getAttribute("href") ?? "";
       model.href = href;
-      const reason = classifyCommit(role, name, el, dialogName);
+      const reason = classifyCommit({ name, shows, role, dialogName }, el);
       if (reason) {
         model.commit = true;
         model.commitReason = reason;
@@ -515,7 +538,7 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
       model.checked = el.getAttribute("aria-checked") === "true" || el.getAttribute("data-state") === "checked";
     }
     if (role === "button" || role === "menuitem") {
-      const reason = classifyCommit(role, name, el, dialogName);
+      const reason = classifyCommit({ name, shows, role, dialogName }, el);
       model.commit = Boolean(reason);
       if (reason) model.commitReason = reason;
       if (el.getAttribute("aria-haspopup")) {
@@ -532,13 +555,13 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
   const secondaryHeadings = headingEls.filter((h) => h.tagName.toLowerCase() !== "h1").map(headingText);
 
   const alerts = Array.from(doc.querySelectorAll("[role='alert'],[aria-live='assertive']"))
-    .filter(isVisible)
+    .filter(sees)
     .map((a) => (a.textContent ?? "").replace(/\s+/g, " ").trim())
     .filter(Boolean);
 
   // A loading skeleton says nothing was done yet, and "Step 2 of 3" inside a form is the form's own progress.
   const statuses = Array.from(doc.querySelectorAll("[role='status'],output,[aria-live='polite']"))
-    .filter((s) => isVisible(s) && !s.closest("[aria-busy='true']") && (s.getAttribute("role") === "status" || !s.closest("form,[role='form']")))
+    .filter((s) => sees(s) && !s.closest("[aria-busy='true']") && (s.getAttribute("role") === "status" || !s.closest("form,[role='form']")))
     .map(headingText)
     .filter(Boolean);
 
@@ -547,7 +570,7 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     .filter((x): x is string => Boolean(x));
 
   const tables = Array.from(doc.querySelectorAll("table"))
-    .filter(isVisible)
+    .filter(sees)
     .map((t) => {
       const headers = Array.from(t.querySelectorAll("thead th, thead td")).map(headingText).filter(Boolean);
       const rows = t.querySelectorAll("tbody tr").length;
@@ -574,7 +597,7 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     });
 
   const definitions: { label: string; value: string }[] = [];
-  for (const dl of Array.from(doc.querySelectorAll("dl")).filter(isVisible)) {
+  for (const dl of Array.from(doc.querySelectorAll("dl")).filter(sees)) {
     const dts = Array.from(dl.querySelectorAll("dt"));
     for (const dt of dts) {
       let dd = dt.nextElementSibling;
@@ -589,7 +612,7 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
   const elementsOf = (list: SemanticElement[]) => list.map((m) => elements.get(m.key)!);
   const choices = models.filter((m) => m.pressed !== undefined || (m.role === "tab" && !m.panel));
   const menus = models.filter((m) => m.popup || m.role === "menuitem" || m.role === "option");
-  const under = standing(doc, elementsOf(fields), elementsOf(choices), elementsOf(menus));
+  const under = standing(doc, sees, elementsOf(fields), elementsOf(choices), elementsOf(menus));
   for (const m of models) m.under = under(above.get(m)!);
   const actions = models.filter((m) => ["button", "link", "menuitem", "tab"].includes(m.role));
 
@@ -620,10 +643,16 @@ export function snapshotDocument(doc: Document, url: string): Snapshot {
     dialogs: dialogTitles,
     tables,
     definitions,
+    ...(!behind && covers.length ? { behind: coveredPart(doc, url) } : {}),
     fingerprint: hashString(fpParts.join("||")),
     capturedAt: Date.now(),
   };
   return { page, elements };
+}
+
+function coveredPart(doc: Document, url: string): PageModel["behind"] {
+  const { fields, definitions } = snapshotDocument(doc, url, true).page;
+  return { fields, definitions };
 }
 
 /** Normalized display name of a page state: route pattern + secondary headings. */

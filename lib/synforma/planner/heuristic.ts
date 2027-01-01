@@ -1,8 +1,7 @@
 import type { DiscoveredState } from "../engine/explorer";
 import { personEntries, personEntryFor, usableAnswer } from "../engine/judgment";
-import { visible } from "../interaction/address";
 import { ground, keywordsOf } from "../interaction/grounding";
-import { acronymsIn, collapseAcronyms, similarity, tokenize } from "../interaction/text";
+import { acronymsIn, collapseAcronyms, similarity, tokenize, unjoined, visible } from "../interaction/text";
 import { generalizeRoute } from "../interaction/snapshot";
 import { nodeId, upsertEdge, upsertNode } from "../graph/work-graph";
 import type {
