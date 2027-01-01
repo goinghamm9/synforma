@@ -796,7 +796,7 @@ async function schedule(seed: number): Promise<{ broken: string[]; trace: string
         default: {
           const key = `k${rnd.int(4)}`, value = `v${rnd.int(3)}`;
           const known = first.get(key);
-          const closed = aborting;
+          const closed = aborting || before.wallClockMs === 0;
           const got = ctx.observe(key, value);
           const want = closed ? "refused" : known === undefined ? "first" : known === value ? "same" : "conflict";
           must(got === want, `7: ${got} instead of ${want}`);
