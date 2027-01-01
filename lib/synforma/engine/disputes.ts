@@ -21,7 +21,7 @@ import { listInQuestion, listIn, storedReading } from "./own-list";
 type About = Pick<Program, "objectiveText" | "parsed">;
 type WithReaders = About & Pick<Program, "ensemble" | "rulings" | "workflow" | "planner" | "flagged" | "proposals" | "accepted">;
 /** A report as it was stored. The budget is absent when it could not be read. */
-export type StoredReport = Omit<EnsembleReport, "budget"> & { budget?: EnsembleReport["budget"]; workflowId?: string; words?: Record<string, string> };
+export type StoredReport = Omit<EnsembleReport, "budget" | "proposals"> & { budget?: EnsembleReport["budget"]; workflowId?: string; words?: Record<string, string>; cut?: number };
 
 // ─────────────── reading ───────────────
 
@@ -74,7 +74,7 @@ const Report = z.object({
   judgment: listOf(z.string()),
   objective: z.object({ readBy: z.array(z.string()), leads: z.array(z.object({ member: z.string(), objectHints: z.array(z.string()), entryHints: z.array(z.string()) })) }).optional().catch(undefined),
   cut: count.optional().catch(undefined),
-  budget: z.object({ limit: Limit, calls: count, tokens: count, waitedMs: z.number().nonnegative() }).optional().catch(undefined),
+  budget: z.object({ limit: Limit, calls: count, tokens: count, waitedMs: z.number().nonnegative(), decisions: count.optional() }).optional().catch(undefined),
   workflowId: z.string().optional().catch(undefined),
   words: z.record(z.string(), z.string()).optional().catch(undefined),
 });
@@ -448,7 +448,7 @@ export function disputesOf(program: WithReaders, states: DiscoveredState[] = [])
 
   const place = (d: DisputeView) => {
     const at = program.parsed?.requirements.findIndex((r) => r.id === d.requirement?.id) ?? -1;
-    return d.kind === "plan" && !d.ruling && d.entry === undefined ? -2 : d.kind === "destination" ? -1 : at < 0 ? Infinity : at;
+    return d.kind === "list" ? -3 : d.kind === "plan" && !d.ruling && d.entry === undefined ? -2 : d.kind === "destination" ? -1 : at < 0 ? Infinity : at;
   };
   return views.sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
 }

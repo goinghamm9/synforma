@@ -1,20 +1,22 @@
 import type { Decider } from "../decisions/types";
 import { annotatePlanDecisions, decidePlan, NO_PLAN_DECISIONS, type PlanDecisions } from "../decisions/planning";
-import { EnsemblePlanner, type EnsembleReport } from "../ensemble";
-import { nodeId } from "../graph/work-graph";
-import { HeuristicPlanner, needsJudgment } from "../planner/heuristic";
+import { destinationOf, endingWords, endsPlainly, EnsemblePlanner, expectationId, proposedList, type EnsembleItem, type EnsembleReport } from "../ensemble";
+import { annotateNode, createGraph, nodeId } from "../graph/work-graph";
+import { HeuristicPlanner } from "../planner/heuristic";
 import type { Planner } from "../planner/types";
-import type { KeptFlag, ParsedObjective, Requirement, StoredEnsemble, StoredRuling, WorkGraph, Workflow } from "../types";
-import { readerName, rulingsToPlanWith, takenOn, wordsFor } from "./disputes";
+import type { AcceptedReading, KeptFlag, ParsedObjective, PlannerKind, Program, ProposedReading, Requirement, StoredEnsemble, StoredRuling, WorkGraph, Workflow } from "../types";
+import { readerName, reportOf, rulingsToPlanWith, takenOn, wordsFor, type StoredReport } from "./disputes";
 import type { DiscoveredState } from "./explorer";
+import { asPlanned, listIn, storedReading } from "./own-list";
 
 /**
  * From an objective and a discovery to a plan, the same way wherever a program is planned. One planner has the decision
  * model asked beside it (`decidePlan`). In an ensemble the decision model is a reader like the others: whoever builds the
  * planner hands it over there, and it is not asked a second time.
  *
- * Two things outlive a plan, whoever makes the next one: what a person took on, and what a reader of the same objective
- * called a judgment.
+ * The list a plan is made from is the person's (./own-list.ts): what the rules read in the objective, or a reading that a
+ * person accepted. Where there is neither, no plan is made: what readers make of the objective is a proposal. And two things
+ * outlive a plan, whoever makes the next one: what a person took on, and what a reader called a judgment.
  */
 
 export interface PlanInput {
@@ -29,18 +31,32 @@ export interface PlanInput {
   decider?: Decider | null;
   /** Every ruling on record. Which of them a plan can follow is for the readers; what a person took on holds in any plan. */
   rulings?: StoredRuling[];
-  /** What readers of an earlier plan of this objective called a judgment (`storedFlags(program)`). */
+  /** What readers of an earlier plan of this list called a judgment (`storedFlags(program)`). */
   flagged?: readonly KeptFlag[];
-  /** The words of every requirement of that plan, where they are still known. */
-  listed?: readonly string[];
+  /** The reading of this objective that a person accepted (`storedReading(program)`). */
+  accepted?: AcceptedReading;
+  /** What several readers said of this very objective in the plan before (`earlierReading(program)`). */
+  earlier?: EarlierReading;
+  /** The name of the model that a single planner asks to read the objective. */
+  reader?: string;
 }
 
-/** What is known of earlier plans of the same objective. */
-interface Earlier {
-  flagged: readonly KeptFlag[];
-  listed: readonly string[];
-  /** When the plan at hand was made: a flag set in it has this time. */
-  at: number;
+/** What a program knows from an earlier plan of the same objective, in which several readers read it. */
+export interface EarlierReading {
+  parsed: ParsedObjective;
+  report: StoredReport;
+}
+
+/** None when no reader answered then: in that case they can still be asked. */
+export function earlierReading(program: Pick<Program, "ensemble" | "parsed" | "objectiveText" | "rulings" | "workflow" | "planner">): EarlierReading | undefined {
+  const report = reportOf(program);
+  return report?.objective?.readBy.length && program.parsed ? { parsed: program.parsed, report } : undefined;
+}
+
+/** Whether a plan of this objective asks its models to read it, or goes on from the list that stands. What is done and what a page says beforehand both come from here. */
+export function readsObjective(kind: PlannerKind, program: Pick<Program, "ensemble" | "parsed" | "objectiveText" | "rulings" | "workflow" | "planner" | "accepted">): boolean {
+  if (kind === "heuristic" || storedReading(program)) return false;
+  return kind !== "ensemble" || !listIn(program.objectiveText).length || !earlierReading(program);
 }
 
 export interface PlannedProgram {
@@ -55,84 +71,161 @@ export interface PlannedProgram {
   decisions: PlanDecisions;
   /** The decision model's name. */
   decidedBy?: string;
-  /** What a reader called a judgment, in this plan or an earlier one of the objective. Not what only a person took on, nor what the rules flag in their own list: they will again. */
+  /** What a reader called a judgment, in this plan or an earlier one of the list. Not what only a person took on, nor what the rules flag by themselves: they will again. */
   flagged: KeptFlag[];
-  earlier: Earlier;
+  /** What it was made with of that. */
+  earlier: { flagged: readonly KeptFlag[]; at: number; /** What the report before had left out already. */ cut: number };
+  /** The list is a reading that the person accepted. */
+  accepted?: AcceptedReading;
   /** Of an ensemble. */
   report?: StoredEnsemble;
+  /** What readers made of an objective without a list. Then there is no plan. */
+  proposals?: ProposedReading[];
 }
 
 const marked = (requirements: Requirement[], taken: ReturnType<typeof takenOn>): Requirement[] => requirements.map((r) => (taken.has(r.id) ? { ...r, judgment: true, takenOn: taken.get(r.id) } : r));
 
-/** The most lines kept that no plan has any more. One is enough for every new line to be asked about. */
-const MAX_GONE = 60;
-
-/**
- * Which requirements stay judgments because a reader called them one in an earlier plan of the same objective. A flag is known
- * by the requirement's words. Where the rules find no list a model writes these words, and another way each time: a flag whose
- * line is gone may then belong to any line that no earlier plan had, so each of those is a judgment. Asking a person once too
- * often is the cheap mistake. `gone` are the flags whose line this plan does not have.
- */
-function keptFlags(requirements: Requirement[], { flagged, listed }: Earlier): { kept: Map<string, KeptFlag>; gone: KeptFlag[] } {
+/** Which requirements stay judgments because a reader called them one before. By their words, as all that was decided. */
+function keptFlags(requirements: Requirement[], flagged: readonly KeptFlag[]): Map<string, KeptFlag> {
   const byText = new Map(flagged.map((f) => [f.text, f]));
-  const gone = flagged.filter((f) => !f.for && !requirements.some((r) => r.text === f.text)).slice(-MAX_GONE);
-  const standsIn = (text: string): KeptFlag => ({ text, by: [...new Set(gone.flatMap((f) => f.by))], at: Math.max(...gone.map((f) => f.at)), for: gone.slice(0, 3).map((f) => f.text) });
-  const kept = requirements.flatMap((r) => {
-    const flag = byText.get(r.text) ?? (gone.length && !listed.includes(r.text) ? standsIn(r.text) : undefined);
-    return flag ? [[r.id, flag] as const] : [];
-  });
-  return { kept: new Map(kept), gone };
+  return new Map(requirements.flatMap((r) => (byText.has(r.text) ? [[r.id, byText.get(r.text)!] as const] : [])));
 }
 
 /** The flags to keep with the program, and the mark on each requirement that is a judgment only because of an earlier plan. `now`: who flagged what in this one. */
-function rememberFlags(requirements: Requirement[], { kept, gone }: ReturnType<typeof keptFlags>, now: Map<string, string[]>, at: number): { flagged: KeptFlag[]; mark: (r: Requirement) => Requirement } {
-  const flagged = [...gone, ...requirements.flatMap((r) => (now.has(r.id) ? [{ text: r.text, by: now.get(r.id)!, at }] : (kept.get(r.id) ?? [])))];
+function rememberFlags(requirements: Requirement[], kept: Map<string, KeptFlag>, now: Map<string, string[]>, at: number): { flagged: KeptFlag[]; mark: (r: Requirement) => Requirement } {
+  const flagged = requirements.flatMap((r) => (now.has(r.id) ? [{ text: r.text, by: now.get(r.id)!, at }] : (kept.get(r.id) ?? [])));
   const mark = (r: Requirement): Requirement => {
     const flag = now.has(r.id) ? undefined : kept.get(r.id);
-    return flag ? { ...r, flaggedBefore: { by: flag.by, at: flag.at, ...(flag.for && { for: flag.for }) } } : r;
+    return flag ? { ...r, flaggedBefore: { by: flag.by, at: flag.at } } : r;
   };
   return { flagged, mark };
 }
 
-export async function planProgram({ planner, objectiveText, appName, states, graph, startUrl, decider, rulings = [], flagged = [], listed = [] }: PlanInput): Promise<PlannedProgram> {
-  const read = await planner.parseObjective({ objectiveText, appName });
-  const earlier: Earlier = { flagged, listed, at: Date.now() };
-  if (planner instanceof EnsemblePlanner) return withReaders({ planner, objectiveText, startUrl, read, decidedBy: decider?.name, earlier }, states, graph, rulings);
+/** The rules' definition of success counts the requirements they found. */
+const withCount = (parsed: ParsedObjective, n: number): string => parsed.successDefinition.replace(/\ball 0 requirements\b/, `all ${n} requirements`);
+
+export async function planProgram({ planner, objectiveText, appName, states, graph, startUrl, decider, rulings = [], flagged = [], accepted, earlier: before, reader }: PlanInput): Promise<PlannedProgram> {
+  const input = { objectiveText, appName };
+  const rules = new HeuristicPlanner();
+  const own = await rules.parseObjective(input);
+  const isOwn = own.requirements.length > 0;
+  const reading = isOwn ? undefined : accepted;
+  const list = isOwn ? own.requirements : reading && asPlanned(reading.requirements);
+  const standing: ParsedObjective = { ...own, requirements: list ?? [], successDefinition: withCount(own, list?.length ?? 0) };
+  const earlier = { flagged, at: Date.now(), cut: before?.report.cut ?? 0 };
+  const isEnsemble = planner instanceof EnsemblePlanner;
+
+  let read: ParsedObjective;
+  if (isEnsemble && list && (before || reading)) {
+    // The words that readers gave it stay with the items that say whose they are.
+    const { title, population, successDefinition, policyConstraints } = before?.parsed ?? standing;
+    read = await planner.resume(input, { ...standing, title, population, successDefinition: withCount({ ...standing, successDefinition }, standing.requirements.length), policyConstraints }, before?.report);
+  } else read = reading ? standing : await planner.parseObjective(input);
+
+  if (!list) {
+    // The rules read no list, and nobody accepted one. What the planner made of it is not the objective's own.
+    const report = isEnsemble ? planner.takeEnsemble() : undefined;
+    const lists = report ? (report.proposals ?? []).map((p) => ({ reader: readerName(p.member, report.members), requirements: p.requirements })) : read.requirements.length ? [{ reader: reader ?? "the language model", requirements: proposedList(read.requirements) }] : [];
+    const parsed = { ...read, requirements: [], objectHints: own.objectHints, entryHints: own.entryHints, targetBehavior: own.targetBehavior, confidence: own.confidence };
+    const workflow = await rules.inferWorkflow({ parsed, states, graph, startUrl });
+    const kept = withinLimit(own, parsed, lists, report, 0);
+    return { planner, objectiveText, startUrl, read: parsed, parsed: kept.parsed, workflow, decisions: NO_PLAN_DECISIONS, decidedBy: decider?.name, flagged: [], earlier, ...(kept.report && { report: { ...kept.report, workflowId: workflow.id } }), ...(lists.length && { proposals: kept.proposals }) };
+  }
+  if (isEnsemble) return withReaders({ planner, objectiveText, startUrl, read, decidedBy: decider?.name, earlier, ...(reading && { accepted: reading }) }, states, graph, rulings);
+
   const taken = takenOn(rulings, read.requirements);
-  const before = keptFlags(read.requirements, earlier);
-  const careful = { ...read, requirements: read.requirements.map((r) => ({ ...r, judgment: r.judgment || taken.has(r.id) || before.kept.has(r.id) })) };
+  const kept = keptFlags(read.requirements, flagged);
+  const careful = { ...read, requirements: read.requirements.map((r) => ({ ...r, judgment: r.judgment || taken.has(r.id) || kept.has(r.id) })) };
   // Where the rules are weak, the decision model places requirements and flags judgment, each with its probability.
   const { parsed, decisions } = await decidePlan(decider, careful, states, { objective: objectiveText, appName });
   const workflow = await planner.inferWorkflow({ parsed, states, graph, startUrl });
   annotatePlanDecisions(graph, decisions, decider?.name);
-  // What the rules flag in their own list they flag again. In words that a model wrote they may not the next time.
-  const own = planner.kind === "heuristic" ? read : await new HeuristicPlanner().parseObjective({ objectiveText, appName });
+  if (reading) markAccepted(graph, read.requirements, reading);
+  // What the rules flag they flag again, and what a person accepted as a judgment is in their list.
+  const byList = new Set(list.filter((r) => r.judgment).map((r) => r.id));
   const now = new Map(
     read.requirements.flatMap((r) => {
-      const byRules = needsJudgment(`${r.text} ${r.expectation?.fieldHint ?? ""}`);
-      const isOwn = own.requirements.some((x) => x.text === r.text && (x.judgment || byRules));
-      const by = [...(r.judgment && !isOwn ? [byRules ? "the rules" : "the language model"] : []), ...(decisions.judgment.some((j) => j.applied && j.requirementId === r.id) ? [decider?.name ?? "the decision model"] : [])];
+      const by = [...(r.judgment && !byList.has(r.id) ? [reader ?? "the language model"] : []), ...(decisions.judgment.some((j) => j.applied && j.requirementId === r.id) ? [decider?.name ?? "the decision model"] : [])];
       return by.length ? [[r.id, by] as const] : [];
     }),
   );
-  const { flagged: remembered, mark } = rememberFlags(read.requirements, before, now, earlier.at);
-  return { planner, objectiveText, startUrl, read, parsed: { ...parsed, requirements: marked(parsed.requirements, taken).map(mark) }, workflow, decisions, decidedBy: decider?.name, flagged: remembered, earlier };
+  const { flagged: remembered, mark } = rememberFlags(read.requirements, kept, now, earlier.at);
+  return { planner, objectiveText, startUrl, read, parsed: { ...parsed, requirements: marked(parsed.requirements, taken).map(mark) }, workflow, decisions, decidedBy: decider?.name, flagged: remembered, earlier, ...(reading && { accepted: reading }) };
+}
+
+/** Where a plan that the rules make from a reader's list ends. `isPlain`: with a control that is a plain commit, or with none; only then can a person accept the list with a button. */
+export interface ReadingEnd {
+  answer: string;
+  label: string;
+  isPlain: boolean;
+}
+
+export async function readingEnd(requirements: readonly Requirement[], { objectiveText, appName, states, startUrl }: Pick<PlanInput, "objectiveText" | "appName" | "states" | "startUrl">): Promise<ReadingEnd> {
+  const rules = new HeuristicPlanner();
+  const own = await rules.parseObjective({ objectiveText, appName });
+  const plan = await rules.inferWorkflow({ parsed: { ...own, requirements: asPlanned(requirements) }, states, graph: createGraph("reading"), startUrl });
+  return { answer: destinationOf(plan), label: endingWords(plan, states), isPlain: endsPlainly(plan, states) };
+}
+
+/** A requirement of a list that a person accepted is no word of the organization's objective, and the graph says whose it is. */
+function markAccepted(graph: WorkGraph, requirements: readonly Requirement[], { by, at, imported }: AcceptedReading): void {
+  for (const r of requirements) {
+    const node = graph.nodes.find((n) => n.id === nodeId("requirement", r.id));
+    if (!node) continue;
+    node.provenance = imported ? { source: "planner_inference", trust: "MODEL_INFERRED", observedAt: at, by: "ensemble" } : { source: "human_confirmation", trust: "ORGANIZATION_APPROVED", observedAt: at };
+    annotateNode(graph, node.id, { data: { acceptedBy: by } });
+  }
+}
+
+/** The most characters of readers' texts that a program keeps, over its proposals, its words and its report. */
+const MAX_READERS_TEXT = 40_000;
+const sizeOf = (value: unknown): number => JSON.stringify(value ?? "").length;
+
+/**
+ * What of the readers' texts a program keeps. One limit for all of it: the limits of a reply are each reader's own, and
+ * several readers together would fill the browser's storage. What decides something is kept whole or left out whole, and is
+ * never cut short; what is left out is counted, and the page says so.
+ */
+function withinLimit(own: ParsedObjective, parsed: ParsedObjective, lists: Omit<ProposedReading, "tooLong">[], report: EnsembleReport | undefined, leftOut: number): { parsed: ParsedObjective; proposals: ProposedReading[]; report?: Omit<StoredEnsemble, "proposals"> } {
+  let room = MAX_READERS_TEXT;
+  let cut = leftOut;
+  const fits = (value: unknown): boolean => {
+    const size = sizeOf(value);
+    if (size > room) return false;
+    room -= size;
+    return true;
+  };
+  const proposals = lists.map(({ reader, requirements }): ProposedReading => (fits(requirements) ? { reader, requirements } : { reader, requirements: [], tooLong: sizeOf(requirements) }));
+  const words = { ...parsed };
+  for (const key of ["title", "population", "successDefinition"] as const) if (parsed[key] !== own[key] && !fits(parsed[key])) words[key] = own[key];
+  words.policyConstraints = parsed.policyConstraints.filter((text) => own.policyConstraints.includes(text) || fits(text));
+  if (!report) return { parsed: words, proposals };
+  const rest = { ...report };
+  delete rest.proposals;
+  const items = rest.items.flatMap((x): EnsembleItem[] => {
+    // Where something goes and who flagged it is always kept: these are bounded by the plan, and questions hang on them.
+    if (x.kind === "mapping" || x.kind === "destination" || x.kind === "mode") return [x];
+    if (fits(x)) return [x];
+    cut += 1;
+    return x.kind === "judgment" ? [{ ...x, ...(x.note !== undefined && { note: "the reason is too long to be kept" }) }] : [];
+  });
+  return { parsed: words, proposals, report: { ...rest, items, ...(cut && { cut }) } };
 }
 
 /** The same plan with other rulings, from what its readers already said about these states: nobody is asked. Null when one planner made it. */
 export async function planAgain(plan: PlannedProgram, states: DiscoveredState[], graph: WorkGraph, rulings: StoredRuling[]): Promise<PlannedProgram | null> {
-  return plan.planner instanceof EnsemblePlanner ? withReaders({ ...plan, planner: plan.planner }, states, graph, rulings) : null;
+  return plan.planner instanceof EnsemblePlanner && !plan.proposals ? withReaders({ ...plan, planner: plan.planner }, states, graph, rulings) : null;
 }
 
-type ReadBySeveral = Pick<PlannedProgram, "objectiveText" | "startUrl" | "read" | "decidedBy" | "earlier"> & { planner: EnsemblePlanner };
+type ReadBySeveral = Pick<PlannedProgram, "objectiveText" | "startUrl" | "read" | "decidedBy" | "earlier" | "accepted"> & { planner: EnsemblePlanner };
 
-async function withReaders({ planner, objectiveText, startUrl, read, decidedBy, earlier }: ReadBySeveral, states: DiscoveredState[], graph: WorkGraph, rulings: StoredRuling[]): Promise<PlannedProgram> {
+async function withReaders({ planner, objectiveText, startUrl, read, decidedBy, earlier, accepted }: ReadBySeveral, states: DiscoveredState[], graph: WorkGraph, rulings: StoredRuling[]): Promise<PlannedProgram> {
   // Which ruling is about which requirement can only be said once the objective is read, so they are handed over here.
-  const before = keptFlags(read.requirements, earlier);
+  const kept = keptFlags(read.requirements, earlier.flagged);
   const workflow = await planner.replan(
     { parsed: read, states, graph, startUrl },
     rulingsToPlanWith(rulings, { objectiveText, parsed: read }),
-    [...before.kept.keys()],
+    [...kept.keys()],
   );
   const report = planner.takeEnsemble();
   const by = decidedBy ?? "the decision model";
@@ -140,25 +233,20 @@ async function withReaders({ planner, objectiveText, startUrl, read, decidedBy, 
   annotatePlanDecisions(graph, decisions, by);
   const words = Object.fromEntries(report.items.flatMap((x) => (x.outcome === "ruled" && x.applied !== undefined && (x.kind === "mapping" || x.kind === "destination") ? [[x.applied, wordsFor(x.id, x.applied, states) ?? x.applied]] : [])));
   const name = (member: string) => (member === "decision" ? by : readerName(member, report.members));
-  const writers = new Map(report.items.flatMap((x) => (x.kind === "requirement" && x.id === `requirement:${x.subject}` ? [[x.subject, x.answers.map((a) => a.member)] as const] : [])));
   const now = new Map(
     report.items.flatMap((x) => {
       if (x.kind !== "judgment" || x.applied === undefined) return [];
-      // Without an answer it is kept from an earlier plan, or what those who wrote the line say of it does not hold together.
-      if (!x.answers.length && before.kept.has(x.subject)) return [];
-      const flaggedBy = x.answers.length ? x.answers.map((a) => a.member) : (writers.get(x.subject) ?? []);
-      // What the rules flag in their own list they flag again. In words that a model wrote they may not the next time.
-      const isOwn = !writers.has(x.subject) && flaggedBy.every((m) => m === "rules");
-      return isOwn ? [] : [[x.subject, flaggedBy.map(name)] as const];
+      // Those who called it one, and those who read what it accepts in another way than the rules.
+      const differing = report.items.find((i) => i.id === expectationId(x.subject))?.answers.filter((a) => !a.counted) ?? [];
+      const flaggedBy = [...new Set([...x.answers, ...differing].map((a) => a.member))].filter((m) => m !== "rules");
+      return flaggedBy.length ? [[x.subject, flaggedBy.map(name)] as const] : [];
     }),
   );
-  const { flagged, mark } = rememberFlags(read.requirements, before, now, earlier.at);
-  const parsed = withFlags(read, report, decisions, by);
-  // A requirement that only models listed is no word of the organization's.
-  for (const [id] of writers) {
-    const node = graph.nodes.find((n) => n.id === nodeId("requirement", id));
-    if (node) Object.assign(node, { confidence: read.confidence, status: "hypothesis", provenance: { source: "planner_inference", trust: "MODEL_INFERRED", observedAt: node.discoveredAt, by: "ensemble" } } satisfies Partial<typeof node>);
-  }
+  const { flagged, mark } = rememberFlags(read.requirements, kept, now, earlier.at);
+  if (accepted) markAccepted(graph, read.requirements, accepted);
+  const own = await new HeuristicPlanner().parseObjective({ objectiveText, appName: "" });
+  const stored = withinLimit(own, withFlags(read, report, decisions, by), [], report, earlier.cut);
+  const { parsed } = stored;
   return {
     planner,
     objectiveText,
@@ -170,7 +258,8 @@ async function withReaders({ planner, objectiveText, startUrl, read, decidedBy, 
     decidedBy,
     flagged,
     earlier,
-    report: { ...report, workflowId: workflow.id, ...(Object.keys(words).length && { words }) },
+    ...(accepted && { accepted }),
+    report: { ...stored.report!, workflowId: workflow.id, ...(Object.keys(words).length && { words }) },
   };
 }
 

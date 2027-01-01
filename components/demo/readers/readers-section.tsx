@@ -1,20 +1,21 @@
 "use client";
 import * as React from "react";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui";
-import { disputesOf, readerName, storedReport, type StoredReport } from "@/lib/synforma/engine/disputes";
+import { disputesOf, readerName, reportOf, type StoredReport } from "@/lib/synforma/engine/disputes";
 import type { DiscoveredState } from "@/lib/synforma/engine/explorer";
+import { storedReading } from "@/lib/synforma/engine/own-list";
 import type { Program } from "@/lib/synforma/types";
-import { budgetLine, countsLine, heading, itemGroups, jobWords, leftOut, listWrittenBy, type JobWords } from "./words";
+import { budgetLine, countsLine, heading, itemGroups, jobWords, leftOut, when, type JobWords } from "./words";
 
 const NO_STATES: DiscoveredState[] = [];
 const SCROLLS = "overflow-x-auto rounded-lg border border-line bg-surface scrollbar-thin focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/30";
 
 /** Who read for a plan, what each did, and every item with each reader's answer. Nothing for a plan of one planner. */
 export function ReadersSection({ program, states = NO_STATES }: { program: Program; /** The program's discovered screens: they name the fields. */ states?: DiscoveredState[] }) {
-  const report = React.useMemo(() => storedReport(program), [program]);
+  const report = React.useMemo(() => reportOf(program), [program]);
   if (!report) return null;
   const budget = budgetLine(report);
-  const writers = listWrittenBy(report);
+  const reading = storedReading(program);
   const incomplete = leftOut(report);
   const isReplaced = disputesOf(program).some((d) => d.status === "replaced");
   return (
@@ -28,9 +29,9 @@ export function ReadersSection({ program, states = NO_STATES }: { program: Progr
         </p>
       ) : null}
       <p className="text-xs leading-relaxed text-graphite">Within each of the two jobs every reader answered alone.{" "}
-        {writers.length ? <span data-testid="readers-list-written">The rules found no list in the objective, so all of them matched the list that {writers.join(" and ")} wrote, and that list was sent to every model that was asked. </span> : null}
+        {reading ? <span data-testid="readers-list-written">The objective has no list. {reading.reader} read one into it, {reading.imported ? "somebody accepted it in the imported file" : "you accepted it"} on {when(reading.at)}, and that list was sent to every model that was asked. </span> : null}
         {incomplete ? <span data-testid="readers-list-incomplete">{incomplete} </span> : null}
-        About where a requirement goes and which form is meant, the plan uses the answers that count where they agree, and where they differ you rule. Of a title and other words only a person reads, the first model&rsquo;s are shown; of how much of a step Synforma does, the most careful answer holds; one reader is enough for a judgment; and of what a requirement accepts, only what the objective says.
+        About where a requirement goes and which form is meant, the plan uses the answers that count where they agree, and where they differ you rule. Of a title and other words only a person reads, the first model&rsquo;s are shown; of how much of a step Synforma does, the most careful answer holds; one reader is enough for a judgment; and of what a requirement accepts, only what the rules read in your words or what you accepted: a reader that says something else makes it a question for a person.
       </p>
       <p className="text-xs leading-relaxed text-ink" data-testid="readers-counts">
         {countsLine(report)}

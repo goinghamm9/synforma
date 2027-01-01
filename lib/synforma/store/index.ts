@@ -93,10 +93,14 @@ export interface SynformaState {
   importJSON: (json: string) => boolean;
 }
 
-/** A ruling in a file was made by whoever made it there. Here it is open until the person renews it (engine/disputes.ts). */
-const importedRulings = (program: Program): Pick<Program, "rulings"> => {
+/** A ruling in a file was made, and a list accepted, by whoever did it there. Here each is open until the person does it again (engine/disputes.ts). */
+const notYetTheirs = (program: Program): Pick<Program, "rulings" | "accepted"> => {
   const entries = rulingEntries(program);
-  return entries.length ? { rulings: entries.map((x) => (x && typeof x === "object" ? { ...x, imported: true } : x)) as StoredRuling[] } : {};
+  const { accepted } = program;
+  return {
+    ...(entries.length && { rulings: entries.map((x) => (x && typeof x === "object" ? { ...x, imported: true } : x)) as StoredRuling[] }),
+    ...(accepted && typeof accepted === "object" && { accepted: { ...accepted, imported: true as const } }),
+  };
 };
 
 const empty = () => ({
@@ -214,7 +218,7 @@ export const useSynforma = create<SynformaState>()(
           if (!data || typeof data !== "object" || !data.programs) return false;
           forgetValues();
           // Who wrote an entry of the work context was known in the browser it was written in. Here it is a suggestion like any other.
-          const programs = Object.fromEntries(Object.entries(data.programs as Record<string, Program>).map(([id, p]) => [id, { ...p, personKeys: [], ...importedRulings(p) }]));
+          const programs = Object.fromEntries(Object.entries(data.programs as Record<string, Program>).map(([id, p]) => [id, { ...p, personKeys: [], ...notYetTheirs(p) }]));
           set({ ...empty(), ...data, programs, activeProgramId: Object.keys(data.programs)[0] ?? null });
           return true;
         } catch {

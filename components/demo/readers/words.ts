@@ -1,4 +1,4 @@
-import { destinationWords, disputesOf, readerName, storedReport, writtenBy, type Barred, type DisputeView, type StoredReport } from "@/lib/synforma/engine/disputes";
+import { destinationWords, disputesOf, readerName, reportOf, type Barred, type DisputeView, type StoredReport } from "@/lib/synforma/engine/disputes";
 import type { DiscoveredState } from "@/lib/synforma/engine/explorer";
 import { readerCounts } from "@/lib/synforma/engine/model-activity";
 import type { EnsembleItem, EnsembleJob, ItemOutcome, MemberReport } from "@/lib/synforma/ensemble";
@@ -26,9 +26,11 @@ export function openWords(open: readonly DisputeView[]): string[] {
   const [unfollowed, imported, unfounded] = [of("unfollowed"), of("imported"), of("unfounded")];
   const unreadable = open.filter((d) => d.status === "unreadable" && d.key !== "report").length;
   return [
+    ...(of("proposed") ? ["nothing is planned yet: the objective has no list, and a reader’s list waits for you to accept it"] : []),
     ...(rule ? [`${some(rule, "disagreement needs", "disagreements need")} your ruling`] : []),
     ...(unfollowed ? [`${some(unfollowed, "ruling is", "rulings are")} not followed by this plan`] : []),
     ...(imported ? [`${some(imported, "ruling", "rulings")} from an imported file ${imported === 1 ? "waits" : "wait"} for you`] : []),
+    ...(of("stray") ? [`${some(of("stray"), "flag belongs", "flags belong")} to no requirement`] : []),
     ...(open.some((d) => d.key === "report") ? ["what the readers of this plan said cannot be read"] : []),
     ...(unreadable ? [`${some(unreadable, "question or ruling", "questions or rulings")} cannot be read`] : []),
     ...(unfounded ? [`${some(unfounded, "question has", "questions have")} to be planned again`] : []),
@@ -89,8 +91,8 @@ export interface Reading {
 export function readingLine(program: Program): Reading | null {
   const questions = disputesOf(program);
   const open = questions.filter((d) => d.status !== "ruled");
-  const report = program.workflow && storedReport(program);
-  const isOfThisPlan = report && !open.some((d) => d.status === "replaced");
+  const report = program.workflow && reportOf(program);
+  const isOfThisPlan = report && !open.some((d) => d.status === "replaced" || d.status === "proposed");
   const counts = isOfThisPlan ? countsOf(report, questions) : undefined;
   if (open.length) return { open: open.length, text: capital(openWords(open).join("; ")), ...(counts && { counts }) };
   return counts ? { open: 0, text: counts } : null;
@@ -110,9 +112,11 @@ function countsOf(report: StoredReport, questions: readonly DisputeView[]): stri
     return n ? [`${SHARES[share]} ${n}`] : [];
   });
   const who = `${some(planned.length, "reader")} planned this`;
-  const isAgreement = planned.length > 1 && report.items.every((x, i) => isAgreed(x, shares[i]));
+  // Agreement takes two that each answered everything that was answered at all.
+  const complete = planned.filter((m) => report.items.every((x) => !x.answers.length || x.answers.some((a) => a.member === m.id)));
+  const isAgreement = complete.length > 1 && report.items.every((x, i) => isAgreed(x, shares[i]));
   const open = report.items.filter((x) => x.outcome === "disputed").length;
-  const rest = isAgreement ? `${who} and agree` : `${who}. Of ${some(report.items.length, "item")}${each.length ? `: ${each.join(", ")}` : ""}`;
+  const rest = isAgreement ? (complete.length === planned.length ? `${who} and agree` : `${who}; ${complete.length} of them had an answer to everything, and all answers are the same`) : `${who}. Of ${some(report.items.length, "item")}${each.length ? `: ${each.join(", ")}` : ""}`;
   // Of the program as it is stored, and not of the report alone: a ruling or a question that is open can stand beside it.
   const ending = open ? [`${some(open, "needs", "need")} a ruling`] : isAgreement || questions.some((d) => d.status !== "ruled") ? [] : ["Nothing needs your ruling"];
   return [rest, ...ending, ...(failed ? [`${some(failed, "reader")} gave no usable answer in at least one job`] : []), ...(wrote ? [`${some(wrote, "reader")} placed nothing, and the plan uses what ${wrote === 1 ? "it" : "they"} wrote or flagged`] : []), ...(quiet ? [`${some(quiet, "reader")} had no part in placing anything`] : [])].join(". ");
@@ -161,10 +165,10 @@ export function countsLine(report: StoredReport): string {
 
 export function budgetLine(report: StoredReport): string | null {
   if (!report.budget) return null;
-  const { limit, calls, tokens, waitedMs } = report.budget;
+  const { limit, calls: used, tokens, waitedMs } = report.budget;
   const s = (ms: number) => number.format(Math.round(ms / 100) / 10);
-  const asked = report.members.some((m) => m.kind === "decision" && Object.values(m.jobs).some((j) => j.status === "answered" || j.status === "failed"));
-  return `Used for this plan: ${calls} of ${limit.maxCalls} calls to planning models · ${number.format(tokens)} of ${number.format(limit.maxTokens)} tokens · ${s(waitedMs)} of ${s(limit.maxWallClockMs)} s of waiting${asked ? ". The decision model was asked as well; its calls and tokens are not counted here" : ""}`;
+  const calls = report.budget.decisions === undefined ? "" : ` and ${some(report.budget.decisions, "call")} to the decision model, which the limit does not count`;
+  return `Used for this plan: ${used} of ${limit.maxCalls} calls to planning models${calls} · ${number.format(tokens)} of ${number.format(limit.maxTokens)} tokens of the planning models · ${s(waitedMs)} of ${s(limit.maxWallClockMs)} s of waiting`;
 }
 
 // ─────────────── the items ───────────────
@@ -189,7 +193,7 @@ const TITLES: Record<EnsembleItem["kind"], string> = {
   mapping: "Where each requirement goes",
   judgment: "What needs a person's judgment",
   mode: "How much of a step Synforma does",
-  requirement: "Requirements the rules did not list",
+  requirement: "The objective’s list, as readers read it",
   constraint: "Policy constraints",
   wording: "Words only a person reads",
   reading: "Readings of a model that are not used by themselves",
@@ -207,14 +211,8 @@ const AS_PLANNED = "As the rules plan it";
 /** The ensemble's notes name a model by its id. */
 const withNames = (note: string, report: StoredReport): string => report.members.filter((m) => m.kind === "model").reduce((text, m) => text.replaceAll(m.id, readerName(m.id, report.members)), note);
 
-/** What was left out of a list that models wrote, in a sentence; null when nothing was. */
-export function leftOut(report: StoredReport): string | null {
-  const x = report.items.find((i) => i.id === "requirement:unlisted" && i.note?.startsWith("left out: "));
-  return x ? `The list is incomplete, because a plan takes only so many lines: ${x.answers.map((a) => `${a.answer} from ${readerName(a.member, report.members)}`).join("; ")} ${x.answers.length === 1 ? "was" : "were"} left out.` : null;
-}
-
-/** Where the rules found no list: the readers that wrote the one that all readers then matched to fields. Empty otherwise. */
-export const listWrittenBy = (report: StoredReport): string[] => [...new Set(report.items.filter((x) => x.kind === "requirement" && x.applied !== undefined && !x.id.endsWith(":expectation")).flatMap((x) => x.answers.map((a) => readerName(a.member, report.members))))];
+/** What a program left out of what its readers wrote, in a sentence; null when nothing was. */
+export const leftOut = ({ cut }: StoredReport): string | null => (cut ? `${some(cut, "entry", "entries")} of what the readers wrote ${cut === 1 ? "is" : "are"} left out here, because a program keeps only so much of it.` : null);
 
 /** Every item of the report, by kind, in words. `states` are the program's discovered screens: they name the fields. */
 export function itemGroups(program: Program, report: StoredReport, states: DiscoveredState[]): ItemGroup[] {
@@ -229,7 +227,7 @@ export function itemGroups(program: Program, report: StoredReport, states: Disco
       const step = program.workflow?.steps.find((s) => s.id === x.subject);
       return step ? `Step ${step.index + 1}: ${step.title}` : x.subject;
     }
-    if (x.kind === "requirement") return x.subject === "unlisted" ? "Lines that are not in the list" : `${requirement(x.subject)}${x.id.endsWith(":expectation") ? " (what counts as done)" : ""}`;
+    if (x.kind === "requirement") return x.subject === "unlisted" ? "Lines that are not in the list" : `${requirement(x.subject)}${x.id.endsWith(":expectation") ? " (what it accepts)" : ""}`;
     return x.kind === "mapping" || x.kind === "judgment" ? requirement(x.subject) : (SUBJECTS[x.subject] ?? x.subject);
   };
   const said = (x: EnsembleItem, answer: string): string => {
@@ -262,7 +260,7 @@ export function itemGroups(program: Program, report: StoredReport, states: Disco
   return (Object.keys(TITLES) as EnsembleItem["kind"][]).flatMap((kind) => {
     const rows = report.items
       .filter((x) => x.kind === kind)
-      .map((x): ItemRow => ({ id: x.id, about: about(x), answers: x.answers.map((a) => ({ reader: heading(readerName(a.member, report.members)), text: said(x, a.answer), counted: a.counted, ...(!a.counted ? { aside: "did not count" } : x.kind === "wording" && a.answer !== x.applied ? { aside: "not used" } : {}) })), outcome: x.kind === "requirement" && x.outcome === "cautious" ? "Only what the objective says" : OUTCOMES[x.outcome], inForce: inForce(x), ...(x.note && { note: withNames(x.note, report) }) }));
+      .map((x): ItemRow => ({ id: x.id, about: about(x), answers: x.answers.map((a) => ({ reader: heading(readerName(a.member, report.members)), text: said(x, a.answer), counted: a.counted, ...(!a.counted ? { aside: "did not count" } : x.kind === "wording" && a.answer !== x.applied ? { aside: "not used" } : {}) })), outcome: x.kind === "requirement" && x.outcome === "cautious" ? "As the rules read it; a person decides the value" : OUTCOMES[x.outcome], inForce: inForce(x), ...(x.note && { note: withNames(x.note, report) }) }));
     return rows.length ? [{ kind, title: TITLES[kind], rows }] : [];
   });
 }
@@ -283,7 +281,8 @@ export function whyAPerson({ note, commitStep }: Pick<DisputeView, "note" | "com
 /** Why an option has no button. */
 export const BARRED: Record<Barred, string> = {
   elsewhere: "On another form: this plan cannot fill it",
-  destructive: "Its last button deletes, closes, sends or pays. No plan ends there because a reader says so",
+  destructive: "Its last button is not one that Synforma knows to only save or create something. No plan ends there because a reader says so",
+  twice: "Two requirements have the same words, so nobody could say later which one was meant. Word them apart in the objective",
   unmet: "The plan could not follow a ruling for it",
 };
 
@@ -293,7 +292,6 @@ export function whyUnfollowed(program: Program, d: DisputeView, others: readonly
   if (d.ruling.itemId === "destination") return d.ruling.about !== program.objectiveText ? "The objective has other words now" : program.ensemble ? "The readers of this plan do not offer that form in this way" : "One planner made this plan, and it ends elsewhere";
   const { requirements = [] } = program.parsed ?? {};
   if (!d.requirement && requirements.some((r) => r.text === d.ruling!.about)) return "Several requirements of the plan have these words now, and nobody can say which one you meant";
-  if (!d.requirement && writtenBy(program).size) return "No requirement of the plan has these words now. The rules find no list in the objective, and a model words one anew at every plan; written into the objective as a list, the requirements keep their words";
   if (!d.requirement) return "No requirement of the plan has these words now";
   if (!program.ensemble) return "One planner made this plan, and it does not have the requirement there";
   return others.some((o) => o.itemId === d.itemId && needsRuling(o)) ? "The readers name other fields than when it was given" : "The readers of this plan do not ask this question, and the plan does not have the requirement there";
@@ -309,8 +307,7 @@ export function consequences(note: string | undefined): string | null {
 }
 
 /** Why a requirement is a judgment that no reader of this plan called one. */
-export const flaggedBefore = ({ by, for: lines }: NonNullable<Requirement["flaggedBefore"]>): string =>
-  `called a judgment by ${by.join(", ") || "a reader"} in an earlier plan of this objective${lines ? `, in the line ${lines.map((t) => `“${t}”`).join(" or ")}, which this plan does not have: it may be this one` : ""}`;
+export const flaggedBefore = ({ by, at }: NonNullable<Requirement["flaggedBefore"]>): string => `called a judgment by ${by.join(", ") || "a reader"}${at ? ` on ${when(at)}` : ""}, kept`;
 
 export const when = (at: number): string => new Date(at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 export const who = (by: string): string => (by === "you" ? "You" : by);

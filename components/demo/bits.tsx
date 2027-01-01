@@ -166,7 +166,7 @@ export function TrustBadge({ provenance, planner, className }: { provenance?: Pr
   const observed = trust === "AUTHORITATIVE_LIVE" || trust === "OBSERVED_HIGH_CONFIDENCE" || trust === "OBSERVED_LOW_CONFIDENCE";
   const approved = trust === "ORGANIZATION_APPROVED";
   const by = provenance.by ?? planner;
-  const label = inferred ? `Model-inferred · ${by && by !== "heuristic" ? plannerVendor(by) : "heuristic"}` : TRUST_LABEL[trust];
+  const label = inferred ? `Model-inferred · ${by && by !== "heuristic" ? plannerVendor(by) : "heuristic"}` : provenance.source === "human_confirmation" ? "Accepted by a person" : TRUST_LABEL[trust];
   const Icon = inferred ? Cpu : approved ? BadgeCheck : observed ? Eye : HelpCircle;
   return (
     <Tooltip>

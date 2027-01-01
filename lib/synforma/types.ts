@@ -451,7 +451,7 @@ export interface StoredRuling extends Ruling {
 }
 
 /** The report of several readers as a program keeps it. */
-export interface StoredEnsemble extends EnsembleReport {
+export interface StoredEnsemble extends Omit<EnsembleReport, "proposals"> {
   /** The workflow it was made with. About another one it says nothing. */
   workflowId?: string;
   /** Words for every answer a person ruled for that the plan follows. */
