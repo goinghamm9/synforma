@@ -841,6 +841,12 @@ async function theClockDecides() {
   const d = setup({ limits: SHORT });
   const dr = await runRoot(d, coordinator(async (ctx) => { ctx.spawn(agent("reader", aborted, { steps: 1, wallClockMs: 10 })); ctx.spawn(agent("reader", aborted, { steps: 1 })); await settle(); d.clock.t += 50; return 1; }));
   check("a child whose deadline had passed unnoticed when its parent ended keeps the deadline as its reason", same(["a0.1", "a0.2"].map((id) => dr.agent(id).reason), ["budget: time", "parent ended"]), show(dr.record.agents));
+  // All of it in one look: whoever asks first after a long silence finds everybody ended, children first.
+  const v = setup({ limits: SHORT });
+  const nest = async (ctx: AgentContext): Promise<unknown> => { ctx.spawn(agent("explorer", nest, { steps: 1 })); return never(); };
+  let running = -1;
+  const vr = await runRoot(v, coordinator(nest), async () => { v.clock.t = 9_000; v.swarm.cancel("anything", "nobody"); running = v.swarm.record().agents.filter((x) => x.status === "running").length; });
+  check("one look ends a whole tree whose time has passed", running === 0 && vr.at === 9_000 && same(kinds(v.events, "ended").map((x) => [x.agentId, x.t, x.data?.reason]), ["a0.1.1.1", "a0.1.1", "a0.1", "a0"].map((id) => [id, 9_000, "no end in time"])), show([vr.at, kinds(v.events, "ended")]));
   const plain = setup({ limits: SHORT });
   const pr = await runRoot(plain, coordinator(never));
   check("a deadline alone is not in record.cancelled", (pr.outcome as { reason: string }).reason === "no end in time" && pr.record.cancelled === undefined);
@@ -908,6 +914,17 @@ async function turnsOfParents() {
   const fr = await runRoot(far, tree(far, (x) => x), async () => { far.swarm.cancel("stop"); await far.clock.advanceAtOnce(5_000); });
   check("and however far the clock has moved by then", same(fr.outcome, answer), show(fr.outcome));
   check("the same when all timers fire before any promise moves on", same(br.outcome, answer), show(br.outcome));
+  // Node's timers can fire a moment before Date.now() says so.
+  const ahead = new Clock();
+  let off = 0;
+  const early = new Swarm({ id: "e", limits: SHORT, now: () => ahead.t + off, timers: ahead.timers, onEvent: (e) => { if (e.kind === "ended" && e.agentId === "a0.1") off = 1; } });
+  let used: unknown;
+  void early.run(coordinator(async (ctx) => (await ctx.join(handlesOf([ctx.spawn(agent("reader", never))]))).length)).then((x) => (used = x.outcome));
+  await settle();
+  early.cancel("stop");
+  off = -1;
+  await ahead.advance(200);
+  check("the same when the timers are a moment ahead of the clock", same(used, { id: "a0", status: "stopped", reason: "stop", result: 1 }), show(used));
   const t = setup({ limits: SHORT });
   const tr = await runRoot(t, tree(t, never), async () => t.swarm.cancel("stop"));
   check("a parent that does not use its turn is abandoned at the same moment", same([tr.outcome, tr.at, t.clock.swarmTimers.size], [{ id: "a0", status: "stopped", reason: "no end in time" }, 1_100, 0]), show([tr.outcome, tr.at]));
@@ -1032,7 +1049,21 @@ async function framesOnce() {
   const p = setup({ limits: { ...SHORT, concurrency: 1 }, frames: { create: () => pool, dispose: (f) => void (f.disposed += 1) } });
   let reused = false;
   const pr = await runRoot(p, coordinator(async (ctx) => ctx.join(handlesOf([ctx.spawn(agent("explorer", (c) => c.withFrame(never), { steps: 1, wallClockMs: 50 })), ctx.spawn(agent("explorer", (c) => c.withFrame(async () => { reused = true; })))]))));
+  // The same frame from two creations that arrive after the end.
+  const late = { n: 0, disposed: 0 };
+  const z = setup({ limits: { ...SHORT, concurrency: 2 }, frames: { create: async () => { await z.clock.sleep(5_000); return late; }, dispose: (f) => void (f.disposed += 1) } });
+  await runRoot(z, coordinator(async (ctx) => ctx.join(handlesOf([1, 2].map(() => ctx.spawn(agent("explorer", (c) => c.withFrame(async () => 1))))))));
+  await z.clock.advance(10_000);
+  check("a frame that arrives twice after the end is disposed of once", late.disposed === 1, String(late.disposed));
   check("a frame that was disposed of is not handed out again", !reused && pool.disposed === 1 && pr.agent("a0.2").reason === "failed: the same frame twice", show(pr.record.agents));
+
+  // Holds by compiling: a task is given frames of its swarm's own type, a spawned one too.
+  const typed = new Swarm<Frame>({ id: "typed", frames: new Frames() });
+  const numbers = await typed.run({ role: "explorer", goal: "x", task: async (c) => {
+    const own = await c.withFrame(async (f) => f.n);
+    return [own, (await c.join(handlesOf([c.spawn({ role: "verifier", goal: "y", budget: { steps: 1 }, task: (d) => d.withFrame(async (f) => f.disposed) })])))[0].status];
+  } });
+  check("a task's context carries the frame's type", numbers.outcome.status === "done" && same(numbers.outcome.result, [0, "done"]), show(numbers.outcome));
 
   // The second creation is ready first and goes to the first agent; the first creation is then the second agent's.
   for (const firstFails of [false, true]) {
@@ -1062,7 +1093,12 @@ async function guests() {
   }
   const o = setup();
   const or = await runRoot(o, coordinator(async () => { throw { secret: "typed" }; }));
-  check("of a thrown object without a message nothing of its content is kept, and a failed outcome has a reason and no more", same(or.outcome, { id: "a0", status: "failed", reason: "failed: [object Object]" }), show(or.outcome));
+  check("of a thrown object without a message nothing of its content is kept, and a failed outcome has a reason and no more", same(or.outcome, { id: "a0", status: "failed", reason: "failed: [object Object]" }) && Object.keys(or.outcome).length === 3, show(or.outcome));
+
+  const k = setup({ limits: SHORT });
+  let kept: AgentContext | undefined;
+  await runRoot(k, coordinator(async (ctx) => { kept = ctx; return never(); }));
+  check("an abandoned task is refused a join like everything else", (await errorOf(kept!.join([]))) instanceof SwarmCancelled);
 
   for (const part of ["role", "goal", "area", "task", "budget"]) {
     const u = setup();

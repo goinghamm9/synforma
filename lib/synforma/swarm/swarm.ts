@@ -339,21 +339,10 @@ export class Swarm<F = unknown> {
    * its parent waited for, and a parent that ends now ends after its own deadline too.
    */
   private catchUp(): void {
-    const late = () => this.first((a) => this.overdue(a), (a) => a.deadlineAt);
-    const over = () => this.first((a) => this.graceOver(a), (a) => a.graceEndAt);
-    for (let a = late(); a; a = late()) this.stop(a, "deadline", TIME_UP);
-    for (let a = over(); a; a = over()) this.abandon(a);
-  }
-
-  /** Of the agents something applies to, the one whose moment came first, and of two at once the deeper one. */
-  private first(applies: (agent: Agent) => boolean, moment: (agent: Agent) => number): Agent | undefined {
-    let first: Agent | undefined;
-    for (const agent of this.agents.values()) {
-      if (!applies(agent)) continue;
-      const sooner = first ? moment(agent) - moment(first) : -1;
-      if (sooner < 0 || (sooner === 0 && agent.depth > first!.depth)) first = agent;
-    }
-    return first;
+    // Agents are kept in the order they were spawned, so from the end every child comes before its parent.
+    const agents = [...this.agents.values()].reverse();
+    for (const a of agents) if (this.overdue(a)) this.stop(a, "deadline", TIME_UP);
+    for (const a of agents) if (this.graceOver(a)) this.abandon(a);
   }
 
   private graceOver(agent: Agent): boolean {
@@ -362,15 +351,15 @@ export class Swarm<F = unknown> {
     if (agent.turn === "owed" || (agent.turn === "running" && this.at <= agent.turnSince + this.limits.graceMs)) return false;
     if (!agent.graceUp && this.at <= agent.graceEndAt) return false;
     // Children are abandoned before their parents, and a parent may be waiting for just that.
-    return this.stoppingBelow(agent).length === 0;
+    return !this.stoppingBelow(agent);
   }
 
   private overdue(agent: Agent): boolean {
     return AGENT_LIFE[agent.phase].deadline !== null && this.at >= agent.deadlineAt;
   }
 
-  private stoppingBelow(agent: Agent): Agent[] {
-    return agent.children.flatMap((child) => [...this.stoppingBelow(child), ...(child.phase === "stopping" ? [child] : [])]);
+  private stoppingBelow(agent: Agent): boolean {
+    return agent.children.some((child) => child.phase === "stopping" || this.stoppingBelow(child));
   }
 
   /**
@@ -519,10 +508,9 @@ export class Swarm<F = unknown> {
     this.taskOver(agent);
   }
 
-  /** The grace period is over by the timer. A child was stopped no later than its parent: its time is up too. */
+  /** The grace period is over by the timer. What follows from that, `act` does next. */
   private graceTimer(agent: Agent): void {
-    if (agent.phase !== "stopping") return;
-    for (const a of [...this.stoppingBelow(agent), agent]) a.graceUp = true;
+    agent.graceUp = true;
     this.turnOver(agent);
   }
 
@@ -580,7 +568,8 @@ export class Swarm<F = unknown> {
     for (const join of [...parent.joins]) {
       join.waitingFor.delete(agent);
       if (join.waitingFor.size) continue;
-      // What the others found is not lost because one of them hung: the parent gets to use the answer.
+      // What the others found is not lost because one of them hung: the parent gets to use the answer. A child that
+      // was abandoned counts also when the parent's time seems not to be up: a timer can be a moment ahead of the clock.
       if (agent.reason === NO_END || (parent.phase === "stopping" && (parent.graceUp || this.at >= parent.graceEndAt))) {
         parent.stopTurn();
         parent.turn = "owed";
