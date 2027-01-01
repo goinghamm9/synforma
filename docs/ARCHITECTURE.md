@@ -205,7 +205,7 @@ in `localStorage`; it is the same graph and selection, not a separate model.
 | `engine/synthetic.ts` | Synthetic personas: the runner with capabilities switched off |
 | `engine/evidence.ts` | Claims (source, authority, freshness, confidence, scope, validator, contradictions), belief resolution, truth report |
 | `engine/trust.ts` | Action classes, Autonomy Contract, trust decision (act / prepare_ask / guide / ask / stop) |
-| `engine/gate.ts` | The action gate: class, verdict and reason for an action an outside agent describes, from the trust engine's rules and never looser than them; pure, used by the agent endpoint and Settings |
+| `engine/gate.ts` | The action gate: class, verdict and reason for an action an outside agent describes, from the trust engine's rules and the two readers, never looser than them and stricter only for a listed reason; pure, used by the agent endpoint and Settings |
 | `engine/ledger.ts` | Provenance and rollback ledger entries with before/after state; what a run can still undo (`undoScope`) and the undo of its fills |
 | `engine/demonstration.ts` | Demonstration recorder (semantic trace, no typed values) and workflow reconstruction with clarification questions |
 | `science/techniques.ts`, `science/citations.ts` | The only sources of techniques and citations |
