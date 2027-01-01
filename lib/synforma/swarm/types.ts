@@ -30,7 +30,10 @@ export interface SwarmLimits {
   maxDepth: number;
   /** The root's budget. */
   budget: AgentBudget;
-  /** How long an agent has to end after its signal was aborted, before it is abandoned. */
+  /**
+   * How long the root has to end after its signal was aborted, before it is abandoned. A deeper agent has less, so that
+   * its parent can still use the answer.
+   */
   graceMs: number;
 }
 

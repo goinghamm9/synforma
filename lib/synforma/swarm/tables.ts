@@ -2,7 +2,8 @@
  * The rules of the swarm as tables, to be read beside the brief. The class in swarm.ts looks its answers up here:
  * for a state and something that happens, the next state, or null when it changes nothing.
  */
-import type { AgentStatus, RefusalReason } from "./types";
+import { share } from "./ledger";
+import type { AgentStatus, RefusalReason, SwarmLimits } from "./types";
 
 type Table<State extends string, Happening extends string> = Record<State, Record<Happening, State | null>>;
 
@@ -29,14 +30,26 @@ export const AGENT_LIFE: Table<AgentPhase, AgentHappening> = {
   ended:     { cancel: null,       deadline: null,       task_settled: null,       grace_passed: null,        children_ended: null },
 };
 
-/** What the task left behind when it settled; "nothing" when it never did. */
-export type Verdict = "value" | "error" | "nothing";
+/**
+ * How long an agent has to end after it was cancelled. The root has all of graceMs and each level below it one share
+ * less, so a parent still has time of its own when a child that hangs is abandoned. At least 1 ms, but never more than
+ * graceMs: that is the bound on the whole run, also when it is 0.
+ */
+export function graceOf(depth: number, { graceMs, maxDepth }: Pick<SwarmLimits, "graceMs" | "maxDepth">): number {
+  return Math.min(graceMs, Math.max(1, share(graceMs, maxDepth - depth + 1, maxDepth + 1)));
+}
+
+/**
+ * What the task left behind when it settled: "failure" when it threw before anything cancelled its agent, "error" when
+ * it threw afterwards, "nothing" when it never settled.
+ */
+export type Verdict = "value" | "failure" | "error" | "nothing";
 
 /** The final status, by the phase an agent ends from. The other phases never lead to "ended". */
 export const FINAL_STATUS: Record<"returned" | "closing" | "abandoned", Record<Verdict, AgentStatus>> = {
-  returned:  { value: "done",    error: "failed",  nothing: "failed" },
-  closing:   { value: "stopped", error: "stopped", nothing: "stopped" },
-  abandoned: { value: "stopped", error: "stopped", nothing: "stopped" },
+  returned:  { value: "done",    failure: "failed", error: "failed",  nothing: "failed" },
+  closing:   { value: "stopped", failure: "failed", error: "stopped", nothing: "stopped" },
+  abandoned: { value: "stopped", failure: "failed", error: "stopped", nothing: "stopped" },
 };
 
 // ── What an agent may do in each phase ──
@@ -45,7 +58,8 @@ export type Operation = "step" | "charge" | "observe" | "spawn" | "withFrame" | 
 export type Permission = "allowed" | "cancelled" | "ended";
 
 /**
- * A task that has settled can only act through something it left running, so "returned" answers like "ended".
+ * A task that has settled can only act through something it left running, so "returned" and "closing" answer
+ * like "ended".
  * join is allowed longer than the rest: it only reads how children ended. It ends with the agent, so that a task
  * that was abandoned is refused everything.
  */
@@ -53,7 +67,7 @@ export const PERMISSIONS: Record<AgentPhase, Record<Operation, Permission>> = {
   open:      { step: "allowed",   charge: "allowed",   observe: "allowed",   spawn: "allowed",   withFrame: "allowed",   exclusive: "allowed",   join: "allowed" },
   stopping:  { step: "cancelled", charge: "cancelled", observe: "cancelled", spawn: "cancelled", withFrame: "cancelled", exclusive: "cancelled", join: "allowed" },
   returned:  { step: "ended",     charge: "ended",     observe: "ended",     spawn: "ended",     withFrame: "ended",     exclusive: "ended",     join: "allowed" },
-  closing:   { step: "cancelled", charge: "cancelled", observe: "cancelled", spawn: "cancelled", withFrame: "cancelled", exclusive: "cancelled", join: "allowed" },
+  closing:   { step: "ended",     charge: "ended",     observe: "ended",     spawn: "ended",     withFrame: "ended",     exclusive: "ended",     join: "allowed" },
   abandoned: { step: "cancelled", charge: "cancelled", observe: "cancelled", spawn: "cancelled", withFrame: "cancelled", exclusive: "cancelled", join: "cancelled" },
   ended:     { step: "ended",     charge: "ended",     observe: "ended",     spawn: "ended",     withFrame: "ended",     exclusive: "ended",     join: "ended" },
 };

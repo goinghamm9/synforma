@@ -7,14 +7,15 @@
  *
  * The clock decides, not the timers. `act` reads it once and first does everything that had fallen due by then, in
  * the order of time: agents past their deadline are stopped, those past their grace period abandoned. Timers only
- * see to it that somebody looks, so every timer and every call of a task goes through `act`, questions included.
+ * see to it that somebody looks, so every timer and every call goes through `act`: those of a task, questions
+ * included, and those of the swarm's owner.
  *
  * What is decided and what follows from it is one change. Between two changes other code may run and the clock move,
  * so nothing that was found out in one of them still holds in the next.
  */
 import { CARVED, carve, carvedOf, isCount, left, settleAccount, type Account, type Carved } from "./ledger";
 import {
-  AGENT_LIFE, FINAL_STATUS, LANE_LIFE, PERMISSIONS, SLOT_LIFE, SPAWN_REFUSALS, USE_LIFE,
+  AGENT_LIFE, FINAL_STATUS, LANE_LIFE, PERMISSIONS, SLOT_LIFE, SPAWN_REFUSALS, USE_LIFE, graceOf,
   type AgentPhase, type LaneState, type Operation, type SlotHappening, type SlotState, type UseState, type Verdict,
 } from "./tables";
 import {
@@ -36,8 +37,6 @@ const LISTED = 200;
 const MOST = { concurrency: 64, maxAgents: 256, maxDepth: 16 };
 /** The longest delay setTimeout keeps; a longer one would fire at once. */
 const LONGEST_TIMER = 2 ** 31 - 1;
-/** How long a parent's extra turn is on the clock: what a host takes for a timer of 0 ms. */
-const TURN_MS = 1;
 
 const NO_END = "no end in time";
 const PARENT_ENDED = "parent ended";
@@ -68,17 +67,7 @@ interface Agent extends Account {
   stopDeadline: () => void;
   /** When its grace period ends; set when it is stopped. */
   graceEndAt: number;
-  /** A timer said that the grace period is over, whatever the clock says. */
-  graceUp: boolean;
   stopGrace: () => void;
-  /**
-   * One more turn of the timers, for a parent whose join was answered only when its own time was up; one that has time
-   * left neither gains nor loses by it. "owed" until the answer has reached the task: several timers may fire before
-   * any promise moves on.
-   */
-  turn: "none" | "owed" | "running";
-  turnSince: number;
-  stopTurn: () => void;
   /** Frames and lanes it waits for or is inside of. */
   uses: Set<Use>;
   /** Joins that still wait for a child. */
@@ -229,6 +218,8 @@ export class Swarm<F = unknown> {
   private reporting = false;
   /** Calls into code that is not ours, made as soon as the change under way is complete. */
   private readonly calls: (() => void)[] = [];
+  /** Copies of the record that the change under way owes to onRecord. */
+  private readonly recordsDue: (() => void)[] = [];
   /** Events and records, given out in order. */
   private readonly reports: (() => void)[] = [];
 
@@ -275,7 +266,7 @@ export class Swarm<F = unknown> {
     };
     const budget = { ...carvedOf(lowered), wallClockMs: lowered("wallClockMs") };
     return new Promise((resolve) => {
-      this.finish = (agent) => resolve({ outcome: this.outcomeOf<R>(agent), record: this.record() });
+      this.finish = (agent) => resolve({ outcome: this.outcomeOf<R>(agent), record: this.recordNow() });
       this.act(() => {
         this.startedAt = this.at;
         const agent = this.addAgent(null, { role, goal, area, task }, budget);
@@ -298,7 +289,10 @@ export class Swarm<F = unknown> {
   }
 
   record(): SwarmRecord {
-    if (this.depth === 0) this.at = this.now();
+    return this.ask(() => this.recordNow());
+  }
+
+  private recordNow(): SwarmRecord {
     const agents: AgentRecord[] = [];
     const visit = (agent: Agent) => {
       agents.push(this.recordOf(agent));
@@ -320,7 +314,7 @@ export class Swarm<F = unknown> {
   }
 
   observations(): { key: string; value: string; agents: string[] }[] {
-    return [...this.board].map(([key, entry]) => ({ key, value: entry.value, agents: [...entry.agents] }));
+    return this.ask(() => [...this.board].map(([key, entry]) => ({ key, value: entry.value, agents: [...entry.agents] })));
   }
 
   // ── How a change is made ──
@@ -335,8 +329,7 @@ export class Swarm<F = unknown> {
       }
       return change();
     } finally {
-      // Once more: what this change ended may have been all that an agent whose time was up still waited for.
-      if (outermost) this.catchUp();
+      if (outermost) for (let take = this.recordsDue.shift(); take; take = this.recordsDue.shift()) take();
       this.depth -= 1;
       if (outermost) this.callOut();
     }
@@ -350,25 +343,12 @@ export class Swarm<F = unknown> {
     // Agents are kept in the order they were spawned, so from the end every child comes before its parent.
     const agents = [...this.agents.values()].reverse();
     for (const a of agents) if (this.overdue(a)) this.stop(a, "deadline", TIME_UP);
-    for (const a of agents) if (this.graceOver(a)) this.abandon(a);
-  }
-
-  private graceOver(agent: Agent): boolean {
-    if (agent.phase !== "stopping") return false;
-    // By the clock a turn is as short as by the timers: a loop that lets none of them run must not hold the run, and
-    // in a deep tree every level has a turn.
-    if (agent.turn === "owed" || (agent.turn === "running" && this.at <= agent.turnSince + TURN_MS)) return false;
-    if (!agent.graceUp && this.at <= agent.graceEndAt) return false;
-    // Children are abandoned before their parents, and a parent may be waiting for just that.
-    return !this.stoppingBelow(agent);
+    // What settles at the very end of its grace period is in time, so only later is over.
+    for (const a of agents) if (a.phase === "stopping" && this.at > a.graceEndAt) this.abandon(a);
   }
 
   private overdue(agent: Agent): boolean {
     return AGENT_LIFE[agent.phase].deadline !== null && this.at >= agent.deadlineAt;
-  }
-
-  private stoppingBelow(agent: Agent): boolean {
-    return agent.children.some((child) => child.phase === "stopping" || this.stoppingBelow(child));
   }
 
   /**
@@ -399,7 +379,9 @@ export class Swarm<F = unknown> {
   private reportRecord(): void {
     const { onRecord } = this;
     if (!onRecord) return;
-    const record = this.record();
+    // Taken when the change is complete: in the middle of one look it would show agents running that are over by then.
+    let record: SwarmRecord;
+    this.recordsDue.push(() => void (record = this.recordNow()));
     this.reports.push(() => onRecord(record));
   }
 
@@ -453,11 +435,7 @@ export class Swarm<F = unknown> {
       controller: new AbortController(),
       stopDeadline: noop,
       graceEndAt: Infinity,
-      graceUp: false,
       stopGrace: noop,
-      turn: "none",
-      turnSince: 0,
-      stopTurn: noop,
       uses: new Set(),
       joins: new Set(),
       refusedDimensions: new Set(),
@@ -491,7 +469,7 @@ export class Swarm<F = unknown> {
     return agent;
   }
 
-  /** Cancels an agent and all its descendants. Whoever was stopped before keeps the first cause. */
+  /** Cancels an agent and all its descendants. Whoever was stopped or failed before keeps the first cause. */
   private stop(agent: Agent, happening: "cancel" | "deadline", reason: string): void {
     const stopped: Agent[] = [];
     // Children first, so that their timers fire before their parent's.
@@ -500,7 +478,7 @@ export class Swarm<F = unknown> {
       const next = AGENT_LIFE[a.phase][happening];
       if (!next) return;
       a.phase = next;
-      a.reason = reason;
+      if (a.verdict !== "failure") a.reason = reason;
       a.stopDeadline();
       stopped.push(a);
     };
@@ -509,47 +487,31 @@ export class Swarm<F = unknown> {
       this.dropWaits(a);
       if (a.phase === "stopping") {
         // From the deadline when that was noticed late, so that lateness does not add up.
-        a.graceEndAt = Math.min(this.at, a.deadlineAt) + this.limits.graceMs;
+        a.graceEndAt = Math.min(this.at, a.deadlineAt) + graceOf(a.depth, this.limits);
         // In two parts: what settles at the very end is in time, and a timer that the task sets for that moment when
         // it is told now must fire before this one.
         const wait = Math.max(0, a.graceEndAt - this.at);
-        a.stopGrace = this.after(wait, () => this.graceTimer(a), Math.ceil(wait / 2));
+        a.stopGrace = this.after(wait, () => this.abandon(a), Math.ceil(wait / 2));
       }
       this.calls.push(() => a.controller.abort(reason));
     }
   }
 
   /** `result` is what the task returned, or the message of what it threw. */
-  private taskSettled(agent: Agent, verdict: "value" | "error", result: unknown): void {
+  private taskSettled(agent: Agent, how: "value" | "error", result: unknown): void {
     const next = AGENT_LIFE[agent.phase].task_settled;
     if (!next) return;
+    // What came first decides: a throw before any cancel is a failure, and stays one.
+    agent.verdict = how === "error" && agent.phase === "open" ? "failure" : how;
     agent.phase = next;
-    agent.verdict = verdict;
-    if (verdict === "value") agent.value = result;
+    if (how === "value") agent.value = result;
     else agent.reason ??= `failed: ${result}`.slice(0, PERSON_TEXT);
     this.taskOver(agent);
   }
 
-  /** The grace period is over by the timer. What follows from that, `act` does next. */
-  private graceTimer(agent: Agent): void {
-    agent.graceUp = true;
-    this.turnOver(agent);
-  }
-
-  /** The answer of a join has reached the task, which may have been owed a turn to use it. */
-  private answered(agent: Agent): void {
-    if (agent.turn !== "owed") return;
-    agent.turn = agent.phase === "stopping" ? "running" : "none";
-    agent.turnSince = this.at;
-    // A grace period with time left goes on counting: after the turn it decides again.
-    if (agent.turn === "running") agent.stopTurn = this.after(0, () => this.turnOver(agent));
-  }
-
-  private turnOver(agent: Agent): void {
-    if (agent.turn === "running") agent.turn = "none";
-  }
-
+  /** Children first, whatever their own time says: a parent ends only after them, and its own time is over. */
   private abandon(agent: Agent): void {
+    for (const child of agent.children) this.abandon(child);
     const next = AGENT_LIFE[agent.phase].grace_passed;
     if (!next) return;
     agent.phase = next;
@@ -560,7 +522,6 @@ export class Swarm<F = unknown> {
   /** The agent's own work is over, one way or the other. What it still holds is taken back, its children stop. */
   private taskOver(agent: Agent): void {
     agent.stopGrace();
-    agent.stopTurn();
     // The children first: a place given up here must not go to one of them.
     for (const child of agent.children) this.stop(child, "cancel", PARENT_ENDED);
     this.dropWaits(agent);
@@ -590,12 +551,6 @@ export class Swarm<F = unknown> {
     for (const join of [...parent.joins]) {
       join.waitingFor.delete(agent);
       if (join.waitingFor.size) continue;
-      // What the others found is not lost because one of them hung: the parent gets to use the answer. A child that
-      // was abandoned counts also when the parent's time seems not to be up: a timer can be a moment ahead of the clock.
-      if (agent.reason === NO_END || (parent.phase === "stopping" && (parent.graceUp || this.at >= parent.graceEndAt))) {
-        parent.stopTurn();
-        parent.turn = "owed";
-      }
       join.finish();
     }
     this.endIfChildrenEnded(parent);
@@ -774,11 +729,7 @@ export class Swarm<F = unknown> {
       });
       return { children, answer };
     });
-    if (answer) {
-      await answer;
-      // The answer is here; from now on the turn that came with it counts.
-      this.act(() => this.answered(agent));
-    }
+    if (answer) await answer;
     return children.map((child) => this.outcomeOf<R>(child));
   }
 
@@ -835,7 +786,7 @@ export class Swarm<F = unknown> {
   }
 
   private cancelledError(agent: Agent): SwarmCancelled {
-    return new SwarmCancelled(agent.status === "running" && agent.phase !== "returned" ? (agent.reason ?? "") : "this agent has ended");
+    return new SwarmCancelled(PERMISSIONS[agent.phase].withFrame === "ended" ? "this agent has ended" : (agent.reason ?? ""));
   }
 
   private newUse(agent: Agent, lane: string | null): Use {
