@@ -1,5 +1,7 @@
 /**
- * The examination of the swarm runtime's core, written from the brief alone. Run from synforma/:
+ * The examination of the swarm runtime's core, written from the brief alone before any implementation was seen. The
+ * cases called differ-… were added when three implementations were compared, one for each point where they behaved
+ * differently. Run from synforma/:
  *   npx --yes tsx@4 verify/swarm-exam.spec.ts            # every case
  *   npx --yes tsx@4 verify/swarm-exam.spec.ts frames-    # cases whose id contains a word
  *   npx --yes tsx@4 verify/swarm-exam.spec.ts --list     # ids, sentences and assumptions, nothing run
@@ -1782,14 +1784,14 @@ add("differ-clamped-timers", "… measured on the injected clock and timers: als
 });
 add("differ-parent-of-a-hanging-child", "A stopped agent whose task still returned a value within the grace period has that value as result: a partial result is a result.", async () => {
   const r = new Rig();
-  const p = await play(r, "coordinator", async (ctx) => (await ctx.join([child(ctx, "reader", async () => "found"), child(ctx, "explorer", async (c) => c.join([child(c, "reader", never, { steps: 1 })]))])).map((o) => o.status));
+  const p = await play(r, "coordinator", async (ctx) => (await ctx.join([child(ctx, "reader", async () => "found"), child(ctx, "explorer", async (c) => String((await c.join([child(c, "reader", never, { steps: 1 })])).length))])).map((o) => o.status));
   eq([p.outcome, p.at], [{ id: "a0", status: "stopped", reason: "budget: time", result: ["done", "stopped"] }, r.latest], "the outcome of a parent that only waited, and when");
 }, "The brief does not order two grace periods that end together. Decided: the child's first, so that one hanging child does not cost the parent what the others found.");
 add("differ-create-fails-for-one-who-left", "create rejecting: that agent's withFrame rejects with the same error, the slot is free again, and the next agent in the queue is tried.", async () => {
   const r = new Rig({ limits: { concurrency: 1 } });
   r.frames.instead = (n) => (n === 0 ? r.clock.sleep(100).then(() => { throw new Error("no frame"); }) : undefined);
   const p = await through(r, "coordinator", async (ctx) => (await ctx.join([
-    child(ctx, "explorer", (c) => r.frames.use(c, idle), { steps: 1, wallClockMs: 50 }),
+    child(ctx, "explorer", (c) => r.frames.use(c, async () => "too late"), { steps: 1, wallClockMs: 50 }),
     child(ctx, "explorer", (c) => r.frames.use(c, async () => "served")),
   ]))[1]);
   eq(p.value, { id: "a0.2", status: "done", result: "served" }, "the one who waited behind an agent that left");
@@ -1860,7 +1862,7 @@ add("differ-clock-with-fractions", "wallClockMs not given is what is left until 
 add("differ-share-exact", "… times steps / (the parent's remaining steps), rounded down: for every whole number a limit can be.", async () => {
   const tokens = Number.MAX_SAFE_INTEGER;
   const r = new Rig({ limits: { budget: { steps: 7, tokens } } });
-  const expected = Number((BigInt(tokens) * 3n) / 7n);
+  const expected = Number((BigInt(tokens) * BigInt(3)) / BigInt(7));
   eq((await through(r, "coordinator", async (ctx) => { child(ctx, "reader", idle, { steps: 3 }); return ctx.remaining().tokens; })).value, tokens - expected, "what the parent has left");
 });
 add("differ-cancel-before-run", "swarm.cancel(reason) cancels everything; a person can stop any of it.", async () => {

@@ -363,7 +363,10 @@ export class Swarm<F = unknown> {
     const context = this.contextFor(agent);
     // In a later microtask, and through a promise: a task may throw at once or return something that is no promise.
     Promise.resolve()
-      .then(() => task.call(spec, context))
+      .then(() => {
+        if (typeof task !== "function") throw new TypeError("the task is not a function");
+        return task.call(spec, context);
+      })
       .then(
         (value) => this.act(() => this.taskSettled(agent, "value", value)),
         (error) => this.act(() => this.taskSettled(agent, "error", error)),

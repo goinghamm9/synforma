@@ -185,7 +185,7 @@ async function grafts() {
   const spec = (field: string) => Object.defineProperty({ ...agent("reader", async () => 1, { steps: 1 }), area: "a" }, field, trap);
   const t = setup();
   const tr = await runRoot(t, coordinator(async (ctx) => ["role", "goal", "area", "budget", "task"].map((f) => ctx.spawn(spec(f))?.id ?? null)));
-  check("a spec with a part that cannot be read is an agent or a refusal", same((tr.outcome as { result: unknown }).result, [null, "a0.1", "a0.2", null, "a0.3"]) && same(tr.record.refusals.map((r) => r.reason), ["role", "budget"]) && tr.agent("a0.3").status === "stopped", show([tr.outcome, tr.record.refusals, tr.agent("a0.3")]));
+  check("a spec with a part that cannot be read is an agent or a refusal", same((tr.outcome as { result: unknown }).result, [null, "a0.1", "a0.2", null, "a0.3"]) && same(tr.record.refusals.map((r) => r.reason), ["role", "budget"]) && same([tr.agent("a0.3").status, tr.agent("a0.3").reason], ["failed", "failed: the task is not a function"]), show([tr.outcome, tr.record.refusals, tr.agent("a0.3")]));
   const d = setup();
   const dr = await runRoot(d, { role: "reader", goal: "x", task: async (ctx) => {
     const stepped = ctx.step("s", Object.defineProperty({}, "ok", trap));
@@ -201,6 +201,24 @@ async function grafts() {
   const c = setup();
   await runRoot(c, coordinator(async (ctx) => [ctx.charge({ tokens: 1 }), ctx.charge({ tokens: 2 }), ctx.charge({ modelCalls: 1 }), ctx.charge({})]));
   check("a charge by a role without models is reported once for each dimension", same(kinds(c.events, "budget").map((e) => e.data), [{ dimension: "tokens" }, { dimension: "modelCalls" }]), show(kinds(c.events, "budget")));
+
+  // A deadline noticed late, on a clock that ticks at every reading while the timers count from one moment, as in
+  // Node. A parent whose grace ended before its child's would need one more timer, of 0 ms.
+  const k = new Clock();
+  let ticks = 0;
+  const waits: number[] = [];
+  const ticking = new Swarm({ id: "t", limits: { graceMs: 100, budget: { wallClockMs: 1_000 } }, now: () => k.t + ticks++, timers: { set: (fn, ms) => (waits.push(ms), k.timers.set(fn, ms)), clear: k.timers.clear } });
+  const deeper = async (ctx: AgentContext): Promise<unknown> => { const h = ctx.spawn(agent("explorer", deeper, { steps: 0 })); return h ? ctx.join([h]) : never(); };
+  void ticking.run({ role: "explorer", goal: "x", task: async (ctx) => {
+    const all = deeper(ctx);
+    await k.sleep(10);
+    k.t += 1_010;
+    ctx.step("too late");
+    return all;
+  } });
+  await k.advance(3_000);
+  const ended = ticking.record().agents;
+  check("grace periods that start together end children first on a ticking clock", waits.length === 8 && !waits.includes(0) && ended.length === 4 && ended.every((x) => x.status === "stopped") && ended[0].reason === "budget: time", show([waits, ended.map((x) => x.reason)]));
 
   // A clock with fractions, such as performance.now.
   const f = setup();
@@ -1027,6 +1045,7 @@ async function schedules() {
   await lanes();
   await observing();
   await reporting();
+  await grafts();
   handoff();
   await schedules();
   await settle();
