@@ -76,11 +76,12 @@ async function mission(browser, settings, participants, reply) {
   await page.goto(`${BASE}/demo`, { waitUntil: "networkidle", timeout: 120000 });
   return { context, page, asked };
 }
-async function discoverAndPlan(page) {
+async function discoverAndPlan(page, objective) {
   await page.getByTestId("program-status").or(page.getByRole("button", { name: /Objective/ })).first().waitFor({ timeout: 60000 });
   await page.evaluate(() => { const s = JSON.parse(localStorage.getItem("synforma-store-v1")); s.state.settings.demoView = "simple"; localStorage.setItem("synforma-store-v1", JSON.stringify(s)); });
   await page.reload({ waitUntil: "networkidle" });
   await page.getByTestId("simple-connect-status").filter({ hasText: "Connected" }).waitFor({ timeout: 60000 });
+  if (objective) await page.getByTestId("simple-objective-text").fill(objective);
   await page.getByTestId("simple-discover").click();
   await page.locator('[data-testid="simple-progress"][data-stage="planned"]').waitFor({ timeout: 180000 });
   await page.waitForTimeout(800);
@@ -98,6 +99,19 @@ async function runIt(page) {
   return { run, events, stop: events.find((e) => e.type === "run_abandoned"), entered: events.filter((e) => e.type === "action_executed").map((e) => e.data.action.targetName ?? e.data.action.label) };
 }
 
+async function simulated(page, stepId) {
+  await page.getByTestId("demo-view-toggle").getByText("Advanced").click();
+  await page.getByRole("button", { name: /Guide/ }).first().click();
+  await page.getByTestId("run-synthetic").click();
+  await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem("synforma-store-v1")).state.runs).filter((r) => r.actor === "synthetic" && r.outcome).length === 4, null, { timeout: 180000 });
+  await page.waitForTimeout(500);
+  const after = await stored(page);
+  const runs = Object.values(after.runs).filter((r) => r.actor === "synthetic");
+  const stops = after.events.filter((e) => e.type === "run_abandoned" && runs.some((r) => r.id === e.runId));
+  record("all four simulated runs stop at that step too", runs.every((r) => r.outcome === "abandoned") && stops.length === 4 && stops.every((e) => e.data.reason === "conflicting sources" && e.stepId === stepId), stops.map((e) => `${e.stepId} ${e.data.reason}`).join(", "));
+  record("and that is not counted as anybody's struggle", !after.signals.some((x) => x.type === "abandon"), JSON.stringify(after.signals.map((x) => x.type)));
+}
+
 async function rulesAlone(browser) {
   const { context, page } = await mission(browser, { plannerPreference: "ensemble" });
   await discoverAndPlan(page);
@@ -111,23 +125,14 @@ async function rulesAlone(browser) {
   const { stop, entered } = await runIt(page);
   record("Mission Control's run stops at the disputed step and enters nothing there", stop.stepId === step.id && stop.data.reason === "conflicting sources" && !entered.some((n) => step.actions.some((a) => a.targetName === n && a.kind !== "click")), `${stop.message} · ${entered.join(", ")}`);
 
-  await page.getByTestId("demo-view-toggle").getByText("Advanced").click();
-  await page.getByRole("button", { name: /Guide/ }).first().click();
-  await page.getByTestId("run-synthetic").click();
-  await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem("synforma-store-v1")).state.runs).filter((r) => r.actor === "synthetic" && r.outcome).length === 4, null, { timeout: 180000 });
-  await page.waitForTimeout(500);
-  const after = await stored(page);
-  const simulated = Object.values(after.runs).filter((r) => r.actor === "synthetic");
-  const stops = after.events.filter((e) => e.type === "run_abandoned" && simulated.some((r) => r.id === e.runId));
-  record("all four simulated runs stop there too", simulated.every((r) => r.outcome === "abandoned") && stops.length === 4 && stops.every((e) => e.data.reason === "conflicting sources" && e.stepId === step.id), stops.map((e) => `${e.stepId} ${e.data.reason}`).join(", "));
-  record("and that is not counted as anybody's struggle", !after.signals.some((x) => x.type === "abandon"), JSON.stringify(after.signals.map((x) => x.type)));
+  await simulated(page, step.id);
   await context.close();
 }
 
 async function participants(browser) {
   const models = [{ provider: "local", model: "a" }, { provider: "local", model: "b" }];
   const { context, page, asked } = await mission(browser, {}, models, (member, request) => {
-    if (request.task === "parseObjective") return nothingRead(member === "local/a" ? { objectHints: ["lead"], entryHints: [] } : {});
+    if (request.task === "parseObjective") return nothingRead(member === "local/a" ? { title: "As one model read it" } : {});
     return placing(request, member === "local/a" ? { r3: "Next step" } : { r3: "Decision timeline" });
   });
   await discoverAndPlan(page);
@@ -136,10 +141,22 @@ async function participants(browser) {
   record("two participants, default preference: each is asked each job once, and the calls are stored", asked.slice().sort().join() === "mapFields local/a,mapFields local/b,parseObjective local/a,parseObjective local/b" && program.plannerCalls.length === 4 && program.ensemble.members.length === 5, asked.join());
   record("the participants' disagreement is stored", kinds.includes("mapping:r3"), kinds.join());
   const { stop, entered } = await runIt(page);
-  const form = kinds.includes("destination");
-  console.log(`MEASURED disputes with the participants: ${kinds.join(", ")}`);
-  const at = program.workflow.steps.find((x) => (form ? true : x.requirementIds.includes("r3")));
-  record(form ? "while the form is in dispute the run stops before its first step" : "the run stops at the disputed step", stop.stepId === at.id && stop.data.reason === "conflicting sources" && (!form || entered.length === 0), `${stop.stepId} · ${entered.join(", ")}`);
+  const at = program.workflow.steps.find((x) => x.requirementIds.includes("r3"));
+  record("the run stops at the disputed step", stop.stepId === at.id && stop.data.reason === "conflicting sources" && !entered.includes("Decision timeline"), `${stop.stepId} · ${entered.join(", ")}`);
+  await context.close();
+}
+
+/** A sentence that fits two lists of the CRM; one of two models says which it means. */
+async function whichForm(browser) {
+  const models = [{ provider: "local", model: "a" }, { provider: "local", model: "b" }];
+  const { context, page, asked } = await mission(browser, {}, models, (member, request) => (request.task === "parseObjective" ? nothingRead(member === "local/a" ? { objectHints: ["contact"] } : {}) : placing(request, {})));
+  await discoverAndPlan(page, "Find the people we work with before we call them.\n1. Search");
+  const program = await programOf(page);
+  const { disputes } = program.ensemble;
+  record("a model that means another form opens the question which one is meant; the plan stays where the rules end it", disputes.length === 1 && disputes[0].kind === "destination" && disputes[0].options.map((o) => o.label).join() === "Leads, nothing is submitted,Contacts, nothing is submitted" && disputes[0].inForce === "/sandbox/crm/leads::" && asked.length === 4, JSON.stringify(disputes));
+  const { stop, entered } = await runIt(page);
+  record("while that is open the run stops before its first step", stop.stepId === program.workflow.steps[0].id && stop.data.reason === "conflicting sources" && entered.length === 0, `${stop.stepId} · ${entered.join(", ")}`);
+  await simulated(page, program.workflow.steps[0].id);
   await context.close();
 }
 
@@ -149,6 +166,7 @@ async function participants(browser) {
     await harness(browser);
     await rulesAlone(browser);
     await participants(browser);
+    await whichForm(browser);
     record("no page error", errors.length === 0, errors.join(" ; "));
   } catch (e) {
     record("the spec ran to its end", false, e.stack || e.message);

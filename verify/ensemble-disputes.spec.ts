@@ -125,6 +125,15 @@ async function planning() {
   check("1 a flag of one model is in the program's requirements", flag(flagged, "r2") === true && flag(flagged) === false && flagged.plan.read.requirements[1].judgment === true);
   check("1 a ruling about another requirement leaves it there", flag(await ruled(flagged, "mapping:r1", LANE), "r2") === true && flag(await ruled(await ruled(flagged, "mapping:r1", null), "mapping:r1", undefined), "r2") === true);
 
+  // The commit step has no flag to carry, so the requirement must.
+  const remarks = `${TEXT}\n3. Remarks`;
+  const three = await new HeuristicPlanner().parseObjective({ objectiveText: remarks, appName: "App" });
+  const final = await planned({ a: { reads: { requirements: three.requirements.map((r) => ({ ...r, judgment: r.id === "r3" })) } } }, { text: remarks });
+  const last = final.plan.workflow.steps.at(-1)!;
+  const entered = (await run(final, "whole run")).entered;
+  check("1 a flag on what the commit step fills is in the requirements, and an agent does not enter it", last.commit && !last.judgment && last.requirementIds.join() === "r3" && flag(final, "r3") === true && entered.length > 0 && !entered.includes("Remarks"), JSON.stringify([last, entered]));
+  check("1 without the flag it would", (await run(await planned({}, { text: remarks }), "whole run")).entered.includes("Remarks"));
+
   // The decision model is one of the readers.
   const calls: string[] = [];
   const decider = (flags: string[]) => ({ name: "Jev", lastError: null, chooseField: async () => null, chooseControl: async () => null, assessCommits: async () => null, chooseMapping: async ({ requirement }: { requirement: { id: string } }) => (calls.push(`map ${requirement.id}`), { key: "textbox:lane", name: "Lane", probability: 0.9, confidence: 0.9, latencyMs: 1 }), assessJudgment: async ({ requirements }: { requirements: { id: string }[] }) => (calls.push("judge"), requirements.map((r) => ({ id: r.id, judgment: flags.includes(r.id) ? 0.95 : 0.1, latencyMs: 1 }))) }) as unknown as Decider;

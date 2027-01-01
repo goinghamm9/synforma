@@ -243,7 +243,7 @@ A run is governed by a **RunPolicy**, one object instead of a pile of flags:
 | `approved` | a `ControlIdentity`, optional | a live control the person approved outside the run (Get It Done): clicking that one does not ask again, any other does |
 | `leave` | field names, optional | the fields an earlier run left to the person (the commit step of Get It Done). Given, even empty, the run enters nothing in any judgment field and asks nothing |
 | `approvedValues` | what the approval given outside the run showed (`shownValues`), optional | when the form holds another value by the time of the click, the request is shown again |
-| `trust` | `{ contract?, claims }`, optional | the Autonomy Contract and evidence that gate autonomy; omitted for simulations and single-step assists, which are never blocked by a contested claim |
+| `trust` | `{ contract?, claims }`, optional | the Autonomy Contract and evidence that gate autonomy. Omitted for simulations and for what the guide does for a person, which other contested claims never block. A simulation gets it when readers disagree (§10), with those claims only; the guide's calls do not pass it yet |
 
 `DEFAULT_POLICY = { commits: "ask", scope: "all" }`; callers pass a `Partial<RunPolicy>` that is merged over it.
 
@@ -581,6 +581,34 @@ both claims contested with the reason. Belief resolution uses the authority hier
 and returns *no belief* when the subject is contested. Re-grounding during execution supersedes the old
 naming claim with a live observation. People can validate or reject claims.
 
+### Where readers disagree (`disputes.ts`)
+
+When the planning ensemble makes a plan, its report is stored with the program (`program.ensemble`): every reader, every
+item with each reader's answer, and the disputes. The rules' own plan stands for a requirement in dispute until a person
+rules. A dispute is a contested claim, so the trust engine stops a run there (§11):
+
+- about `requirement:<id>` with the predicate `placement_disputed`: the step that fulfils the requirement does not run by
+  itself, and neither does any other step that enters something for it;
+- about `workflow` with the predicate `destination_disputed`: readers lead to different forms, and no step runs by itself.
+
+The statement names every option with the readers behind it. The options come by label, never by the number of readers,
+and nothing recommends one. Confirming or rejecting such a claim changes nothing. Only a ruling settles it.
+
+A ruling is stored with the program (`program.rulings`): the item, the answer (null is "none of these, I do this myself",
+which makes the requirement a judgment requirement), everything that was on offer, who ruled and when, and the words it was
+about. It is given to every later plan. It is applied only while the same options are on offer and the words are the same,
+because an id like `mapping:r3` says only where a requirement stands in the list. A ruling the plan follows is a validated
+claim (`placement_ruled`, `destination_ruled`). One the plan could not follow leaves the dispute open, with the reason. A
+plan that follows a ruling nobody can show (it was taken back, or the program was imported without it) counts as open
+until it is planned again.
+
+After a ruling the program is planned again from what its readers had already said, and nobody is asked. That needs
+the planner of the last plan, which the page keeps in memory; after a reload a ruling plans in full and the readers
+are asked again. The program's requirements take every judgment flag of the report, whoever set it.
+
+Runs are held to what the program says at that moment (`claimsForRun`), not to the claims stored with it, which are
+derived later and can have been imported. Report and rulings are read through a schema; an entry that does not fit is ignored.
+
 ## 11. Trust and autonomy engine (`trust.ts`)
 
 Action classes: A read/navigate · B reversible write · C consequential write · D external or destructive.
@@ -884,7 +912,7 @@ kind of the provider that answered the last call of that task, `"heuristic"` whe
 with them), or when the job has no model, and before any call the kind configured for the job. Provenance uses it: `program.planner` is what mapped the
 fields, `intervention.generatedBy` what phrased the text. So a program can say `"heuristic"` only because the rules
 have that one job, or because a model's answer changed nothing; `programPlannerKind(program, preference)` gives the kind to go on with, for simulated runs and a
-new discovery: always the rules under Heuristic only, whatever planned the program. Mission Control labels a plan from its own call record (`mappingCall(program)`), not from the models the server has now.
+new discovery: always the rules under Heuristic only, whatever planned the program. Mission Control labels a plan from its own call records (`mappingCalls(program)`), or from the report when several readers made it, not from the models the server has now.
 
 Every call leaves a `PlannerCallRecord` (model, tokens,
 latency, attempts, fallback reason; no text), handed over once by `planner.takeCalls?.()`: planning stores
@@ -905,6 +933,11 @@ them on `program.plannerCalls`, a run stores them as `planner_call` events. Temp
 for). It reads `program.plannerCalls` and the `planner_call` events of the program's runs, skips records that do not
 fit the schema and events whose run is gone, and never mixes sources in a row. Counts only, no rates. `mappingCall(program)` → the call that
 mapped the fields for the plan the program has now, if one is stored: made since the version before it and since the last crawl began.
+Several readers leave one call each: `mappingCalls(program)` gives them all, and `mappingCall` the last that was answered. A version
+made by a ruling asked nobody and rests on the calls of the one before.
+
+`readerCounts(report)` → what several readers did for a plan: per reader its jobs, time, tokens, items and how many of its answers counted; items by
+kind and outcome; disputes, rulings applied and unmet; the budget used. `readingSummary(report)` is the same as one line for the log.
 
 ### Server side — `@/lib/synforma/models/server`, `.../planner/server` and `app/api/planner` (never import from client code)
 
@@ -1068,8 +1101,8 @@ Semantics of `policy` are in §6. How the UI uses it:
 
 | caller | policy | ledger |
 |---|---|---|
-| Mission Control, Act | `{ commits: settings.requireApprovalForCommit ? "ask" : "auto", scope: "all", trust: { contract, claims } }` | `{ runId, programId, intent: workflow.title, decidedBy: program.planner }`; the only caller with `requestJudgment` |
-| Mission Control, synthetic users | `{ commits: "auto", scope: "all" }` plus `capabilities: persona.capabilities` | none |
+| Mission Control, Act | `{ commits: settings.requireApprovalForCommit ? "ask" : "auto", scope: "all", trust: { contract, claims: claimsForRun(program, claims) } }` | `{ runId, programId, intent: workflow.title, decidedBy: program.planner }`; the only caller with `requestJudgment` |
+| Mission Control, synthetic users | `{ commits: "auto", scope: "all" }` plus `capabilities: persona.capabilities`, and `trust: trustWhereReadersDisagree(program)` | none |
 | Employee view, Assist one step | `{ commits: …, scope: "all", steps: [stepId] }` | `{ runId, programId }`, kept in memory for the end of the run, not stored |
 | Employee view, Get It Done | `{ commits: "ask", scope: "routine", steps: remainingStepIds }`, then for the approved commit `{ commits: "ask", scope: "all", steps: [stepId], approved: liveCommit(driver, action), leave: namesLeft }` | as above |
 
@@ -1167,6 +1200,16 @@ conflicting, reason }`. `truthReport(claims)` → counts by authority + conteste
 `validateClaim(claim, by, ok, note)`. `TRUST_LABEL`, `AUTHORITY_ORDER`, `authorityRank`. Compute claims
 after planning and after each Act run's re-groundings; store with `setClaims(programId, claims)`.
 
+### Disputes and rulings — `@/lib/synforma/engine/disputes`, `.../plan-program`
+
+`planProgram({ planner, objectiveText, appName, states, graph, startUrl, decider?, rulings? })` → `PlannedProgram`: the objective read, the
+fields mapped, and for an ensemble the `report`; `planAgain(plan, states, graph, rulings)` is the same plan with other rulings, asking nobody.
+`storedReport(program)` and `storedRulings(program)` read what is stored. `disputesOf(program)` → each question with `status`
+(`open`, `unmet`, `ruled`, `unfounded`), its options by label with the readers' names, `elsewhere` and `asPlanned`, the ensemble's note and the ruling;
+`rulingsThatNoLongerFit(program)` → the rest of the rulings. `rulingOn(program, itemId, answer, by)` → the ruling to store, or null when it is no choice;
+`withRuling(rulings, ruling)`. `claimsForRun(program, claims)` and `trustWhereReadersDisagree(program)` are what a run is given; the second is
+undefined when nothing is open. In Mission Control `discovery.rule(itemId, answer)` and `discovery.withdrawRuling(itemId)` do all of it.
+
 ## Trust — `@/lib/synforma/engine/trust`
 
 `defaultContract(workflow)` → `AutonomyContract` (A/B auto, C ask, D never); store `contracts[workflowId]`,
@@ -1258,7 +1301,8 @@ Presentational components (no store access) plus one hook:
 ## Engine harness for tests
 
 `/dev/engine` exposes `window.__synforma` with `driver`, `planner`, `snapshot(url)`, `discover()`,
-`plan()`, `act(context?, approve?, { routineOnly?, useTrust?, onlySteps?, workflowOverride?, answers?, personKeys? })` (`answers` plays the person for the judgment question; the
+`plan(objective?, { readers?, rulings?, deadlineMs? })` (with `readers`, also `[]`, the ensemble plans; each entry is a scripted model `{ provider, model, reply }`, where
+`reply` has an answer per job or is a function of the request; no request leaves the page, and `asked` lists who was asked what), `rule(itemId, answer)` (undefined takes the ruling back), `act(context?, approve?, { routineOnly?, useTrust?, onlySteps?, workflowOverride?, answers?, personKeys? })` (`answers` plays the person for the judgment question; the
 harness maps these to a `RunPolicy` and always passes a test `ledger`), `rollback()`, `claims()`,
 `trust()`, `recap()`, `skill()`, `replan(objective)`, `observe(onSignal, sensing?)`, `decide(signal,
 opts?)`, `startRecording()`, `reconstruct()`, `events`, `ledger`, `frictions`, `checklist`. The scripts
