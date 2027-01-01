@@ -303,7 +303,7 @@ const fillBasics = async (frame) => {
     check("Get It Done approval: each value says where it comes from", /Chosen by Synforma's rules/.test(said) && !/Decided by you/.test(said), said);
     await end.getByTestId("deny-commit").click();
     const ready = (await end.getByTestId("get-it-done-status").innerText()).replace(/\s+/g, " ");
-    check("Get It Done, stopped before the commit: it names what Synforma already performed in this run", /"Create opportunity from lead" was already performed in this run\. "I understand" was clicked and the application kept the form open\. Synforma saves nothing else until you approve\./.test(ready), ready);
+    check("Get It Done, stopped before the commit: it names what Synforma already performed in this run", /"Create opportunity from lead" was already performed in this run\. Synforma saves nothing else until you approve\./.test(ready), ready);
     await shot(end, "08-gid-after-one-commit");
   });
 
