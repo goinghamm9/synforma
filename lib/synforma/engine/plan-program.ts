@@ -1,6 +1,6 @@
 import type { Decider } from "../decisions/types";
 import { annotatePlanDecisions, decidePlan, NO_PLAN_DECISIONS, type PlanDecisions } from "../decisions/planning";
-import { destinationOf, endingWords, endsPlainly, EnsemblePlanner, expectationId, proposedList, type EnsembleItem, type EnsembleReport } from "../ensemble";
+import { destinationOf, endingWords, endsPlainly, EnsemblePlanner, expectationId, proposedList, shown, type EnsembleItem, type EnsembleReport } from "../ensemble";
 import { annotateNode, createGraph, nodeId } from "../graph/work-graph";
 import { HeuristicPlanner } from "../planner/heuristic";
 import type { Planner } from "../planner/types";
@@ -196,16 +196,27 @@ function withinLimit(own: ParsedObjective, parsed: ParsedObjective, lists: Omit<
     return true;
   };
   const proposals = lists.map(({ reader, requirements }): ProposedReading => (fits(requirements) ? { reader, requirements } : { reader, requirements: [], tooLong: sizeOf(requirements) }));
+  // A text of a reader goes with the item that says whose it is, or not at all: alone it would pass for the objective's own.
+  const written = new Map<string, EnsembleItem>();
+  for (const x of report?.items ?? []) if ((x.kind === "wording" || x.kind === "constraint") && x.applied !== undefined) written.set(`${x.kind === "wording" ? x.subject : ""}:${x.applied}`, x);
+  const dropped = new Set<EnsembleItem>();
+  const paid = new Set<EnsembleItem>();
+  const stays = (field: string, text: string): boolean => {
+    const item = written.get(`${field}:${shown(text)}`);
+    const fit = fits([text, item]);
+    if (item) (fit ? paid : dropped).add(item);
+    return fit;
+  };
   const words = { ...parsed };
-  for (const key of ["title", "population", "successDefinition"] as const) if (parsed[key] !== own[key] && !fits(parsed[key])) words[key] = own[key];
-  words.policyConstraints = parsed.policyConstraints.filter((text) => own.policyConstraints.includes(text) || fits(text));
+  for (const key of ["title", "population", "successDefinition"] as const) if (parsed[key] !== own[key] && !stays(key, parsed[key])) words[key] = own[key];
+  words.policyConstraints = parsed.policyConstraints.filter((text) => own.policyConstraints.includes(text) || stays("", text));
   if (!report) return { parsed: words, proposals };
   const rest = { ...report };
   delete rest.proposals;
   const items = rest.items.flatMap((x): EnsembleItem[] => {
     // Where something goes and who flagged it is always kept: these are bounded by the plan, and questions hang on them.
-    if (x.kind === "mapping" || x.kind === "destination" || x.kind === "mode") return [x];
-    if (fits(x)) return [x];
+    if (x.kind === "mapping" || x.kind === "destination" || x.kind === "mode" || paid.has(x)) return [x];
+    if (!dropped.has(x) && fits(x)) return [x];
     cut += 1;
     return x.kind === "judgment" ? [{ ...x, ...(x.note !== undefined && { note: "the reason is too long to be kept" }) }] : [];
   });

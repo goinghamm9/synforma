@@ -80,6 +80,13 @@ export const asksAgain = (program: Program, now: ReadersNow, deciderName: string
 /** Who is asked when the person accepts this reading. */
 export const asksOnAccepting = (program: Program, accepted: AcceptedReading, now: ReadersNow, deciderName: string | null): string[] => askedBy(planningFor({ ...program, accepted }, now, true), now, deciderName);
 
+/** Who is asked when a program is planned for these words, where several readers would plan it; null where one planner would, or nobody knows yet. */
+export function asksForWording(program: Program | null, objectiveText: string, now: ReadersNow, deciderName: string | null): string[] | null {
+  if (!now.plannerStatus || resolvePlannerKind(now.preference, now.plannerStatus) !== "ensemble") return null;
+  const then = program && objectiveText === program.objectiveText ? program : { ...(program ? { ...toBeRead(program), ...afterEdit(program, objectiveText).kept } : ({} as Program)), objectiveText };
+  return asksForNewPlan(then, now, deciderName);
+}
+
 /** The program as it is when the person has its objective read anew: with nothing that was read or decided before. */
 export const toBeRead = (program: Program): Program => ({ ...program, ...afterEdit(program, null).kept, parsed: undefined, ensemble: undefined, proposals: undefined });
 

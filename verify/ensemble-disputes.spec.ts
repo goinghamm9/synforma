@@ -11,13 +11,13 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { asksAgain, asksForNewPlan, asksOnAccepting, planningFor, toBeRead, whyNoRuling, type ReadersNow } from "../components/demo/session/can-rule";
+import { asksAgain, asksForNewPlan, asksForWording, asksOnAccepting, planningFor, toBeRead, whyNoRuling, type ReadersNow } from "../components/demo/session/can-rule";
 import { readingLine } from "../components/demo/readers/words";
 import { plannerLabelFor, versionWorkflow, type Replanned } from "../components/demo/session/helpers";
 import { forgetPlan, keepPlan, lastPlanOf } from "../components/demo/session/last-plan";
 import { mergeClaimValidation } from "../components/trust/use-trust-layer";
 import type { Decider } from "../lib/synforma/decisions/types";
-import { afterEdit, claimsForRun, disputesOf, DISPUTE_REASON, readerName, openQuestions, rulingEntries, rulingOn, renewedRuling, rulingsToPlanWith, storedFlags, storedReport, storedRulings, takenOn, trustWhereReadersDisagree, withoutFlag, withoutRuling, withRuling } from "../lib/synforma/engine/disputes";
+import { afterEdit, authorOf, claimsForRun, disputesOf, DISPUTE_REASON, readerName, openQuestions, rulingEntries, rulingOn, renewedRuling, rulingsToPlanWith, storedFlags, storedReport, storedRulings, takenOn, trustWhereReadersDisagree, withoutFlag, withoutRuling, withRuling } from "../lib/synforma/engine/disputes";
 import { acceptedFrom, storedProposals, storedReading } from "../lib/synforma/engine/own-list";
 import { claimsFromProgram, validateClaim } from "../lib/synforma/engine/evidence";
 import type { DiscoveredState } from "../lib/synforma/engine/explorer";
@@ -625,13 +625,15 @@ async function whoseList() {
   check("23: accepted where the rules can make no plan, a person is asked which form is meant, and until then there is none", which.program.workflow!.steps.length === 0 && statuses(which) === "destination open", statuses(which));
 
   // Sizes (safety-r2-7).
-  const wordy = (tag: string): Model => ({ reads: { policyConstraints: Array.from({ length: 300 }, (_, i) => `${tag} ${i} goods came ${"x".repeat(150)}`), requirements: Array.from({ length: 60 }, (_, i) => ({ id: "z", text: `${tag}${i} ${"word ".repeat(200)}`, kind: "field" as const, keywords: [], judgment: false })) } });
+  const wordy = (tag: string): Model => ({ reads: { policyConstraints: Array.from({ length: 300 }, (_, i) => `Make sure goods that come back are handled ${tag}${i}${"x".repeat(150)}`), requirements: Array.from({ length: 60 }, (_, i) => ({ id: "z", text: `${tag}${i} ${"word ".repeat(200)}`, kind: "field" as const, keywords: [], judgment: false })) } });
   const five = Object.fromEntries(["a", "b", "c", "d", "e"].map((m) => [m, wordy(m)]));
   const full = await planned(five, { text: SENTENCE });
   const size = JSON.stringify([full.program.proposals, full.program.ensemble, full.program.parsed, full.program.flagged]).length;
   check("37, safety-r2-7: what five readers wrote has one limit in a program, and what is left out is said", size < 60_000 && storedProposals(full.program).every((p) => p.requirements.length === 0 && p.tooLong! > 40_000) && full.program.ensemble!.cut! > 0, `${size} ${full.program.ensemble!.cut}`);
   const listed = await planned(five, { text: TEXT });
   const size2 = JSON.stringify([listed.program.ensemble, listed.program.parsed, listed.program.flagged]).length;
+  const theirs = listed.program.parsed!.policyConstraints;
+  check("37: a constraint of a reader that is kept still says whose it is", theirs.length > 0 && theirs.length < 1_500 && theirs.every((t) => authorOf(listed.program, "constraint", "", t)?.startsWith("local · ")), `${theirs.length}`);
   check("37: for an objective with a list as well, and the plan and its questions are whole", size2 < 60_000 && listed.program.ensemble!.cut! > 0 && statuses(listed) === "" && listed.program.ensemble!.items.filter((x) => x.kind === "mapping").length === 2, `${size2} ${statuses(listed)}`);
 }
 /** One planner that is a model: the rules plan, from the list it wrote. */
@@ -737,6 +739,9 @@ async function whoIsAsked() {
           }
   globalThis.fetch = realFetch;
   check(`34, rules-r2-5, honesty-r2-1: in ${states} states of server, settings, program and button the page names exactly whom the plan then asks`, bad.length === 0 && states > 900, bad.slice(0, 6).join(" | "));
+  const two = { plannerStatus: servers[2][1], preference: "auto" as const, hasDecider: true };
+  const wording = (program: Program | null, text: string, over: object = {}) => asksForWording(program, text, { ...two, ...over }, "Jev");
+  check("34: beside the buttons that plan for a wording: the same wording asks where requirements go, another one and a first plan ask all, a sentence only its readers, and one planner has no such line", same([wording(several, TEXT), wording(own, SENTENCE), wording(own, "Another sentence."), wording(null, TEXT), wording(null, SENTENCE), wording(several, TEXT, { preference: "heuristic" }), wording(null, TEXT, { plannerStatus: servers[1][1] })], [["local · a", "local · b", "Jev"], ["local · a", "local · b", "Jev"], ["local · a", "local · b"], ["local · a", "local · b", "Jev"], ["local · a", "local · b"], null, null]), JSON.stringify([wording(several, TEXT), wording(own, SENTENCE), wording(own, "Another sentence."), wording(null, TEXT), wording(null, SENTENCE)]));
   check("while nobody knows which models the server has, no name is given", asksForNewPlan(several, { plannerStatus: null, preference: "auto", hasDecider: true }, "Jev") === null);
 }
 
@@ -804,6 +809,10 @@ function oneDoor() {
   check("rules-2, safety-2: nothing but the one door calls the runner", same(found.filter(([f, text]) => !own.has(f) && /\brunWorkflow\b/.test(text)).map(([f]) => f), []), found.filter(([f, text]) => !own.has(f) && /\brunWorkflow\b/.test(text)).map(([f]) => f).join());
   const callers = found.filter(([f, text]) => !own.has(f) && /\brunProgram\(/.test(text)).map(([f]) => f).sort();
   check("and every kind of run goes through it", same(callers, ["app/dev/engine/page.tsx", "components/demo/session/use-act-run.ts", "components/demo/session/use-synthetic-runs.ts", "components/employee/guide/use-assist.ts", "components/employee/guide/use-get-it-done.ts"]), callers.join());
+  // Everything that stores a decision of the person and has a plan made of it asks first whether that can be done.
+  const session = found.find(([f]) => f === "components/demo/session/use-discovery.ts")![1];
+  const deciding = session.split("React.useCallback(").filter((part) => /\bplanFor\(prog\.id/.test(part));
+  check("B7: a ruling given, taken back or renewed is stored only when its plan can be made", deciding.length === 3 && deciding.every((part) => /canPlan\(prog\)/.test(part.slice(0, part.indexOf("patchProgram("))) || /!canPlan\(prog\)\) return false/.test(part)), String(deciding.length));
   check("no caller sets the evidence of the door aside", !found.some(([f, text]) => !own.has(f) && /\btrust:\s*(?:undefined|\{\s*(?:contract|claims))/.test(text)));
 }
 

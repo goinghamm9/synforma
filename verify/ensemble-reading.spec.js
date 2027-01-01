@@ -73,6 +73,7 @@ async function proposal(browser) {
   const { context, page, asked } = await open(browser, { participants: TWO, reply: (member, request) => (request.task === "parseObjective" ? nothingRead({ requirements: lists[member] }) : placing(request, member === "local/a" ? { r1: "Qualification notes" } : {})) });
   await plan(page, SENTENCE);
   const simple = await text(page.getByTestId("reading-line"));
+  record("34: beside the button that plans, whom that asks", /^Planning sends the objective, .* to local · a, local · b\.$/.test(await text(page.getByTestId("plan-asks"))), await text(page.getByTestId("plan-asks")));
   const first = await programOf(page);
   record("21, safety-r2-1: nothing is planned from a list that only readers wrote, and the Simple view says so", first.workflow.steps.length === 0 && first.parsed.requirements.length === 0 && /^Nothing is planned yet/.test(simple) && (await page.getByTestId("simple-run").isDisabled()) && asked.slice().sort().join() === "parseObjective local/a,parseObjective local/b", `${simple} ${asked.join()}`);
   await page.getByTestId("reading-line-open").click();
@@ -202,14 +203,56 @@ async function interrupted(browser) {
   await context.close();
 }
 
-// ── 5 Without the ensemble ──
+// ── 5 A reader's flag in later plans ──
+async function flags(browser) {
+  const flagged = (request) => nothingRead({ requirements: request.objectiveText.split("\n").flatMap((l) => (/^\d+\. Competitors/.test(l) ? [{ id: "r1", text: l.replace(/^\d+\. /, ""), kind: "field", keywords: [], judgment: true, expectation: { fieldHint: "Competitors", acceptedValues: ["None identified"] } }] : [])) });
+  const { context, page } = await open(browser, { participants: TWO, reply: (member, request) => (request.task === "parseObjective" ? (member === "local/a" ? flagged(request) : nothingRead()) : placing(request, {})) });
+  await plan(page);
+  const judged = async () => (await programOf(page)).parsed.requirements.find((r) => /^Competitors/.test(r.text))?.judgment;
+  const first = (await programOf(page)).flagged;
+  record("29: a reader's flag is stored with who set it", (await judged()) === true && first.length === 1 && first[0].by.join() === "local · a", JSON.stringify(first));
+  await change(page, 'state.settings.plannerPreference = "heuristic"');
+  await page.reload({ waitUntil: "networkidle" });
+  await view(page, "Simple");
+  await connected(page);
+  await discover(page);
+  await understand(page);
+  record("29, honesty-r2-6: it holds when the rules plan, and the page says where it comes from", (await judged()) === true && /called a judgment by local · a on .*, kept/.test(await text(page.getByTestId("requirement-flagged-before"))));
+  await view(page, "Simple");
+  const box = page.getByTestId("simple-objective-text");
+  await box.fill((await box.inputValue()).replace("Competitors recorded", "Rivals recorded"));
+  await page.locator('[data-testid="lost-rulings"][data-lost="1"]').waitFor({ timeout: 10000 });
+  const note = await text(page.getByTestId("lost-rulings"));
+  await discover(page);
+  const after = await programOf(page);
+  record("27: reworded, it ends, and the page had named it", /that local · a called it a judgment/.test(note) && after.flagged.length === 0 && !after.parsed.requirements.find((r) => /^Rivals/.test(r.text)).judgment, note);
+  await context.close();
+}
+
+/** "Plan again" takes its own panel away while it plans. */
+async function again(browser) {
+  const { context, page } = await open(browser, { settings: { plannerPreference: "ensemble" } });
+  await plan(page);
+  await change(page, 'program.workflow.id = "wf_else"');
+  await page.reload({ waitUntil: "networkidle" });
+  await understand(page);
+  const button = page.locator('[data-testid="open-point"][data-status="replaced"]').getByRole("button", { name: /^Plan again/ });
+  await page.waitForTimeout(1500);
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await planned(page, "wf_else");
+  record("honesty-r2-11: after “Plan again” the focus is on the questions of the new plan", (await page.evaluate(() => document.activeElement?.dataset.testid)) === "rulings", await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 150)));
+  await context.close();
+}
+
+// ── 6 Without the ensemble ──
 async function without(browser) {
   const { context, page } = await open(browser, {});
   await plan(page);
   const box = page.getByTestId("simple-objective-text");
   await box.fill(`${await box.inputValue()}\n6. Partner channel registered`);
   await page.waitForTimeout(400);
-  record("honesty-r2-9: an edit says nothing of readers where there are none", (await text(page.getByTestId("lost-rulings"))) === "" && ((await programOf(page)).flagged ?? []).length === 0);
+  record("honesty-r2-9: an edit says nothing of readers where there are none", (await text(page.getByTestId("lost-rulings"))) === "" && (await page.getByTestId("plan-asks").count()) === 0 && ((await programOf(page)).flagged ?? []).length === 0);
   await box.fill(SENTENCE);
   await discover(page);
   record("21: nor is a sentence that only the rules read a question", (await page.getByTestId("reading-line").count()) === 0 && (await programOf(page)).proposals === undefined);
@@ -218,7 +261,7 @@ async function without(browser) {
   await context.close();
 }
 
-// ── 6 The decision model's calls ──
+// ── 7 The decision model's calls ──
 async function calls(browser) {
   const { context, page } = await open(browser, { settings: { plannerPreference: "ensemble" } });
   await mockJev(context, { "Zorblax quux recorded": "Decision timeline", __judgment: [] });
@@ -238,7 +281,7 @@ async function calls(browser) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const only = process.env.PART?.split(",");
-  const parts = { proposal, oneModel, moved, interrupted, without, calls };
+  const parts = { proposal, oneModel, moved, interrupted, flags, again, without, calls };
   try {
     for (const [name, run] of Object.entries(parts)) {
       if (only && !only.includes(name)) continue;
