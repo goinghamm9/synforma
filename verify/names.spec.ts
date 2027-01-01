@@ -16,6 +16,7 @@ import { createGraph } from "../lib/synforma/graph/work-graph";
 import type { IframeDriver, Located } from "../lib/synforma/interaction/driver";
 import type { Action, ApprovalRequest, ElementRole, LedgerEntry, PageModel, Requirement, SemanticElement, Workflow } from "../lib/synforma/types";
 import { element, fakeApp, pageWith } from "./fixtures/fake-app";
+import { BOTH, CREATE, DM, fill, flow, FORM, FS, NEXT, run as runForm, savingApp, step, click as press, commit as create } from "./fixtures/judgment-form";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = "") {
@@ -76,7 +77,7 @@ all("decoration, pieces of interface and small numbers keep a safe word safe", A
 const ENDS = list("cancel; close; cancelar; cerrar; cancela; cierra; end; stop; detener");
 all("cancelling, closing, ending or stopping an identifier ends the record", Array.from({ length: 900 }, () => { const [verb, id] = [pick(ENDS), identifier()]; return pick([`${verb} ${id}`, `${id}: ${verb}`, `${verb} ${pick(["request", "the", "now"])} ${id}`, `Yes, ${verb} ${id}`, `${verb} (${id})`, `${verb} ${id} and close the menu`]); }), (n) => (button(n).class !== "destructive" || (button("OK", `${n}?`).class !== "destructive")) && `${n}: ${shown(button(n))}, as a title ${shown(button("OK", `${n}?`))}`);
 all("a piece of interface in the name is what is closed", ["Close menu for PO-1042", "Close PO-1042 panel", "Cancel editing PO-1042", "Close details of INC-2207", "Cerrar ventana de PO-1042", "Cancel changes to PO-1042", "Close PO-1042 details"], (n) => button(n).class !== "safe" && `${n}: ${shown(button(n))}`);
-all("neither where it is not clear which", ["Close and view PO-1042", "Close menu and PO-1042", "Closed PO-1042", "Cancel actions for PO-1042"], (n) => button(n).class !== "unknown" && `${n}: ${shown(button(n))}`);
+all("neither where it is not clear which", ["Close and view PO-1042", "Close and open PO-1042", "Cancelar y abrir PO-1042", "Close menu and PO-1042", "Closed PO-1042", "Cancel actions for PO-1042"], (n) => button(n).class !== "unknown" && `${n}: ${shown(button(n))}`);
 all("a piece of interface that stands apart from the record is not", ["Cancel PO-1042: details", "Cancel PO-1042 now, details", "Close PO-1042 - view list", "Cancel PO-1042 and close menu", "Close menu and cancel PO-1042"], (n) => button(n).class !== "destructive" && `${n}: ${shown(button(n))}`);
 all("the letters of an identifier that are only a verb are read as one", [["DELETE-42", "destructive"], ["View SEND-3", "destructive"], ["View PAY-3020", "safe"], ["Open ORDER-7", "safe"], ["More options for DELETE-42", "destructive"]] as [string, NameClass][], ([n, c]) => button(n).class !== c && `${n}: ${shown(button(n))}`);
 check("the verdict says what it did with what is no word", JSON.stringify([classifyName("View PO-1042").aside, classifyName("Continue - $49.99").aside, classifyName("OK 💳").aside, classifyName("More options for this order: gift").aside]) === JSON.stringify([[{ kind: "identifier", accounted: true }], [{ kind: "figure", accounted: false }], [{ kind: "symbol", accounted: false }], [{ kind: "tail", accounted: false }]]));
@@ -270,6 +271,21 @@ void (async () => {
   withDialogText(turning, () => text);
   const other = await run(turning, steps, { commit: true, answer: (n) => { if (n === 1) text = "All records will be shared."; return n === 1 ? "granted" : "denied"; } });
   check("an approval does not count for other words under the same title", other.asked.length === 2 && other.asked[1].dialogText === "All records will be shared." && turning.clicked.length === 0, other.shown);
+
+  // The dialog hides the form, and with it what the person decided there. That is read back before the commit, as long as one is to come.
+  for (const last of [false, true]) {
+    const values: Record<string, string> = {};
+    const app = savingApp([DM, FS, NEXT], {}, (name, a) => {
+      if (name === "Next") {
+        for (const f of a.page.fields) values[f.name] = f.value ?? "";
+        a.show([element("I understand", "button", { dialogName: "Data quality reminder" })], { ...FORM, dialogs: ["Data quality reminder"] });
+      } else if (name === "I understand") a.show([CREATE], { ...FORM, dialogs: [], definitions: Object.entries(values).map(([label, value]) => ({ label, value })) });
+    });
+    const understood = press("I understand", { target: element("I understand", "button").key });
+    const r = await runForm(app, flow(step("s1", [fill(DM, "{{req:r1}}"), fill(FS, "{{req:r2}}"), press("Next")]), step("s2", last ? [understood] : [understood, create])), { ask: BOTH });
+    if (!last) check("the person's answers behind the dialog do not stop the run, and the commit is still held to them", r.outcome === "completed" && app.saved.length === 1 && r.approvals.length === 2, r.shown);
+    else check("without a commit to come an answer nobody can see ends the run in front of the dialog", r.outcome === "abandoned" && !r.approvals.length && !app.clicked.some((c) => c.startsWith("I understand")) && /cannot see whether/.test(r.error ?? ""), r.shown);
+  }
 
   // A control that is called like a value a flagged requirement accepts makes the choice, whatever its role and wherever it leads.
   const flagged = { id: "r1", text: "Budget status confirmed", kind: "data", judgment: true, expectation: { acceptedValues: ["Approved", "On hold"] } } as unknown as Requirement;

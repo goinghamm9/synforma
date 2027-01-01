@@ -139,6 +139,13 @@ async function approveAll(page, done, answers = CRM_PERSON) {
   }
 }
 
+/** Answers the questions up to the next approval, whatever it is about, and decides that one. */
+async function decideNext(page, decision, answers = CRM_PERSON) {
+  const dialog = await untilApproval(page, { answers });
+  if (decision === "Approve") await tickBoxes(dialog, answers);
+  await dialog.getByRole("button", { name: decision, exact: true }).click();
+}
+
 /** Answers the questions on the CRM, acknowledges its reminder, and decides the approval of the commit. */
 async function decideCommit(page, decision, answers = CRM_PERSON) {
   const dialog = await untilCommit(page, { answers });
@@ -146,4 +153,4 @@ async function decideCommit(page, decision, answers = CRM_PERSON) {
   await dialog.getByRole("button", { name: decision, exact: true }).click();
 }
 
-module.exports = { ASSISTANT_PERSON, BILLING_PERSON, DATA_PERSON, ERP_PERSON, CRM_BASICS, CRM_PERSON, crmPersonForAll, inDays, readQuestion, answerQuestion, REMINDER, isReminder, acknowledge, tickBoxes, untilApproval, untilCommit, approveAll, decideCommit };
+module.exports = { ASSISTANT_PERSON, BILLING_PERSON, DATA_PERSON, ERP_PERSON, CRM_BASICS, CRM_PERSON, crmPersonForAll, inDays, readQuestion, answerQuestion, REMINDER, isReminder, acknowledge, tickBoxes, untilApproval, untilCommit, approveAll, decideNext, decideCommit };

@@ -6,7 +6,7 @@
    advanced Understand at the evidence panel → back to Simple keeps the program → reload keeps it → mobile: no overflow. */
 const path = require("path");
 const { chromium } = require("playwright");
-const { approveAll, decideCommit, isReminder } = require("./fixtures/judgment");
+const { approveAll, decideCommit, decideNext, isReminder } = require("./fixtures/judgment");
 const { mockSlowPlanner } = require("./fixtures/slow-planner-mock");
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
@@ -153,7 +153,7 @@ const oneLine = (t) => t.replace(/\s*\n\s*/g, " | ");
 
     // 5b. A denied run whose form is then left: Undo goes away with the form
     await page.getByTestId("simple-run").click();
-    await approve("Approve");
+    await decideNext(page, "Approve"); // the renamed menu item
     await page.getByRole("dialog", { name: /Approval required/ }).waitFor({ state: "hidden", timeout: 10000 });
     await approve("Deny");
     await page.locator('[data-testid="simple-result"][data-outcome="abandoned"]').waitFor({ timeout: 60000 });
