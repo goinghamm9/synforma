@@ -1303,6 +1303,106 @@ async function reviewedReadingsAgain() {
   check("calls: attempts are kept from 1 to 5", same(tries, [1, 5, null, null, null, null]), JSON.stringify(tries));
 }
 
+/** The last additions to the brief: rulings that only hold together are tried once more, together. */
+async function ruledTogether() {
+  const HOLDS = "given up: the field already holds another requirement";
+  const unmet = `ruled, but ${HOLDS.replace("given up: ", "")}`;
+  const note = (m: Mapped, id: string) => m.item(`mapping:${id}`)?.note;
+  const lists = (m: Mapped) => [m.report.rulingsApplied, m.report.rulingsIgnored, m.report.rulingsUnmet];
+  const ids = (...list: string[]) => list.map((id) => `mapping:${id}`);
+  const where = (m: Mapped, ...list: string[]) => list.map((id) => fieldOf(m.wf, id));
+  /** What one person ruled: requirement, where the rules have it, where it should go. */
+  type Move = [id: string, from: string | undefined, screen: string, to: string];
+  const say = (moves: Move[]) => ({ [idA]: mapping(moves.map(([id, , screen, to]) => map(id, screen, to))) });
+  const rule = ([id, from, , to]: Move): Ruling => ({ itemId: `mapping:${id}`, answer: at(to), among: [at(to), ...(from ? [at(from)] : [])], by: "Ada", at: 1 });
+  const run = (parsed: ParsedObjective, moves: Move[], ruled = moves, states = appStates()) => mapped(parsed, say(moves), { rulings: ruled.map(rule) }, states);
+
+  // A swap, in one screen and across two.
+  const two = () => parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Warehouse"), reqOf("r3", "Carrier"));
+  const swap: Move[] = [["r1", "f:item", "o2", "f:warehouse"], ["r2", "f:warehouse", "o1", "f:item"]];
+  const swapped = await run(two(), swap);
+  check("16: two requirements ruled into each other's fields are swapped", same(where(swapped, "r1", "r2", "r3"), ["f:warehouse", "f:item", "f:carrier"]) && same(lists(swapped), [ids("r1", "r2"), [], []]) && swapped.report.disputes.length === 0 && ["r1", "r2"].every((id) => swapped.item(`mapping:${id}`)?.outcome === "ruled" && note(swapped, id) === undefined) && swapped.item("mapping:r1")?.applied === at("f:warehouse"), JSON.stringify(swapped.report.items));
+  const half = await run(two(), swap, swap.slice(0, 1));
+  check("16: one half of a swap is unmet, and the other half is not assumed", same(half.wf.steps, half.rules.steps) && same(lists(half), [[], [], ids("r1")]) && note(half, "r1") === unmet, JSON.stringify(half.report.items));
+  const judged = parsedOf(reqOf("r1", "Item code", { judgment: true }), reqOf("r2", "Warehouse"));
+  const swappedJudgment = await run(judged, swap);
+  check("16: a swap moves a judgment requirement to the other screen, as its own ruling says, and the flag goes with it", same(where(swappedJudgment, "r1", "r2"), ["f:warehouse", "f:item"]) && stepOn(swappedJudgment.wf, "o2")?.mode === "guide" && stepOn(swappedJudgment.wf, "o1")?.mode === "guide", JSON.stringify(swappedJudgment.report.items));
+  const three: Move[] = [["r1", "f:item", "o2", "f:warehouse"], ["r2", "f:warehouse", "o2", "f:carrier"], ["r3", "f:carrier", "o1", "f:item"]];
+  check("16: three in a ring change places too", same(where(await run(two(), three), "r1", "r2", "r3"), ["f:warehouse", "f:carrier", "f:item"]));
+  // The second ruling holds alone and frees the field the first one asks for.
+  const chain = await run(two(), [swap[0], ["r2", "f:warehouse", "o2", "f:notes"]]);
+  check("16: a ruling whose field a later ruling frees is followed, on top of that one", same(where(chain, "r1", "r2"), ["f:warehouse", "f:notes"]) && same(lists(chain), [ids("r1", "r2"), [], []]), JSON.stringify(chain.report.items));
+  const page = [stateOf("p", ORDER, "Order", [el("a", "Unit price", "textbox"), el("b", "Memo", "textbox")], [el("b:create", "Create order", "button", { commit: true })])];
+  const onCommit = await run(parsedOf(reqOf("r1", "Unit price"), reqOf("r2", "Memo")), [["r1", "a", "p", "b"], ["r2", "b", "p", "a"]], undefined, page);
+  check("16: also on the commit step", same(where(onCommit, "r1", "r2"), ["b", "a"]) && onCommit.wf.steps.at(-1)?.actions.at(-1)?.target === "b:create" && same(lists(onCommit)[0], ids("r1", "r2")), JSON.stringify(onCommit.report.items));
+
+  // All of them or none.
+  const four = () => parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Warehouse"), reqOf("r3", "zzz qqq"), reqOf("r4", "Carrier"));
+  const onto: Move = ["r3", undefined, "o2", "f:carrier"];
+  const sunk = await run(four(), [...swap, onto]);
+  check("16: with one among them that holds in no plan, none is kept and each says why", same(sunk.wf.steps, sunk.rules.steps) && same(lists(sunk), [[], [], ids("r1", "r2", "r3")]) && ["r1", "r2", "r3"].every((id) => note(sunk, id) === unmet) && sunk.report.disputes.length === 3, JSON.stringify(sunk.report.items));
+  // Only what the field that holds another stopped is tried again: this one has no place in this plan.
+  const beyond = await mapped(four(), { [idA]: mapping([...swap.map(([id, , screen, to]) => map(id, screen, to)), map("r4", "r1", "f:shelf")]) }, { rulings: [...swap.map(rule), { itemId: "mapping:r4", answer: at("f:shelf", RETURN), among: [at("f:shelf", RETURN), at("f:carrier")], by: "Ada", at: 1 }] });
+  check("16: a ruling given up for another reason is not tried with them", same(where(beyond, "r1", "r2", "r4"), ["f:warehouse", "f:item", "f:carrier"]) && same(lists(beyond), [ids("r1", "r2"), [], ids("r4")]) && note(beyond, "r4") === "ruled, but the plan could not place it there", JSON.stringify(beyond.report.items));
+  const besides = await run(four(), [...swap, ["r4", "f:carrier", "o2", "f:notes"]]);
+  check("16: a swap is made on top of a ruling that was kept before", same(where(besides, "r1", "r2", "r4"), ["f:warehouse", "f:item", "f:notes"]) && same(lists(besides), [ids("r1", "r2", "r4"), [], []]), JSON.stringify(besides.report.items));
+  // A ruling that was kept stays when those tried together are not.
+  const beside = await run(four(), [["r4", "f:carrier", "o2", "f:notes"], ["r3", undefined, "o2", "f:warehouse"]]);
+  check("16: what was kept before outlasts them", same(where(beside, "r4", "r3"), ["f:notes", undefined]) && same(lists(beside), [ids("r4"), [], ids("r3")]), JSON.stringify(beside.report.items));
+
+  // A person's rulings only, and before any hint.
+  const weak = (id: string, word: string) => reqOf(id, `${word} zzz qqq ppp nnn`);
+  const plain = appStates();
+  for (const f of plain.flatMap((s) => s.page.fields)) f.name = { "f:warehouse": "Main warehouse", "f:carrier": "Chosen carrier" }[f.key] ?? f.name;
+  const hinted = await mapped(parsedOf(weak("r1", "warehouse"), weak("r2", "carrier"), reqOf("r3", "Item code")), { [idA]: mapping([map("r1", "o2", "f:carrier"), map("r2", "o2", "f:warehouse")]) }, {}, plain);
+  check("16: two hints that swap are not tried together", same([fieldOf(hinted.rules, "r1"), fieldOf(hinted.rules, "r2")], ["f:warehouse", "f:carrier"]) && same(hinted.wf.steps, hinted.rules.steps) && note(hinted, "r1") === HOLDS && note(hinted, "r2") === HOLDS, JSON.stringify(hinted.report.items));
+  // A chain of two rulings next to a hint: first for the field the chain leaves, then for the one it asks for.
+  const raced = await mapped(four(), { [idA]: mapping([map("r1", "o2", "f:warehouse"), map("r2", "o2", "f:notes"), map("r3", "o1", "f:item")]) }, { rulings: [rule(swap[0]), rule(["r2", "f:warehouse", "o2", "f:notes"])] });
+  check("16: they are tried before the hints, and a hint may use what they free", same(where(raced, "r1", "r2", "r3"), ["f:warehouse", "f:notes", "f:item"]), JSON.stringify(raced.report.items));
+  const late = await mapped(four(), { [idA]: mapping([map("r1", "o2", "f:warehouse"), map("r2", "o2", "f:notes"), map("r3", "o2", "f:warehouse")]) }, { rulings: [rule(swap[0]), rule(["r2", "f:warehouse", "o2", "f:notes"])] });
+  check("16: a hint does not take the field that they ask for", same(where(late, "r1", "r3"), ["f:warehouse", undefined]) && note(late, "r3") === HOLDS, JSON.stringify(late.report.items));
+
+  // The plan with all of them is held to every rule. `follow` with plans made up here, by the hints they are made with.
+  const fill = (id: string, key: string) => ({ kind: "type", target: key, value: `{{req:${id}}}` });
+  const made = (first: unknown[], second: unknown[], control = "b:create"): Workflow =>
+    ({ steps: [first, second].map((actions, i) => ({ id: `s${i}`, index: i, screenId: `screen:o${i + 1}`, route: ORDER, mode: "assist", commit: i === 1, judgment: false, requirementIds: [], actions: i ? [...actions, { kind: "click", target: control }] : actions })) }) as unknown as Workflow;
+  const before = made([fill("r1", "f:item"), fill("r2", "f:quantity"), fill("r3", "f:color")], []);
+  const both = [fill("r1", "f:quantity"), fill("r2", "f:item")];
+  const wants = (requirementId: string, key: string) => ({ requirementId, position: at(key), by: "ruling" as const });
+  const tried = async (together: Workflow, judgment = false) => {
+    let plans = 0;
+    const alone = (id: string, key: string) => made([fill("r1", "f:item"), fill("r2", "f:quantity"), fill("r3", "f:color")].map((a) => (a.value === `{{req:${id}}}` ? fill(id, key) : a)), []);
+    const result = await follow([wants("r1", "f:quantity"), wants("r2", "f:item")], ["r1", "r2", "r3"].map((id) => reqOf(id, id === "r3" ? "Red" : id, { judgment: judgment && id === "r3" })), before, new Positions(appStates()), async (hints) => ((plans += 1), hints.size === 2 ? together : hints.has("r1") ? alone("r1", "f:quantity") : alone("r2", "f:item")));
+    return { plans, kept: [...result.hints.keys()], notes: [...result.givenUp.values()] };
+  };
+  const nothing = { plans: 3, kept: [], notes: [HOLDS, HOLDS] };
+  const good = await tried(made([...both, fill("r3", "f:color")], []));
+  check("16: made-up plans: a good plan with both is kept, after three plans", same(good, { plans: 3, kept: ["r1", "r2"], notes: [] }), JSON.stringify(good));
+  for (const [name, together, judgment] of [
+    ["one of them is not at its place", made([fill("r1", "f:quantity"), fill("r2", "f:quantity-line-2"), fill("r3", "f:color")], []), false],
+    ["the first of them is not at its place", made([fill("r1", "f:color"), fill("r2", "f:item"), fill("r3", "f:color")], []), false],
+    ["the plan ends with another control", made([...both, fill("r3", "f:color")], [], "b:other"), false],
+    ["a judgment requirement leaves its screen", made(both, [fill("r3", "f:carrier")]), true],
+    ["a third requirement loses its field", made(both, []), false],
+    ["a field holds two", made([...both, fill("r3", "f:item")], []), false],
+    ["a value is new", made([...both, fill("r3", "f:color")], [{ kind: "select", target: "f:carrier", value: "Green" }]), false],
+  ] as const) {
+    const result = await tried(together, judgment);
+    check(`16: made-up plans: not when ${name}`, same(result, nothing), JSON.stringify(result));
+  }
+
+  // The plan with all of them is one of the thirty.
+  const wide = appStates();
+  const key = (i: number) => `w${i}`;
+  wide[1].page.fields.push(...Array.from({ length: 34 }, (_, i) => el(key(i), `Wide${String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26))}`, "textbox")));
+  const many = (n: number) => parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Warehouse"), ...Array.from({ length: n }, (_, i) => reqOf(`r${i + 3}`, `zzz${i}`)));
+  const more = (n: number): Move[] => Array.from({ length: n }, (_, i) => [`r${i + 3}`, undefined, "o1", key(i)]);
+  const full = await run(many(28), [...swap, ...more(28)], swap, wide);
+  check("16: the plan with all of them counts towards the limit", same(where(full, "r1", "r29", "r30"), ["f:warehouse", "w26", undefined]) && note(full, "r30") === "not tried: the job's planning limit was reached" && note(full, "r29") === undefined, JSON.stringify([note(full, "r29"), note(full, "r30")]));
+  const [fits, over] = [await run(many(27), [...swap, ...more(27)], undefined, wide), await run(many(28), [...swap, ...more(28)], undefined, wide)];
+  check("16: it is the thirtieth plan at the latest", same(where(fits, "r1", "r2", "r29"), ["f:warehouse", "f:item", "w26"]) && same(where(over, "r1", "r2", "r30"), ["f:item", "f:warehouse", "w27"]) && same(lists(over)[2], ids("r1", "r2")) && note(over, "r1") === unmet, JSON.stringify([lists(fits)[2], lists(over)[2], note(over, "r1")]));
+}
+
 const LEVEL = { guide: 0, assist: 1, act: 2 };
 /** A repeatable source of numbers in [0, 1). */
 function numbers(seed: number) {
@@ -1383,7 +1483,7 @@ async function applications() {
 }
 
 (async () => {
-  for (const part of [positions, members, budget, guests, objectives, mappings, decisionModel, rulings, modes, reports, reviewed, reviewedReadings, reviewedAgain, reviewedReadingsAgain, applications]) await part();
+  for (const part of [positions, members, budget, guests, objectives, mappings, decisionModel, rulings, modes, reports, reviewed, reviewedReadings, reviewedAgain, reviewedReadingsAgain, ruledTogether, applications]) await part();
   check("nothing was rejected behind the checks' back", unhandled.length === 0, String(unhandled[0]));
   globalThis.setTimeout = realSetTimeout;
   console.log(failed ? `\n${failed} of ${count} check(s) failed` : `\nAll checks passed (${count})`);
