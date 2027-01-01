@@ -103,7 +103,7 @@ const usual = () => parsedOf(reqOf("r1", "Item code"), reqOf("r2", "Warehouse"),
 const A: ModelStatus = { configured: true, provider: "claude", model: "a" };
 const B: ModelStatus = { configured: true, provider: "local", model: "b" };
 const C: ModelStatus = { configured: true, provider: "grok" };
-const [idA, idB, idC] = ["model:claude/a", "model:local/b", "model:grok"];
+const [idA, idB, idC] = ["model:claude/a", "model:local/b", "model:grok#3"];
 const map = (requirementId: string, stateId: string, fieldKey: string, confidence = 0.9) => ({ requirementId, stateId, fieldKey, confidence, rationale: "because" });
 const mode = (stateId: string, m: "guide" | "assist" | "act", rationale = "why") => ({ stateId, mode: m, rationale });
 const mapping = (mappings: unknown[] = [], stepModes: unknown[] = []): MemberReply => ({ ok: true, result: { mappings, stepModes } });
@@ -128,7 +128,7 @@ interface Mapped {
 }
 /** Runs the mapping job with members that answer at once. */
 async function mapped(parsed: ParsedObjective, replies: Record<string, unknown>, options: Partial<EnsembleOptions> = {}, states = appStates()): Promise<Mapped> {
-  const p = planner({ models: [A, B, C].filter((m) => (m.model ? `model:${m.provider}/${m.model}` : `model:${m.provider}`) in replies), call: answering(replies), ...options });
+  const p = planner({ models: [A, B, C].filter((m) => (m.model ? `model:${m.provider}/${m.model}` : idC) in replies), call: answering(replies), ...options });
   const input = inputOf(parsed, states);
   const wf = await p.inferWorkflow(input);
   const report = p.takeEnsemble();
@@ -170,7 +170,14 @@ async function members() {
   const ids = planner({ models: [A, off, { configured: true, provider: "heuristic" }, { configured: true, provider: "none" }, B, { ...A }, C], decider: deciderOf({}) })
     .takeEnsemble()
     .members.map((m) => `${m.id}|${m.kind}`);
-  check("members: the rule readers, the models in order and once, the decision model", same(ids, ["rules|rules", "rules:names|rules", "rules:options|rules", `${idA}|model`, `${idB}|model`, `${idC}|model`, "decision|decision"]), ids.join());
+  check("members: the rule readers, the models in order and once, the decision model", same(ids, ["rules|rules", "rules:names|rules", "rules:options|rules", `${idA}|model`, `${idB}|model`, "model:grok#7|model", "decision|decision"]), ids.join());
+  const unnamed: ModelStatus = { configured: true, provider: "local" };
+  const served = ["qwen3-32b", "llama3.3:70b"];
+  const two = planner({ models: [unnamed, unnamed], call: async (m) => ({ ...mapping([map("r3", "o2", "f:carrier")]), meta: { modelReported: served[m.place - 1] } }) });
+  const unasked = two.takeEnsemble().members.filter((m) => m.kind === "model");
+  await two.inferWorkflow(inputOf(usual()));
+  check("52: two models of one provider whose names nobody knows are two, by their place", same(unasked.map((m) => [m.id, m.model ?? null]), [["model:local#1", null], ["model:local#2", null]]), JSON.stringify(unasked));
+  check("52: once they answered each has the name it answered under, and the same id", same(two.takeEnsemble().members.filter((m) => m.kind === "model").map((m) => [m.id, m.model ?? null]), [["model:local#1", served[0]], ["model:local#2", served[1]]]) && two.takeEnsemble().items.find((x) => x.id === "mapping:r3")?.answers.filter((a) => a.member.startsWith("model:local#")).length === 2, JSON.stringify(two.takeEnsemble().members));
   check("members: no decision model without a decider", !planner({ models: [] }).takeEnsemble().members.some((m) => m.id === "decision"));
   const before = planner({}).takeEnsemble();
   check("report: before any job it is empty", same([before.items, before.disputes, before.rulingsApplied, before.rulingsIgnored, before.rulingsUnmet, before.judgment], [[], [], [], [], [], []]) && before.members.every((m) => same(m.jobs, {})) && same(before.budget, { limit: DEFAULT_ENSEMBLE_BUDGET, calls: 0, tokens: 0, waitedMs: 0 }));
@@ -1226,7 +1233,7 @@ async function reviewedReadingsAgain() {
   const BUY = "I want buyers to create an order";
   const hints = (await rules(BUY)).objectHints;
   const without = await read(BUY, { [idA]: {} });
-  check("rules-13: no object hint is another reading than the rules' one", hints.length === 1 && same(without.item("reading:objectHints")?.answers, [{ member: "rules", answer: hints[0], counted: true }, { member: idA, answer: "", counted: false }]) && !without.item("reading:entryHints") && !without.item("reading:targetBehavior"), JSON.stringify(without.items));
+  check("48, honesty-r3-1: a model that gave no object hint read nothing, and is credited with no reading and no form", hints.length === 1 && !without.item("reading:objectHints") && same(without.p.takeEnsemble().objective?.leads, []) && !without.item("reading:entryHints") && !without.item("reading:targetBehavior"), JSON.stringify(without.items));
 
   // What a requirement of the person's list accepts is what the rules read. A model's reading of it is compared as a whole, and
   // merged into nothing (stage 2, point 30; safety-7, safety-r2-3, safety-r2-4).
@@ -2297,7 +2304,7 @@ interface Ended extends Mapped {
 async function bothJobs(says: Record<string, { reads?: Partial<ParsedObjective>; maps?: unknown[] }>, options: Partial<EnsembleOptions> = {}, objectiveText = FORMS_TEXT, states = forms(), accepts?: number): Promise<Ended> {
   const asked: string[] = [];
   const own = await new HeuristicPlanner().parseObjective({ objectiveText, appName: "App" });
-  const models = [A, B, C].filter((m) => (m.model ? `model:${m.provider}/${m.model}` : `model:${m.provider}`) in says);
+  const models = [A, B, C].filter((m) => (m.model ? `model:${m.provider}/${m.model}` : idC) in says);
   const p = planner({ models, call: async (m, q) => (asked.push(`${q.task}|${m.id}`), q.task === "mapFields" ? mapping(says[m.id].maps) : { ok: true, result: { ...own, ...says[m.id].reads } }), ...options });
   let parsed = await p.parseObjective({ objectiveText, appName: "App" });
   if (accepts !== undefined) {
@@ -2522,7 +2529,13 @@ async function destinations() {
   vague[4].page.actions[0].name = "Zorblax";
   check("11: nor is there a button for an end whose control nobody can name", same((await bothJobs({ [idA]: A_RETURN }, {}, FORMS_TEXT, vague)).report.disputes[0]?.options.map((o) => [o.answer, o.destructive ?? false]), [[ORDER_ENDS, false], [RETURN_ENDS, true]]));
   vague[4].page.actions[0].commitReason = { class: "commit", why: "a commit: it submits a form" };
-  check("11: unless discovery saw that it sends its form", same((await bothJobs({ [idA]: A_RETURN }, {}, FORMS_TEXT, vague)).report.disputes[0]?.options.map((o) => o.destructive ?? false), [false, false]));
+  check("42, safety-r3-3: nor where discovery saw that it sends its form: that says that it commits and not what it does", same((await bothJobs({ [idA]: A_RETURN }, {}, FORMS_TEXT, vague)).report.disputes[0]?.options.map((o) => o.destructive ?? false), [false, true]));
+  const razing = forms();
+  razing[4].page.actions[0].commitReason = { class: "destructive", why: "the dialog says so" };
+  const razed3 = await bothJobs({ [idA]: A_RETURN }, {}, FORMS_TEXT, razing);
+  check("11: nor for one with a plain name that discovery saw to destroy something", same(razed3.report.disputes[0]?.options.map((o) => o.destructive ?? false), [false, true]), JSON.stringify(razed3.report.disputes));
+  const quietOne = await bothJobs({ [idA]: { reads: { objectHints: [], entryHints: [] } } }, {}, "I want clerks to create a order in App.\n1. Goods vvv", forms());
+  check("48: a model whose reply is empty opens no question about the form", quietOne.report.disputes.every((d) => d.kind !== "destination") && !quietOne.item("destination"), JSON.stringify(quietOne.report.disputes));
 
   // A later plan of an unchanged objective, in a planner that heard none of it.
   const heardBefore = await bothJobs({ [idA]: A_RETURN, [idB]: { reads: { title: "Theirs", policyConstraints: ["Make sure that goods are handled"] } } });

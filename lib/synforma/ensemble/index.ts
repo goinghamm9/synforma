@@ -26,7 +26,7 @@
  */
 export { EnsemblePlanner } from "./planner";
 export { DEFAULT_ENSEMBLE_BUDGET } from "./budget";
-export { destinationOf, endingWords, endsPlainly } from "./end";
+export { destinationOf, endingWords, endsPlainly, isPlainEnd } from "./end";
 export { acceptsOf, expectationId, proposedList, shown, wordedAsJudgment, type ProposedList } from "./objective";
 export { positionLabel, positionOf } from "./positions";
 export type {

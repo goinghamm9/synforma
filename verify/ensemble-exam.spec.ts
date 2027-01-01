@@ -375,15 +375,15 @@ test("members-no-decider", "The decision model is a member when a Decider is giv
     yes("no member decision", !report.members.some((m) => m.kind === "decision" || m.id === "decision"), report.members.map((m) => m.id));
   }
 });
-test("members-model-id", "A model's id is model:<provider>/<model>, or model:<provider> when the status names no model.", async () => {
+test("members-model-id", "A model's id is model:<provider>/<model>, or model:<provider>#<place in the list> when the status names no model.", async () => {
   const { report, asked } = await objectiveJob({}, OBJECTIVE, { models: [modelA, { configured: true, provider: "local" }] });
-  same("the model members", modelIds(report), [A, "model:local"]);
-  same("the members asked", asked.map((a) => a.id), [A, "model:local"]);
+  same("the model members", modelIds(report), [A, "model:local#2"]);
+  same("the members asked", asked.map((a) => a.id), [A, "model:local#2"]);
 });
 test("members-names", "A member's report has the provider and the model as the status gives them.", async () => {
   const { report } = await objectiveJob({}, OBJECTIVE, { models: [modelA, { configured: true, provider: "local" }] });
   same("the first", [memberOf(report, A).provider, memberOf(report, A).model], ["claude", "alpha"]);
-  same("the second", [memberOf(report, "model:local").provider, memberOf(report, "model:local").model ?? null], ["local", null]);
+  same("the second", [memberOf(report, "model:local#2").provider, memberOf(report, "model:local#2").model ?? null], ["local", null]);
 });
 test("members-not-configured", "An entry with configured: false is not a member.", async () => {
   const { report, asked } = await objectiveJob({}, OBJECTIVE, { models: [{ ...modelA, configured: false }, modelB] });
@@ -496,10 +496,10 @@ test("call-request-changed", "No member's answer is in another member's request,
   same("the requirements and fields beta was handed", [forB.parsed.requirements.length, forB.states.map((s) => s.fields.length)], [4, [2, 2]]);
   same("the plan", wf.steps, (await rulesPlan(await rulesParse(OBJECTIVE), wizard())).steps);
 });
-test("call-member", "The call is handed the member's id, provider and model, and nothing else about it.", async () => {
+test("call-member", "The call is handed the member's id, provider, model and place in the list, and nothing else about it.", async () => {
   const secret = { ...modelA, apiKey: "sk-exam", baseUrl: "http://10.0.0.7" } as ModelStatus;
   const { asked } = await objectiveJob({}, OBJECTIVE, { models: [secret, { configured: true, provider: "local" }] });
-  same("the members", asked.map((a) => a.member), [{ id: A, provider: "claude", model: "alpha" }, { id: "model:local", provider: "local" }]);
+  same("the members", asked.map((a) => a.member), [{ id: A, provider: "claude", model: "alpha", place: 1 }, { id: "model:local#2", provider: "local", place: 2 }]);
 });
 test("call-signal", "The call is handed an AbortSignal that is not aborted when the call goes out.", async () => {
   let live: unknown;

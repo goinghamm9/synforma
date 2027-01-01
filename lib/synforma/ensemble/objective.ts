@@ -25,6 +25,9 @@ export interface Lead {
   entryHints: string[];
 }
 
+/** Whether a model named an object at all. One that answered with nothing named nothing, and leads to no form. */
+export const names = ({ objectHints }: Pick<Lead, "objectHints">): boolean => objectHints.length > 0;
+
 /** The list that one model made of an objective in which the rules read none. It is in no parse: a person accepts one, or writes their own. */
 export interface ProposedList {
   member: string;
@@ -255,13 +258,13 @@ const asHints = (hints: string[]): string[] => hints.filter((t) => !isBlank(t)).
 
 /**
  * What the rules plan with is theirs, always: it decides which form a plan ends on and which button may commit. An item
- * shows a model's reading of it that differs. An empty text says nothing; a list without hints says that there are none.
+ * shows a model's reading of it that differs. An empty text says nothing, and neither does a list without hints.
  */
 function readingItem(field: "targetBehavior" | "objectHints" | "entryHints", base: ParsedObjective, readings: Reading[]): EnsembleItem[] {
   const textsIn = (parsed: ParsedObjective): string[] => [parsed[field]].flat().filter((t) => !isBlank(t));
   const meaning = (texts: string[]) => (field === "targetBehavior" ? texts[0] : asSet(texts));
   const own = textsIn(base);
-  const given = readings.map(({ member, parsed }) => ({ member, texts: textsIn(parsed) })).filter((g) => g.texts.length || field !== "targetBehavior");
+  const given = readings.map(({ member, parsed }) => ({ member, texts: textsIn(parsed) })).filter((g) => g.texts.length);
   if (given.every((g) => meaning(g.texts) === meaning(own))) return [];
   const answers = [{ member: "rules", texts: own }, ...given].map((g) => said(g.member, g.texts.join(", "), g.member === "rules"));
   return [{ id: `reading:${field}`, kind: "reading", job: "parseObjective", subject: field, answers, outcome: "rejected", note: NOT_USED }];
@@ -279,7 +282,10 @@ export function readObjective(base: ParsedObjective, readings: Reading[], object
   const ofReadings = (["targetBehavior", "objectHints", "entryHints"] as const).flatMap((field) => readingItem(field, base, readings));
   return {
     parsed: readings.length ? { ...base, title: title.value, population: population.value, successDefinition: successDefinition.value, requirements, policyConstraints: constraints } : base,
-    leads: readings.filter((r) => asSet(r.parsed.objectHints) !== asSet(base.objectHints)).map(({ member, parsed: p }) => ({ member, objectHints: asHints(p.objectHints), entryHints: asHints(p.entryHints) })),
+    leads: readings
+      .filter((r) => asSet(r.parsed.objectHints) !== asSet(base.objectHints))
+      .map(({ member, parsed: p }) => ({ member, objectHints: asHints(p.objectHints), entryHints: asHints(p.entryHints) }))
+      .filter(names),
     proposals: hasList ? [] : readings.map(({ member, parsed }) => ({ member, requirements: proposedList(parsed.requirements) })).filter((p) => p.requirements.length),
     neutral: readings.length ? { ...base, requirements: unflagged } : base,
     items: [...ofRequirements, ...ofConstraints, ...title.items, ...population.items, ...successDefinition.items, ...ofReadings],

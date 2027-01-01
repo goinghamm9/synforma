@@ -130,7 +130,7 @@ function joinItems(objective: EnsembleItem[], mapping: EnsembleItem[]): Ensemble
 export function composeReport(models: ModelMember[], hasDecider: boolean, jobs: Partial<Record<EnsembleJob, JobResult>>, limit: EnsembleBudget, used: Usage): EnsembleReport {
   const roster: Omit<MemberReport, "jobs">[] = [
     ...["rules", "rules:names", "rules:options"].map((id) => ({ id, kind: "rules" as const })),
-    ...models.map((m) => ({ ...m, kind: "model" as const })),
+    ...models.map(({ id, provider, model }) => ({ id, provider, ...(model && { model }), kind: "model" as const })),
     ...(hasDecider ? [{ id: "decision", kind: "decision" as const }] : []),
   ];
   const members = roster.map((m): MemberReport => {

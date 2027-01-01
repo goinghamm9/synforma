@@ -29,17 +29,24 @@ export function budgetWith(override: Partial<EnsembleBudget> | undefined): Ensem
 export interface ModelMember {
   id: string;
   provider: string;
+  /** Its id, when the status gives one. */
   model?: string;
+  /** Its place in the list the server names, from 1. A request names it by that. */
+  place: number;
 }
 
-/** The models that are members: configured, not the rules under another name, each id once. */
+/**
+ * The models that are members: configured, not the rules under another name, each id once. One whose name the status does not
+ * give is told from the others by its place.
+ */
 export function modelMembers(models: readonly ModelStatus[]): ModelMember[] {
   const members = new Map<string, ModelMember>();
-  for (const { configured, provider, model } of models) {
-    if (!configured || plannerKindOf(provider) === "heuristic") continue;
-    const id = model ? `model:${provider}/${model}` : `model:${provider}`;
-    if (!members.has(id)) members.set(id, model ? { id, provider, model } : { id, provider });
-  }
+  models.forEach(({ configured, provider, model }, i) => {
+    if (!configured || plannerKindOf(provider) === "heuristic") return;
+    const place = i + 1;
+    const id = model ? `model:${provider}/${model}` : `model:${provider}#${place}`;
+    if (!members.has(id)) members.set(id, { id, provider, ...(model && { model }), place });
+  });
   return [...members.values()];
 }
 
