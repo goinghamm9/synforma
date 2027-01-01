@@ -211,7 +211,7 @@ const NEW = "/judgment-fixture/new";
     const beside = await standing("a step", '<input aria-label="Search">');
     check("a field outside of it, and the heading of a step stands over a part of the fields [X2]", beside.Search === "|" && beside.Title === "New opportunity > Step 4 of 4 · Review|", JSON.stringify(beside));
     // A screen without fields: nothing tells what stands over all of them, and only the page's own heading is left out.
-    const named = (html) => page.evaluate((html) => { document.querySelector("iframe").contentDocument.querySelector("main").outerHTML = html; return window.__synforma.driver.snapshot().page.actions.map((a) => a.under.join(" > ")).join(); }, html);
+    const named = (html) => page.evaluate(async ({ html, url }) => { await window.__synforma.driver.goto("/sandbox/crm"); await window.__synforma.driver.goto(url); document.querySelector("iframe").contentDocument.querySelector("main").outerHTML = html; return window.__synforma.driver.snapshot().page.actions.map((a) => a.under.join(" > ")).join(); }, { html, url: NEW });
     const button = '<button type="button" aria-pressed="true">Low</button>';
     const bare = [await named(`<main aria-labelledby="h"><h1 id="h">Approve requests</h1>${button}</main>`), await named(`<main><h1>Approve requests</h1><section><h2>Budget status</h2>${button}</section></main>`)];
     check("on a screen without fields the page's heading is no group, and a section's is [X2]", bare.join("|") === "|Budget status", JSON.stringify(bare));
