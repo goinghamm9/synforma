@@ -7,7 +7,7 @@ import { HeuristicPlanner } from "../planner/heuristic";
 import type { PlannerRequest } from "../planner/protocol";
 import type { AssistanceContent, ComposeAssistanceInput, DiagnoseInput, DiagnoseOutput, InferWorkflowInput, ParseObjectiveInput, Planner, PlannerWait } from "../planner/types";
 import type { ParsedObjective, PlannerCallRecord, PlannerKind, Workflow } from "../types";
-import { alsoChanged, capModes, endOf, follow, look, setModes, withHints, type Hints } from "./apply";
+import { alsoChanged, capModes, endOf, follow, look, plansFor, setModes, withHints, type Hints } from "./apply";
 import { budgetWith, callRoll, jobDeadline, modelMembers, type ModelMember, type Roll, type Usage } from "./budget";
 import { decideMapping, givenUp, sortRulings, type MappingDecision } from "./decide";
 import { gather, type Settled } from "./gather";
@@ -264,7 +264,7 @@ export class EnsemblePlanner implements Planner {
       capModes(plan.steps, reference.steps);
       return plan;
     };
-    const result = await follow(decided.flatMap((d) => d.wanted ?? []), careful.filter((r) => r.kind === "field"), reference, positions, tryOut);
+    const result = await follow(decided.flatMap((d) => d.wanted ?? []), careful.filter((r) => r.kind === "field"), reference, positions, tryOut, plansFor(fields, states));
     const wf = await this.rules.inferWorkflow({ ...input, parsed: planned(result.hints) });
     capModes(wf.steps, reference.steps);
     const modeItems = setModes(wf.steps, reference.steps, answers.map((a) => ({ member: a.member.id, stepModes: a.answer?.stepModes ?? [] })), states);
