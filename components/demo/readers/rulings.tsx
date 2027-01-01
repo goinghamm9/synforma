@@ -37,6 +37,8 @@ export interface RulingsProps {
 }
 
 const NO_STATES: DiscoveredState[] = [];
+/** Something a person chose an option for, or can. */
+const isQuestion = (d: DisputeView) => needsRuling(d) || d.status === "ruled" || Boolean(d.earlier);
 /** Where the focus goes when the whole block is gone. */
 export const EVIDENCE_HEADING = "evidence-heading";
 /** Whether the plan has anything for a person to settle, or to take back. */
@@ -64,10 +66,21 @@ export function Rulings({ program, states = NO_STATES, busy, blocked = null, pla
     setNotStored(!stored);
     next?.focus();
     requestAnimationFrame(() => {
-      if (next?.isConnected) return;
+      // Something has it already: the block that was pressed, or the question that is back.
+      if (next?.isConnected || document.activeElement !== document.body) return;
       (top.current?.isConnected ? top.current : document.getElementById(EVIDENCE_HEADING))?.focus();
     });
   };
+  // A question whose ruling was taken back is there again once the plan is made: the focus waits for it on the block.
+  const backTo = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    const block = top.current;
+    if (!backTo.current || (document.activeElement !== block && document.activeElement !== document.body)) return;
+    const back = Array.from(block?.querySelectorAll<HTMLElement>('[data-testid="dispute"]') ?? []).find((el) => el.dataset.item === backTo.current);
+    if (!back) return;
+    backTo.current = null;
+    back.focus();
+  }, [questions, planning]);
   const rest = open.length - toRule.length;
   const state = [
     ...(toRule.length ? [`${some(toRule.length, "question needs", "questions need")} your ruling`] : []),
@@ -109,9 +122,22 @@ export function Rulings({ program, states = NO_STATES, busy, blocked = null, pla
         </p>
       ) : null}
       {error ? <ErrorNote title="The plan was not made again" body={`${error}. The plan is the one from before.`} /> : null}
-      {questions.map((d) => {
+      {questions.map((d, i) => {
         const own = { ...block, question: d };
-        if (needsRuling(d) || d.status === "ruled" || d.earlier) return <Question key={d.key} {...own} onRule={(answer, at) => done(onRule(d.itemId, answer), at)} onWithdraw={(at) => done(onWithdraw(d.key), at)} />;
+        // The block of a question is the same one before and after a ruling, and so the focus stays in it.
+        const isFirst = questions.findIndex((x) => x.itemId === d.itemId && isQuestion(x)) === i;
+        if (isQuestion(d))
+          return (
+            <Question
+              key={isFirst ? `question ${d.itemId}` : d.key}
+              {...own}
+              onRule={(answer, at) => done(onRule(d.itemId, answer), at)}
+              onWithdraw={(at) => {
+                backTo.current = d.itemId;
+                done(onWithdraw(d.key), at);
+              }}
+            />
+          );
         return <Point key={d.key} {...own} onWithdraw={(at) => done(onWithdraw(d.key), at)} onRenew={(at) => done(onRenew(d.key), at)} onSetAside={(at) => done(onSetAside(), at)} onPlanAgain={onPlanAgain} />;
       })}
     </div>

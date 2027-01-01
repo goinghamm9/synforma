@@ -33,3 +33,8 @@ What else the judgment rule's final state changed, for whoever repairs a finding
 The two ensemble checks about a switch that a judgment requirement holds were already changed on the staging line
 (a hint for the field behind such a switch adds nothing to the switch and is followed), and that change is in this
 merge.
+
+The five checks were repaired with review round 1 of the wiring: the guard asks what stands behind a switch
+(`Positions.isBehind`), because a switch a requirement holds is no longer turned on for the field behind it as well;
+and the checks of 0.8 build their fields as the snapshot does. One expectation is another one now: a section "Review"
+over a part of a screen asks for a judgment, as the judgment rule reads it; over the whole screen it does not.
