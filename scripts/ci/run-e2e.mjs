@@ -36,6 +36,7 @@ const MANIFEST = [
   { name: "epics", file: "epics.spec.js", minutes: 3, expect: [/ACT with conflicting sources → \{"outcome":"abandoned"/, /ACT reconstructed workflow without a person → \{"outcome":"abandoned"/, /ACT reconstructed workflow → \{"outcome":"completed"/, /privacy \(typed values in reconstruction\): false/], forbid: [/\[pageerror\]/] },
   { name: "employee-guide", file: "employee-guide.spec.js", minutes: 2 },
   { name: "ensemble-planning", file: "ensemble-planning.spec.js", minutes: 2, expect: [/^ALL PASS/m] },
+  { name: "ensemble-reading", file: "ensemble-reading.spec.js", minutes: 5, expect: [/^ALL PASS/m] },
   { name: "ensemble-rulings", file: "ensemble-rulings.spec.js", minutes: 10, expect: [/^ALL PASS/m] },
   { name: "ensemble-open", file: "ensemble-open.spec.js", minutes: 8, expect: [/^ALL PASS/m] },
   { name: "engine", file: "engine.spec.js", minutes: 2, expect: [/ACT V2 \{"outcome":"completed"/, /^ALL PASS/m], forbid: [/\[pageerror\]/] },

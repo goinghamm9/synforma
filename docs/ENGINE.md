@@ -177,8 +177,17 @@ discovered through that item.
 
 A language-model planner (Claude, OpenAI, Gemini or Grok through `RemotePlanner`) does the same task with a model
 and must return the same Zod-validated shape. Heuristic expectations are kept when the model omits
-them; keywords are always recomputed. When the rules find no list and the model's requirements are used, the
-`judgment` rule above is applied to them as well: the model can add the flag, not withhold it.
+them; keywords are always recomputed. When the rules find no list, the model's is a proposal.
+
+**Whose list (`engine/own-list.ts`).** A plan is made from a list that is the person's: one the rules read in the objective's own words, or one that a
+person accepted. Where the rules read none, each reader's list, of one model or of several, is stored as a proposal (`program.proposals`), and the
+program has no plan in force: no step of any run is performed, and nothing of the proposal is a claim of the objective's. The Understand phase
+asks "Is this what you mean?" with the first reader's list whole: what each requirement accepts, which the reader calls a judgment, and where the plan the
+rules make from it ends (`readingEnd`, worked out from the discovered screens each time). Lists are never joined; another reader's can be opened the same way. A list whose
+plan ends on a control that the reader of control names does not take for a plain commit has no button: a person who means it writes it into the objective. An accepted
+list (`program.accepted`: whose reading, who accepted it, when, for which words) is the program's until the objective has other words or the person has it read again. Every
+later plan is made from it, whoever plans, and no reader is asked to read the objective once more; for an objective with a list of its own the ensemble does the same after readers
+have read it. The `judgment` rule above holds for an accepted list too. In an imported program a list counts as accepted only when the person accepts it again.
 
 ## 5. Workflow inference (`HeuristicPlanner.inferWorkflow`)
 
@@ -239,8 +248,8 @@ unless the server names models for it or a person chooses "Several readers" in S
 
 **Readers.** The rules as they are; the rules by field names only; the rules by offered options only; each model the server
 names, at most five; and the decision model, when there is one. Within each of the two jobs every reader answers once and alone, and every
-model gets the same request. Between the jobs one thing is passed on: where the rules find no list in the objective, the list the models wrote is in
-the second job's request to every reader, and the Readers section of that plan says whose it is.
+model gets the same request. Where the objective has no list, the one the person accepted (§4) is in
+the second job's request to every reader, and the Readers section says whose reading it is.
 
 **Items.** One table holds every question with every reader's answer and whether the answer counts (a model below 0.5 does not, nor does a
 name two fields fit almost equally well):
@@ -251,18 +260,19 @@ name two fields fit almost equally well):
 | which form the objective is about | a model whose reading of it leads the rules to another form opens a dispute; the rules' form stands |
 | whether it needs a person's judgment | any reader's flag is enough, and none is ever taken away |
 | how much of a step Synforma does | the most careful mode said, never more than the rules give |
-| requirements, constraints, title and other words | the rules' list stands where they found one; a constraint the objective does not state is left out; words only a person reads come from the first model that gave any |
-| what a requirement accepts, when only models listed it | what the models gave and the objective says in the same words; what cannot hold together (a value one accepts and another does not, two that accept different values, two numbers of days) is left out, and the requirement needs a person's judgment |
+| constraints, title and other words | the rules' list is the list; a constraint the objective does not state is left out; words only a person reads come from the first model that gave any |
+| what a requirement accepts, rejects and limits | the rules' own reading, always. Each reader's is compared with it as a whole; when one says anything else, or nothing where the rules read something, the requirement needs a person's judgment, and the note names who said what. Nothing of a reader's is merged in |
 
 **What a reader cannot do.** There is no vote: two readers against one is a dispute and not a decision. No answer moves a
 requirement onto or off the last step, moves one that needs a judgment, puts one where Synforma would do more by itself, turns a switch or
 changes where the plan ends. What a person may allow of this becomes a dispute, with the reason; the rest is given up, and the
 item's note says why (`planner/plan-guard.ts` is the one list of what may change, for a single model too). A form whose last button
-destroys, closes, sends or pays is named as a place where the plan could end and cannot be ruled for, unless the rules' own plan ends there.
+is no plain commit, because it destroys, closes, sends or pays or because its name does not say, is named as a place where the plan could end and cannot be ruled for, unless the rules' own plan ends there.
 
 **Budget.** At most 5 models, 10 calls, 60,000 tokens and 60 s of waiting a plan. Every model that is asked has an equal share of the tokens, and one
 that has used its share up is not asked again; the others are. What a model reports of itself counts up to what its request and its answer could hold. A reader that is late, fails or answers in
-a wrong shape is out of that job with the reason, and the plan is made from the others. Without any model the three readings by the rules are left.
+a wrong shape is out of that job with the reason, and the plan is made from the others. Without any model the three readings by the rules are left. The questions put to the
+decision model are counted beside these limits and not by them. A program keeps at most 40,000 characters of what its readers wrote; the page says what is left out.
 
 What it does not do: it does not say which reader is right, it measures no reader, and readers that agree can all be wrong. It
 changes no gate: the rules for judgment fields, approvals and contested claims hold for its plans as for any other.
@@ -670,14 +680,16 @@ in dispute until a person rules.
 | a ruling on record that the plan does not follow, for whatever reason: the options changed, its readers did not answer, one planner made the plan | `unfollowed` |
 | a plan that follows a ruling nobody has on record | `unfounded` |
 | a ruling that came with an imported file | `imported` |
-| a report, a question in it or a ruling that is there and cannot be read | `unreadable` |
+| a list that no person here wrote or accepted (§4) | `proposed` |
+| a reader's flag whose words no requirement of the list has | `stray` |
+| a report, a question in it or a ruling that is there and cannot be read, and a report whose parts contradict each other, the program or the workflow | `unreadable` |
 | a report about another workflow than the program has now (a demonstration was adopted) | `replaced` |
 
 Each is a contested claim, and the trust engine stops a run on it (§11). In any kind of run the step that commits does not run
 by itself, so a question about a requirement that the plan places nowhere stops the record from being submitted. A question about
 `requirement:<id>` (`placement_disputed`) also stops every step that enters something for it. One about the `workflow`
-(`destination_disputed`, and `plan_in_question` where the report cannot be read, because nobody can say that the lost question was not
-about the form) stops every step.
+(`destination_disputed`; `list_proposed`; `plan_in_question` where the report cannot be read or a ruling or flag is about words that no requirement has, because nobody can say which
+step that is about) stops every step.
 
 **One door.** `runProgram(program, options)` (`engine/run-program.ts`) is how everything runs a program's workflow: Mission Control, "Do this step
 for me", Get It Done, the simulated users, the harness. It reads what is open from the program at that moment, not from the
@@ -687,30 +699,30 @@ The statement of a dispute names every option with the readers behind it. The op
 and nothing recommends one. Confirming or rejecting such a claim changes nothing. Only a ruling settles it.
 
 **What a person decided stands until the person changes it.** A ruling is stored with the program (`program.rulings`): the
-item, the answer, everything that was on offer, who ruled and when, and the words it was about.
+item, the answer, everything that was on offer, who ruled and when, and the words it was about. A ruling, what a person took on and a reader's flag belong to a requirement by its exact
+words. The id says where the requirement stood then and is no key: a ruling takes the place of an earlier one only when both are about the same words, and a planner gets it under the number the requirement has now.
 
 - "None of these: I do this myself" (`answer: null`) is about the person and not about the options. It makes every requirement with these
   words a judgment requirement (`requirement.takenOn` says who and when), before every plan, whoever plans, until the person takes it back or rewords the requirement.
-- Any other ruling is followed while the same options are on offer and the words are the same, because an id like `mapping:r3` says only
-  where a requirement stands in the list. A plan that has it that way anyway follows it too, whoever made it. Otherwise it is open.
+- Any other ruling is followed while the same options are on offer and the words are the same. Whether a plan follows it is read from the
+  workflow and never from the report. A plan that has it that way anyway follows it too, whoever made it. Otherwise it is open. Where two requirements have the same words no field can be ruled for.
 - A ruling the plan follows is a validated claim (`placement_ruled`, `destination_ruled`). What is shown of it comes from its answer, not from the words stored beside it.
 - The rulings of an imported program are not this person's. No plan follows them until they are renewed.
-- Planning the same objective again keeps the rulings and every flag a reader gave (`program.flagged`). Another wording ends those
-  whose words are gone, and the one about the form, and the page says so before it is planned.
+- Planning the same objective again keeps the rulings and every flag a reader gave (`program.flagged`, with who and when; the requirement says so when the rules plan too). Another wording ends those
+  whose words are gone, the one about the form and an accepted list; "Read my objective again" ends all of them. `afterEdit` says which, and the page names each from its answer before it is planned.
 
 After a ruling the program is planned again from what its readers had already said, and nobody is asked. That needs
-the planner of the last plan, which the page keeps in memory. After a reload a ruling plans in full and the readers
-are asked again, so it can be given only when every reader that answered can be asked: not while the server's models are not known, not with the
+the planner of the last plan, which the page keeps in memory. After a reload the readers are
+asked again where the requirements go, so a ruling can be given only when every reader that answered that can be asked: not while the server's models are not known, not with the
 ensemble switched off. Then the buttons are disabled, the block says why, and the plan and its questions stay. The program's requirements take every judgment flag of the report, whoever set it.
 
 **In Mission Control** the questions stand in the Understand phase, above the contested claims, the one about the form first
 (`components/demo/readers/rulings.tsx`). Every option has the same button and the names of its readers; one that nobody can rule for has no button and says why.
-"None of these: I do this myself" stands among the choices. Where the plan has the requirement now is one line below the options. The block says
-before a ruling whether anyone is asked again, and whom. Where only a model worded a requirement, the objective's own words stand above and the model's are quoted with its name.
-A ruled question shows what was ruled, by whom and when, with "Change my ruling". What is open without options says what it is and has what settles it: remove a ruling, renew
+"None of these: I do this myself" stands among the choices. Where the plan has the requirement now is one line below the options. Beside every button that has a plan made the page says
+whom that asks, from the function the button itself goes by (`planningFor` in `components/demo/session/can-rule.ts`). A ruled question shows what was ruled, by whom and when, with "Change my ruling". What is open without options says what it is and has what settles it: remove a ruling, renew
 an imported one, plan again, or keep a plan that replaced the readers'.
 The Simple view has one line with the way there. It says "3 readers planned this and agree" only
-when every reader gave the same answer for every item, the plan has it, and no reader alone changed anything; otherwise it counts the items where they
+when at least two readers each answered every item that was answered at all, all answers are the same, the plan has them, and no reader alone changed anything; otherwise it counts the items where they
 said the same, where one reader's answer was used, where they differed and the rules' plan stands, and what needs a ruling. A
 reader that said nothing, or that the budget kept out of a job, is not counted as one that planned. The Readers table below the evidence shows who did
 what, and every item with every answer and note.
@@ -1007,7 +1019,7 @@ job without a model makes no call and announces nothing); `PlannerWaitLine`
 (`components/planner`) shows it. An ensemble announces a job's calls as one wait of the kind `"ensemble"`, and the line then says how many readers are awaited. The model's
 answer is additive (`mergeParsed`, `applyMappings`): the heuristic's requirement list stays the
 executable contract (ids, wording, expectations) and the model contributes title, population,
-constraints and judgment flags, or the whole list only when the heuristic found none. A flag is read by the text it
+constraints and judgment flags. Where the heuristic found no list the model's is a proposal (§4). A flag is read by the text it
 stands beside, one to one and best pair first: a model numbers its own list and never sees the rules' ids, so neither
 an id nor a position says which requirement it means, and a list with a line more or less is read like any other. A
 flag on a line that matches none is not dropped: every requirement the model's list matched no line to is then treated
@@ -1120,7 +1132,7 @@ id, the anchor name); and rules about texts and about coverage.
   at least one requirement or policy constraint. When `parseRequirements` finds two or more requirements,
   at least half of them are covered: half of a requirement's words of four or more letters appear in one
   model requirement (text, the keywords computed from it, `fieldHint`, accepted and rejected values) or in one policy constraint.
-  When it finds fewer, the model's list becomes the executable one, so each requirement must share a word
+  When it finds fewer, the model's list is what a person may accept, so each requirement must share a word
   with the objective. The rules that compare words do not apply when the objective and the answer are plainly in
   different languages, or when the objective is in a script that does not separate words.
 

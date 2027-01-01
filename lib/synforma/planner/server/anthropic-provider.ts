@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { ProviderError, redact, tokenUsage, type GenerateJSONInput, type GenerateJSONResult, type LLMProvider, type TokenUsage } from "./provider";
+import { ProviderError, tokenUsage, type GenerateJSONInput, type GenerateJSONResult, type LLMProvider, type TokenUsage } from "./provider";
 
 /**
  * Claude provider (Anthropic API) using @anthropic-ai/sdk.
@@ -73,8 +73,8 @@ export class AnthropicProvider implements LLMProvider {
     } catch (e) {
       if (signal?.aborted) throw new ProviderError("planner timed out", "aborted");
       if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new ProviderError("Anthropic rejected the API key", "auth", { status: e.status });
-      if (e instanceof Anthropic.APIError) throw new ProviderError(redact(`Anthropic API ${e.status ?? ""}: ${e.message}`, this.apiKey), "transport", { status: e.status });
-      throw new ProviderError(redact(e instanceof Error ? e.message : String(e), this.apiKey), "transport");
+      if (e instanceof Anthropic.APIError) throw new ProviderError(e.status ? `Anthropic answered HTTP ${e.status}` : "Anthropic unreachable", "transport", { status: e.status });
+      throw new ProviderError("Anthropic unreachable", "transport");
     }
     const usage = billedUsage(response.usage);
     // The answer is the last text block: thinking and fallback blocks can come before it.

@@ -3,7 +3,7 @@ import { DEFAULT_GEMINI_MODEL, GeminiProvider } from "../../planner/server/gemin
 import { DEFAULT_OPENAI_MODEL, DEFAULT_XAI_MODEL, OPENAI_API_BASE, OpenAICompatibleProvider, XAI_API_BASE, type StructuredOutput } from "../../planner/server/openai-compatible-provider";
 import type { LLMProvider } from "../../planner/server/provider";
 import { isModelId, isOwnHostOrKey } from "./model-id";
-import { mayBeShown } from "./secrets";
+import { isSecret, shownName } from "./secrets";
 
 /**
  * Every model the server can call. Server only.
@@ -75,7 +75,7 @@ const FRONTIER: Record<string, (model?: string) => LLMProvider | null> = {
     if (!key) return null;
     const model = override || env("OPENAI_MODEL") || DEFAULT_OPENAI_MODEL;
     const baseUrl = env("OPENAI_BASE_URL") || OPENAI_API_BASE;
-    return cachedProvider({ provider: "openai", model, key, baseUrl }, () => new OpenAICompatibleProvider({ name: "openai", vendor: "OpenAI", apiKey: key, model, baseUrl, isOwnServer: baseUrl.replace(/\/+$/, "") !== OPENAI_API_BASE, fetchImpl: currentFetch }));
+    return cachedProvider({ provider: "openai", model, key, baseUrl }, () => new OpenAICompatibleProvider({ name: "openai", vendor: "OpenAI", apiKey: key, model, baseUrl, fetchImpl: currentFetch }));
   },
   gemini: (override) => {
     const key = env("GEMINI_API_KEY");
@@ -88,7 +88,7 @@ const FRONTIER: Record<string, (model?: string) => LLMProvider | null> = {
     if (!key) return null;
     const model = override || (process.env.XAI_MODEL || process.env.GROK_MODEL || "").trim() || DEFAULT_XAI_MODEL;
     const baseUrl = env("XAI_BASE_URL") || XAI_API_BASE;
-    return cachedProvider({ provider: "grok", model, key, baseUrl }, () => new OpenAICompatibleProvider({ name: "grok", vendor: "xAI", apiKey: key, model, baseUrl, isOwnServer: baseUrl.replace(/\/+$/, "") !== XAI_API_BASE, fetchImpl: currentFetch }));
+    return cachedProvider({ provider: "grok", model, key, baseUrl }, () => new OpenAICompatibleProvider({ name: "grok", vendor: "xAI", apiKey: key, model, baseUrl, fetchImpl: currentFetch }));
   },
 };
 
@@ -167,18 +167,28 @@ function endpointProvider(endpoint: Endpoint, override?: string): LLMProvider {
 
 // ─────────────────────────── Lookup ───────────────────────────
 
-/** The provider with its configured model, or null when that is no model: a key, a token or an address stands where one belongs, whichever variable it came from. The warning names the provider and not the value. */
+/** The provider with its configured model, or null when a key or a token stands where the model belongs, whichever variable it came from. The warning names the provider and not the value. */
 function usable(provider: LLMProvider | null): LLMProvider | null {
-  if (!provider || mayBeShown(provider.model)) return provider;
-  warnOnce(`the model set for ${provider.name} is no model id, or holds a secret or an address of this server; the provider is left out`);
+  if (!provider || !isSecret(provider.model)) return provider;
+  warnOnce(`what is set as the model of ${provider.name} is a key or a token; the provider is left out`);
   return null;
 }
 
-/** The provider a name stands for, or null when it is unknown or not configured, or the model is a key or a host and no model. */
+/** What is built in is public, whatever else this server is configured with. */
+const BUILT_IN = new Set([DEFAULT_ANTHROPIC_MODEL, DEFAULT_OPENAI_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_XAI_MODEL]);
+
+/** The name of a provider's model for a browser. Undefined when it is withheld; then a warning says whose, and not what it is. */
+export function modelShown({ name, model }: Pick<LLMProvider, "name" | "model">): string | undefined {
+  const shown = BUILT_IN.has(model) ? model : shownName(model);
+  if (shown === undefined) warnOnce(`the model set for ${name} has not the form of a model's name, or is part of another setting; it is used, and its name is withheld`);
+  return shown;
+}
+
+/** The provider a name stands for, or null when it is unknown or not configured, or the model is a key or the endpoint's own host and no model. */
 export function providerFor(ref: ModelRef): LLMProvider | null {
   const name = canonicalProvider(ref.provider);
-  if (ref.model && !mayBeShown(ref.model)) return null;
-  if (Object.hasOwn(FRONTIER, name)) return ref.model ? FRONTIER[name](ref.model) : usable(FRONTIER[name]());
+  if (ref.model && isSecret(ref.model)) return null;
+  if (Object.hasOwn(FRONTIER, name)) return usable(FRONTIER[name](ref.model));
   const endpoint = endpoints().find((e) => e.name === name);
   return endpoint && !(ref.model && isOwnHostOrKey(ref.model, endpoint)) ? usable(endpointProvider(endpoint, ref.model)) : null;
 }
@@ -194,6 +204,7 @@ export function defaultProvider(): LLMProvider | null {
   return pinned ? providerFor({ provider: pinned }) : (available()[0] ?? null);
 }
 
+/** As they were configured: `modelShown` says what a browser may see of each. */
 export function registeredModels(): { provider: string; model: string }[] {
   return available().map((p) => ({ provider: p.name, model: p.model }));
 }

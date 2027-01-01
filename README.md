@@ -81,7 +81,8 @@ chooses Automatic, Heuristic only, Language model or Several readers.
 model, "Several readers" has the rules read in three ways. Where they agree, the plan is used. Where they disagree, Synforma does not choose: no run
 enters what is in question or submits the record, Mission Control shows who said what, a person rules, and the plan follows the ruling without asking the models
 again. The CRM's default objective has one such disagreement. Off by default. Every model named gets the objective and the field names of the
-application (`docs/OPERATIONS.md`, "Several models for one plan"; `docs/ENGINE.md` §5 and §10).
+application, and so does a decision model, when one is configured and not switched off in Settings. An objective without a list is planned only
+after a person accepts a reader's list of it (`docs/OPERATIONS.md`, "Several models for one plan"; `docs/ENGINE.md` §5 and §10).
 
 ### Optional: System One decisions (Jev)
 

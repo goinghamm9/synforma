@@ -1,5 +1,5 @@
 import { ApiError, GoogleGenAI, type GenerateContentResponse } from "@google/genai";
-import { ProviderError, redact, tokenUsage, type GenerateJSONInput, type GenerateJSONResult, type LLMProvider } from "./provider";
+import { ProviderError, tokenUsage, type GenerateJSONInput, type GenerateJSONResult, type LLMProvider } from "./provider";
 
 /**
  * Gemini provider (Google AI Studio API) using @google/genai.
@@ -40,9 +40,11 @@ export class GeminiProvider implements LLMProvider {
       });
     } catch (e) {
       if (signal?.aborted) throw new ProviderError("request aborted", "aborted");
-      const message = redact(e instanceof Error ? e.message : String(e), this.apiKey);
+      const message = e instanceof Error ? e.message : String(e);
       const kind = /401|403|API key|permission|unauthenticated/i.test(message) ? "auth" : "transport";
-      throw new ProviderError(`Gemini request failed: ${message}`, kind, { status: e instanceof ApiError ? e.status : undefined });
+      // What the vendor wrote decides the kind and goes no further.
+      const status = e instanceof ApiError ? e.status : undefined;
+      throw new ProviderError(kind === "auth" ? "Gemini rejected the API key" : status ? `Gemini answered HTTP ${status}` : "Gemini unreachable", kind, { status });
     }
     const meta = response.usageMetadata;
     // Gemini counts thinking apart from the answer; both are generated output.

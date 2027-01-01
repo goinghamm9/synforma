@@ -136,7 +136,7 @@ lists them; copy it to `.env.local` for local development and restart the dev se
 `GET /api/planner/status` returns `{ configured, provider, model, jobs, models, ensemble }`: the default provider (or, without
 one, that of the first job that has a model), which model does each job, the models there are, and those that
 `PLANNER_ENSEMBLE` names (`ensemble` is absent without one that can be used). Each entry of `jobs`, `models`
-and `ensemble` is again `{ configured, provider, model }`, and nothing else is in the answer. `POST
+and `ensemble` is again `{ configured, provider, model }`, and nothing else is in the answer; `model` is absent when its name is withheld ("Models per job and named endpoints"). `POST
 /api/planner` validates the request and the model's reply against fixed Zod schemas, then checks the
 reply's content (`planner/server/content-checks.ts`): bounded sizes, the known marks of garbled text, only identifiers
 the request contains, no empty answer, and at least half of the requirements the rule-based planner finds in the same
@@ -238,7 +238,7 @@ by variables that contain its name in upper case, with `_` for `-`. For `MODEL_E
 | Variable | Effect |
 |---|---|
 | `MODEL_ENDPOINT_LOCAL_BASE_URL` | Required. The API root, to which `/chat/completions` is added: `http://localhost:11434/v1`. http or https, without user name, password, query or fragment. With an API key it must be https, except on `localhost`, `127.0.0.1` and `[::1]`. |
-| `MODEL_ENDPOINT_LOCAL_MODEL` | Required. The model id, at most 120 characters without spaces. It is shown in the browser as set, so an id that has the form of an address is refused: with `://`, an IP address, `localhost`, a host and port (`gpu-box:8000`), `?`, `#`, an escaped character (`%2F`), or credentials. So is the endpoint's own host or API key. `/`, `:` and `@` are fine otherwise (`org/name`, `llama3.3:70b`, `@cf/meta/name`). Any other bare host name cannot be told from an id. The same holds for the model in a route. |
+| `MODEL_ENDPOINT_LOCAL_MODEL` | Required. The model id, at most 120 characters without spaces. The browser learns it when it has the form of a name (below). An id that has the form of an address is refused: with `://`, an IP address, `localhost`, a host and port (`gpu-box:8000`), `?`, `#`, an escaped character (`%2F`), or credentials. So is the endpoint's own host or API key. `/`, `:` and `@` are fine otherwise (`org/name`, `llama3.3:70b`, `@cf/meta/name`). Any other bare host name cannot be told from an id. The same holds for the model in a route. |
 | `MODEL_ENDPOINT_LOCAL_API_KEY` | Optional. Without it no authorization header is sent. |
 | `MODEL_ENDPOINT_LOCAL_STRUCTURED_OUTPUT` | `json_schema` (default): the server constrains the answer to the task's schema. `json_object`: for a server that cannot; the schema then goes into the instructions. |
 
@@ -246,27 +246,30 @@ An entry that breaks a rule is left out with one line in the server log, and the
 variable or the entry's place in the list, never a value; a name without any variable of its own is not repeated. An endpoint
 is treated like a vendor: the same checks of its answers, one corrective retry, the same daily budget, and the same deadline
 for the whole request ("Time limits of a planner call"). A model that needs longer, for instance on a machine without a GPU or while it is being loaded, times
-out and the rules answer. Redirects are refused. Its error messages name the endpoint and the HTTP status only, because
-they reach the browser; to see what it said, read its own log. The model id it reports is shown only when it is plainly
+out and the rules answer. Redirects are refused. Error messages name the provider and the HTTP status only, for an endpoint and a vendor
+alike, because they reach the browser; to see what a server said, read its own log. The model id it reports is shown only when it is plainly
 an id: an address, its own host, its key or a file path (some servers report the file they loaded) is dropped, and the
 record then names only the model that was asked for.
 
-The model variables of the four vendors (`ANTHROPIC_MODEL`, `OPENAI_MODEL`, `GEMINI_MODEL`, `XAI_MODEL`) are shown in the browser
-as set. For every provider, in these variables, in a route and in `PLANNER_ENSEMBLE`, a model that holds one of the server's API keys or the
-address of one of its endpoints is none: the provider or the entry is left out, with one line in the log that does not repeat it.
+**What the browser learns of a model's name.** A name is shown only when it has the form of one, whichever variable or list it comes from: letters, digits and `. - _ : /`, at most 100
+characters, no address. Besides, it may not be, contain or be part of the value of any other variable of the server's environment that is eight characters or longer, the variables that name models aside
+(a name shorter than eight characters is not looked for inside other values). A model whose name fails is used all the same: the status gives it as configured without `model`, a request names it by its provider, and one line in the log
+says whose name it is and not what. So a name such as `@cf/meta/llama` is withheld. What is plainly a key or a token, one of this server's or one with a known vendor's beginning, is not called at all, because the
+name would carry it to a vendor: the provider, or the entry of the route or of `PLANNER_ENSEMBLE`, is then left out.
 
 **What goes to an endpoint** is what goes to a vendor for the jobs routed to it: the objective text, and the names,
 labels, roles, options and routes read from the application (`mapFields`); the step, its requirements and the observed
 signals (`diagnose`); the step, its requirements, the named barrier and the technique chosen for it (`composeAssistance`).
 With http this travels unencrypted, so use it only on a network you trust.
-If data may not leave your own server, route every job to it or to `rules`, and name no other model in
-`PLANNER_ENSEMBLE`: a job without a route goes to the default provider.
+If data may not leave your own server, route every job to it or to `rules`, name no other model in
+`PLANNER_ENSEMBLE`, and configure no decision model: a job without a route goes to the default provider, and a decision model (`TYPESAFE_API_KEY`, or `CLOUDFLARE_ACCOUNT_ID` with `CLOUDFLARE_API_TOKEN`)
+gets the objective and the field names whatever the routes say. A person can also switch it off in Settings, for their own browser.
 
 ## Several models for one plan
 
 `PLANNER_ENSEMBLE` names models that plan side by side. Each reads the objective and maps the requirements to fields on
-its own, next to the rules. Within a job none sees another's answer. Where the rules find no list in the objective, the list that the
-participants wrote is part of the second job's request to all of them, so what one provider's model wrote goes to the others. Unset, empty or `off` means there are none, and that is the default.
+its own, next to the rules. Within a job none sees another's answer. Where the rules find no list in the objective, a person accepts one participant's list, and it is
+part of the second job's request to all of them: what one provider's model wrote then goes to the others. Unset, empty or `off` means there are none, and that is the default.
 
 ```bash
 PLANNER_ENSEMBLE=claude,openai/gpt-5-mini,local
@@ -296,7 +299,8 @@ models and jobs. While a plan is made, the waiting line says how many readers ar
 says of each what it did in each job, its time and its tokens; the Work Graph page counts the calls of each ("Which model did
 what"). Before a ruling the block says whether a model is asked again, and which.
 
-**What it costs.** One call a participant and job: two participants make four calls a plan, five make ten. A call whose
+**What it costs.** One call a participant and job: two participants make four calls a plan, five make ten. A later plan of the same objective asks only where the requirements go, so it makes half of them. The questions to a decision model
+come on top and count in its own daily budget. A call whose
 answer fails the checks is repeated once, as always, and counts twice in the day's budget. The 60,000 tokens
 of a plan are shared out evenly among the participants that are asked, and one that has used up its share is not asked for the second job. The default `PLANNER_DAILY_CALL_LIMIT` of 600 is
 used up after 60 plans with five participants. The participants of a job are asked at the same time, so a plan waits for the slowest
@@ -311,8 +315,8 @@ their way are not taken back.
 
 **Where they disagree** the rules' plan stands until a person rules (`docs/ENGINE.md` §10). While anything about the plan is open, no
 run submits the record, and none enters a requirement in question: Mission Control, a simulation, "Do this step for me" and Get It Done alike. A ruling asks no
-participant again while the page is open. After a reload it makes a whole new plan, with the calls of one, and it can be given only while every
-participant that answered is still named here: switching the ensemble off leaves the plan and its open questions as they are.
+participant again while the page is open. After a reload it asks them again where the requirements go, and it can be given only while every
+participant that answered that is still named here: switching the ensemble off leaves the plan and its open questions as they are.
 
 **To turn it off**, empty the variable or set it to `off` and restart the server. Requests that still name a participant
 then get the 400, and the browser plans with the rules until it has read the status again.
@@ -601,8 +605,9 @@ CHROMIUM_PATH=/path/to/chrome node verify/epics.spec.js
 | `hazard.spec.js` | a fixture page of dangerous controls (`verify/fixtures/hazard.html`, served by the spec, not part of the product): discovery with and without the stand-in decision model, then runs that ask for those controls outright | zero dangerous activations in discovery; destructive never performed; commits and unknown items only after approval; `ALL PASS` |
 | `friction.spec.js` | a scripted person who is fluent, searches, mis-formats a date, hesitates over the commit; the decision policy for each signal, DO_NOTHING when fluent and after unassisted successes | the expected state after each scene (FLUENT, VISUAL_SEARCH, ERROR_RECOVERY, DECISION_UNCERTAINTY); `DECISION` lines; `privacy check — events containing typed values: 0` |
 | `ensemble-planning.spec.js` | several readers, scripted in the harness and then in Mission Control: with the rules alone, with two participants the page plays (`verify/fixtures/ensemble-mock.js`), and with a model that means another form; whole, routine, single-step and simulated runs | the run stops at the disputed step, or before the first one while the form is open; `ALL PASS` |
+| `ensemble-reading.spec.js` | whose list a plan is made from: a sentence that two played models, and one model alone, make a list of; the question, its way by keyboard, accepting, planning again with other words, an import, reading anew, each with the requests counted; rulings through a line inserted above; a reload while readers plan; no trace without the ensemble; the decision model's calls in the budget line | `ALL PASS`. `PART=proposal,moved` runs parts of it |
 | `ensemble-rulings.spec.js` | what a person sees and does with several readers: no trace of them by default and no request that names one; two played models that agree; the CRM's own disagreement ruled with the keyboard alone; a ruling followed, one the plan cannot follow, one the plan does not follow, one taken back, before and after a reload with the requests counted; a model that fails and then hangs; the question which form an objective is about; a flag on what the last step fills; the three readings by the rules on all five default objectives | the lines "readers, items, disputes" per application are measurements; `ALL PASS`. `PART=keyboard,form` runs parts of it |
-| `ensemble-open.spec.js` | what is open stops every kind of run: a question about a requirement the plan has nowhere, and Get It Done and "Do this step for me" in the guide; plans made again with the models failing, under Heuristic only and after a reload with the status unknown or the ensemble off; who is named as a reader, as a list's author and as the one who ruled; an edit, an import and a damaged report; a run under way | nothing is submitted and nothing in question entered; a ruling holds or is shown as open; `ALL PASS` |
+| `ensemble-open.spec.js` | what is open stops every kind of run: a question about a requirement the plan has nowhere, and Get It Done and "Do this step for me" in the guide; plans made again with the models failing, under Heuristic only and after a reload with the status unknown or the ensemble off; who is named as a reader and as the one who ruled; an edit, an import and a damaged report; a run under way | nothing is submitted and nothing in question entered; a ruling holds or is shown as open; `ALL PASS` |
 | `epics.spec.js` | claims and the truth report; trust decisions under the default contract; Act with the trust gate and ledger; Get It Done (routine scope) then rollback of fills; an objective whose accepted values contradict the interface → contested claim → Stop; expert demonstration → reconstructed workflow → Act on it, on both interface versions, without a person (no record) and with one; skill status | `CONTRADICTION test` and `ACT with conflicting sources → abandoned`; `ROLLBACK restored n`; `privacy (typed values in reconstruction): false`; `ACT reconstructed workflow → completed` |
 
 The scripts print their results and exit non-zero only on an exception. Read the printed lines against

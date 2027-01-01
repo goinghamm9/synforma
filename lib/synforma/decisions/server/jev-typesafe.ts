@@ -1,4 +1,4 @@
-import { DecisionProviderError, extractAnswers, hostErrors, isAbort, normalizeAnswers, redact, type DecideInput, type DecideOutput, type DecisionProvider } from "./provider";
+import { DecisionProviderError, extractAnswers, isAbort, normalizeAnswers, type DecideInput, type DecideOutput, type DecisionProvider } from "./provider";
 
 export const DEFAULT_TYPESAFE_MODEL = "jev-latest";
 export const TYPESAFE_API_BASE = "https://api.typesafe.ai";
@@ -32,7 +32,7 @@ export class JevTypeSafeProvider implements DecisionProvider {
       });
     } catch (e) {
       if (isAbort(e)) throw new DecisionProviderError("decision timed out", "aborted");
-      throw new DecisionProviderError(`TypeSafe unreachable: ${redact(e instanceof Error ? e.message : String(e), this.apiKey)}`, "transport");
+      throw new DecisionProviderError(`TypeSafe unreachable`, "transport");
     }
     const text = await res.text();
     let json: unknown = null;
@@ -41,10 +41,10 @@ export class JevTypeSafeProvider implements DecisionProvider {
     } catch {
       json = null;
     }
-    const errors = redact(hostErrors(json), this.apiKey);
-    if (res.status === 401 || res.status === 403) throw new DecisionProviderError(`TypeSafe rejected the API key (${res.status})${errors ? `: ${errors}` : ""}`, "auth");
-    if (res.status === 402) throw new DecisionProviderError(`TypeSafe needs credit${errors ? `: ${errors}` : ""}`, "billing");
-    if (!res.ok) throw new DecisionProviderError(`TypeSafe answered ${res.status}${errors ? `: ${errors}` : ""}`, "transport");
+    // What the host wrote goes no further: an error reaches the browser.
+    if (res.status === 401 || res.status === 403) throw new DecisionProviderError(`TypeSafe rejected the API key (${res.status})`, "auth");
+    if (res.status === 402) throw new DecisionProviderError(`TypeSafe needs credit`, "billing");
+    if (!res.ok) throw new DecisionProviderError(`TypeSafe answered ${res.status}`, "transport");
     const found = extractAnswers(json);
     if (!found) throw new DecisionProviderError("the reply carries no answers", "output");
     return { answers: normalizeAnswers(found.answers, input.questions), model: found.model ?? this.model, route: "v1/systemone" };

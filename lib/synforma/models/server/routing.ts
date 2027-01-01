@@ -1,7 +1,8 @@
 import type { LLMProvider } from "../../planner/server/provider";
 import type { PlannerTask } from "../jobs";
 import { isModelId } from "./model-id";
-import { canonicalProvider, defaultProvider, providerFor, warnOnce, type ModelRef } from "./registry";
+import { memberText } from "../../planner/protocol";
+import { canonicalProvider, defaultProvider, modelShown, providerFor, warnOnce, type ModelRef } from "./registry";
 
 /**
  * Which model does a job, and which ones read side by side in the planning ensemble. Server only.
@@ -60,10 +61,16 @@ export function participants(): LLMProvider[] {
     const ref = parseRoute(entry);
     const provider = ref && providerFor(ref);
     if (!provider) warnOnce(`PLANNER_ENSEMBLE: entry ${i + 1} ${ref ? NOT_CONFIGURED : "is not a valid model"}; left out`);
-    else if (!found.some((p) => p.name === provider.name && p.model === provider.model)) found.push(provider);
+    else if (found.some((p) => p.name === provider.name && p.model === provider.model)) return;
+    // A browser names a participant by what it was told of it, so two cannot go by the same.
+    else if (found.some((p) => textOf(p) === textOf(provider))) warnOnce(`PLANNER_ENSEMBLE: entry ${i + 1} cannot be told from an earlier one, because the names of both models are withheld; left out`);
+    else found.push(provider);
   });
   return found;
 }
+
+/** A participant as the status names it, and so as a request does. */
+const textOf = (p: LLMProvider): string => memberText({ provider: p.name, model: modelShown(p) });
 
 /**
  * The participant a request names for a job, or null when it names none. A caller can send any text, so it is only
@@ -72,6 +79,8 @@ export function participants(): LLMProvider[] {
 export function participantFor(task: PlannerTask, member: unknown): LLMProvider | null {
   const ref = typeof member === "string" && ENSEMBLE_JOBS.includes(task) ? parseRoute(member) : null;
   if (!ref) return null;
-  const model = ref.model ?? providerFor({ provider: ref.provider })?.model;
-  return participants().find((p) => p.name === canonicalProvider(ref.provider) && p.model === model) ?? null;
+  const named = participants();
+  const text = memberText({ provider: canonicalProvider(ref.provider), model: ref.model });
+  // By the provider alone it is the one with the provider's own model.
+  return named.find((p) => textOf(p) === text) ?? (ref.model ? null : (named.find((p) => p.name === canonicalProvider(ref.provider) && p.model === providerFor({ provider: ref.provider })?.model) ?? null));
 }
