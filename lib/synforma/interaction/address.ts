@@ -54,7 +54,8 @@ export function unescapeAll(s: string): string | undefined {
   return undefined;
 }
 
-const visible = (s: string) => s.normalize("NFKC").replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]+/gu, "");
+/** Characters nobody sees are gone, and full-width or ligature forms are ordinary letters. */
+export const visible = (s: string) => s.normalize("NFKC").replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]+/gu, "");
 /** "DELETEAll", "Delete2", "v1delete", "deleteUser": the word ends where the capitals or the digits change. */
 const apart = (s: string) =>
   s.replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2").replace(/(\p{L})(?=\p{N})/gu, "$1 ").replace(/(\p{N})(?=\p{L})/gu, "$1 ").replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2");

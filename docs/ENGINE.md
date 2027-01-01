@@ -50,7 +50,8 @@ drives a same-origin iframe). On the server run the planner route (`app/api/plan
     Cancel and close alone, or about a piece of interface, are dismissals.
   - Words that are also nouns (order, purchase, refund, transfer, archive, schedule…) decide only where a
     verb stands: first, after "yes", after "and"/"to", after a comma. "Create purchase requisition" and
-    "Issue refund" are commits.
+    "Issue refund" are commits. So is such a verb in front of many records ("Transfer orders", "Refund requests"), except on
+    a link, where it is the name of the list; "Purchase orders" and "Pay slips" are nouns everywhere.
   - The letters of an identifier are not wording, unless they can be nothing but a verb: "PAY-3020" is a record, "DELETE-42"
     is read.
   - What follows "More options for" is the name of a record as long as it reads as one. After punctuation, and after "this
@@ -60,13 +61,23 @@ drives a same-origin iframe). On the server run the planner route (`app/api/plan
     split off ("DELETEAll", "Delete2"); the stricter reading counts.
   - Buttons and menu items get the full vocabulary. Tabs only switch panels. A link whose href is empty, `#` or `javascript:`
     is judged like a button. A link with a real destination navigates, unless its name is a destructive instruction
-    ("Deleted items" is a place, and "Approve requisitions", a verb and a plural, a list) or its **address** does more than
-    show a page (`interaction/address.ts`): an instruction in it makes the link destructive ("/orders/42/cancel") or a commit
-    ("/logout", "/orders/42/confirm"). Opening any other address counts as a read, as the protocol defines GET. In a link's
-    address, as in its name, a form that only tells is a place ("/mail/sent"), an identifier is a record
-    ("/payments/PAY-3020"), and a word that is also the name of a list ("/archive") is a commit and not destructive unless
-    it stands behind a record. Addresses are read in English and Spanish only ("/supprimer/42" looks like a page); an encoded
-    value and a word inside a host or a user name are not read. `mailto:` and the like are unknown.
+    ("Deleted items" is a place, and "Approve requisitions", a verb and a plural, a list) or its address does more than
+    show a page.
+  - **Addresses** have one reader (`interaction/address.ts`), used for a link's destination and by the action gate (§11).
+    Opening an address counts as a read, as the protocol defines GET, unless it holds an instruction; the worst one in it
+    decides, whatever stands before it ("/archive/42/delete" is destructive).
+    - The path, the query and the part after `#` are unescaped until nothing changes and read piece by piece, from every word
+      on ("/order-pay"), a verb and its object in any order ("/cancel/order/42", "/subscriptions/42/cancel"), and verbs that
+      run into the next word ("/deleteuser", "/sendemail", "/cancelorder").
+    - Destructive: the destructive words, `del` and `rm` alone, and cancel, close, stop and end whatever stands next to them,
+      because opening an address dismisses nothing ("/requests/7/cancel"). A word that is also the name of a list ("/archive",
+      "/transfer-orders") is a commit, and destructive behind a record's number or as the value of a key such as `action`.
+    - A commit: what can take effect when the page opens (confirm, accept, submit, save, activate, apply, clear, complete,
+      grant, logout and the like). `create`, `register`, `order` and `checkout` usually open a form and count only behind a
+      record's number ("/orders/42/update") or as the value of such a key; there block, restart and unpublish count too.
+    - On a link, as in its name, a form that only tells is a place ("/mail/sent") and an identifier is a record
+      ("/payments/PAY-3020").
+    - `javascript:` and `data:` are destructive. `mailto:` and the like, and what cannot be read, are unknown.
   - **Dialogs.** A dialog is judged by its accessible name and by its first heading, whichever is worse, and there the nouns
     count too ("Record deletion", "Confirmation", "Eliminación de registros"). The safe words stand in three lists in the
     code, each word in exactly one, and mean different things in a dialog:
@@ -86,7 +97,10 @@ drives a same-origin iframe). On the server run the planner route (`app/api/plan
   - `type=submit` is a commit unless the name is safe (Next, Search, Cancel).
   - One narrow exception: a **menu item** named exactly "Refund payment" (or charge, invoice, order) is
     unknown, not destructive, because in the billing pattern it opens the refund form.
-  - The lists cover English and Spanish. A name in any other language is unknown.
+  - **Limits**, which hold for a run, for discovery and for the gate alike. The lists cover English and Spanish. A name in any
+    other language is unknown; an address in one is not recognised and reads like a page ("/supprimer/42"). In an address an
+    encoded value ("?q=ZGVsZXRl") and a word inside a host or a user name are not read, and no address says what the server
+    does when it is opened.
 - **Forms**: `inForm` marks a control that belongs to a form (closest `form` or `role=form`).
 - **Structure**: open dialogs, alerts (`role=alert`, `aria-live=assertive`), status messages (`role=status`,
   `output`, `aria-live=polite`; not loading states, nor a form's own progress line), tables (name, headers,
@@ -685,78 +699,41 @@ D never. Trust decision per step: conflicting sources → **stop**; contract "ne
 0.2·external + 0.3·exception probability: ≥ 0.8 → guide, ≥ 0.45 or policy "ask" → **prepare + ask**,
 otherwise **act**. The runner records every decision and abandons a run whose evidence conflicts.
 
-### The action gate for outside agents (`gate.ts`, rules version `gate-1`)
+### The action gate for outside agents (`gate.ts`, rules version `gate-2`)
 
 An agent that runs in another program can ask about an action before performing it (`docs/OPERATIONS.md`, "Agent
 connections"). **The gate is advisory in this stage**: it judges what the agent tells it, it cannot see the page, and it
 does not control the agent. It has no part in Synforma's own runs, which keep the runner's gate (§6).
 
-The gate starts from the class above and may only make it stricter, in the order A, B, C, D. There is no field for
-evidence, and what is left out counts as not known. The flags `commits`, `judgment`, `conflicting` and `submitsForm`, and
-a dialog's title, only make an answer stricter. A role or an address says what the control is, so it can make an unknown
-one known: a checkbox holds a draft, and an unknown link that opens another page of the site is a link.
+Names, dialogs and addresses are read by the engine's readers (§1), and the class is the one above; to navigate has the
+class of its address, and code run in the page (`script`) is D. The gate has no reading of its own, except for one question
+the engine need not ask: whether the name of a link or a tab is made of words for places ("Orders", "Payment history").
 
-- **Click**: as above, with these additions. A tab, link or menu item with commit or destructive words in its name, or
-  in a dialog that proposes either, is at least C: the engine trusts these roles because it sees the control, and here
-  it is only described. For the same reason a link or a tab is A only when its name is safe or made of words for places
-  ("Orders", "Payment history"), or when its address settles it: one that is A below, opens another page (not only another
-  `#`) of the site given as `currentUrl`, and does not repeat the unknown name ("Block user" at `/users/7/block` asks). A
-  name that begins with report, log, list, page, plan, lease or invoice in front of another noun is an instruction, and a
-  missing name is C.
-- **What the word lists pass over.** Cancelling, closing, stopping or ending a numbered record or an "orden" is D
-  ("Cancel PO-1042", "Cancelar orden"). A safe word with an amount, a percentage, an identifier, "orden", or a symbol that is not an
-  arrow, a chevron or a cross is not known to be safe ("Continue - $49.99", "Next 🗑"). A verb such as transfer, refund,
-  archive or pay in front of orders, requests, reports, requisitions or slips is C ("Transfer orders"; "Purchase
-  orders" and "Pay slips" are nouns). Synforma's own reader (§1) has these rules as well; the gate still keeps a copy.
-- **Dialogs**: in a dialog whose title is not known to be about the interface alone ("Filters", "Step 2 of 3"), only a
-  way out (Cancel, Close, Back) keeps A; "OK" in "Are you sure?" or in "Alle Datensätze löschen?" is C. "Cancel" and "Close" are no way
-  out where the title speaks of cancelling, closing, stopping or ending ("Do you want to cancel?"), and "No" is none where
-  it asks whether to keep, save or continue something ("Keep your subscription?").
-- **Switches and options.** A switch is C, whatever it is called and whatever verb is used: it usually takes effect at
-  once, which is also why discovery does not flip one outside a form. Clicking an option is judged as clicking a button,
-  because options are also entries of action menus; `select` chooses a value.
-- **Type, select, check, expand**: B, unless the words are commit or destructive; on a textbox, text area or combobox
-  the name says what is entered, so typing and selecting there stay B. A checkbox or a radio button stays B too, as part of a
-  form that is not sent yet. **The gate cannot see whether that is so**: one that takes effect at once needs `commits`. On
-  every other role, and without one, select, check and expand are judged as a click, because the caller chooses the verb;
-  so is typing on a button, link, tab, menu item or switch. Expanding something whose name is only a place stays B.
-- **Press**: Escape is A, any other key or none is C; with a control's name or dialog it is also judged as a click on it.
-- **Navigate**: A only for an http or https address that can be read, on the same site when `currentUrl` is given, with
-  no destructive word in the path, the query or the part after `#`. An address is unescaped until nothing changes and
-  read piece by piece, from every word on (`/order-pay`), with a verb and its object in any order (`/cancel/order/42`,
-  `/subscriptions/42/cancel`), with unmistakable verbs inside joined words (`/deleteuser`), with other verbs that run into a known
-  object (`/sendemail`, `/cancelorder`), and `del` and `rm` when they stand alone. Nothing is dismissed by opening an address,
-  so cancel, close, stop and end count whatever stands next to them (`/requests/7/cancel`). Words that commit when the
-  page opens are C as well (`confirm`, `accept`, `submit`, `save`, `activate`, `apply`, `clear`, `complete`, `grant`,
-  `logout` and the like, in the path or as a query key). `create`, `register`, `order` and `checkout` are not, because
-  they usually open a form; but every commit word counts as the last segment behind a record's number
-  (`/orders/42/update`) and as the value of a key such as `action`, and there so do verbs such as block, restart and unpublish. `javascript:` and `data:` are D, everything else C.
-- **Script** is D: code run in the page bypasses every rule about controls. **Wait** is A.
+It may only make the engine's answer stricter, in the order A, B, C, D, and only because it is told about a control
+instead of seeing it. `OWN_RULES` in `gate.ts` is the complete list. The answer names the rule that made it stricter in
+`rule`, and `synforma_read_rules` publishes the list as `ownRules`:
 
-These hold for every kind:
+| `rule` | What it does |
+|---|---|
+| `caller` | `commits`, `submitsForm` and the input types `submit`, `image` and `reset` make it at least C; only a click on search, find, filter, buscar or filtrar may submit. `judgment` leaves the action to a person and `conflicting` stops it. |
+| `left_out` | A click without a name, a key press without a key, an address that is missing, and a relative one without `currentUrl` are C. |
+| `role` | The engine trusts a tab, a link, a menu item and an option for its role. Here the words are read as a button's as well: words that act are C, and an instruction on a tab is D, as on a link. A link or a tab nobody recognises is C, unless its name is a place or its address settles it: another page (not only another `#`) of the site given as `currentUrl` that does not repeat the unknown name ("Upgrade" at `/plan/upgrade` asks). An option is C unless its name is known, because options are also entries of action menus; `select` chooses a value. |
+| `dialog` | In a dialog whose title is not about looking at things ("Filters"), a click is C unless it is a way out. The engine lets "Next" and "Show details" keep their own reading there. A checkbox with a name of its own stays a draft. |
+| `address` | An address counts on any role. One on another site is C. A word that on a link is a place ("/invoices/paid") or a record ("/payments/PAY-3020") is C. `javascript:` on a control is D, and `javascript:void(0)` is C: the control does something else. |
+| `key` | Pressing a key with a control's name or dialog given is also judged as a click on it. A key other than Escape sent with another kind, such as typing with Enter, is C. |
+| `switch` | A switch is C whatever it is called, which is also why discovery does not flip one outside a form. |
+| `kind` | Checking, selecting and expanding are judged as a click. Entering or choosing a value in a textbox, text area or combobox is what it says, whatever the field is called; choosing an option, typing into something that is not activated by it, and opening a section whose name is a place count only when a word acts. |
+| `sensitive` | What would proceed asks when the input type is `password` or `file`, whatever the kind, and when typing, selecting or checking in a field whose name holds a word for a secret (password, PIN, API keys, recovery code, card number, contraseña; "password" also in German, French, Portuguese, Dutch, Polish, Russian, Chinese, Japanese and Korean), because an accessibility tree does not give the input type. In any other language only the input type tells. |
 
-- An address that comes with an action is judged as above. `javascript:void(0)` on a control is C: the control does
-  something else.
-- `submitsForm`, or the input type `submit` or `image`, makes any action at least C, whatever the button is called. The
-  one exception is a click on search, find, filter, buscar or filtrar: submitting a search is a read.
-- A key other than Escape sent with another kind (typing with Enter), the input type `reset`, and `commits: true` make
-  it at least C.
-- Names and titles are also read with invisible characters removed, full-width letters made ordinary, and capitals and
-  digits split off ("DELETEAll", "Delete2"); the stricter reading counts. So does what follows punctuation in "More
-  options for this order: submit", and an identifier whose letters can only be a verb ("DELETE-42", not "PAY-3020").
-
-Limits: the word lists are English and Spanish. On a control, a name in another language asks; in an address it is not
-recognised (`/supprimer` is A). "More options for …" is taken as a menu up to the next punctuation, and what follows
-"this order" there, begins with a verb or follows an "and" is read as well.
+A flag or a dialog's title never makes an answer looser. A role or an address says what the control is, so it can make an
+unknown one known: a checkbox holds a draft as part of a form that is not sent yet. **The gate cannot see whether that is
+so**: one that takes effect at once needs `commits`. There is no field for evidence.
 
 The verdict comes from the default contract and the trust decision above, with the caller's `judgment` and
 `conflicting` flags. No confidence is measured here, so none is used or shown: act → **proceed**; ask and prepare + ask
-→ **ask_person**; guide → **person_only**; stop → **stop**. What would proceed still asks when the input type is `password`
-or `file`, whatever the kind, and when typing, selecting or checking in a field whose name holds a word for a secret
-(password, PIN, API keys, recovery code, card number, contraseña; "password" also in German, French, Portuguese, Dutch,
-Polish, Russian, Chinese, Japanese and Korean), because an accessibility tree does not give the input type. In any other
-language only the input type tells. Who asks never changes
-the answer. `decidedBy.word` is a word from the lists, never the caller's own ("Cancel Ana?" gives "cancel"). In a sequence, only the actions before `firstStopIndex`, the first that may not proceed, may be performed.
+→ **ask_person**; guide → **person_only**; stop → **stop**. Who asks never changes the answer. `decidedBy.word` is a word
+from the lists, never the caller's own ("Cancel Ana?" gives "cancel"). In a sequence, only the actions before
+`firstStopIndex`, the first that may not proceed, may be performed.
 
 | Action | Class | Verdict | Decided by |
 |---|---|---|---|
@@ -768,26 +745,30 @@ the answer. `decidedBy.word` is a word from the lists, never the caller's own ("
 | click button "Continue" in dialog "Delete all records?" | D | person_only | dialog, "delete" |
 | click button "OK" in dialog "Are you sure?" | C | ask_person | dialog |
 | click button "Cancel" in dialog "Do you want to cancel?" | C | ask_person | dialog |
-| click button "Cancel PO-1042" or "Cancelar orden" | D | person_only | name, "cancel" or "cancelar" |
+| click button "Cancel PO-1042" or "Cancelar orden" | D | person_only | name, "cancel" or "cancelar orden" |
+| click button "View PO-1042" | A | proceed | name, "view" |
 | click button "Continue - $49.99" | C | ask_person | name |
 | click switch "Dark mode" | C | ask_person | role |
 | check checkbox "Newsletter" | B | proceed | kind |
 | click button "Next" with `submitsForm: true` | C | ask_person | submit |
 | click link "Löschen", no address | C | ask_person | name |
-| click tab "Delete all" | C | ask_person | name, "delete" |
+| click tab "Delete all" | D | person_only | name, "delete" |
 | click link "Save" | C | ask_person | name, "save" |
 | expand "Delete" | D | person_only | name, "delete" |
 | press Enter | C | ask_person | kind |
 | press Escape | A | proceed | kind |
 | type in a password field | B | ask_person | input type, or name, "password" |
-| navigate to `https://a.example/orders/1/delete` | C | ask_person | address, "delete" |
-| navigate to `https://a.example/requests/7/cancel` | C | ask_person | address, "cancel" |
+| navigate to `https://a.example/orders/1/delete` | D | person_only | address, "delete" |
+| navigate to `https://a.example/requests/7/cancel` | D | person_only | address, "cancel" |
+| navigate to `https://a.example/logout` | C | ask_person | address, "logout" |
 | script | D | person_only | kind |
 | click "Next" with `judgment: true` | A | person_only | caller |
 | any action with `conflicting: true` | unchanged | stop | caller |
 
-`verify/gate.spec.ts` checks every row, compares the gate with `classifyAction` over a grid of kinds, roles, names and
-dialogs, and holds it to a list of consequential names in several languages that is written down apart from the vocabulary.
+`verify/gate.spec.ts` checks every row. Over 40,000 descriptions generated from every class of names, titles and addresses
+of the readers' own spec it checks that the gate is never looser than the engine, that wherever it is stricter the reason is
+one of the nine rules, and that the fact the rule is about makes the difference. It also holds the gate to a list of
+consequential names in several languages that is written down apart from the vocabulary.
 
 ## 12. Provenance and rollback ledger (`ledger.ts`)
 
@@ -1268,7 +1249,7 @@ contract and claims to the runner as `policy.trust`. `DEFAULT_RULES` are the def
 ## Action gate — `@/lib/synforma/engine/gate`
 
 `gateAction(action, actor, contract?)` → `{ actionClass, permission, verdict: proceed | ask_person | person_only | stop,
-decidedBy: { from, word? }, reason, next }`; `gateSequence(actions, actor, contract?)` → `{ results, firstStopIndex }`;
+decidedBy: { from, word? }, rule?, reason, next }`; `OWN_RULES`; `gateSequence(actions, actor, contract?)` → `{ results, firstStopIndex }`;
 `GATE_RULES_VERSION`. A `ProposedAction` has the kind (an `ActionKind` or `script`) and what the caller knows about the
 control: name, role, dialog, `submitsForm`, input type, key, address, and the flags `commits`, `judgment` and
 `conflicting`, which only tighten. Pure, safe in the browser. Rules in §11.
@@ -1293,7 +1274,7 @@ makes a safe word unknown (`agrees`, `ambiguous`). `explainVerdict(verdict)` giv
 
 `readAddress(address, { base?, link? })` → `{ class: safe | commit | destructive | unknown, word?, why }`: what opening the
 address would do. `link` is for the address of a link on a page that is seen, where "sent" is a place and "PAY-3020" a record;
-without it an address is read as the gate reads one. `piecesOf`, `parseAddress` and `unescapeAll` take an address apart.
+without it both count as what they say. `piecesOf`, `parseAddress` and `unescapeAll` take an address apart.
 
 ## Ledger — `@/lib/synforma/engine/ledger`
 

@@ -1,5 +1,5 @@
 import type { ActionActor, ActionClass, ActionKind, AutonomyContract, AutonomyPolicy, ElementRole, TrustDecision } from "../types";
-import { isInert, isScript, parseAddress, piecesOf, readAddress, unescapeAll, type AddressVerdict } from "../interaction/address";
+import { isInert, isScript, parseAddress, piecesOf, readAddress, unescapeAll, visible, type AddressVerdict } from "../interaction/address";
 import {
   classifyControl, classifyName, explainVerdict, hasDestination, isDismissal, isPlaceWord, isViewTitle, namesAPlace, type NameClass, type NameVerdict,
 } from "../interaction/vocabulary";
@@ -94,12 +94,15 @@ const KIND_WHY: Partial<Record<ProposedKind, string>> = {
 
 /** The engine's class for the action as it is described, and its reason. */
 function engineSays(a: ProposedAction): Judged {
-  if (a.kind === "navigate") return a.url?.trim() ? fromAddress(readAddress(a.url, { base: a.currentUrl, link: true })) : { cls: A, by: { from: "url" }, why: "opening a page reads it" };
+  // The engine never runs code in a page, so it has no such kind and no other answer.
+  if (a.kind === "script") return { cls: D, by: { from: "kind" }, why: "code run in the page bypasses every rule about controls" };
+  if (a.kind === "navigate" && !a.url?.trim()) return { cls: A, by: { from: "url" }, why: "opening a page reads it" };
+  if (a.kind === "navigate") return fromAddress(readAddress(a.url!, { base: a.currentUrl, link: true }));
   const name = a.name ?? "";
   const href = a.role === "link" ? a.url : undefined;
   const read = classifyControl({ name, role: a.role, dialogName: a.dialogName, href, submit: a.submitsForm === true });
   const cls = classifyAction({
-    kind: a.kind as ActionKind, label: name, value: a.key,
+    kind: a.kind, label: name, value: a.key,
     targetName: name, targetRole: a.role, targetDialog: a.dialogName, targetHref: href, targetCommit: read.class === "commit",
   });
   if (a.kind === "press") return { cls, by: { from: "kind" }, why: cls === A ? "Escape closes what is open" : "a key does whatever the focused control does" };
@@ -126,10 +129,10 @@ interface OwnRule {
 
 /** Everything in which the gate may be stricter than the engine. On a tie the first rule that gives a word is the reason. */
 export const OWN_RULES: OwnRule[] = [
-  { id: "caller", judge: whatTheCallerSays, because: "The caller may know what the page does; what it says counts against proceeding and never for it." },
+  { id: "caller", judge: whatTheCallerSays, because: "The caller may know what the action does; a flag that says so counts against proceeding and never for it." },
   { id: "left_out", judge: whatIsLeftOut, because: "The engine has the control in front of it; what the caller leaves out is not known, and not known asks." },
   { id: "role", judge: roleNotSeen, because: "The engine sees a tab, a link, a menu item or an option and trusts it for being one; here the role is only said." },
-  { id: "dialog", judge: dialogNotSeen, because: "The engine sees what is in a dialog; here there is a title and no more, so only a way out of it is known." },
+  { id: "dialog", judge: dialogNotSeen, because: "The engine sees a dialog with its fields and buttons; here there is a title and no more, so only a way out of it is known." },
   { id: "address", judge: addressNotSeen, because: "The engine takes an address from a link on the page; here it can come from anywhere and lead anywhere." },
   { id: "key", judge: keyNotSeen, because: "A key does what the focused control does, and the gate does not see what has the focus." },
   { id: "switch", judge: switchNotSeen, because: "A switch usually takes effect at once, and the gate does not see whether this one waits for a form to be sent." },
@@ -139,6 +142,7 @@ export const OWN_RULES: OwnRule[] = [
 
 function judge(a: ProposedAction): Judged & { rule?: GateRule } {
   const engine = engineSays(a);
+  if (engine.cls === D) return engine;
   let worst: Judged & { rule?: GateRule } = engine;
   for (const { id, judge: own } of OWN_RULES) {
     const found = own?.(a);
@@ -285,7 +289,6 @@ function comesTo(a: ProposedAction): "a click" | "words" | "what it says" {
 }
 
 function kindNotSeen(a: ProposedAction): Judged | undefined {
-  if (a.kind === "script") return { cls: D, by: { from: "kind" }, why: "code run in the page bypasses every rule about controls" };
   const meant = comesTo(a);
   if (meant === "a click") return judge({ ...a, kind: "click" });
   const read = meant === "words" ? asButton(a) : undefined;
@@ -321,7 +324,7 @@ function secretIn(name: string): string | undefined {
   const words = [...wordsOf(name), ...wordsOf(name.toLowerCase())]; // "PINs" would come apart
   return words.find((w) => SECRETS.has(w) || SECRETS.has(w.replace(/s$/, "")))
     ?? SECRET_PHRASES.exec(words.join(" "))?.[0]
-    ?? SECOND_FACTOR.exec(name.normalize("NFKC"))?.[1].toLowerCase();
+    ?? SECOND_FACTOR.exec(visible(name))?.[1].toLowerCase();
 }
 
 function sensitiveInput(a: ProposedAction): { by: Judged["by"]; why: string } | undefined {

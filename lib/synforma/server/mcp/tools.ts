@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { z } from "zod";
-import { GATE_RULES_VERSION, gateSequence } from "../../engine/gate";
+import { GATE_RULES_VERSION, gateSequence, OWN_RULES } from "../../engine/gate";
 import { DEFAULT_RULES } from "../../engine/trust";
 import { describeVocabulary } from "../../interaction/vocabulary";
 import { HeuristicPlanner, parseRequirements } from "../../planner/heuristic";
@@ -24,21 +24,28 @@ const PRINCIPLES = [
   "Disagreement stops work: when sources conflict, report both sides; do not choose or average.",
   "Unknown controls ask: a click on a name that nothing recognises, a missing name or a name in another language asks a person. Not knowing is never treated as safe. The same holds for choosing, ticking or opening a button, link, tab, menu item, row or anything else that holds no value, and for a control without a role.",
   "A link or a tab also needs a known name, such as \"Orders\" or \"Payment history\", or an address that opens another page of the site given as currentUrl and does not repeat the unknown name.",
-  "Entering text or choosing a value takes a draft, whatever the field is called, except for secrets and files. A checkbox or a radio button with a name that is not destructive or a commit is taken as part of a form that is not sent yet: Synforma cannot see whether it takes effect at once, so set commits when it does.",
+  "Entering text or choosing a value takes a draft, whatever the field is called, except for secrets and files. A checkbox or a radio button whose name is neither destructive nor a commit is taken as part of a form that is not sent yet: Synforma cannot see whether it takes effect at once, so set commits when it does.",
   "A switch asks, whatever it is called, because it usually takes effect at once. Clicking an option asks unless its name is known; choose a value with kind select.",
-  "An address is read for the same English and Spanish words. One in another language is not recognised, so say so with commits when you know what it does.",
-  "In an address, cancel, close, stop and end count whatever stands next to them, and so does a commit word after a record's number or as the value of a key such as action.",
-  "A name is read as whole words with their inflected forms. A destructive word beats a commit word, and either beats a safe one.",
-  "A safe word makes a name safe only when the rest of it is about the interface: \"Close window\" is safe, \"Close deal\" is not. An amount, an identifier or a symbol that is not an arrow or a cross makes it unknown: \"Continue - $49.99\" asks.",
+  "A name is read as whole words with their inflected forms, and every part of it counts. A destructive word beats a commit word, and either beats a safe one.",
+  "A safe word makes a name safe only when the rest of it is accounted for: \"Close window\" is safe, \"Close deal\" is not. An amount, a percentage or a symbol that is not an arrow or a cross never is: \"Continue - $49.99\" asks. A record's number is after a word that shows or opens the record: \"View PO-1042\" is safe, \"Continue PO-1042\" asks.",
   "Cancelling, closing or ending a business object or a numbered record (\"Cancel subscription\", \"Cancel PO-1042\") is destructive; a bare \"Cancel\" is a dismissal.",
-  "A dialog's title counts: \"Continue\" in \"Delete all records?\" deletes the records. In a dialog whose title is not known to be about the interface alone (\"Filters\"), only a way out proceeds. \"Cancel\" is no way out of a dialog about cancelling or closing, and \"No\" is none where the title asks whether to keep or save something.",
-  "Submitting a form asks, whatever the button is called; only a search, find or filter button is taken as a read.",
+  "A dialog's title counts: \"Continue\" in \"Delete all records?\" deletes the records. Where the title is not known to be about looking at things (\"Filters\"), a button, link, tab or menu item asks unless it is a way out. \"Cancel\" is no way out of a dialog about cancelling or closing, and \"No\" is none where the title asks whether to keep or save something.",
+  "An address is read for the same English and Spanish words, whatever comes with it. A destructive one (/orders/7/delete) leaves the action to a person, a commit word (/logout) asks, and opening any other page of the site is a read. A word such as paid, and letters such as those of PAY-3020, ask too, because nothing shows that they name a place or a record. An address in another language is not recognised, so say so with commits when you know what it does.",
+  "In an address, cancel, close, stop and end count whatever stands next to them, and so does a commit word after a record's number or as the value of a key such as action.",
+  "Submitting a form asks, whatever the button is called; only a click on a search, find or filter button is taken as a read.",
   "Secrets and files ask: a password field, a file field, and a field named like a secret in English or Spanish, or \"password\" in a few other languages. Send inputType when you know it.",
   "The flags commits, judgment, conflicting and submitsForm, and a dialog's title, can only make an answer stricter. A role or an address says what the control is, and can make an unknown one known.",
+  "No answer is looser than the one Synforma gives itself for a control that it sees. Where an answer is stricter because you describe the control and Synforma does not see it, rule names the reason, one of ownRules.",
 ];
 
 export function readRules({ section }: z.output<typeof RulesInput>): z.output<typeof RulesOutput> {
-  return { rulesVersion: GATE_RULES_VERSION, rules: DEFAULT_RULES.map((r) => ({ ...r })), principles: PRINCIPLES, ...(section === "contract" ? {} : { vocabulary: describeVocabulary() }) };
+  return {
+    rulesVersion: GATE_RULES_VERSION,
+    rules: DEFAULT_RULES.map((r) => ({ ...r })),
+    principles: PRINCIPLES,
+    ownRules: OWN_RULES.map(({ id, because }) => ({ id, because })),
+    ...(section === "contract" ? {} : { vocabulary: describeVocabulary() }),
+  };
 }
 
 /** Numbered items in a text, those after other text on the same line included: at a line's start, or next in the count. */

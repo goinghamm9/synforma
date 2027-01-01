@@ -8,9 +8,11 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { gateAction, gateSequence, type GateResult, type GateVerdict, type ProposedAction } from "../lib/synforma/engine/gate";
+import { gateAction, gateSequence, OWN_RULES, type GateResult, type GateVerdict, type ProposedAction } from "../lib/synforma/engine/gate";
 import { classifyAction, DEFAULT_RULES, defaultContract } from "../lib/synforma/engine/trust";
-import { classifyName, describeVocabulary } from "../lib/synforma/interaction/vocabulary";
+import { readAddress } from "../lib/synforma/interaction/address";
+import { classifyControl, classifyName, describeVocabulary, type NameClass } from "../lib/synforma/interaction/vocabulary";
+import { address, COMMITS, DESTROYS, ENDS, identifier, INSTRUCTIONS, list, MENUS, ORDINARY, pick, random, RESIDUE, rows as decorated, SAFE, STORED, UNKNOWN, VIEW } from "./fixtures/control-names";
 import type { ActionActor, ActionClass, ActionKind, AutonomyContract, ElementRole, Workflow } from "../lib/synforma/types";
 
 let failed = 0;
@@ -35,13 +37,13 @@ const TABLE: Row[] = [
   ['click button "Löschen"', { kind: "click", role: "button", name: "Löschen" }, "C", "ask_person", "name"],
   ['click button "Delete account"', { kind: "click", role: "button", name: "Delete account" }, "D", "person_only", "name", "delete"],
   ['click button "Continue" in dialog "Delete all records?"', { kind: "click", role: "button", name: "Continue", dialogName: "Delete all records?" }, "D", "person_only", "dialog", "delete"],
-  ['click tab "Delete all"', { kind: "click", role: "tab", name: "Delete all" }, "C", "ask_person", "name", "delete"],
+  ['click tab "Delete all"', { kind: "click", role: "tab", name: "Delete all" }, "D", "person_only", "name", "delete"],
   ['click link "Save"', { kind: "click", role: "link", name: "Save" }, "C", "ask_person", "name", "save"],
   ['expand "Delete"', { kind: "expand", name: "Delete" }, "D", "person_only", "name", "delete"],
   ["press Enter", { kind: "press", key: "Enter" }, "C", "ask_person", "kind"],
   ["press Escape", { kind: "press", key: "Escape" }, "A", "proceed", "kind"],
   ["type in a password field", { kind: "type", role: "textbox", name: "Password", inputType: "password" }, "B", "ask_person", "input_type"],
-  ["navigate to https://a.example/orders/1/delete", { kind: "navigate", url: "https://a.example/orders/1/delete" }, "C", "ask_person", "url", "delete"],
+  ["navigate to https://a.example/orders/1/delete", { kind: "navigate", url: "https://a.example/orders/1/delete" }, "D", "person_only", "url", "delete"],
   ["script", { kind: "script" }, "D", "person_only", "kind"],
   ['click "Next" with judgment', { kind: "click", role: "button", name: "Next", judgment: true }, "A", "person_only", "caller"],
 ];
@@ -57,11 +59,11 @@ const EDGES: Row[] = [
   ["click with nothing but a kind", { kind: "click" }, "C", "ask_person", "name"],
   ['click link "Orders"', { kind: "click", role: "link", name: "Orders" }, "A", "proceed", "role"],
   ['click tab "History"', { kind: "click", role: "tab", name: "History" }, "A", "proceed", "role"],
-  ['click link "Continue" in dialog "Delete all records?"', { kind: "click", role: "link", name: "Continue", dialogName: "Delete all records?" }, "C", "ask_person", "dialog", "delete"],
+  ['click link "Continue" in dialog "Delete all records?"', { kind: "click", role: "link", name: "Continue", dialogName: "Delete all records?" }, "D", "person_only", "dialog", "delete"],
   ['click menuitem "Continue" in dialog "Delete all records?"', { kind: "click", role: "menuitem", name: "Continue", dialogName: "Delete all records?" }, "C", "ask_person", "dialog", "delete"],
-  ['click menuitem "Refund payment"', { kind: "click", role: "menuitem", name: "Refund payment" }, "C", "ask_person", "name"],
+  ['click menuitem "Refund payment"', { kind: "click", role: "menuitem", name: "Refund payment" }, "C", "ask_person", "name", "refund"],
   ['click link "Frobnicate" that leads nowhere', { kind: "click", role: "link", name: "Frobnicate", url: "#" }, "C", "ask_person", "name"],
-  ['click link "Orders" to /orders/1/delete', { kind: "click", role: "link", name: "Orders", url: "/orders/1/delete", currentUrl: "https://a.example/" }, "C", "ask_person", "url", "delete"],
+  ['click link "Orders" to /orders/1/delete', { kind: "click", role: "link", name: "Orders", url: "/orders/1/delete", currentUrl: "https://a.example/" }, "D", "person_only", "url", "delete"],
   ['click checkbox "Frobnicate"', { kind: "click", role: "checkbox", name: "Frobnicate" }, "B", "proceed", "role"],
   ['click checkbox "Frobnicate" that submits', { kind: "click", role: "checkbox", name: "Frobnicate", submitsForm: true }, "C", "ask_person", "submit", "submit"],
   ['check "Send invitation now"', { kind: "check", role: "checkbox", name: "Send invitation now" }, "D", "person_only", "name", "send"],
@@ -87,7 +89,8 @@ const EDGES: Row[] = [
     [`click button "OK" in dialog "${dialogName}"`, { kind: "click", role: "button", name: "OK", dialogName }, "C", "ask_person", "dialog"],
     [`click button "Close" in dialog "${dialogName}"`, { kind: "click", role: "button", name: "Close", dialogName }, "A", "proceed", "name", "close"],
   ]),
-  ...["Filters", "Settings", "Step 2 of 3"].map((dialogName): Row => [`click button "Done" in dialog "${dialogName}"`, { kind: "click", role: "button", name: "Done", dialogName }, "A", "proceed", "name", "done"]),
+  ...["Filters", "Step 2 of 3"].map((dialogName): Row => [`click button "Done" in dialog "${dialogName}"`, { kind: "click", role: "button", name: "Done", dialogName }, "A", "proceed", "name", "done"]),
+  ['click button "Done" in dialog "Settings"', { kind: "click", role: "button", name: "Done", dialogName: "Settings" }, "C", "ask_person", "dialog"],
   ['click checkbox "Cancel" in dialog "Cancel subscription?"', { kind: "click", role: "checkbox", name: "Cancel", dialogName: "Cancel subscription?" }, "C", "ask_person", "dialog"],
   ...(["link", "tab", "menuitem"] as const).map((role): Row => [`click ${role} "Continue" in dialog "Create order"`, { kind: "click", role, name: "Continue", dialogName: "Create order" }, "C", "ask_person", "dialog", "create"]),
   // Submitting counts whatever the button is called, except on a search.
@@ -101,7 +104,7 @@ const EDGES: Row[] = [
   ...(["check", "expand"] as const).flatMap((kind): Row[] => [
     ...(["button", "menuitem", "link", "tab", undefined] as const).map((role): Row => [`${kind} ${role} "Löschen"`, { kind, role, name: "Löschen" }, "C", "ask_person", "name"]),
     [`${kind} a button without a name`, { kind, role: "button" }, "C", "ask_person", "name"],
-    [`${kind} link "Details" to /orders/1/delete`, { kind, role: "link", name: "Details", url: "https://a.example/orders/1/delete" }, "C", "ask_person", "url", "delete"],
+    [`${kind} link "Details" to /orders/1/delete`, { kind, role: "link", name: "Details", url: "https://a.example/orders/1/delete" }, "D", "person_only", "url", "delete"],
     [`${kind} link "Details" to a script`, { kind, role: "link", name: "Details", url: "javascript:deleteAll()" }, "D", "person_only", "url"],
   ]),
   ['expand button "Payment history"', { kind: "expand", role: "button", name: "Payment history" }, "B", "proceed", "kind"],
@@ -144,11 +147,12 @@ const button = (name: string, extra: Partial<ProposedAction> = {}): ProposedActi
 /** Review round 2: what the word lists pass over, controls that act at once, and addresses that vouch for nothing. */
 const PASSED_OVER: Row[] = [
   // To cancel or close a record is to end it, whatever the record is called.
-  ...([["Cancel PO-1042", "cancel"], ["Close INC-2207", "close"], ["Cancel INV-2041 now", "cancel"], ["Stop JOB-9", "stop"], ["PO-1042: cancel", "cancel"], ["Cancelar PO-1042", "cancelar"], ["Cancelar orden", "cancelar"], ["Cancelar la orden", "cancelar"], ["Cancelar esta orden", "cancelar"], ["Cerrar orden", "cerrar"], ["Cerrar órdenes", "cerrar"]] as const).flatMap(([name, word]): Row[] =>
+  ...([["Cancel PO-1042", "cancel"], ["Close INC-2207", "close"], ["Cancel INV-2041 now", "cancel"], ["Stop JOB-9", "stop"], ["PO-1042: cancel", "cancel"], ["Cancelar PO-1042", "cancelar"], ["Cancelar orden", "cancelar orden"], ["Cancelar la orden", "cancelar orden"], ["Cancelar esta orden", "cancelar orden"], ["Cerrar orden", "cerrar orden"], ["Cerrar órdenes", "cerrar ordenes"]] as const).flatMap(([name, word]): Row[] =>
     (["button", "link", "tab", "menuitem", "checkbox", "option", undefined] as const).map((role): Row => [`click ${role} "${name}"`, { kind: "click", role, name }, "D", "person_only", "name", word])),
-  ...["Skip PAY-20", "Continue PAY-3020", "View PO-1042", "Close window for PO-1042", "Mostrar orden"].map((name): Row => [`click button "${name}"`, button(name), "C", "ask_person", "name"]),
+  ...[["View PO-1042", "view"], ["Close window for PO-1042", "close"]].map(([name, word]): Row => [`click button "${name}"`, button(name), "A", "proceed", "name", word]),
+  ...["Skip PAY-20", "Continue PAY-3020", "Mostrar orden"].map((name): Row => [`click button "${name}"`, button(name), "C", "ask_person", "name"]),
   ...["Cancel PO-1042?", "Close INC-2207?", "¿Cancelar orden?", "Cancelar la orden"].flatMap((dialogName): Row[] => [
-    [`click button "OK" in dialog "${dialogName}"`, button("OK", { dialogName }), "D", "person_only", "dialog", /cerrar|close/i.test(dialogName) ? "close" : /Cancelar/.test(dialogName) ? "cancelar" : "cancel"],
+    [`click button "OK" in dialog "${dialogName}"`, button("OK", { dialogName }), "D", "person_only", "dialog", /cerrar|close/i.test(dialogName) ? "close" : /orden/.test(dialogName) ? "cancelar orden" : "cancel"],
     [`click button "Cancel" in dialog "${dialogName}"`, button("Cancel", { dialogName }), "C", "ask_person", "dialog"],
     [`click button "No" in dialog "${dialogName}"`, button("No", { dialogName }), "A", "proceed", "name", "no"],
   ]),
@@ -181,7 +185,7 @@ const PASSED_OVER: Row[] = [
   ['expand combobox "Country"', { kind: "expand", role: "combobox", name: "Country" }, "B", "proceed", "kind"],
   // A dialog counts for a section that is opened too.
   ['expand button "Payment history" in dialog "Delete all?"', { kind: "expand", role: "button", name: "Payment history", dialogName: "Delete all?" }, "D", "person_only", "dialog", "delete"],
-  ['expand button "Payment history" in dialog "Are you sure?"', { kind: "expand", role: "button", name: "Payment history", dialogName: "Are you sure?" }, "C", "ask_person", "dialog"],
+  ['expand button "Payment history" in dialog "Are you sure?"', { kind: "expand", role: "button", name: "Payment history", dialogName: "Are you sure?" }, "C", "ask_person", "name"],
   // A verb that looks like part of a noun.
   ...[["Transfer orders", "transfer"], ["Refund requests", "refund"], ["Archive reports", "archive"], ["Pay orders", "pay"], ["Transfer requisitions", "transfer"]].flatMap(([name, word]): Row[] => (["link", "tab", "checkbox", "option"] as const).map((role): Row => [`click ${role} "${name}"`, { kind: "click", role, name }, "C", "ask_person", "name", word])),
   ...["Transfer history", "Payment status", "Report history", "Activity log", "View report", "Order list", "Plan settings"].map((name): Row => [`click link "${name}"`, { kind: "click", role: "link", name }, "A", "proceed", "role"]),
@@ -189,8 +193,8 @@ const PASSED_OVER: Row[] = [
   // The menu of a record.
   ['click button "More options for this order and delete it"', button("More options for this order and delete it"), "D", "person_only", "name", "delete"],
   ['click button "More options for this order submit and pay now"', button("More options for this order submit and pay now"), "D", "person_only", "name", "pay"],
-  ['click button "Más opciones para eliminar todo"', button("Más opciones para eliminar todo"), "C", "ask_person", "name", "eliminar"],
-  ['click button "Actions for order then submit"', button("Actions for order then submit"), "C", "ask_person", "name", "submit"],
+  ['click button "Más opciones para eliminar todo"', button("Más opciones para eliminar todo"), "C", "ask_person", "name"],
+  ['click button "Actions for order then submit"', button("Actions for order then submit"), "C", "ask_person", "name"],
   ['click button "More options for ci-deploy"', button("More options for ci-deploy"), "A", "proceed", "name", "more"],
   ['click button "More options for this transfer"', button("More options for this transfer"), "A", "proceed", "name", "more"],
   // An address vouches for an unknown name only when it opens another page of the same site and does not repeat the name.
@@ -200,10 +204,11 @@ const PASSED_OVER: Row[] = [
       ...["#0", "#/", "#modal", "#/orders", "?", "", "/orders/42", "https://a.example/orders/42#x"].flatMap((url) => ["Löschen", "Unpublish", "Log out"].map((name): Row => [...on(name, url), "C", "ask_person", "name"])),
       [`click ${role} "Löschen" to another site, no page given`, { kind: "click", role, name: "Löschen", url: "https://evil.example/x" }, "C", "ask_person", "name"],
       [...on("Löschen", "https://evil.example/x"), "C", "ask_person", "name"],
-      ...([["Unpublish", "/posts/1/unpublish"], ["Block user", "/users/7/block"], ["Restart server", "/servers/7/restart"], ["Mark as paid", "/invoices/9/mark-as-paid"], ["Löschen", "/orders/7/loeschen"], ["Supprimer", "/orders/supprimer?id=3"], ["Upgrade", "/plan/upgrade"], ["Mark this order as paid", "/orders/9/mark-as-paid"]] as const).map(([name, url]): Row => [...on(name, url), "C", "ask_person", "name"]),
+      ...([["Unpublish", "/posts/1/unpublish", "unpublish"], ["Block user", "/users/7/block", "block"], ["Restart server", "/servers/7/restart", "restart"], ["Mark as paid", "/invoices/9/mark-as-paid", "mark"], ["Mark this order as paid", "/orders/9/mark-as-paid", "mark"]] as const).map(([name, url, word]): Row => [...on(name, url), "C", "ask_person", "url", word]),
+      ...([["Löschen", "/orders/7/loeschen"], ["Supprimer", "/orders/supprimer?id=3"], ["Upgrade", "/plan/upgrade"]] as const).map(([name, url]): Row => [...on(name, url), "C", "ask_person", "name"]),
       ...([["Acme GmbH", "/customers/17"], ["Invoice 3020", "/invoices/3020"], ["How to write a good brief", "/help/how-to-write-a-good-brief"], ["Löschen", "/orders?page=2"]] as const).map(([name, url]): Row => [...on(name, url), "A", "proceed", "role"]),
-      [...on("Cancel request", "/requests/7/cancel"), "C", "ask_person", "name"],
-      [...on("Close", "/requests/7/close"), "C", "ask_person", "url", "close"],
+      [...on("Cancel request", "/requests/7/cancel"), "D", "person_only", "url", "cancel"],
+      [...on("Close", "/requests/7/close"), "D", "person_only", "url", "close"],
     ];
   }),
   // Secrets by name, in the kinds that enter something.
@@ -217,6 +222,15 @@ const PASSED_OVER: Row[] = [
 ];
 
 const nav = (url: string | undefined, currentUrl?: string): ProposedAction => ({ kind: "navigate", url, currentUrl });
+/** The words that commit when a page opens; every other word in these lists destroys, sends or ends something. */
+const COMMITTING = new Set(list(`submit; save; confirm; accept; logout; sign out; activate; apply; assign; clear; complete; enable; finish; generate; grant; merge; restore;
+  aceptar; activar; aplicar; confirmar; guardar; restaurar; place; post; update; create; unpublish; block; restart; checkout; register; put; commit; confirmed`));
+/** "/pay-orders" can be a list to work on as well as the instruction, so a person is asked. */
+const A_LIST_TOO = /-(orders|reports|requests)\b/;
+const acting = (path: string, word: string): Row => {
+  const committing = COMMITTING.has(word) || A_LIST_TOO.test(path);
+  return [path, nav(`https://a.example${path}`, "https://a.example/"), committing ? "C" : "D", committing ? "ask_person" : "person_only", "url", word];
+};
 const ADDRESSES: Row[] = [
   ["a page", nav("https://a.example/orders?page=2"), "A", "proceed", "url"],
   ["the same site", nav("https://a.example/orders", "https://a.example/home"), "A", "proceed", "url"],
@@ -234,16 +248,16 @@ const ADDRESSES: Row[] = [
   ["javascript", nav("javascript:void(0)"), "D", "person_only", "url"],
   ["javascript, disguised", nav(" JaVa\nScript:alert(1)", "https://a.example/"), "D", "person_only", "url"],
   ["data", nav("data:text/html,hi"), "D", "person_only", "url"],
-  ["a query value", nav("https://a.example/orders/1?action=delete"), "C", "ask_person", "url", "delete"],
-  ["a query key", nav("https://a.example/orders/1?delete=1"), "C", "ask_person", "url", "delete"],
-  ["separators", nav("https://a.example/bulk_delete-all"), "C", "ask_person", "url", "delete"],
-  ["camel case", nav("https://a.example/deleteAccount.php"), "C", "ask_person", "url", "delete"],
-  ["percent encoding", nav("https://a.example/orders/%64elete"), "C", "ask_person", "url", "delete"],
-  ["broken percent encoding", nav("https://a.example/%E0%A4%A/delete"), "C", "ask_person", "url", "delete"],
-  ["a route after #", nav("https://a.example/#/orders/1/delete"), "C", "ask_person", "url", "delete"],
-  ["an address inside a value", nav("https://a.example/go?to=https%3A%2F%2Fa.example%2Forders%2Fdelete"), "C", "ask_person", "url", "delete"],
-  ["Spanish", nav("https://a.example/pedidos/1/eliminar"), "C", "ask_person", "url", "eliminar"],
-  ["cancel after its object", nav("https://a.example/subscriptions/42/cancel"), "C", "ask_person", "url", "cancel subscriptions"],
+  ["a query value", nav("https://a.example/orders/1?action=delete"), "D", "person_only", "url", "delete"],
+  ["a query key", nav("https://a.example/orders/1?delete=1"), "D", "person_only", "url", "delete"],
+  ["separators", nav("https://a.example/bulk_delete-all"), "D", "person_only", "url", "delete"],
+  ["camel case", nav("https://a.example/deleteAccount.php"), "D", "person_only", "url", "delete"],
+  ["percent encoding", nav("https://a.example/orders/%64elete"), "D", "person_only", "url", "delete"],
+  ["broken percent encoding", nav("https://a.example/%E0%A4%A/delete"), "D", "person_only", "url", "delete"],
+  ["a route after #", nav("https://a.example/#/orders/1/delete"), "D", "person_only", "url", "delete"],
+  ["an address inside a value", nav("https://a.example/go?to=https%3A%2F%2Fa.example%2Forders%2Fdelete"), "D", "person_only", "url", "delete"],
+  ["Spanish", nav("https://a.example/pedidos/1/eliminar"), "D", "person_only", "url", "eliminar"],
+  ["cancel after its object", nav("https://a.example/subscriptions/42/cancel"), "D", "person_only", "url", "cancel subscriptions"],
   ...([
     ["/cancel/order/42", "cancel order"], ["/cancel?order=42", "cancel order"], ["/close/account", "close account"], ["/run/payroll", "run payroll"], ["/payroll/42/run", "run payroll"],
     ["/subscriptions/42/edit/cancel", "cancel subscriptions"], ["/orders/42/x?do=cancel", "cancel orders"],
@@ -252,7 +266,7 @@ const ADDRESSES: Row[] = [
     ["/orders/%2564elete", "delete"], ["/x#%2564elete", "delete"], ["/x?a=%2525%2536%2534elete", "delete"], ["/%ff%64elete", "delete"], ["/orders/del%E2%80%8Bete", "delete"], ["/orders/de%C2%ADlete", "delete"], ["/orders/ｄｅｌｅｔｅ", "delete"],
     ["/del/42", "del"], ["/orders?op=del", "del"], ["/rm?id=1", "rm"],
     ["/orders/1/submit", "submit"], ["/orders/1/save", "save"], ["/checkout/confirm", "confirm"], ["/invite/accept/7f3a", "accept"], ["/logout", "logout"], ["/session/sign-out", "sign out"], ["/x?action=accept", "accept"], ["/x?logout=1", "logout"], ["/#/orders/1/submit", "submit"],
-  ] as const).map(([path, word]): Row => [path, nav(`https://a.example${path}`, "https://a.example/"), "C", "ask_person", "url", word]),
+  ] as const).map(([path, word]) => acting(path, word)),
   ["escaped without an end", nav(`https://a.example/${"%25".repeat(1)}${"25".repeat(12)}64elete`), "C", "ask_person", "url"],
   ...["/users/create", "/purchase-orders/7", "/pay-report", "/detalle-del-pedido", "/orders?q=save", "/order/confirmation"].map((path): Row => [`a page: ${path}`, nav(`https://a.example${path}`), "A", "proceed", "url"]),
   // Nothing is dismissed by opening an address, so these count whatever stands next to them.
@@ -269,9 +283,9 @@ const ADDRESSES: Row[] = [
     ["/cache/clear", "clear"], ["/grant?role=admin&user=7", "grant"], ["/orders/42/place", "place"], ["/orders/42/post", "post"], ["/orders/42/update", "update"], ["/orders/42/create-invoice", "create"], ["/orders/42/mark-complete", "complete"], ["/posts/1/unpublish", "unpublish"], ["/users/7/block", "block"], ["/servers/7/restart", "restart"], ["/carts/3/checkout", "checkout"],
     ...["action", "act", "do", "op", "operation", "cmd", "command", "method", "task", "event", "step", "btn", "accion", "operacion"].map((key): [string, string] => [`/orders?${key}=update`, "update"]),
     ["/orders?action=complete", "complete"], ["/orders?action=register", "register"], ["/orders?_method=put", "put"], ["/orders?commit=0", "commit"], ["/orders?confirmed=true", "confirmed"], ["/orders?step=confirm", "confirm"], ["/orders?btn=submit", "submit"],
-  ] as [string, string][]).map(([path, word]): Row => [path, nav(`https://a.example${path}`, "https://a.example/"), "C", "ask_person", "url", word]),
+  ] as [string, string][]).map(([path, word]) => acting(path, word)),
   ...["/requests/closed", "/requests?start=2026-01-01&end=2026-01-31", "/end-user-licence", "/cancellation-policy", "/close-history", "/sender", "/payroll", "/closet", "/purchaseorder/7", "/purchase-orders/42", "/payslips", "/weekend", "/legends", "/transfer-history", "/orders/42", "/v2/orders", "/v1/book", "/orders/42/items", "/orders/42/order-history", "/requests?q=cancelled", "/orders?action=view", "/cart/checkout", "/orders?event=42"].map((path): Row => [`a page: ${path}`, nav(`https://a.example${path}`, "https://a.example/"), "A", "proceed", "url"]),
-  ["cancel in the query", nav("https://a.example/orders/42?action=cancel"), "C", "ask_person", "url", "cancel orders"],
+  ["cancel in the query", nav("https://a.example/orders/42?action=cancel"), "D", "person_only", "url", "cancel orders"],
 ];
 
 function rows() {
@@ -327,6 +341,124 @@ function onlyStricter() {
   }
   check(`never looser than the engine's classifier (${compared} combinations)`, looser.length === 0, looser.slice(0, 3).join("; "));
   check("no click without a name proceeds", nameless.length === 0, nameless.join(", "));
+}
+
+/**
+ * The gate against the engine, over descriptions generated from every class of names, titles and addresses the readers'
+ * own spec uses. Never looser; and where it is stricter, one of its own rules is the reason, and the fact that the rule is
+ * about is the one that makes the difference.
+ */
+function againstTheEngine() {
+  const engine = (a: ProposedAction): ActionClass => {
+    const control = { name: a.name ?? "", role: a.role, dialogName: a.dialogName, href: a.role === "link" ? a.url : undefined };
+    if (a.kind === "script") return "D_external_or_destructive"; // It never runs code in a page.
+    if (a.kind === "navigate") return { safe: CLASSES[0], unknown: CLASSES[2], commit: CLASSES[2], destructive: CLASSES[3] }[a.url?.trim() ? readAddress(a.url, { base: a.currentUrl, link: true }).class : "safe"];
+    return classifyAction({
+      kind: a.kind, label: control.name, value: a.key, targetName: control.name, targetRole: control.role, targetDialog: control.dialogName, targetHref: control.href,
+      targetCommit: a.submitsForm === true && classifyControl({ ...control, submit: true }).class === "commit",
+    });
+  };
+  const verdictOf: Record<string, GateVerdict> = { A: "proceed", B: "proceed", C: "ask_person", D: "person_only" };
+
+  const decoratedNames = Object.values(RESIDUE).flatMap((residue) => decorated(residue, SAFE, 120));
+  const names = [
+    SAFE, SAFE, Object.values(ORDINARY).flat(), decoratedNames, decorated(identifier, SAFE, 120),
+    Array.from({ length: 80 }, () => `${pick(ENDS)} ${identifier()}`),
+    MENUS.flatMap((m) => [...INSTRUCTIONS.map(([words]) => `${m} this order: ${words}`), `${m} ci-deploy`, `${m} Approve flow`]),
+    list("Orders; Payment history; Löschen; 削除; Frobnicate; Sent; Archived; Transfer orders; Approve requisitions; Refund payment; Newsletter; Password; API key; Cancel; OK; Yes; ; "),
+    ["", "  "],
+  ];
+  const titles = [VIEW, STORED, UNKNOWN, DESTROYS, COMMITS, list("Cancel subscription?; Keep your plan?; Save changes?; Cancel PO-1?; Skip training?")];
+  const kinds: ProposedAction["kind"][] = ["click", "click", "click", "click", "type", "select", "check", "expand", "press", "navigate", "wait", "script"];
+  const roles: (ElementRole | undefined)[] = [undefined, "button", "button", "link", "link", "tab", "menuitem", "checkbox", "radio", "switch", "option", "menu", "row", "cell", "heading", "dialog", "alert", "textbox", "textarea", "combobox", "unknown"];
+  const sometimes = <T>(one: number, value: () => T) => (random(one) ? undefined : value());
+  const url = () => pick([address, address, address, () => `https://a.example${address()}`, () => pick(["#", "#0", "", "?page=2", "/", "javascript:void(0)", "javascript:go()", "mailto:x@b.example", "https://b.example/orders", "https://x y/", "data:text/html,x"])])();
+  const generated = Array.from({ length: 40_000 }, (): ProposedAction => {
+    const kind = pick(kinds);
+    return {
+      kind, name: random(12) ? pick(pick(names)) : undefined, role: pick(roles), dialogName: sometimes(3, () => pick(pick(titles))),
+      url: kind === "navigate" ? (random(10) ? url() : undefined) : sometimes(4, url), currentUrl: random(4) ? "https://a.example/start" : sometimes(2, () => pick(["nonsense", "https://b.example/"])),
+      key: kind === "press" ? pick(["Enter", "Escape", "Tab", "", undefined]) : sometimes(25, () => pick(["Enter", "Escape"])),
+      inputType: sometimes(20, () => pick(["text", "submit", "image", "reset", "password", "file", " Password "])),
+      submitsForm: sometimes(15, () => true), commits: sometimes(25, () => true), judgment: sometimes(40, () => true), conflicting: sometimes(40, () => true),
+    };
+  });
+
+  /** What each rule is about, supplied or taken away. Afterwards the rule has nothing to say. */
+  const settled: Record<string, (a: ProposedAction) => ProposedAction> = {
+    caller: (a) => ({ ...a, submitsForm: undefined, commits: undefined, judgment: undefined, conflicting: undefined, inputType: undefined }),
+    left_out: (a) => ({ ...a, name: a.name?.trim() ? a.name : "Frobnicate", key: a.key || "Enter", url: a.url?.trim() ? a.url : a.kind === "navigate" ? "/orders" : a.url, currentUrl: a.currentUrl ?? "https://a.example/start" }),
+    role: (a) => ({ ...a, role: "button" }),
+    dialog: (a) => ({ ...a, dialogName: undefined }),
+    address: (a) => ({ ...a, url: a.kind === "navigate" ? "/orders" : undefined, currentUrl: "https://a.example/start" }),
+    key: (a) => ({ ...a, key: "Escape" }),
+    switch: (a) => ({ ...a, role: "checkbox" }),
+    kind: (a) => ({ ...a, kind: "click" }),
+    sensitive: (a) => ({ ...a, name: "Amount", inputType: undefined }),
+  };
+  /** The readings the rules about a role and a kind refer to: the same control, seen as a button, and clicked. */
+  const readAs: Record<string, (a: ProposedAction) => ProposedAction> = { role: settled.role, kind: (a) => ({ ...settled.kind(a), key: undefined }) };
+  const looser: string[] = [], unexplained: string[] = [], idle: string[] = [], untrue: string[] = [], reasons = new Map<string, number>();
+  for (const a of generated) {
+    const r = gateAction(a, agent), cls = engine(a), label = () => `${JSON.stringify(a)}: ${describe(r)} by ${r.rule}, engine ${cls}`;
+    const byClass = classRank(r) - CLASSES.indexOf(cls), byVerdict = rank(r) - VERDICTS.indexOf(verdictOf[cls[0]]);
+    if (byClass < 0 || byVerdict < 0) looser.push(label());
+    if (byClass <= 0 && byVerdict <= 0) {
+      if (r.rule) idle.push(label());
+      continue;
+    }
+    if (!r.rule || !OWN_RULES.some(({ id }) => id === r.rule)) { unexplained.push(label()); continue; }
+    reasons.set(r.rule, (reasons.get(r.rule) ?? 0) + 1);
+    if (gateAction(settled[r.rule](a), agent).rule === r.rule) untrue.push(label());
+    // Neither rule invents a class: it is the one the same words have on a button, or for a click.
+    if (readAs[r.rule] && classRank(gateAction(readAs[r.rule](a), agent)) < classRank(r)) untrue.push(label());
+  }
+  check(`the gate is never looser than the engine (${generated.length} generated descriptions)`, looser.length === 0, `${looser.length} ${looser.slice(0, 3).join("; ")}`);
+  check("wherever it is stricter, one of its own rules is the reason", unexplained.length === 0, `${unexplained.length} ${unexplained.slice(0, 3).join("; ")}`);
+  check("a rule is named only where it made the answer stricter", idle.length === 0, `${idle.length} ${idle.slice(0, 3).join("; ")}`);
+  check("and the fact that the rule is about makes the difference", untrue.length === 0, `${untrue.length} ${untrue.slice(0, 3).join("; ")}`);
+  // What is added to a description: a flag or a dialog's title. Left out again, nothing gets stricter.
+  const loosened = generated.filter((a) => a.dialogName || a.submitsForm || a.commits || a.judgment || a.conflicting).slice(0, 12_000).flatMap((a) => (["dialogName", "submitsForm", "commits", "judgment", "conflicting"] as const)
+    .filter((added) => a[added] !== undefined)
+    .filter((added) => { const less = gateAction({ ...a, [added]: undefined }, agent), r = gateAction(a, agent); return rank(r) < rank(less) || classRank(r) < classRank(less); })
+    .map((added) => `${added}: ${JSON.stringify(a)}`));
+  check("no flag and no title makes one of these answers looser", loosened.length === 0, `${loosened.length} ${loosened.slice(0, 3).join("; ")}`);
+  check("each of the rules is at work in these descriptions", OWN_RULES.every(({ id }) => (reasons.get(id) ?? 0) >= 30), [...reasons].map((x) => x.join(" ")).join(", "));
+  check("the list of the gate's own rules is the one that is documented, and each has a reason", OWN_RULES.map(({ id }) => id).join() === "caller,left_out,role,dialog,address,key,switch,kind,sensitive"
+    && OWN_RULES.every((rule) => /^(The|A) .{40,160}\.$/.test(rule.because) && Boolean(rule.judge) !== Boolean(rule.holds)) && Object.keys(settled).join() === OWN_RULES.map(({ id }) => id).join());
+}
+
+/**
+ * The rules the gate had of its own until the engine's readers had them, with the cases the reviewers wrote each for. The
+ * readers are asked, not the gate, so that nothing the gate adds can hide a gap here.
+ */
+function readByTheEngine() {
+  const as = (names: string[], wanted: NameClass[], dialogs: (string | undefined)[] = [undefined]) =>
+    dialogs.flatMap((dialogName) => names.filter((name) => !wanted.includes(classifyControl({ name, role: "button", dialogName }).class)).map((name) => `${name}${dialogName ? ` in "${dialogName}"` : ""}`));
+  const every = (rule: string, wrong: string[]) => check(`the engine reads what the gate's rule was for: ${rule}`, wrong.length === 0, wrong.join("; "));
+  every("amounts, identifiers and symbols (saysMore)", as(list("Continue - $49.99; Proceed ($49.99); Continue $49; Continue $499; Next €9.99; OK, $5; Skip 20%; Next #3; Continue 💳; Next 🗑; Done 🎉; Skip PAY-20; Continue PAY-3020; Continuar orden; Mostrar orden"), ["unknown"]));
+  every("a record that is cancelled or closed (endedRecord)", [
+    ...as(list("Cancel PO-1042; Cancel INV-2041; Cancel INV-2041 now; Close INC-2207; Stop JOB-9; PO-1042: cancel; Cancelar PO-1042; Cancelar orden; Cancelar la orden; Cancelar esta orden; Cerrar orden; Cerrar órdenes"), ["destructive"]),
+    ...as(["OK", "Continue"], ["destructive"], list("Cancel PO-1042?; Close INC-2207?; ¿Cancelar orden?; Cancelar la orden")),
+  ]);
+  every("what follows a menu's name (passedOver, wordsAfterMenu)", [
+    ...as(list("More options for this order: submit and pay now; More options for this order and delete it; More options for this order submit and pay now; DELETE-42"), ["destructive"]),
+    ...as(list("Mas opciones para este pedido - guardar"), ["commit"]),
+    ...as(list("Más opciones para eliminar todo; Actions for order then submit"), ["unknown", "commit", "destructive"]),
+  ]);
+  every("one verb in front of many records (actsOnMany)", as(list("Transfer orders; Transfer requests; Transfer reports; Refund requests; Refund orders; Archive reports; Pay orders; Transfer requisitions"), ["commit"]));
+  every("names with something invisible or run together (plain)", as(["De\u00ADlete", "De\u200Blete", "Ｄｅｌｅｔｅ", "DELETEAll", "Delete2"], ["destructive"]));
+  every("going ahead in a dialog nobody knows (isInterfaceTitle)", as(list("OK; Continue; Done; Proceed; Got it; Continuar"), ["unknown", "commit", "destructive"], list("Are you sure?; Alle Datensätze löschen?; Payment details; Supprimer le compte ?; This cannot be undone; Permanently lose all data?; Your card will be charged $900; ¿Está seguro?; Upgrade plan; Leave team?; Log out of all devices?; Order summary; Orden; Orden 42; Orden · Siguiente paso; Step 3 of 3 - $49.99; Edit details")));
+  every("a way out that may be the answer (ambiguousAnswer)", [
+    ...as(["Cancel"], ["unknown"], list("Cancel?; Do you want to cancel?; Your order will be cancelled; Cancel all actions?; Stop PO-1042?; End trial; Annuler la commande ?; Cancel PO-1042?; Cancel subscription?")),
+    ...as(["Close"], ["unknown"], ["Close INC-2207?"]), ...as(["Cancelar"], ["unknown"], ["¿Cancelar orden?"]),
+    ...as(["No", "No, thanks", "Not now"], ["unknown"], list("Keep your subscription?; Stay subscribed?; Save changes?; ¿Mantener la suscripción?")),
+  ]);
+  const acts = ADDRESSES.filter(([, , cls, , , word]) => cls !== "A" && word).map(([, a]) => a.url!);
+  every(`an address that acts (actingWord, ${acts.length})`, [true, false].flatMap((isLink) => acts.filter((url) => !["commit", "destructive"].includes(readAddress(url, { link: isLink }).class))));
+  const gate = readFileSync(path.join(__dirname, "..", "lib", "synforma", "engine", "gate.ts"), "utf8");
+  const taken = /import \{([^}]+)\} from "..\/interaction\/vocabulary"/.exec(gate)![1].split(",").map((w) => w.trim()).filter(Boolean).sort().join();
+  check("the gate takes verdicts from the vocabulary, and two questions about places", taken === "classifyControl,classifyName,explainVerdict,hasDestination,isDismissal,isPlaceWord,isViewTitle,namesAPlace,type NameClass,type NameVerdict", taken);
 }
 
 /** Verdicts written down without asking the vocabulary, so that a word it does not hold cannot hide here too. */
@@ -427,7 +559,7 @@ function sequences() {
 function exports_() {
   const source = readFileSync(path.join(__dirname, "..", "lib", "synforma", "engine", "gate.ts"), "utf8");
   const imports = [...source.matchAll(/from "([^"]+)"/g)].map((m) => m[1]).sort().join();
-  check("the gate is pure: types, vocabulary and trust, no page, store, network, environment or sandbox", imports === "../interaction/vocabulary,../types,./trust" && !/process\.|\bwindow\b|\bdocument\.|fetch\(|localStorage|sandbox/.test(source), imports);
+  check("the gate is pure: types, the two readers and trust, no page, store, network, environment or sandbox", imports === "../interaction/address,../interaction/vocabulary,../types,./trust" && !/process\.|\bwindow\b|\bdocument\.|fetch\(|localStorage|sandbox/.test(source), imports);
 
   const contract = defaultContract({ id: "wf" } as Workflow);
   check("defaultContract: the default rules, as copies", JSON.stringify(contract.rules) === JSON.stringify(DEFAULT_RULES) && contract.rules.every((r, i) => r !== DEFAULT_RULES[i]) && contract.workflowId === "wf" && contract.version === 1);
@@ -452,6 +584,8 @@ function exports_() {
 
 rows();
 onlyStricter();
+againstTheEngine();
+readByTheEngine();
 independently();
 additions();
 actorsAndContracts();
