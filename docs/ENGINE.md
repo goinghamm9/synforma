@@ -311,9 +311,8 @@ binds to a requirement nobody flagged.**
   every caller. In a judgment field nothing but a person's value for that field is entered, and nothing overwrites it
   later in the run.
 - **The question.** `hooks.requestJudgment` gets every judgment field the run has seen and nobody has decided, in one
-  question, before the run moves on from the screen (a click, a key, a navigation, a tab it opens, a fill that
-  moves the form on, the end of the step, each screen it moves through to get back to its place). Every screen of the form the
-  run was on is read before the run leaves it, however it leaves it, and before the commit the tabs and sections nobody
+  question, before the run moves on from the screen (a click, a key, a navigation, the end of the step, each screen it moves through to get back to its place). Every screen of the form the
+  run was on is read before the run leaves it, however it leaves it (a tab it opens, a fill that moves the form on), and before the commit the tabs and sections nobody
   opened are looked behind. A field belongs to the form unless the screen says otherwise: a search, a list with its filters,
   a page at another address. It is not asked about a screen the run only found when it started. A field that
   appears later, behind a tab the run opens or when the application refuses a click, is asked about when it appears, with
@@ -338,7 +337,7 @@ binds to a requirement nobody flagged.**
   answer now. An answer is read from its field; where the field is gone, from a review screen that repeats it under the
   field's name (signs count: "A+" is not "A-", "100" is not "100k"). A review screen that shows something else there has the
   last word, and the run ends; no field one step back overrules it. Only where it shows nothing under that name, or a part of
-  the answer, the field is read behind the closed tabs and sections; else by the form's own "Back", after which the run goes forward again and enters what its own look has emptied. What these looks uncover is asked about
+  the answer, or under the name of a ticked box the value of another field ("Primary key: id"), the field is read behind the closed tabs and sections; else by the form's own "Back", after which the run goes forward again and enters what its own look has emptied. What these looks uncover is asked about
   as well. Otherwise the run ends in front of the click (`abandoned`, reason `judgment left to a person`) and names each
   field with why: left for you, not found on the form, not yet reached, no longer holds your answer, not readable, or not
   changeable (a disabled or read-only field that holds something, for a requirement nobody has answered elsewhere; one that
@@ -386,6 +385,8 @@ binds to a requirement nobody flagged.**
   screen is ticked, a switch that reveals fields is turned on, and the repair after a refusal sets dates, first options and a
   number. Each of these is marked with its source in the approval request. A box the repair ticks after the approval is not
   shown in a second one.
+- A field on a later screen with the same name, section and key as one that was answered counts as that one. With another
+  value in it the run ends and says that it no longer holds the answer, also where the application meant a second field.
 - A tab that brings up fields is taken for a way to look around, also where the application counts it as a choice.
 - A form that moves on by itself and has no "Next" cannot be gone through a second time: a field on a screen it has left is
   named, and the run ends.
