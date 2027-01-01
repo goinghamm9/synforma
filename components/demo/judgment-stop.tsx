@@ -11,7 +11,7 @@ export function JudgmentStop({ result }: { result: RunnerResult }) {
       <ul className="mt-1 space-y-0.5">
         {left.map((l, i) => (
           <li key={i} data-testid="judgment-left" data-field={l.name}>
-            <span className="font-medium text-ink">{l.name}</span>: {l.why === LEFT ? "needs your judgment, and you did not give Synforma a value" : l.why}
+            <span className="font-medium text-ink">{l.name}</span>: {l.why === LEFT ? `${l.plain ? "is yours to fill in on this form" : "needs your judgment"}, and you did not give Synforma a value` : l.why}
             {l.requirementIds.length ? ` (requirement ${l.requirementIds.map(requirementNumber).join(", ")})` : ""}
           </li>
         ))}

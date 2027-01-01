@@ -103,6 +103,12 @@ async function reviewCases() {
   const part = await run(review([DM], "Decision-maker", "Tom Reyes"), plan(fill(DM, "{{req:r1}}")), TOM_SAYS);
   check("one that shows a part of the answer says nothing against it: the field is read one step back", part.app.saved.length === 1 && part.app.clicked.join() === "Next,Back,Next,Create opportunity", part.shown);
 
+  const key = box("Primary key approved");
+  const column = bound(text("Column name"), "n6");
+  const about = (value: string) => run(review([text("Column name"), key], key.name, value), flow(step("s1", [column.fill, N]), step("s2", [commit])), { requirements: [column.need], context: { columnName: "id_7" }, ask: everyone("true") });
+  const [other, refused] = [await about("id_7"), await about("Refused")];
+  check("under a ticked box the value of another field says what it is about and nothing against it; any other text does", other.app.saved.length === 1 && !refused.app.saved.length && /something else than your answer/.test(refused.error ?? ""), other.shown + refused.shown);
+
   // [R3-C10]
   const rebuilt = screensApp([{ els: [DM, NEXT] }, { els: [text("Delivery note"), button("Back"), CREATE] }], byWizard, { rebuilt: ["Delivery note"] });
   const kept = await run(rebuilt, flow(step("s1", [fill(DM, "{{req:r1}}"), N]), step("s2", [NOTE.fill, commit])), { requirements: [R1, NOTE.need], context: { deliveryNote: "Ring twice" }, ask: answers({ "Decision-maker": TOM }) });

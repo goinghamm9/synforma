@@ -159,7 +159,8 @@ discovered through that item.
 ## 4. From objective to program (`HeuristicPlanner.parseObjective`)
 
 - Requirements = numbered/bulleted list items (or obligation sentences). Each gets keywords, a
-  `judgment` flag (mentions of decision-maker/buyer/stakeholder/budget/funding/verify/review/approve…),
+  `judgment` flag (`JUDGMENT_WORDS`: decision-maker, buyer, stakeholder, champion, sponsor, budget, fund, judge, assess,
+  review, approve, confirm, verify, accurate, appropriate, each in every ending: "Approver", "reviewed by"),
   and an expectation: accepted values from "(A or B)", rejected values from "(not X)", quoted values,
   "within N days" / "at least N days" (date horizons) and "N days or less" / "no more than N days" (a
   capped duration, `atMostDays`).
@@ -212,7 +213,8 @@ the rules have placed stays on its field; if the hints together would make anoth
 along, none of them is used. The executable workflow is still built by the heuristic planner.
 
 Values at run time (`resolveValue`), **for a field nobody has to judge**: context first; then accepted values that
-exist as options; dates within the requirement's window; sensible defaults otherwise. For a judgment field there is none
+exist as options; dates within the requirement's window; sensible defaults otherwise. On a form that needs a judgment only the values of requirements nobody flagged get this far
+(§6). For a judgment field there is none
 of this: the value is what a person wrote for exactly that field, or nothing. Only a simulated person (`actor:
 "synthetic"`) makes one up, and then prefers an option with a decision-making title for a people-requirement.
 
@@ -234,10 +236,11 @@ A run is governed by a **RunPolicy**, one object instead of a pile of flags:
 | field | values | meaning |
 |---|---|---|
 | `commits` | `"ask"` (default) / `"auto"` | `ask`: every commit control, and every other class C click (§11), waits for `hooks.requestApproval`. `auto`: commits proceed without asking; used only for simulations and when the person turned approvals off in Settings |
-| `scope` | `"all"` (default) / `"routine"` | `routine` is Get It Done: judgment fields are left for the person, whoever wrote what in the work context, and the run stops in front of the commit control |
+| `scope` | `"all"` (default) / `"routine"` | `routine` is Get It Done: judgment fields, and on a form that needs a judgment every field the plan does not bind to a requirement, are left for the person, and the run stops in front of the commit control |
 | `steps` | step ids, optional | limit the run to these steps (single-step assist, resuming after a stop); no outcome verification afterwards |
 | `approved` | a `ControlIdentity`, optional | a live control the person approved outside the run (Get It Done): clicking that one does not ask again, any other does |
 | `leave` | field names, optional | the fields an earlier run left to the person (the commit step of Get It Done). Given, even empty, the run enters nothing in any judgment field and asks nothing |
+| `approvedValues` | what the approval given outside the run showed (`shownValues`), optional | when the form holds another value by the time of the click, the request is shown again |
 | `trust` | `{ contract?, claims }`, optional | the Autonomy Contract and evidence that gate autonomy; omitted for simulations and single-step assists, which are never blocked by a contested claim |
 
 `DEFAULT_POLICY = { commits: "ask", scope: "all" }`; callers pass a `Partial<RunPolicy>` that is merged over it.
@@ -261,36 +264,42 @@ anchor (a real jump back); a screen that matches no known step is a renamed head
 Menu items are reached by opening the popup buttons first, again after an approval, whose dialog takes the
 focus and so closes the menu. If the application answers a click with an alert that was not there before, or marks a field
 invalid → `validation_error`, repair invalid fields once (dates → ISO, selects → first real option; never a judgment
-field) and retry. A banner that was on the page before ends nothing. Before a commit click
+field, and on a form that needs a judgment nothing but a statement box) and retry. A banner that was on the page before ends nothing. Before a commit click
 with `commits: "ask"` → `approval_requested` with the values entered; denial → `approval_denied`,
 `run_abandoned`.
 
 ### Judgment fields
 
 **An agent enters a value in a judgment field only when a person gave it for that very field. Without one it leaves the
-field, says so, and does not submit.**
+field, says so, and does not submit. On a form that needs a judgment it enters in the other fields only what the plan
+binds to a requirement nobody flagged.**
 
 - **Which fields.** The live field decides, not the planned action. A field is a judgment field when this run met it as
-  one, when the plan leads to it for a flagged requirement, when `policy.leave` names it, when its own words ask for a
-  judgment (`asksForJudgment`: its name, its group or its help text has a word that would flag a requirement, whatever
-  the objective says; a statement such as "I confirm …" is none), or when it asks for what a
-  flagged requirement asks for (`judgmentAnsweredBy`): a score of 0.5 or more against any flagged requirement of any
-  kind, even where an unflagged one fits better. The name is scored alone and with its help text, and the higher score
-  counts: a group called "Options" takes nothing away. A name that says nothing ("Name", "Status") is read with its
-  section, and the word "name" in a field's name counts only when the requirement asks for a name.
-- **The clear field, and the others.** Where one field of the form is without doubt the requirement's own
-  (`clearlyAnswers`: it carries the word that makes the requirement a judgment, such as "Funding" or "buyer", or most of
-  its subject), another one counts only when it is about the subject as well: beside "Description", "Table name" does not
-  answer "A description recorded for the table". A box in the first person counts when it states the judgment ("I confirm
-  the budget is approved"), not when it only shares a word with it.
-- **No clear field: nothing is made up.** No list of synonyms is complete ("Signatory", "Approved by"). So while a flagged
-  requirement has no clear field, on the screen or expected from the plan, no field gets a value from the rules or one that
-  Synforma suggested, whatever it is called and whatever it can hold. It is asked about, with the note that Synforma is
-  not sure which field the requirement asks for (`unsure`), or left. Two things are excepted: text the plan enters for
-  another requirement (a choice for another requirement is not), and a statement, which the approval shows as one. This
-  holds for the fill, for the repair after a refusal and in every scope. A toggle button the plan would press is asked
-  about in the same way; a tab of the plan that brings up no field is taken back and asked about. Once the clear field is
-  known, routine fields are filled, also when the person leaves that field to themselves.
+  one, when the plan leads to it for a flagged requirement, when `policy.leave` names it, or when its own words ask for a
+  judgment (`asksForJudgment`): its name, its help text, or what it stands under (the legend of its fieldset, a group named
+  by `aria-label` or `aria-labelledby`, its section when that is not the heading of the whole screen) has a word that would
+  flag a requirement, whatever the objective says. A statement such as "I confirm …" is none. So is a field that may
+  answer a flagged requirement (`judgmentAnsweredBy`, a score of 0.5 or more, for a requirement of any kind), unless the
+  plan's entry in it is bound. That score reads one field alone, never the others of the form. It says under which
+  requirement the field is put to the person and what the ledger notes, and nothing else rests on it.
+- **Bound, or the person's.** No reading of names can tell which field a requirement means ("Signatory" beside "Buyer
+  segment", "Approver" beside "Manager approval"), so none decides what an agent may enter. A form needs a judgment when
+  the objective has a flagged requirement, or when a field of the form asks for one by its own words. On every screen of
+  such a form, until it is submitted, an agent enters a value only when the entry is *bound* (`boundTo` in the runner): it
+  is the plan's own fill (`{{req:id}}`, `{{req:id:date}}`) for a requirement nobody flagged, in the live field that fill
+  was grounded to, and the field does not ask for a judgment by its own words. A choice (a list, radio buttons, a box, a
+  switch) must also carry words of that requirement in its name, in what it stands under or in its help text
+  (`carriesWordsOf`); its choices do not count, because an accepted value fits many lists. Nothing else is an agent's to
+  enter there: no default, no suggestion of Synforma's, no choice copied from a requirement's text, no value written by a
+  model, no repair, no switch, box, toggle button or tab that holds a value, whatever it is turned on for. Every field of
+  that kind that the form requires or the plan would have filled is put to the person, under the flagged requirements it
+  may answer or under none (`plain`), also when the application already shows something in it; where nobody is asked it is
+  left and listed. Two things stay as they are: a statement in the first person, which the approval shows as one, and an
+  entry a person wrote under exactly the field's name. When a field on a later screen is the first to show that the form
+  needs a judgment, what the rules had entered before is put to the person as well, and changed through the form's "Back".
+- **When a flagged requirement is answered.** When a person has answered a field that was put to them under it. Or, when
+  no field could be put under it, when they have answered every field the form put to them: then the approval states the
+  requirement and names those fields.
 - **Looking is not choosing.** Tabs and sections the run opens to look for a field are put back as they were unless
   something was entered there.
 - **Choices that are not fields.** Tabs or toggle buttons (`aria-pressed`) in one place, whose section asks for a judgment
@@ -302,15 +311,21 @@ field, says so, and does not submit.**
   every caller. In a judgment field nothing but a person's value for that field is entered, and nothing overwrites it
   later in the run.
 - **The question.** `hooks.requestJudgment` gets every judgment field the run has seen and nobody has decided, in one
-  question, before the run moves on from the screen (a click, a key, a navigation, the end of the step, each screen it
-  moves through to get back to its place). It is not asked about a screen the run only found when it started. A field that
-  appears later, behind a tab the run opens or when the application refuses a click, is asked about when it appears; after
-  an answer the refused click is made once more. Each field is asked about at most once per record. It is the same field
+  question, before the run moves on from the screen (a click, a key, a navigation, a tab it opens, a fill that
+  moves the form on, the end of the step, each screen it moves through to get back to its place). Every screen of the form the
+  run was on is read before the run leaves it, however it leaves it, and before the commit the tabs and sections nobody
+  opened are looked behind. A field belongs to the form unless the screen says otherwise: a search, a list with its filters,
+  a page at another address. It is not asked about a screen the run only found when it started. A field that
+  appears later, behind a tab the run opens or when the application refuses a click, is asked about when it appears, with
+  what the application says about it; after
+  an answer the refused click is made once more. An answer for a field the form has moved on from is entered through its "Back". Each field is asked about at most once per record. It is the same field
   when only its surroundings changed: "(required)" in its label, a count in its section, an address the form got when it
-  was saved. The question holds the field's live name, its options in the application's order without disabled ones and
-  without a first entry that only says "Select …", what it holds now as a fact, and the requirement. It recommends and
+  was saved. "(1 of 2)" in a name tells two fields apart, and on the next screen a field of that name in another section is
+  another one. The question holds the field's live name, its options in the application's order without disabled ones and
+  without a first entry that only says "Select …" (the application's own sign for an entry without a value decides where there
+  is one), what it holds now as a fact, and the requirement. It recommends and
   preselects nothing. Each box of a group is its own field. A field with two choices of one name is left. A missing answer
-  means "I will enter it myself": the field is left. Without the hook, and in the routine scope, every judgment field is
+  means "I will enter it myself": the field is left, and the person submits. Without the hook, and in the routine scope, every judgment field is
   left.
 - **The work context.** An entry answers a judgment field only when a person wrote it (`personKeys`) and its key is the
   requirement's id, the requirement's field hint, or exactly the words of the field's live name ("nextStep" and "Next
@@ -321,24 +336,31 @@ field, says so, and does not submit.**
 - **The commit gate.** An agent performing a whole workflow asks for approval of a class C click only when every judgment
   field it met, or that the plan still has in this step, was answered for this run, and each of them holds exactly that
   answer now. An answer is read from its field; where the field is gone, from a review screen that repeats it under the
-  field's name without contradiction (signs count: "A+" is not "A-", "100" is not "100k"); else behind the closed tabs and
-  sections; else by the form's own "Back", after which the run goes forward again. What these looks uncover is asked about
+  field's name (signs count: "A+" is not "A-", "100" is not "100k"). A review screen that shows something else there has the
+  last word, and the run ends; no field one step back overrules it. Only where it shows nothing under that name, or a part of
+  the answer, the field is read behind the closed tabs and sections; else by the form's own "Back", after which the run goes forward again and enters what its own look has emptied. What these looks uncover is asked about
   as well. Otherwise the run ends in front of the click (`abandoned`, reason `judgment left to a person`) and names each
   field with why: left for you, not found on the form, not yet reached, no longer holds your answer, not readable, or not
-  changeable (a disabled field that holds something, for a requirement nobody has answered elsewhere). No value in a form
+  changeable (a disabled or read-only field that holds something, for a requirement nobody has answered elsewhere; one that
+  no requirement asks for is named in the approval with what it holds). No value in a form
   is ever taken as proof that somebody decided it. So who enters a judgment field in the application also submits the form.
 - **Right before the click** the same is read once more, by the driver's last look, from what is on the screen: every
   answer, every judgment field that appeared meanwhile, every value the approval showed. A difference sends the run back
   to the gate, which asks again. With approvals turned off the click passes only for the control the gate let through, so
   a "Next" that turns into "Save" meets the gate, too.
-- **A requirement without a field** cannot be asked about. The run first looks behind the closed tabs. Then the approval
-  lists the requirement as a statement the person makes by approving, and names fields that may be about it: one asked
-  about in doubt, a search or a filter that holds something. Where a rule chose a value on that form, the approval names
-  the field and the value instead of saying that no field was found. Where nobody approves, the run ends in front of the click. The
-  commit step of Get It Done says it only of a requirement that none of the fields it left answers.
-- **After an accepted commit** the next form is another record: its judgment fields are asked about again. A new message
-  that does not say something was done, on the same address, is no acceptance; then the answers stay under the gate. A
-  draft that was saved and is shown with another decision before it is submitted stops the run.
+- **A requirement no field could be put under.** The run first looks behind every closed tab. Then the approval lists the
+  requirement as a statement the person makes by approving, and says what Synforma knows: which fields the person decided
+  on this form, which are left to them, and which hold something nobody was asked about (a search, a filter, a list the
+  application has filled). "Synforma found no field for it" is said only where none of these exists. Where nobody approves,
+  the run ends in front of the click. Get It Done says the same in its approval.
+- **The approval** names for every value where it comes from and for which requirement it was entered. A value that is no
+  longer what the run entered is shown as the form holds it, as "changed": nobody can tell who changed it, and it is never
+  stored. An approval counts for the values it showed, also one given outside the run (`approvedValues`).
+- **After an accepted commit** the next form is another record: its judgment fields are asked about again. Any click that
+  can submit ends the record, also one that is not the step's own commit ("Save and add another"), when a message, another
+  address or an emptied form shows that it was taken. Where the application does not say so in words Synforma knows, the
+  requirements are asked about again before the next click that submits. A draft that was saved and is shown with another
+  decision before it is submitted stops the run.
 - **The end.** `result.consequential` holds the class C and D controls the run activated, read from its ledger entries,
   and `result.leftForYou` the open fields. "Synforma submitted nothing" is said only when the first list is empty
   (`submittedText`, `endText`). It speaks for Synforma, not for what the person did in the application meanwhile.
@@ -347,27 +369,38 @@ field, says so, and does not submit.**
   in a field that was left; the runner applies the filter to events and errors, and the store to every event, signal, audit
   entry and approval, whoever writes them. It changes text of the application only: no property names, codes or fixed
   reasons, and of Synforma's own sentences only the quoted parts where the value is an everyday word ("Person", "Open"). A
-  value is matched as a whole word; one of a single word with its capitals, except in keys and addresses.
+  value is matched as a whole word, in the application's text, in keys and in addresses whatever its capitals; in Synforma's
+  own sentences a value of a single word only as it is written. Texts the program had before the answer (step titles,
+  requirements) stay.
 
 **Not covered.**
 
-- The rule protects flagged requirements and fields that ask for a judgment in their own words. Where neither is so, or the
-  flagged requirement's own field is known, the rules still fill the other fields, and that is not a person's decision
-  either ("Approved by" beside a "Decision-maker" gets the first option, marked with its source): an accepted value or an option the text names, else the first option not rejected (on
-  the CRM "This quarter" for the decision timeline); a box for an unflagged requirement is ticked (on the CRM "None
-  identified" for competitors); dates are computed; free text becomes a stock sentence; a required field no requirement
-  asks for gets a date 30 days ahead, "100", the first option or "Synforma"; an acknowledgement box on the commit screen is
-  ticked; a switch that reveals fields is turned on; and the repair after a refusal sets dates, first options and a number.
-  Each of these is marked with its source in the approval request. A box the repair ticks after the approval is not shown
-  in a second one.
+- A plan can bind a requirement nobody flagged to the wrong field; the approval names, for every value an agent entered,
+  the requirement it was entered for. A form on which nothing is flagged and no field's words ask for a judgment still gets
+  the rules' defaults. Neither is answered by more recognition. Both belong to the stage after this one: every value has a
+  source a person can see, or it is put to the person.
+- What those defaults are: an accepted value or an option the text names, else the first option not rejected (on
+  the CRM "This quarter" for the decision timeline, which is bound to its requirement); a ticked box (on the CRM "None
+  identified" for competitors); a computed date; a stock sentence; and where no requirement asks for the field a date 30
+  days ahead, "100", the first option or "Synforma". On a form that needs no judgment an acknowledgement box on the commit
+  screen is ticked, a switch that reveals fields is turned on, and the repair after a refusal sets dates, first options and a
+  number. Each of these is marked with its source in the approval request. A box the repair ticks after the approval is not
+  shown in a second one.
+- A tab that brings up fields is taken for a way to look around, also where the application counts it as a choice.
+- A form that moves on by itself and has no "Next" cannot be gone through a second time: a field on a screen it has left is
+  named, and the run ends.
 - Fields that belong to a flagged requirement but do not say so, which the application has filled and the run never
-  touches, are neither asked about nor named: with "A policy that allows …" flagged, "Command" and "Using expression".
-- Fields the snapshot does not see: inputs hidden behind a styled label, a list opened by a plain button, spin buttons and
-  sliders without an input. The statement in the approval can then say that no field was found.
+  touches, are not asked about: with "A policy that allows …" flagged, "Command" and "Using expression". Lists among them are
+  named in the approval when no field could be put under the requirement.
+- Fields the snapshot does not see: a list opened by a plain button, spin buttons and sliders without an input. The statement
+  in the approval can then say that no field was found.
 - A review screen that is the first to show another record next to the form's own values: one line with the answer confirms
   it, whoever it belongs to. Two different lines confirm nothing.
 - A review screen that does not repeat an answer in readable form, in a form without tabs or a "Back" to read it behind,
   ends the run there.
+- An answer the application shows in another writing ("05/03/2027" for 2027-03-05) ends the run: a day counts only as the
+  field takes it or with its month in words and nothing else.
+- Undo puts no choice back that was made with a tab or a toggle button.
 - The filter does not know a value the application rewrites (a first name alone, a date in words), nor one of one or two
   characters.
 
@@ -899,10 +932,12 @@ Pure rules, no DOM: `offeredOptions(field)`, `usableAnswer(answer, field)`, `hol
 answer, shown, before)`, `personKeysOf(program)`, `personEntries(context, personKeys)`, `personEntryFor(entries, field,
 byRequirement)`, `routineContext(...)`, `submittedText(consequential)`, `endText(result, done?)`, `JUDGMENT_STOP`,
 `PersonValues` (the filter), `decidedValues(ledgerEntries)` and `storedApproval(request, values?)`. Which field answers a
-judgment requirement is `judgmentAnsweredBy(requirements, field, form)` in `planner/heuristic`, whether without doubt
-`clearlyAnswers(requirement, field)`.
-`verify/judgment.spec.ts` and `verify/judgment-rules.spec.ts` hold every rule of "Judgment fields" in place,
-`verify/judgment-forms.spec.js` those that need a real document.
+judgment requirement is `judgmentAnsweredBy(requirements, field, heading?)` in `planner/heuristic`, whether one asks for a
+judgment by its own words `asksForJudgment(field, heading?)`, whether a choice carries words of a requirement
+`carriesWordsOf(requirement, field, heading?)`.
+`verify/judgment.spec.ts`, `judgment-rules.spec.ts`, `judgment-bound.spec.ts` (what an agent may enter),
+`judgment-screens.spec.ts` (screens, review, records) and `judgment-stored.spec.ts` (approvals outside a run, the filter)
+hold every rule of "Judgment fields" in place, `verify/judgment-forms.spec.js` those that need a real document.
 
 ## Human observer (Guide) — `@/lib/synforma/engine/observer`
 

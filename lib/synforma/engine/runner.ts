@@ -920,7 +920,7 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
     hooks.onEvent("note", { skippedJudgment: plannedName(m), requirementId: m.requirements[0]?.id ?? null, ...(m.name !== plannedName(m) ? { liveName: m.name } : {}) }, step.id, `Left "${m.name}" for you (${why})`);
   };
 
-  const leftJudgment = (m: MetField): LeftJudgment => ({ name: m.name, why: m.why, requirementIds: m.requirements.map((r) => r.id) });
+  const leftJudgment = (m: MetField): LeftJudgment => ({ name: m.name, why: m.why, requirementIds: m.requirements.map((r) => r.id), ...(m.plain ? { plain: true } : {}) });
 
   /** The screen without its judgment fields: where a routine fill may look for its field. */
   const routinePart = (on: PageModel): PageModel => {
@@ -1224,7 +1224,12 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   };
 
   const answeredField = (m: MetField) => ({ name: m.name, role: m.live!.role, group: groupOf(m.live!), members: m.members });
-  const says = (m: MetField, on: PageModel) => reviewSays(answeredField(m), m.answer!, on.definitions, m.shownBefore);
+  const says = (m: MetField, on: PageModel) => {
+    const said = reviewSays(answeredField(m), m.answer!, on.definitions, m.shownBefore);
+    // Under the name of a ticked box a screen can show what the box is about ("Primary key: id"): the value of another field says nothing about the tick.
+    const isOther = (shown: string) => [...collected.values()].some((c) => c.met !== m && c.value.length > 1 && holds({ ...c.field, options: undefined, checked: undefined, role: "textbox", value: shown }, c.value));
+    return said === "contradicts" && m.answer === "true" && m.live?.checked !== undefined && shownFor(answeredField(m), on.definitions, m.shownBefore).every(isOther) ? "silent" : said;
+  };
 
   /** Whether the screen shows that an answer stands: in the field, or repeated where the field is gone. One read elsewhere stands while the screen says nothing about it. */
   const stands = (m: MetField, on: PageModel): boolean => {
