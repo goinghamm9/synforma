@@ -652,3 +652,6 @@ current interface | updated interface; the first columns are the "after" of the 
 
 Gone from the questions: "Note to customer", "Policy name", "Command", "Using expression", "Justification" and "Data
 retention", which the plan binds, and "Visibility", an optional choice that goes along as the application shows it.
+
+A person's answer to a judgment field that can be read nowhere right before a commit now ends the run, whoever would approve.
+No default run has such an answer.
