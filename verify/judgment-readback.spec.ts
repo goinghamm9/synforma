@@ -53,6 +53,15 @@ async function readBackCases() {
   const plain = screensApp([{ els: [COST, NEXT] }, { els: [text("Delivery note"), CREATE] }], byWizard);
   const other = await run(plain, flow(step("s1", [N]), step("s2", [NOTE.fill, commit])), { requirements: [NOTE.need], ask: TOM_SAYS });
   check("a person's answer to a field that asks for no judgment is listed as entered earlier, and the run goes on [X1, V6]", plain.saved.length === 1 && /Cost code=CC-7 \(person, unread\)/.test(rows(other)) && other.approvals[0].fields![0].on === FORM.heading, rows(other) + other.shown);
+  const silent = screensApp([{ els: [COST, NEXT] }, { els: [text("Delivery note"), CREATE] }], byWizard);
+  const nobodyReads = await run(silent, flow(step("s1", [N]), step("s2", [NOTE.fill, commit])), { requirements: [NOTE.need], ask: TOM_SAYS, policy: { commits: "auto" } });
+  check("unless nobody would read that line [V6]", !silent.saved.length && /^Left for you: Cost code \(Synforma cannot see/.test(nobodyReads.error ?? ""), nobodyReads.shown);
+  for (const [what, extra] of [["asks for a judgment", { group: "Manager approval" }], ["may answer a flagged requirement", { group: "Delivery slot" }]] as [string, Partial<SemanticElement>][]) {
+    const code = text("Box 7", { required: true });
+    const turns = savingApp([code, NEXT], {}, (n, a) => { if (n === "Next") a.show([CREATE], FORM); }, (n, a) => { if (n === "Box 7") a.show([{ ...a.page.fields[0], ...extra }, NEXT], FORM); });
+    const r = await run(turns, flow(step("s1", [N]), step("s2", [commit])), { requirements: reqs("1. A delivery slot", "r1"), ask: answers({ "Box 7": "Ana" }) });
+    check(`a field that ${what} only once it was answered counts as one [X1]`, r.questions.length === 1 && !turns.saved.length && CANNOT_SEE.test(r.error ?? ""), r.shown);
+  }
   const both = screensApp([{ els: [text("Delivery note"), NEXT] }, { els: [DM, CREATE] }], byWizard);
   const agents = await run(both, flow(step("s1", [NOTE.fill, N]), step("s2", [fill(DM, "{{req:r1}}"), commit])), { requirements: [R1, NOTE.need], ask: TOM_SAYS });
   check("so is a value an agent entered [X1, V6]", both.saved.length === 1 && /Delivery note=.* \(rule, unread\)/.test(rows(agents)) && /Decision-maker=Tom Reyes — Procurement Analyst \(person\)/.test(rows(agents)), rows(agents) + agents.shown);
@@ -92,6 +101,19 @@ async function readBackCases() {
   }
 }
 
+/** What the review screen repeats at the gate has to stand there at the click. */
+async function repeatedCases() {
+  let looks = 0;
+  const app = savingApp([DM, NEXT], {}, (n, a) => { if (n === "Next") a.show([CREATE], { ...FORM, definitions: [{ label: "Decision-maker", value: TOM }] }); });
+  const perform = app.driver.perform.bind(app.driver);
+  app.driver.perform = (async (action, guard) => {
+    if (action.targetName === "Create opportunity" && !looks++) app.show([CREATE], FORM);
+    return perform(action, guard);
+  }) as typeof app.driver.perform;
+  const r = await run(app, flow(step("s1", [fill(DM, "{{req:r1}}"), N]), step("s2", [commit])), { requirements: [R1], ask: TOM_SAYS, policy: { commits: "auto" } });
+  check("a review screen that stops repeating the answer before the click: nothing is sent [X1]", looks === 1 && !app.saved.length && CANNOT_SEE.test(r.error ?? ""), r.shown);
+}
+
 /** A confirmation that hides the form behind it: what is in the form cannot be read then. */
 async function confirmationCases() {
   const confirm = button("Confirm", { dialogName: "Create this opportunity?" });
@@ -123,6 +145,7 @@ async function headingCases() {
 
 void (async () => {
   await readBackCases();
+  await repeatedCases();
   await confirmationCases();
   await headingCases();
   console.log(failed ? `\n${failed} check(s) failed` : "\nALL PASS");

@@ -128,7 +128,7 @@ const validBody = { state: "Screen X. Looking for \"Funding stage\".", questions
       return { questions, boxes, atRest, outcome: await card.getAttribute("data-outcome"), text: (await card.innerText()).replace(/\s+/g, " "), asked: (await dec.count()) ? Number(await dec.getAttribute("data-asked")) : 0, accepted: (await dec.count()) ? Number(await dec.getAttribute("data-accepted")) : 0 };
     };
     const v1 = await runAndRead(/^Run it/i);
-    check("B demo v1: the two flagged requirements are put to the person, each on its screen, nothing selected", v1.questions.map((q) => q.fields.map((f) => f.requirement).join()).join("|") === "r2,r2|r5," && v1.questions.every((q) => q.fields.every((f) => f.checked === 0)), JSON.stringify(v1.questions.map((q) => q.text)));
+    check("B demo v1: the two flagged requirements are put to the person, each on its screen, nothing selected", v1.questions.map((q) => q.fields.map((f) => f.requirement).join()).join("|") === "r2,r2|r5" && v1.questions.every((q) => q.fields.every((f) => f.checked === 0)), JSON.stringify(v1.questions.map((q) => q.text)));
     check("B demo v1: the confirmation is in the approval as a box of the person's to tick, unticked, with its own words", v1.atRest === 0 && /I confirm this project follows the AI use policy.*A statement you make/.test(v1.boxes), v1.boxes);
     check("B demo v1: completed 5/5", v1.outcome === "completed" && /5\/5/.test(v1.text), v1.text.slice(0, 100));
     await page.getByRole("button", { name: /Vendor update/i }).click();

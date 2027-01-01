@@ -178,7 +178,8 @@ const NEW = "/judgment-fixture/new";
           await driver.goto("/sandbox/crm");
           await driver.goto(url);
           document.querySelector("iframe").contentDocument.querySelector("main").insertAdjacentHTML("beforebegin", before);
-          return Object.fromEntries(driver.snapshot().page.fields.map((f) => [f.name, `${f.under.join(" > ")}|${f.group ?? ""}`]));
+          const seen = driver.snapshot().page;
+          return Object.fromEntries([...seen.fields, ...seen.actions.filter((a) => a.pressed !== undefined)].map((f) => [f.name, `${f.under.join(" > ")}|${f.group ?? ""}`]));
         },
         { view, before, url: NEW },
       );
@@ -189,6 +190,9 @@ const NEW = "/judgment-fixture/new";
       ["a region named by a line of text", "|", "|"],
       ["a step with a part", "|", `${M}|`],
       ["a step with a part of the same rank", "Step 4 of 4 · Review|", `Step 4 of 4 · Review > ${M}|`],
+      ["a part with a level", "|", `${M}|`],
+      ["a heading in a tab panel", `${M}|`, `${M}|`],
+      ["a dialog a button opens", "New|", "New|"],
       ["a part without a step", "|", `${M}|`],
       ["a part before the rest", `${M}|`, `${M}|`],
       ["parts one after the other", "Delivery|", `${M}|`],
@@ -206,6 +210,11 @@ const NEW = "/judgment-fixture/new";
     }
     const beside = await standing("a step", '<input aria-label="Search">');
     check("a field outside of it, and the heading of a step stands over a part of the fields [X2]", beside.Search === "|" && beside.Title === "New opportunity > Step 4 of 4 · Review|", JSON.stringify(beside));
+    // A screen without fields: nothing tells what stands over all of them, and only the page's own heading is left out.
+    const named = (html) => page.evaluate((html) => { document.querySelector("iframe").contentDocument.querySelector("main").outerHTML = html; return window.__synforma.driver.snapshot().page.actions.map((a) => a.under.join(" > ")).join(); }, html);
+    const button = '<button type="button" aria-pressed="true">Low</button>';
+    const bare = [await named(`<main aria-labelledby="h"><h1 id="h">Approve requests</h1>${button}</main>`), await named(`<main><h1>Approve requests</h1><section><h2>Budget status</h2>${button}</section></main>`)];
+    check("on a screen without fields the page's heading is no group, and a section's is [X2]", bare.join("|") === "|Budget status", JSON.stringify(bare));
     const review = { objective: "1. A title\n2. An outcome recorded", planned: true };
     const stepped = await run("a step", { ...review, answers: {} });
     check("on a step called Review the plan enters what it binds, and nobody is asked [X2]", stepped.outcome === "completed" && !stepped.asked.length && Boolean(stepped.sent?.outcome), JSON.stringify(stepped));
