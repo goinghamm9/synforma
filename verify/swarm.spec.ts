@@ -1128,13 +1128,13 @@ async function everyLook() {
   const jumped = async (limits: Limits, cancelAt: number | null, to: number) => {
     const w = setup({ limits });
     let at = 0;
-    void w.swarm.run(coordinator(never)).then(() => (at = w.clock.t));
+    let left = 0;
+    void w.swarm.run(coordinator(never)).then(() => ((at = w.clock.t), (left = w.clock.swarmTimers.size)));
     await settle();
     if (cancelAt !== null) { await w.clock.advance(cancelAt - w.clock.t); w.swarm.cancel("stop"); }
     w.clock.t = to;
     await w.clock.advance(0);
     const first = at;
-    const left = first ? w.clock.swarmTimers.size : 0;
     await w.clock.advance(5_000);
     return left ? "a timer is left" : [first, at];
   };

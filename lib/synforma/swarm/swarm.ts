@@ -73,7 +73,8 @@ interface Agent extends Account {
   stopGrace: () => void;
   /**
    * One more turn of the timers, for a parent whose join was answered only when its own time was up; one that has time
-   * left loses nothing by it and gains nothing. "owed" until the answer has reached the task: several timers may fire before any promise moves on.
+   * left neither gains nor loses by it. "owed" until the answer has reached the task: several timers may fire before
+   * any promise moves on.
    */
   turn: "none" | "owed" | "running";
   turnSince: number;
