@@ -167,6 +167,52 @@ async function limitsAndVocabulary() {
   check("only an open agent may act", Object.entries(PERMISSIONS).every(([phase, row]) => Object.entries(row).every(([op, p]) => op === "join" || (p === "allowed") === (phase === "open"))));
 }
 
+/** What the other two candidates did better, brought in when the three were judged, and what the judging turned up. */
+async function grafts() {
+  // A person's stop before the run.
+  const early = setup();
+  early.swarm.cancel("not today");
+  early.swarm.cancel("again");
+  const before = early.swarm.record().cancelled;
+  const er = await runRoot(early, coordinator(async (ctx) => [ctx.signal.aborted, ctx.step("act")]));
+  check("a cancel before run holds, with its first reason", before === "not today" && same(er.outcome, { id: "a0", status: "stopped", reason: "not today", result: [true, false] }) && er.record.cancelled === "not today", show(er.outcome));
+  const other = setup();
+  other.swarm.cancel("nobody", "a0");
+  check("a cancel of one agent before run does nothing", (await runRoot(other, coordinator(async () => 1))).outcome.status === "done");
+
+  // Values that throw when they are read.
+  const trap = { get(): never { throw new Error("trap"); } };
+  const spec = (field: string) => Object.defineProperty({ ...agent("reader", async () => 1, { steps: 1 }), area: "a" }, field, trap);
+  const t = setup();
+  const tr = await runRoot(t, coordinator(async (ctx) => ["role", "goal", "area", "budget", "task"].map((f) => ctx.spawn(spec(f))?.id ?? null)));
+  check("a spec with a part that cannot be read is an agent or a refusal", same((tr.outcome as { result: unknown }).result, [null, "a0.1", "a0.2", null, "a0.3"]) && same(tr.record.refusals.map((r) => r.reason), ["role", "budget"]) && same([tr.agent("a0.3").status, tr.agent("a0.3").reason], ["failed", "failed: the task is not a function"]), show([tr.outcome, tr.record.refusals, tr.agent("a0.3")]));
+  const d = setup();
+  const dr = await runRoot(d, { role: "reader", goal: "x", task: async (ctx) => {
+    const stepped = ctx.step("s", Object.defineProperty({}, "ok", trap));
+    const unread = ctx.charge(Object.defineProperty({ modelCalls: 1 }, "tokens", trap));
+    return [stepped, unread, ctx.charge({ get tokens() { d.swarm.cancel("meanwhile"); return 5; } })];
+  } });
+  check("a step whose detail cannot be read is a step, a cost that cannot be read or that cancels is refused", same((dr.outcome as { result: unknown }).result, [true, false, false]) && same(dr.agent("a0").spent, { steps: 1, modelCalls: 0, tokens: 0 }) && kinds(d.events, "step").length === 1, show([dr.outcome, dr.agent("a0").spent]));
+  const m = setup();
+  const mr = await runRoot(m, coordinator(async () => { throw { message: "no error class" }; }));
+  check("the message of a thrown object that is no Error is kept", same(mr.outcome, { id: "a0", status: "failed", reason: "failed: no error class" }), show(mr.outcome));
+
+  // A refusal is seen, also when no budget is short.
+  const c = setup();
+  await runRoot(c, coordinator(async (ctx) => [ctx.charge({ tokens: 1 }), ctx.charge({ tokens: 2 }), ctx.charge({ modelCalls: 1 }), ctx.charge({})]));
+  check("a charge by a role without models is reported once for each dimension", same(kinds(c.events, "budget").map((e) => e.data), [{ dimension: "tokens" }, { dimension: "modelCalls" }]), show(kinds(c.events, "budget")));
+
+  // A clock with fractions, such as performance.now.
+  const f = setup();
+  f.clock.t += 0.3;
+  const fr = await runRoot(f, coordinator(async (ctx) => {
+    await f.clock.sleep(10.4);
+    const time = ctx.remaining().wallClockMs;
+    return [Number.isInteger(time), ctx.spawn(agent("reader", async () => 1)) !== null, ctx.spawn(agent("reader", async () => 1, { steps: 1, wallClockMs: time })) !== null];
+  }));
+  check("what is left is whole milliseconds, and can be given to a child", same((fr.outcome as { result: unknown }).result, [true, true, true]) && fr.record.agents.every((a) => a.deadlineAt <= fr.agent("a0").deadlineAt), show(fr.outcome));
+}
+
 async function endings() {
   const one = async (task: (ctx: AgentContext, w: World) => unknown, during?: (w: World) => Promise<void>) => {
     const w = setup();
@@ -981,6 +1027,7 @@ async function schedules() {
   await lanes();
   await observing();
   await reporting();
+  await grafts();
   handoff();
   await schedules();
   await settle();
