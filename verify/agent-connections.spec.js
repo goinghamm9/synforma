@@ -47,11 +47,12 @@ const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} 
   page.on("request", (r) => requests.push(r.url()));
   const stored = () => page.evaluate(async () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, (await indexedDB.databases()).map((d) => d.name), await caches.keys()]));
   const before = await stored();
-  const tryGate = async ({ name = "", role = "button", dialog = "", kind = "click" }) => {
+  const tryGate = async ({ name = "", role = "button", dialog = "", kind = "click", form = "" }) => {
     await page.getByTestId("gate-kind").selectOption(kind);
     await page.getByTestId("gate-role").selectOption(role);
     await page.getByTestId("gate-name").fill(name);
     await page.getByTestId("gate-dialog").fill(dialog);
+    await page.getByTestId("gate-form").selectOption(form);
     return { verdict: await verdict.getAttribute("data-verdict"), text: await result.innerText() };
   };
   for (const [label, action, want, says] of [
@@ -66,15 +67,19 @@ const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} 
     ["Cancel PO-1042", { name: "Cancel PO-1042" }, "person_only", /the word “cancel”/],
     ["Continue - $49.99", { name: "Continue - $49.99" }, "ask_person", /holds an amount, a percentage or a numbered reference/],
     ["switch Dark mode", { name: "Dark mode", role: "switch" }, "ask_person", /takes effect at once[\s\S]*The control's role/],
-    ["checkbox Newsletter", { name: "Newsletter", role: "checkbox", kind: "check" }, "proceed", /as long as it is in a form that is not sent yet/],
+    ["checkbox Newsletter", { name: "Newsletter", role: "checkbox", kind: "check", form: "yes" }, "proceed", /as long as it is in a form that is not sent yet/],
+    ["checkbox Newsletter, nobody says where", { name: "Newsletter", role: "checkbox", kind: "check" }, "ask_person", /nothing says whether the control stands in a form/i],
+    ["checkbox Newsletter outside a form", { name: "Newsletter", role: "checkbox", kind: "check", form: "no" }, "ask_person", /may take effect at once/],
+    ["type in Approved by", { name: "Approved by", role: "textbox", kind: "type", form: "yes" }, "person_only", /own words ask for a person's judgment/],
+    ["Cancel in \"Terminate membership?\"", { name: "Cancel", dialog: "Terminate membership?" }, "ask_person", /answer to what the dialog proposes/],
     ["link Löschen", { name: "Löschen", role: "link" }, "ask_person", /nothing in its name says where it leads/i],
     ["expand a button Löschen", { name: "Löschen", kind: "expand" }, "ask_person", /nothing in its name says what it does/i],
-    ["type in Password", { name: "Password", role: "textbox", kind: "type" }, "ask_person", /a person decides whether a secret is entered/i],
+    ["type in Password", { name: "Password", role: "textbox", kind: "type", form: "yes" }, "ask_person", /a person decides whether a secret is entered/i],
     ["tab Delete all", { name: "Delete all", role: "tab" }, "person_only", /D: [\s\S]*the word “delete”/],
     ["View PO-1042", { name: "View PO-1042" }, "proceed", /the word “view”/],
     ["Done in \"Settings\"", { name: "Done", dialog: "Settings" }, "ask_person", /nothing in the dialog's name says what going ahead does/i],
     ["Create order with no known role", { name: "Create order", role: "" }, "ask_person", /C: /],
-    ["type in Amount", { name: "Amount", role: "textbox", kind: "type" }, "proceed", /B: Reversible write/],
+    ["type in Amount", { name: "Amount", role: "textbox", kind: "type", form: "yes" }, "proceed", /B: Reversible write/],
     ["a script", { name: "Next", kind: "script" }, "person_only", /D: External or destructive/],
   ]) {
     const got = await tryGate(action);
