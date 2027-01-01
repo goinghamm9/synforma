@@ -53,13 +53,13 @@ export const undecidedText = (fields: NonNullable<ApprovalRequest["undecided"]>)
   fields.length ? `Nobody decided in this run: ${fields.map((u) => `"${u.name}" (${u.value ? `"${u.value}", ` : ""}${u.why})`).join("; ")}. Approving sends ${fields.length === 1 ? "it" : "them"} as ${fields.length === 1 ? "it is" : "they are"}.` : "";
 
 /** What a run did that cannot be taken back, in words, from the list in its result. `said`: a message with which the application reported that something was done. */
-export function submittedText(done: { name: string; keptFormOpen: boolean }[], said?: string): string {
+export function submittedText(done: { name: string; keptFormOpen: boolean; entered?: boolean }[], said?: string): string {
   if (!done.length) return said ? `The application said: "${said.replace(/[.\s]+$/, "")}".` : "Synforma submitted nothing.";
-  return done.map((c) => (c.keptFormOpen ? `"${c.name}" was clicked and the application kept the form open.` : `"${c.name}" was already performed in this run.`)).join(" ");
+  return done.map((c) => (c.entered ? `"${c.name}" was set outside a form, which takes effect at once.` : c.keptFormOpen ? `"${c.name}" was clicked and the application kept the form open.` : `"${c.name}" was already performed in this run.`)).join(" ");
 }
 
 /** How a run ended, in why (without what it had done by then, when the result says that apart), and what `done`, the ledger of everything before, says it did. */
-export function endText(result: { outcome: string; error?: string; reason?: string; said?: string; consequential: { name: string; keptFormOpen: boolean }[] }, done = result.consequential): string {
+export function endText(result: { outcome: string; error?: string; reason?: string; said?: string; consequential: { name: string; keptFormOpen: boolean; entered?: boolean }[] }, done = result.consequential): string {
   const why = (result.reason ?? result.error ?? (result.outcome === "completed" ? "" : `Run ${result.outcome}`)).trim();
   return `${why && !/[.!?]$/.test(why) ? `${why}.` : why} ${submittedText(done, result.said)}`.trim();
 }
@@ -68,8 +68,8 @@ export function endText(result: { outcome: string; error?: string; reason?: stri
  * Whether a run of single steps did what was asked: it went through its actions, and the application did not answer the
  * last consequential click by keeping the form open. `submits`: the step is a commit, so something must have been performed.
  */
-export function finished(result: { outcome: string; consequential: { keptFormOpen: boolean }[] }, submits = false): boolean {
-  const last = result.consequential.at(-1);
+export function finished(result: { outcome: string; consequential: { keptFormOpen: boolean; entered?: boolean }[] }, submits = false): boolean {
+  const last = result.consequential.filter((c) => !c.entered).at(-1);
   return result.outcome === "completed" && (last ? !last.keptFormOpen : !submits);
 }
 

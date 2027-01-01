@@ -135,7 +135,11 @@ const PLURAL_NOUNS_ES = words(`compras reservas firmas programas publicas comple
 function verbList(english: string, englishAlsoNouns: string, spanish: string, acts: string, actsAlsoNouns: string): VerbList {
   const anywhere = englishForms(list(english));
   const alsoNouns = englishForms(list(englishAlsoNouns), true);
-  const add = (to: Forms, form: string, as: Form) => { if (!alsoNouns.has(form) && !anywhere.has(form)) to.set(form, as); };
+  const add = (to: Forms, form: string, as: Form) => {
+    // "Suspender" is the Spanish verb before it is an English noun.
+    if (as !== "noun") for (const forms of [anywhere, alsoNouns]) if (forms.get(form) === "noun") forms.delete(form);
+    if (!alsoNouns.has(form) && !anywhere.has(form)) to.set(form, as);
+  };
   for (const [form, as] of spanishForms(list(spanish))) add(NOUNISH_ES.has(form) || PLURAL_NOUNS_ES.has(form) ? alsoNouns : anywhere, form, PLURAL_NOUNS_ES.has(form) ? "noun" : as);
   for (const w of list(acts)) add(anywhere, w, "noun");
   for (const w of list(actsAlsoNouns)) add(alsoNouns, w, "noun");
@@ -146,9 +150,9 @@ function verbList(english: string, englishAlsoNouns: string, spanish: string, ac
 
 /**
  * External or irreversible: something leaves the organization, moves money, or cannot be taken back. The second list
- * holds words that are also everyday nouns ("View archive", "Trash"). In a control's name the word itself is destructive
- * all the same. The nouns made from a word, which name who does it, a list or a thing ("Refunds", "Approvals", "Payment",
- * "Sender"), are a commit.
+ * holds words that are also everyday nouns. In a control's name one of those is destructive where an instruction stands
+ * ("Refund", "Archive report") and a commit everywhere else ("Issue refund", "View archive"), and so are the nouns made
+ * from a word, which name who does it, a list or a thing ("Refunds", "Approvals", "Payment", "Sender").
  */
 const DESTRUCTIVE_NOUNS_TOO = `pay purchase refund charge transfer archive trash`;
 /** Nouns that name nothing but the destructive act itself. They count as the verb does. */
@@ -489,13 +493,22 @@ function endsRecord({ tokens, aside }: Name, i: number): boolean {
   return aside.some((a) => a.kind === "identifier" && !tokens.slice(i + 1, Math.max(i + 1, a.at)).some((x) => SHOWS_A_RECORD.has(x.text)));
 }
 
+/**
+ * Whether a word that is also a noun stands as the instruction in a control's name: first, after an opener, or after a
+ * joiner or a comma. It decides only whether the name is destructive or a commit ("Refund", "Issue refund"). Nothing beside
+ * the word makes the name less than a commit.
+ */
+function instructs(tokens: Token[], i: number): boolean {
+  return tokens[i].startsClause || JOINERS.has(tokens[i - 1].text) || (FILLERS.has(tokens[i - 1].text) && instructs(tokens, i - 1));
+}
+
 function destructiveWord(name: Name, reading: Reading): string | undefined {
   const { tokens, aside } = name;
   const phrase = phraseIn(tokens, DESTRUCTIVE_PHRASES);
   if (phrase) return phrase;
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i].text;
-    if (listed(DESTRUCTIVE, tokens, i, reading) && !(reading === "control" && namesMore(t))) return t;
+    if (listed(DESTRUCTIVE, tokens, i, reading) && !(reading === "control" && (namesMore(t) || (DESTRUCTIVE.alsoNouns.has(t) && !instructs(tokens, i))))) return t;
     const object = endedObject(tokens, i, reading);
     if (object !== undefined) return `${t} ${object}`.trim();
     if (endsRecord(name, i)) return t;
@@ -570,7 +583,7 @@ function classifyTokens(name: Name, reading: Reading): NameVerdict {
   const { tokens } = name;
   const destructive = destructiveWord(name, reading);
   if (destructive) return { class: "destructive", word: destructive, from: "name" };
-  const commit = tokens.find((t, i) => listed(COMMIT, tokens, i, reading) || (reading === "control" && namesMore(t.text)))?.text
+  const commit = tokens.find((t, i) => listed(COMMIT, tokens, i, reading) || (reading === "control" && listed(DESTRUCTIVE, tokens, i, reading)))?.text
     ?? (reading === "title" ? titleNoun(tokens, COMMIT_TITLE_NOUNS) : undefined)
     ?? actsOnMany(tokens.map((t) => t.text));
   if (commit) return { class: "commit", word: commit, from: "name", ...(agreesIn(tokens) ? { doubt: "agrees" as const } : {}) };

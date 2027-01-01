@@ -807,7 +807,7 @@ async function reviewed() {
   const onePage = page(el("a", "Price", "textbox"), el("b", "Memo", "textbox"));
   const price = { [idA]: mapping([map("r1", "p", "b")]) };
   const mine = await mapped(parsedOf(reqOf("r1", "Price")), price, { rulings: [byHand("mapping:r1", null, at("a"), at("b"))] }, onePage);
-  check("rules-3, safety-3, honesty-1: a null ruling on the commit step reaches the caller, and the item says where it is", same(mine.report.judgment, ["r1"]) && note(mine, "r1") === `left to the person; ${COMMIT_NOTE}` && same(mine.wf.steps, mine.rules.steps) && mine.p.kindFor("mapFields") === "ensemble" && mine.graph.nodes.find((n) => n.type === "requirement")?.data?.judgment === true, JSON.stringify(mine.report));
+  check("rules-3, safety-3, honesty-1: a null ruling on the commit step reaches the caller, and the item says where it is", same(mine.report.judgment, ["r1"]) && note(mine, "r1") === `left to the person; ${COMMIT_NOTE}` && same(mine.wf.steps.map((x) => x.actions), mine.rules.steps.map((x) => x.actions)) && mine.wf.steps.every((x) => !x.commit || (x.mode === "guide" && x.judgment)) && mine.p.kindFor("mapFields") === "ensemble" && mine.graph.nodes.find((n) => n.type === "requirement")?.data?.judgment === true, JSON.stringify(mine.report));
   const flagging = (probability: number) => deciderOf({ assessJudgment: async () => [{ id: "r1", judgment: probability }] });
   const seen = await mapped(parsedOf(reqOf("r1", "Price")), {}, { models: [], decider: flagging(0.99) }, onePage);
   check("safety-3: so does a flag of the decision model", same(seen.report.judgment, ["r1"]) && seen.item("judgment:r1")?.note === COMMIT_NOTE && note(seen, "r1") === COMMIT_NOTE && seen.p.kindFor("mapFields") === "ensemble");

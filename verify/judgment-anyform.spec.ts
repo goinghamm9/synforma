@@ -306,9 +306,9 @@ async function gateCases() {
   check("an approval given outside the run covers no value it did not show [V4]", unseen.approvals.length === 1 && rows(unseen) === "Amount=Confirmed (rule n1)", unseen.shown);
 
   // [V7]
-  const submit = (commits: "ask" | "auto") => run(fakeApp(pageWith([people("Signatory", { value: HELEN }), button("Submit request")], { ...FORM, heading: "Request" }), (_n, a) => a.show([text("Delivery note"), button("Done")], { url: "/app/note", heading: "Note" })), flow(step("s1", [click("Submit request")]), step("s2", [NOTE.fill], { route: "/app/note" })), { requirements: [R1, NOTE.need], ask: TOM_SAYS, policy: { commits } });
+  const submit = (commits: "ask" | "auto") => run(fakeApp(pageWith([people("Counterpart", { value: HELEN }), button("Submit request")], { ...FORM, heading: "Request" }), (_n, a) => a.show([text("Delivery note"), button("Done")], { url: "/app/note", heading: "Note" })), flow(step("s1", [click("Submit request")]), step("s2", [NOTE.fill], { route: "/app/note" })), { requirements: [R1, NOTE.need], ask: TOM_SAYS, policy: { commits } });
   const [ask, off] = [await submit("ask"), await submit("auto")];
-  check("the gate holds before the first fill: the approval says that a requirement has no answer [V7, R4-C11]", ask.approvals[0]?.statements?.[0].requirementId === "r1" && /"Signatory" may be about it/.test(ask.approvals[0].summary), JSON.stringify(ask.approvals));
+  check("the gate holds before the first fill: the approval says that a requirement has no answer [V7, R4-C11]", ask.approvals[0]?.statements?.[0].requirementId === "r1" && /"Counterpart" may be about it/.test(ask.approvals[0].summary), JSON.stringify(ask.approvals));
   check("and with approvals off the run ends in front of it [V7, R4-C11]", !off.app.clicked.length && /Requirement 1/.test(off.error ?? ""), off.shown);
   const onTheWay = (commits: "ask" | "auto") => run(savingApp([button("Create refund")], { url: "/app/pay", heading: "Payment" }, (n, a) => { if (n === "Create refund") a.show([DM, CREATE], FORM); }), flow(step("s1", [click("Create refund", { targetCommit: false })], { route: "/app/pay" }), step("s2", [fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: TOM_SAYS, policy: { commits } });
   const [way, closed] = [await onTheWay("ask"), await onTheWay("auto")];

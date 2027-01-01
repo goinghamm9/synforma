@@ -157,7 +157,7 @@ export interface RunnerResult {
   /** The error without the sentence about what was performed, where it has one. */
   reason?: string;
   /** Consequential controls the run activated, by their live names, read from its own ledger entries. Empty: nothing was submitted. */
-  consequential: { name: string; keptFormOpen: boolean }[];
+  consequential: { name: string; keptFormOpen: boolean; /** An entry outside a form, and not a click. */ entered?: boolean }[];
   /** The values the run entered in the form that is still open or found in it, with their sources, except what a person decided in this run. */
   entered?: ApprovalField[];
   /** A message with which the application reported that something was done, when the run activated nothing it knows to submit. */

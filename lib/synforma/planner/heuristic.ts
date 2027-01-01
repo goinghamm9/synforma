@@ -92,7 +92,7 @@ export const JUDGMENT_WORDS = [
   "(?:pre|re|un|de)?authori[sz]\\w*|(?:des|pre)?autori[sz]\\w*", // authorise, authorized, autorizado: who allows it
   "(?:appr|auth|rev|verif|conf)\\.? by", // the same, cut short
   "permi(?:ssion|so) (?:of|from|by|del?|por)|(?:permitted|allowed|granted|waived) by", // who lets it happen
-  "(?:counter|co-?)?sign(?:s|ed|ing|ers?|ator(?:y|ies)|[- ]?offs?)?(?![- ](?:in|up|out|on|dates?|fees?)\\b)", // sign, signed by, signatory, sign off: who puts their name to it
+  "(?:counter|co-?)?sign(?:s|ed|ing|ers?|ator(?:y|ies)|[- ]?offs?)?(?![- ](?:in|up|out|dates?|fees?)\\b|-on\\b)", // sign, signed by, signatory, sign off: who puts their name to it
   "(?<!\\bdates? of )signatures?(?! dates?\\b)|(?<!\\bfechas? de )firma(?:s|d[oa]s?|ntes?|r)?", // signature, firma, firmado por: the same
   "visto bueno|v\\.? ?o\\.? ?b\\.? ?o", // the same, in Spanish
   "(?:re|un)?endors\\w*|aval(?:ad[oa]s?|ar|es)?", // endorse, endorsement, avalado: who backs it

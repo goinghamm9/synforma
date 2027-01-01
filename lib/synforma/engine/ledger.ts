@@ -156,9 +156,9 @@ export function undoScope(runEntries: LedgerEntry[]): UndoScope {
 }
 
 /** What a run did that cannot be taken back: every consequential control it activated, by its live name, and whether the form stayed open. */
-export function performedControls(runEntries: LedgerEntry[]): { name: string; keptFormOpen: boolean }[] {
+export function performedControls(runEntries: LedgerEntry[]): { name: string; keptFormOpen: boolean; /** A value that was entered outside a form, and not a click. */ entered?: boolean }[] {
   const { consequential } = undoScope(runEntries);
-  return runEntries.filter((e) => e.result === "ok" && cannotBeUndone(e.actionClass)).map((e) => ({ name: e.action.liveName ?? e.action.targetName ?? e.action.label, keptFormOpen: !consequential.includes(e) }));
+  return runEntries.filter((e) => e.result === "ok" && cannotBeUndone(e.actionClass)).map((e) => ({ name: e.action.liveName ?? e.action.targetName ?? e.action.label, keptFormOpen: !consequential.includes(e), ...(e.action.kind === "type" || e.action.kind === "select" || e.action.kind === "check" ? { entered: true } : {}) }));
 }
 
 const screensOf = (entries: LedgerEntry[]) => Array.from(new Set(entries.flatMap((e) => (e.screens ? [e.screens.before, e.screens.after] : []))));

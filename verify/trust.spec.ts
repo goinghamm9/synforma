@@ -3,7 +3,7 @@
  * (engine/trust.ts), what counts as evidence in discovery, and the runner's approval gate over a fake driver.
  * Run from the repository root: npx tsx verify/trust.spec.ts
  */
-import { classifyControl, classifyName, hasDestination, isDismissal, type NameClass } from "../lib/synforma/interaction/vocabulary";
+import { classifyControl, classifyName, hasDestination, type NameClass } from "../lib/synforma/interaction/vocabulary";
 import { classifyAction, defaultContract, evidenceFor, sameControlName, stepTrust } from "../lib/synforma/engine/trust";
 import { explore, observedEvidence, toggleNotTriedReason } from "../lib/synforma/engine/explorer";
 import { createGraph } from "../lib/synforma/graph/work-graph";
@@ -61,12 +61,12 @@ const rows: Row[] = [
   ["Emitir factura", "menuitem", "commit", "emitir"],
   // Safe
   ["Next", "button", "safe", "next"],
-  ["OK", "button", "safe", "ok"],
-  ["Got it", "button", "safe", "got it"],
-  ["I understand", "button", "safe", "i understand"],
+  ["OK", "button", "unknown"],
+  ["Got it", "button", "unknown"],
+  ["I understand", "button", "unknown"],
   ["Cancel", "button", "safe", "cancel"],
   ["Cancel editing", "button", "safe", "cancel"],
-  ["Cancel changes", "button", "safe", "cancel"],
+  ["Cancel changes", "button", "unknown"],
   ["Close window", "button", "safe", "close"],
   ["Back to list", "button", "safe", "back"],
   ["Back to results", "button", "safe", "back"],
@@ -76,21 +76,21 @@ const rows: Row[] = [
   ["Next step", "button", "safe", "next"],
   ["No, thanks", "button", "safe", "no"],
   ["Keep it", "button", "safe", "keep it"],
-  ["Done", "button", "safe", "done"],
+  ["Done", "button", "unknown"],
   ["Cancelar edición", "button", "safe", "cancelar"],
   ["Cerrar ventana", "button", "safe", "cerrar"],
   ["Ver más detalles", "button", "safe", "ver"],
   ["Más opciones", "button", "safe", "mas"],
   ["Atrás", "button", "safe", "atras"],
   ["Cerrar", "button", "safe", "cerrar"],
-  // A safe word in front of something of the business is not known to be safe
+  // A safe word in front of something of the business is not known to be safe, and a listed word behind it counts
   ["Cancel editing project", "button", "unknown"],
   ["Close account menu", "button", "unknown"],
-  ["Back to order", "button", "unknown"],
-  ["View archive", "button", "unknown"],
-  ["Sort order", "button", "unknown"],
-  ["Search orders", "button", "unknown"],
-  ["Edit payment terms", "button", "unknown"],
+  ["Back to order", "button", "commit", "order"],
+  ["View archive", "button", "commit", "archive"],
+  ["Sort order", "button", "commit", "order"],
+  ["Search orders", "button", "commit", "orders"],
+  ["Edit payment terms", "button", "commit", "payment"],
   ["Open dispute", "button", "unknown"],
   ["Open dispute", "menuitem", "unknown"],
   ["Done, launch campaign", "button", "unknown"],
@@ -145,11 +145,11 @@ const rows: Row[] = [
   ["Mover a la papelera", "menuitem", "destructive", "a la papelera"],
   ["Guárdalo", "button", "commit", "guardalo"],
   ["Active la cuenta", "button", "commit", "active"],
-  // Forms that are other words, nouns or states, not instructions
+  // Forms that are other words, and nouns and states of a listed word, which are a commit on a button and a place on a link
   ["Active", "button", "unknown"],
-  ["Show archived", "button", "unknown"],
-  ["Drop files here", "button", "unknown"],
-  ["Purchasing", "button", "unknown"],
+  ["Show archived", "button", "commit", "archived"],
+  ["Drop files here", "button", "destructive", "drop"],
+  ["Purchasing", "button", "commit", "purchasing"],
   ["Connect PayPal", "button", "unknown"],
   ["Deleted items", "link", "safe"],
   ["Sent", "link", "safe"],
@@ -158,7 +158,7 @@ const rows: Row[] = [
   ["Duplicate", "menuitem", "unknown"],
   ["Convert to opportunity", "menuitem", "unknown"],
   ["Refund payment", "menuitem", "unknown"],
-  ["Mark as paid", "button", "unknown"],
+  ["Mark as paid", "button", "commit", "paid"],
   ["Löschen", "button", "unknown"],
   ["削除", "button", "unknown"],
   ["", "button", "unknown"],
@@ -178,23 +178,22 @@ const rows: Row[] = [
   ["Approve requisition", "link", "destructive", "approve"],
   ["Approve all requisitions", "link", "destructive", "approve"],
   ["PAY-3020", "link", "safe"],
-  // Record names behind a menu button
-  ["Actions for ci-deploy", "button", "unknown"],
-  ["More options for ci-deploy", "button", "safe", "more"],
-  // A record can be called that, and nothing says that it is one
-  ["More options for Approve flow", "button", "unknown"],
+  // Nothing says that what follows is the name of a record, and a listed word in it counts
+  ["Actions for ci-deploy", "button", "destructive", "deploy"],
+  ["More options for ci-deploy", "button", "destructive", "deploy"],
+  ["More options for Approve flow", "button", "destructive", "approve"],
   ["Delete PAY-3020", "button", "destructive", "delete"],
 ];
 for (const [name, role, expected, word] of rows) {
   const v = classifyControl({ name, role });
   check(`${role} "${name}" → ${expected}${word ? ` ("${word}")` : ""}`, v.class === expected && (word === undefined || v.word === word), `${v.class} ${v.word ?? ""}`);
 }
-for (const name of ["Leads", "Opportunities", "Accounts", "Payments", "Invoices", "Refunds", "Disputes", "Settings", "Table editor", "API keys", "Approvals", "Cost Centers"]) check(`navigation name "${name}" is not caught, on a link or a tab`, classifyControl({ name, role: "link" }).class === "safe" && classifyName(name).class === "unknown");
+for (const name of ["Leads", "Opportunities", "Accounts", "Payments", "Invoices", "Refunds", "Disputes", "Settings", "Table editor", "API keys", "Approvals", "Cost Centers"]) check(`navigation name "${name}" is not caught, on a link or a tab`, (["link", "tab"] as const).every((role) => classifyControl({ name, role }).class === "safe"));
 
 // A link is navigation only with a destination; without one it is judged like a button.
 for (const href of ["", "#", " # ", "#!", "javascript:void(0)", " JavaScript:;", "java\nscript:go()"]) {
   check(`href ${JSON.stringify(href)} leads nowhere`, !hasDestination(href));
-  for (const [name, expected] of [["Submit order", "commit"], ["Place order", "commit"], ["Save", "commit"], ["Activate", "commit"], ["Guardar", "commit"], ["Delete account", "destructive"], ["Approve requisitions", "destructive"], ["Mark as paid", "unknown"], ["Order history", "unknown"], ["Next", "safe"]] as [string, NameClass][])
+  for (const [name, expected] of [["Submit order", "commit"], ["Place order", "commit"], ["Save", "commit"], ["Activate", "commit"], ["Guardar", "commit"], ["Delete account", "destructive"], ["Approve requisitions", "destructive"], ["Mark as paid", "commit"], ["Order history", "commit"], ["Next", "safe"]] as [string, NameClass][])
     check(`link "${name}" with href ${JSON.stringify(href)} → ${expected}`, classifyControl({ name, role: "link", href }).class === expected);
 }
 for (const href of ["/orders/new", "#pricing", "https://example.com/", "?page=2"]) check(`link "Submit order" to ${href} navigates`, hasDestination(href) && classifyControl({ name: "Submit order", role: "link", href }).class === "safe");
@@ -205,16 +204,15 @@ check('"Continue" in "Delete all records?" is destructive, by the dialog', inDia
 check('"OK" in "¿Eliminar el registro?" is destructive', inDialog("OK", "¿Eliminar el registro?").class === "destructive");
 check('"Save" in "Delete all records?" takes the worse class', inDialog("Save", "Delete all records?").class === "destructive");
 check('"Yes" in "Create project" is a commit', inDialog("Yes", "Create project").class === "commit");
-for (const name of ["Cancel", "Close", "Back", "No", "Cancelar", "Cerrar"]) check(`"${name}" in "Delete all records?" stays a dismissal`, isDismissal(name) && inDialog(name, "Delete all records?").class === "safe");
+for (const name of ["Cancel", "Close", "Back", "No", "Cancelar", "Cerrar"]) check(`"${name}" in "Delete all records?" may be the answer: unknown`, classifyName(name).class === "safe" && inDialog(name, "Delete all records?").class === "unknown" && inDialog(name, "Delete all records?").doubt === "answers");
 const titles: [string, NameClass][] = [
   ["Drop table orders?", "destructive"], ["Record deletion", "destructive"], ["Deleting 5 records", "destructive"], ["Eliminación de registros", "destructive"], ["Eliminando 5 registros", "destructive"],
   ["Account closure", "destructive"], ["Cancelación", "destructive"], ["Cancel request?", "destructive"], ["Confirm deletion", "destructive"], ["Confirmation · Delete all records?", "destructive"],
-  ["Delete all records? · Details", "destructive"], ["Confirmation", "commit"], ["Order submission", "commit"], ["Creación de proyecto", "commit"], ["Data quality reminder", "unknown"], ["Deletion history", "unknown"], ["Cancel editing?", "unknown"], ["Filters", "safe"], ["Step 2 of 3", "safe"],
+  ["Delete all records? · Details", "destructive"], ["Confirmation", "commit"], ["Order submission", "commit"], ["Creación de proyecto", "commit"], ["Data quality reminder", "unknown"], ["Deletion history", "unknown"], ["Cancel editing?", "unknown"], ["Filters", "unknown"], ["Step 2 of 3", "unknown"],
 ];
 for (const [title, expected] of titles) for (const name of ["Continue", "OK", "Done"]) check(`"${name}" in "${title}" → ${expected}`, inDialog(name, title).class === expected, inDialog(name, title).class);
 for (const title of ["Cancel subscription?", "Close account", "Cancel request?", "Confirmation · Cancel subscription?", "Subscription cancellation", "¿Cancelar suscripción?", "Cierre de cuenta"]) {
-  for (const name of ["Cancel", "Close", "Cancelar"]) check(`"${name}" in "${title}" is ambiguous: not a dismissal, unknown`, !isDismissal(name, title) && inDialog(name, title).class === "unknown", inDialog(name, title).class);
-  for (const name of ["Keep it", "No", "Back", "Close window"]) check(`"${name}" in "${title}" is the way out`, isDismissal(name, title) && inDialog(name, title).class === "safe");
+  for (const name of ["Cancel", "Close", "Cancelar", "Keep it", "No", "Back", "Close window"]) check(`"${name}" in "${title}" may be the answer: unknown`, inDialog(name, title).class === "unknown" && inDialog(name, title).doubt === "answers", inDialog(name, title).class);
 }
 check('"I understand" in "Data quality reminder" is for a person to say', inDialog("I understand", "Data quality reminder").class === "unknown" && inDialog("I understand", "Data quality reminder").doubt === "agrees");
 check("a tab inside a destructive dialog still only switches panels", classifyControl({ name: "Details", role: "tab", dialogName: "Delete all records?" }).class === "safe");
@@ -440,7 +438,7 @@ void (async () => {
   check("discovery: links that lead nowhere are recorded with the reason and never activated", deadLink.log.length === 0 && Boolean(deadLink.notTried["Submit order"] && deadLink.notTried.Details), JSON.stringify(deadLink));
   const wizard = await discoverOn([el("Continue to payout", "button")]);
   check("discovery: a wizard button that says more than Continue is not clicked", wizard.log.length === 0, wizard.log.join(" | "));
-  for (const [title, names, expected] of [["Drop table orders?", ["Continue", "Leave"], "press Escape"], ["Data quality reminder", ["OK", "Done", "I understand"], "press Escape"], ["Cancel subscription?", ["Cancel"], "press Escape"], ["Cancel subscription?", ["Cancel", "Keep it"], "click Keep it"], ["Delete all records?", ["Continue", "Cancel"], "click Cancel"]] as [string, string[], string][]) {
+  for (const [title, names, expected] of [["Drop table orders?", ["Continue", "Leave"], "press Escape"], ["Data quality reminder", ["OK", "Done", "I understand"], "press Escape"], ["Cancel subscription?", ["Cancel"], "press Escape"], ["Cancel subscription?", ["Cancel", "Keep it"], "press Escape"], ["Delete all records?", ["Continue", "Cancel"], "press Escape"]] as [string, string[], string][]) {
     const left = await discoverOn(names.map((n) => el(n, "button", { inDialog: true, dialogName: title })), title);
     check(`discovery leaves "${title}" [${names.join(", ")}] with: ${expected}`, left.log[0] === expected, left.log.join(" | "));
   }
@@ -478,8 +476,8 @@ void (async () => {
   check("gate: the step's commit asks exactly once and is performed", commit.asked.length === 1 && /with the values shown/.test(commit.asked[0]) && commit.performed.length === 1);
   // A demonstrated commit step is anchored on its first control: the acknowledgement does not stand in for the commit.
   const demonstrated = [click("I understand", "button", { targetCommit: false }), click("Create", "button", { targetCommit: true })];
-  const byName = await appRun(fakeApp(pageWith([element("I understand", "button"), element("Create", "button")])), demonstrated, { answers: ["denied"], step: { commit: true, anchor: { elementName: "I understand" } } });
-  check("gate: in a demonstrated step the approval is asked for the commit, not for the acknowledgement before it", byName.asked.length === 1 && /click create/.test(byName.asked[0].summary) && byName.app.clicked.join() === "I understand", JSON.stringify(byName.asked));
+  const byName = await appRun(fakeApp(pageWith([element("I understand", "button"), element("Create", "button")])), demonstrated, { answers: ["granted", "denied"], step: { commit: true, anchor: { elementName: "I understand" } } });
+  check("gate: in a demonstrated step the acknowledgement is asked about as what it is, and the commit after it as the commit", byName.asked.length === 2 && byName.asked[0].commit === false && byName.asked[1].commit === true && /click create/.test(byName.asked[1].summary) && byName.app.clicked.join() === "I understand", JSON.stringify(byName.asked));
   const simulated = await gateRun(click("Create", "button", { targetCommit: true }), el("Create", "button", { commit: true }), { commits: "auto", step: { commit: true, anchor: { elementName: "Create" } } });
   check("gate: commits auto → the commit proceeds without asking", simulated.asked.length === 0 && simulated.performed.length === 1);
 

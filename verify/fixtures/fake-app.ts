@@ -10,11 +10,11 @@ import { classifyControl, explainVerdict } from "../../lib/synforma/interaction/
 const ACTION_ROLES = ["button", "link", "menuitem", "tab"];
 const FIELD_ROLES = ["textbox", "textarea", "combobox", "checkbox", "radio", "switch"];
 
-/** An element as a snapshot would describe it: the key from role and name, the commit side from the vocabulary. */
+/** An element as a snapshot would describe it: the key from role and name, the commit side from the vocabulary. A field stands in a form unless a spec says that it does not. */
 export function element(name: string, role: ElementRole, extra: Partial<SemanticElement> = {}): SemanticElement {
   const v = classifyControl({ name, role, dialogName: extra.dialogName, href: role === "link" ? (extra.href ?? "") : undefined });
   const commit = v.class === "commit" || v.class === "destructive";
-  return { key: `${role}:${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, role, name, visible: true, path: [], ...(commit ? { commit: true, commitReason: { class: v.class as "commit" | "destructive", why: explainVerdict(v) } } : {}), ...(extra.dialogName ? { inDialog: true } : {}), ...extra };
+  return { key: `${role}:${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, role, name, visible: true, path: [], ...(commit ? { commit: true, commitReason: { class: v.class as "commit" | "destructive", why: explainVerdict(v) } } : {}), ...(extra.dialogName ? { inDialog: true } : {}), ...(FIELD_ROLES.includes(role) ? { inForm: true } : {}), ...extra };
 }
 
 export function pageWith(elements: SemanticElement[], extra: Partial<PageModel> = {}): PageModel {
