@@ -468,7 +468,7 @@ async function evidenceCases() {
   const [amount, code] = [bound(fields[1], "n1"), bound(fields[3], "n2")];
   const sources = await run(savingApp([...fields, CREATE]), flow(step("s1", [fill(DM, "{{req:r1}}"), amount.fill, fill(fields[2], `{{field:${fields[2].key}}}`), code.fill, fill(terms, "true"), commit])), { requirements: [R1, amount.need, code.need], context: { amount: "500" }, ask: answers({ "Decision-maker": TOM, Title: "Lead 7" }) });
   check("approval: every value says where it comes from", sources.approvals[0].fields!.map((x) => `${x.name}:${x.source}`).sort().join() === ["Decision-maker:person", "Amount:suggested", "Title:person", "Cost code:rule", `${terms.name}:statement`].sort().join(), JSON.stringify(sources.approvals[0].fields));
-  check("approval: the person sees their own values, the event only that they decided", sources.approvals[0].payload["Decision-maker"] === TOM && JSON.stringify(sources.events.find((e) => e.type === "approval_requested")?.data?.decidedByPerson) === '["Decision-maker"]' && !("Decision-maker" in (sources.events.find((e) => e.type === "approval_requested")!.data!.payload as object)));
+  check("approval: the person sees their own values, the event only that they decided", sources.approvals[0].payload["Decision-maker"] === TOM && JSON.stringify(sources.events.find((e) => e.type === "approval_requested")?.data?.decidedByPerson) === '["Decision-maker","Title"]' && !("Decision-maker" in (sources.events.find((e) => e.type === "approval_requested")!.data!.payload as object)));
 }
 
 // ─────────────── what the run says at the end ───────────────
@@ -632,8 +632,8 @@ async function recordCases() {
   check("an imported program asks again", again.questions.length === 1 && again.app.saved.length === 0, again.shown);
 
   // The end of a run, in words.
-  const kindly = await run(savingApp([DM, f("Cost code", "textbox"), CREATE]), flow(step("s1", [fill(f("Cost code", "textbox"), "CC-1"), fill(DM, "{{req:r1}}"), commit])), { requirements: [R1], ask: BOTH, approve: () => "denied" });
-  check("a result lists what was entered, without what a person decided", kindly.entered?.map((x) => `${x.label}=${x.value}`).join() === "Cost code=CC-1" && kindly.entered[0].source === "rule", JSON.stringify(kindly.entered));
+  const kindly = await run(savingApp([DM, f("Cost code", "textbox"), CREATE]), flow(step("s1", [bound(f("Cost code", "textbox")).fill, fill(DM, "{{req:r1}}"), commit])), { requirements: [R1, bound(f("Cost code", "textbox")).need], context: { costCode: "CC-1" }, ask: BOTH, approve: () => "denied" });
+  check("a result lists what was entered, without what a person decided", kindly.entered?.map((x) => `${x.label}=${x.value}`).join() === "Cost code=CC-1" && kindly.entered[0].source === "suggested", JSON.stringify(kindly.entered));
   const twice = await run(fakeApp(pageWith([button("Create account"), CREATE], FORM)), flow(step("s1", [click("Create account"), commit])), { requirements: [], approve: (_q, _a, n) => (n === 1 ? "granted" : "denied") });
   check("one commit performed and a second denied: the end names the first and does not say that nothing was submitted", endText(twice) === 'Approval denied. "Create account" was already performed in this run.', endText(twice) + twice.shown);
   check("nothing performed: the end says so once", endText(kindly) === "Approval denied. Synforma submitted nothing.", endText(kindly));

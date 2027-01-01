@@ -776,7 +776,8 @@ export function judgmentAnsweredBy(requirements: Requirement[], f: SemanticEleme
     if (!r.judgment || answerScore(r, f, heading) < ANSWERS) return false;
     // "I confirm this refund follows the policy" is a statement of its own; "I confirm the budget is approved" states the judgment.
     const words = judgmentWords(r);
-    return !isStatement(f) || termsOf(f.name).some((t) => (words.size ? words.has(t) : termsOf(subjectOf(r)).includes(t)));
+    const said = termsOf(f.name);
+    return !isStatement(f) || (words.size ? said.some((t) => words.has(t)) : termsOf(subjectOf(r)).every((t) => said.includes(t)));
   });
 }
 
