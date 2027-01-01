@@ -31,7 +31,7 @@ export const RESIDUE: Record<string, () => string> = {
   "a percentage": () => `${digits(1 + random(2))}${pick(["%", " %", "％", "‰"])}`,
   "a decimal or a fraction": () => pick([`${digits(1)}.${digits(1)}`, `${digits(1)},${digits(2)}`, `.${digits(2)}`, "½", "¾"]),
   "a numbered reference": () => pick([`#${digits(1 + random(5))}`, `# ${digits(2)}`, `No. ${digits(2)}`, `№ ${digits(2)}`, `nº ${digits(2)}`, digits(3 + random(6))]),
-  "a pictograph": () => pick(["🗑", "💳", "✅", "⚠️", "💸", "🛒", "❌", "★", "©", "👨‍💻", "🇪🇸", "☠", "✓", "−", "⃠", "\u20e3"]),
+  "a pictograph": () => pick(["🗑", "💳", "✅", "⚠️", "💸", "🛒", "❌", "★", "©", "👨‍💻", "🇪🇸", "☠", "✉", "☀", "☁", "°", "✓", "−", "⃠", "\u20e3"]),
   "a word nobody knows": () => pick([() => Array.from({ length: 6 + random(4) }, () => pick([..."bcdfgjklmpqvwxz"])).join(""), () => pick(["löschen", "削除", "удалить", "payroll", "percent", "euros", "order", "orden", "deal", "pedido", "everyone"])])(),
 };
 export const JOINTS = [" ", " - ", ": ", ", ", " (", " – ", "/", " → ", "\u200b ", " | ", "… "];
