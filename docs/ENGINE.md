@@ -271,7 +271,9 @@ with `commits: "ask"` → `approval_requested` with the values entered; denial �
 field, says so, and does not submit.**
 
 - **Which fields.** The live field decides, not the planned action. A field is a judgment field when this run met it as
-  one, when the plan leads to it for a flagged requirement, when `policy.leave` names it, or when it asks for what a
+  one, when the plan leads to it for a flagged requirement, when `policy.leave` names it, when its own words ask for a
+  judgment (`asksForJudgment`: its name, its group or its help text has a word that would flag a requirement, whatever
+  the objective says; a statement such as "I confirm …" is none), or when it asks for what a
   flagged requirement asks for (`judgmentAnsweredBy`): a score of 0.5 or more against any flagged requirement of any
   kind, even where an unflagged one fits better. The name is scored alone and with its help text, and the higher score
   counts: a group called "Options" takes nothing away. A name that says nothing ("Name", "Status") is read with its
@@ -282,13 +284,17 @@ field, says so, and does not submit.**
   answer "A description recorded for the table". A box in the first person counts when it states the judgment ("I confirm
   the budget is approved"), not when it only shares a word with it.
 - **No clear field: nothing is made up.** No list of synonyms is complete ("Signatory", "Approved by"). So while a flagged
-  requirement has no clear field, on the screen or expected from the plan, a field that could be it, and that the plan
-  binds to no other requirement, gets no value from the rules and none that Synforma suggested. It is asked about, with
-  the note that Synforma cannot tell whether it answers the requirement (`unsure`), or left. This holds for the fill, for
-  the repair after a refusal and in every scope. A number, a date, an address or a box is no person; a date answers only
-  what speaks of time.
+  requirement has no clear field, on the screen or expected from the plan, no field gets a value from the rules or one that
+  Synforma suggested, whatever it is called and whatever it can hold. It is asked about, with the note that Synforma is
+  not sure which field the requirement asks for (`unsure`), or left. Two things are excepted: text the plan enters for
+  another requirement (a choice for another requirement is not), and a statement, which the approval shows as one. This
+  holds for the fill, for the repair after a refusal and in every scope. A toggle button the plan would press is asked
+  about in the same way; a tab of the plan that brings up no field is taken back and asked about. Once the clear field is
+  known, routine fields are filled, also when the person leaves that field to themselves.
+- **Looking is not choosing.** Tabs and sections the run opens to look for a field are put back as they were unless
+  something was entered there.
 - **Choices that are not fields.** Tabs or toggle buttons (`aria-pressed`) in one place, whose section asks for a judgment
-  or of which one is a value the requirement accepts, are read as one field with these choices: asked about, chosen and
+  (by the requirement or by its own name) or of which one is a value the requirement accepts, are read as one field with these choices: asked about, chosen and
   read back like a list, and never opened to look for something. A single button or menu item called like an accepted
   value, or in a menu called like the field, is not clicked; the run ends and names it.
 - **One write guard.** Every entry, and every click whose target holds a value (a box, a switch, a radio button, a list
@@ -327,7 +333,8 @@ field, says so, and does not submit.**
   a "Next" that turns into "Save" meets the gate, too.
 - **A requirement without a field** cannot be asked about. The run first looks behind the closed tabs. Then the approval
   lists the requirement as a statement the person makes by approving, and names fields that may be about it: one asked
-  about in doubt, a search or a filter that holds something. Where nobody approves, the run ends in front of the click. The
+  about in doubt, a search or a filter that holds something. Where a rule chose a value on that form, the approval names
+  the field and the value instead of saying that no field was found. Where nobody approves, the run ends in front of the click. The
   commit step of Get It Done says it only of a requirement that none of the fields it left answers.
 - **After an accepted commit** the next form is another record: its judgment fields are asked about again. A new message
   that does not say something was done, on the same address, is no acceptance; then the answers stay under the gate. A
@@ -344,8 +351,9 @@ field, says so, and does not submit.**
 
 **Not covered.**
 
-- The rule protects flagged requirements only. What the rules or a model did not flag, the rules still fill, and that is
-  not a person's decision either: an accepted value or an option the text names, else the first option not rejected (on
+- The rule protects flagged requirements and fields that ask for a judgment in their own words. Where neither is so, or the
+  flagged requirement's own field is known, the rules still fill the other fields, and that is not a person's decision
+  either ("Approved by" beside a "Decision-maker" gets the first option, marked with its source): an accepted value or an option the text names, else the first option not rejected (on
   the CRM "This quarter" for the decision timeline); a box for an unflagged requirement is ticked (on the CRM "None
   identified" for competitors); dates are computed; free text becomes a stock sentence; a required field no requirement
   asks for gets a date 30 days ahead, "100", the first option or "Synforma"; an acknowledgement box on the commit screen is
