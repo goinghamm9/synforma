@@ -135,47 +135,72 @@ function placements(wf: Workflow): Map<string, string | undefined> {
   return new Map(wf.steps.flatMap((s) => s.requirementIds.map((id) => [id, s.screenId] as const)));
 }
 
-/** What a hint must leave as it is: where the plan ends, where each requirement is filled and how carefully, and the values the rules enter by themselves. */
+/** One value a plan enters: the field, where the value comes from, and how the step that enters it is performed. */
+interface Write {
+  /** The screen and the field's key. */
+  field: string;
+  /** `req:r1`, `req:r1:date` (the date that goes with a requirement), `field:key` (the field's own default), or `=` and a value the rules took from a requirement's text. */
+  source: string;
+  commit: boolean;
+  mode: number;
+}
+
+/** What a hint must leave as it is: where the plan ends and every value it enters. */
 interface PlanShape {
   /** The form the plan fills and every commit: the route and the control of each. */
   end: string;
-  /** requirement id → the field it goes into and the step that fills it. */
-  fills: Map<string, { target?: string; screen?: string; commit: boolean; mode: number }>;
-  /** Values the rules enter that come from no requirement's value and no field's own: an option named in a requirement's text. */
-  literals: Set<string>;
+  writes: Write[];
 }
 
 function shapeOf(wf: Workflow): PlanShape {
-  const fills: PlanShape["fills"] = new Map();
-  const literals = new Set<string>();
-  for (const step of wf.steps) {
-    for (const id of step.requirementIds) fills.set(id, { target: step.actions.find((a) => a.value === `{{req:${id}}}`)?.target, screen: step.screenId, commit: step.commit, mode: AUTOMATION[step.mode] });
-    for (const a of step.actions) if ((a.kind === "type" || a.kind === "select") && a.value !== undefined && !/^\{\{(req|field):[^}]*\}\}$/.test(a.value)) literals.add(`${step.screenId} ${a.target}=${a.value}`);
-  }
+  const writes = wf.steps.flatMap((step) =>
+    step.actions
+      .filter((a) => (a.kind === "type" || a.kind === "select" || a.kind === "check") && a.value !== undefined)
+      .map((a): Write => {
+        const value = a.value as string;
+        const templated = /^\{\{((?:req|field):[^}]*)\}\}$/.exec(value);
+        return { field: `${step.screenId} ${a.target}`, source: templated ? templated[1] : `=${value}`, commit: step.commit, mode: AUTOMATION[step.mode] };
+      }),
+  );
   const end = JSON.stringify([wf.steps.find((s) => s.requirementIds.length)?.route, wf.steps.filter((s) => s.commit).map((s) => [s.route, s.actions.at(-1)?.target])]);
-  return { end, fills, literals };
+  return { end, writes };
 }
 
+/** The requirement a value comes from, for its own value and for the date that goes with it. */
+const ownerOf = (source: string) => /^req:([^:]+)/.exec(source)?.[1];
+
 /**
- * Why the hint for requirement `id` is not used, if it is not: compared with the plan without it, the plan with it
- * ends elsewhere, changes another requirement's place, puts this one into the commit step or takes it out, has it
- * filled with less care, puts two requirements into one field, or makes the rules enter a value they did not enter.
+ * Why the hint for requirement `id` is not used, if it is not. Compared with the plan without it, the plan with it may
+ * differ in what is entered for this requirement and in nothing else: it ends where it ended; every value of another
+ * requirement and every value the rules took from a requirement's text is entered in the same field, by the same step,
+ * no less carefully; this requirement does not enter or leave the commit step and is not filled with less care; and
+ * neither its value nor the date that goes with it lands in a field that holds something else.
  */
 function objection(before: PlanShape, after: PlanShape, id: string): string | null {
   if (after.end !== before.end) return "the plan would end elsewhere";
-  for (const [other, was] of before.fills) {
-    if (other === id) continue;
-    const is = after.fills.get(other);
-    if (!is || is.target !== was.target || is.screen !== was.screen || is.commit !== was.commit || is.mode > was.mode) return "another requirement would move";
+  const own = (w: Write) => ownerOf(w.source) === id;
+  const touched = new Set([...before.writes, ...after.writes].filter(own).map((w) => w.field));
+  // A field's own default comes and goes with the requirement that takes or leaves the field; anywhere else it stays.
+  const fixed = (w: Write) => !own(w) && !(w.source.startsWith("field:") && touched.has(w.field));
+  const key = (w: Write) => `${w.field} ${w.source}`;
+  const was = new Map(before.writes.filter(fixed).map((w) => [key(w), w]));
+  const is = new Map(after.writes.filter(fixed).map((w) => [key(w), w]));
+  for (const [k, w] of was) {
+    const now = is.get(k);
+    if (!now) return w.source.startsWith("=") ? "a value the rules entered would be lost" : "another requirement would move";
+    if (now.commit !== w.commit || now.mode > w.mode) return "another requirement would be filled with less care";
   }
-  for (const other of after.fills.keys()) if (other !== id && !before.fills.has(other)) return "another requirement would move";
-  const was = before.fills.get(id);
-  const is = after.fills.get(id);
-  if (!is) return was ? "the requirement would lose its place" : null;
-  if (is.commit !== (was?.commit ?? false)) return "the commit step would fill something else";
-  if (was && is.mode > was.mode) return "the requirement would be filled with less care";
-  if (is.target !== undefined && [...after.fills].some(([other, f]) => other !== id && f.target === is.target && f.screen === is.screen)) return "the field already holds another requirement";
-  for (const literal of after.literals) if (!before.literals.has(literal)) return "the rules would enter a value they did not enter";
+  for (const [k, w] of is) if (!was.has(k)) return w.source.startsWith("=") ? "the rules would enter a value they did not enter" : "another requirement would move";
+  const placed = (shape: PlanShape) => shape.writes.find((w) => w.source === `req:${id}`);
+  const [from, to] = [placed(before), placed(after)];
+  if (!to) return from ? "the requirement would lose its place" : null;
+  if (to.commit !== (from?.commit ?? false)) return "the commit step would fill something else";
+  if (from && to.mode > from.mode) return "the requirement would be filled with less care";
+  // Neither its value nor its date goes into a field that holds another requirement's value or a value from a requirement's text,
+  // unless the rules had put them together themselves.
+  const shared = (shape: PlanShape) => new Set(shape.writes.filter(own).flatMap((w) => shape.writes.filter((o) => o.field === w.field && !own(o) && !o.source.startsWith("field:")).map((o) => `${w.source} ${key(o)}`)));
+  const together = shared(before);
+  for (const pair of shared(after)) if (!together.has(pair)) return "the field already holds another requirement";
   return null;
 }
 
