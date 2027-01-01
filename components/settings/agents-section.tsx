@@ -139,8 +139,10 @@ function GateTrial() {
   const [name, setName] = useState("Create order");
   const [role, setRole] = useState<ElementRole | "">("button");
   const [dialogName, setDialogName] = useState("");
+  const [form, setForm] = useState<"" | "yes" | "no">("");
 
-  const result = gateAction({ kind, name, role: role || undefined, dialogName: dialogName.trim() || undefined }, { kind: "outside_agent" });
+  const inForm = form === "" ? undefined : form === "yes";
+  const result = gateAction({ kind, name, role: role || undefined, dialogName: dialogName.trim() || undefined, inForm }, { kind: "outside_agent" });
   const verdict = VERDICT[result.verdict];
 
   return (
@@ -178,6 +180,14 @@ function GateTrial() {
         <div className="space-y-1.5">
           <Label htmlFor="gate-dialog">Title of its dialog, if any</Label>
           <Input id="gate-dialog" data-testid="gate-dialog" value={dialogName} maxLength={300} autoComplete="off" placeholder="Delete all records?" onChange={(e) => setDialogName(e.target.value)} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="gate-form">Stands in a form</Label>
+          <NativeSelect id="gate-form" data-testid="gate-form" value={form} onChange={(e) => setForm(e.target.value as "" | "yes" | "no")}>
+            <option value="">not known</option>
+            <option value="yes">yes</option>
+            <option value="no">no</option>
+          </NativeSelect>
         </div>
       </div>
 

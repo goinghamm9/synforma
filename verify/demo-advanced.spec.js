@@ -120,7 +120,7 @@ const store = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("syn
     await shot(page, "06-act-v1");
     const s1 = await store(page);
     const kept = Object.values(s1.approvals || {});
-    record("the record of the request names the reminder and does not keep what it says", kept.some((a) => a.control?.dialog === REMINDER.title) && !JSON.stringify([kept, s1.events, s1.audit, s1.ledger]).includes(REMINDER.text), JSON.stringify(kept.map((a) => a.title)));
+    record("the record of the request says that it was about a dialog and keeps nothing of the dialog's words", kept.some((a) => a.control?.dialog && a.control.name === REMINDER.button) && !JSON.stringify(kept).includes(REMINDER.title) && !JSON.stringify([kept, s1.events, s1.audit, s1.ledger]).includes(REMINDER.text), JSON.stringify(kept.map((a) => a.title)));
     const runs1 = Object.values(s1.runs || {});
     record("run persisted in localStorage", runs1.length >= 1 && runs1.some((r) => r.actor === "agent" && r.outcome === "completed"), `${runs1.length} runs; audit ${(s1.audit || []).length}; approvals ${Object.keys(s1.approvals || {}).length}`);
 

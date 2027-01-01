@@ -874,11 +874,12 @@ async function execute(opts: RunnerOptions, values: PersonValues): Promise<Runne
   /**
    * The requirement an entry of the plan is bound to: it enters the value of a requirement nobody flagged, and the field
    * does not ask for a judgment by its own words. A choice also has to carry words of that requirement, because an
-   * accepted value fits many lists. This is said of one action and the field found for it, never of a field alone.
+   * accepted value fits many lists. A box whose words are a statement is nobody's but the person's, also where a renamed
+   * field of the plan is called a little like it. This is said of one action and the field found for it, never of a field alone.
    */
   const boundTo = (planned: Action, f: SemanticElement, heading: string): Requirement | undefined => {
     const r = isFill(planned) ? requirements.find((x) => x.id === requirementIdOfAction(planned) && !x.judgment) : undefined;
-    return r && !asksForJudgment(f) && (!isChoice(f) || carriesWordsOf(r, f, heading)) ? r : undefined;
+    return r && !asksForJudgment(f) && !isStatement(f) && (!isChoice(f) || carriesWordsOf(r, f, heading)) ? r : undefined;
   };
 
   /**
