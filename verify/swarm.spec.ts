@@ -133,7 +133,7 @@ async function limitsAndRoles() {
   const merged = new Swarm({ id: "x", limits: { concurrency: 2, budget: { tokens: 5 } } }).record().limits;
   check("limits override single values, the budget value by value", same(merged, { ...DEFAULT_SWARM_LIMITS, concurrency: 2, budget: { ...DEFAULT_SWARM_LIMITS.budget, tokens: 5 } }), merged);
   check("the defaults are the brief's", same(DEFAULT_SWARM_LIMITS, { concurrency: 4, maxAgents: 12, maxDepth: 3, budget: { steps: 800, modelCalls: 24, tokens: 60000, wallClockMs: 120000 }, graceMs: 2000 }));
-  const bad: unknown[] = [{ concurrency: 0 }, { maxAgents: 0 }, { budget: { wallClockMs: 0 } }, { maxDepth: -1 }, { graceMs: 1.5 }, { budget: { steps: -1 } }, { budget: { tokens: NaN } }, { budget: { modelCalls: Infinity } }, { concurrency: "2" }, { maxAgents: null }];
+  const bad: unknown[] = [{ concurrency: 0 }, { maxAgents: 0 }, { budget: { wallClockMs: 0 } }, { maxDepth: -1 }, { graceMs: 1.5 }, { budget: { steps: -1 } }, { budget: { tokens: NaN } }, { budget: { modelCalls: Infinity } }, { budget: { steps: 2 ** 53 } }, { concurrency: "2" }, { maxAgents: null }];
   for (const b of bad) check(`the constructor refuses ${JSON.stringify(b)} with a RangeError`, throwsRange(make(b)));
   check("zero is a limit where the brief allows it", !throwsRange(make({ maxDepth: 0, graceMs: 0, budget: { steps: 0, modelCalls: 0, tokens: 0 } })));
   const w = world();
@@ -213,6 +213,8 @@ async function endings() {
   const before = JSON.stringify(w.swarm.record());
   const answers = [late.step("x"), late.charge({ tokens: 1 }), late.observe("k", "v"), late.canSpawn({ steps: 1 })];
   check("an ended agent is refused everything", same(answers, [false, false, "refused", { ok: false, reason: "ended" }]), answers);
+  const noted = (w.swarm as unknown as { facts: Fact[] }).facts.length;
+  check("a join of nothing is still answered, and noted nowhere", same(await late.join([]), []) && (w.swarm as unknown as { facts: Fact[] }).facts.length === noted);
   check("none of it changes the record", JSON.stringify(w.swarm.record()) === before && late.remaining().steps === 0);
   check("its waits are rejected", (await caught(late.withFrame(async () => 1))) instanceof SwarmCancelled && (await caught(late.exclusive("l", async () => 1))) instanceof SwarmCancelled);
   check("its spawn is a recorded refusal", late.spawn(spec("reader", 1, never)) === null && same(w.swarm.record().refusals.map((r) => [r.agentId, r.reason]), [["a0", "ended"]]));
@@ -337,7 +339,11 @@ async function deadlines() {
     ctx.spawn(spec("reader", 1, never, { budget: { wallClockMs: 30 } })), ctx.spawn(spec("reader", 1, never, { budget: { wallClockMs: 900 } })), ctx.spawn(spec("reader", 1, async () => 1))] as never));
   await w.clock.advance(40);
   const deadlinesAt = w.swarm.record().agents.map((a) => a.deadlineAt - 1000);
-  check("a child's deadline is its own and never later than its parent's", same(deadlinesAt, [100, 30, 100, 100]), deadlinesAt);
+  check("a child's deadline is its own and never later than its parent's", same(deadlinesAt, [100, 30, 100, 100]) && w.rec("a0.2").budget.wallClockMs === 100, deadlinesAt);
+  const ticking = { t: 0 };
+  const late = new Swarm({ id: "t", now: () => ticking.t++, limits: { budget: { wallClockMs: 1000 } } });
+  const { record: ticked } = await late.run({ role: "explorer", goal: "", task: async (ctx) => { ctx.spawn(spec("reader", 1, async () => 1)); } });
+  check("not even when the clock moves during the spawn", ticked.agents[1].deadlineAt === ticked.agents[0].deadlineAt, ticked.agents);
   check("a child stops at its deadline while its parent goes on", w.rec("a0.1").status === "stopped" && w.rec("a0.1").endedAt === 1040 && w.rec("a0").status === "running");
   await w.clock.advance(69);
   check("run is still open just before deadline plus grace", w.out.end === undefined);
@@ -546,6 +552,8 @@ async function guests() {
   check("a frame and a lane stay with a cancelled agent during its grace period", w.frames.disposed.length === 0 && w.rec("a0.2").status === "running");
   await w.clock.advance(1);
   check("when it is abandoned its frame is disposed of and never handed on, and its lane is free", same(w.out.end?.outcome, { id: "a0", status: "done", result: [{ id: "a0.1", status: "stopped", reason: "no end in time" }, { id: "a0.2", status: "done", result: [25, [1, 25]] }] }) && same(w.frames.created, [0, 1]) && same(w.frames.disposed, [0, 1]), w.out.end?.outcome);
+  const givenBack = w.kinds("frame_released").map((e) => [e.agentId, e.durationMs, e.data]);
+  check("a frame that was taken away says so", same(givenBack, [["a0.1", 25, { revoked: true }], ["a0.2", 0, undefined]]), givenBack);
   const before = JSON.stringify([w.swarm.record(), w.events.length]);
   release();
   await w.clock.advance(5);
@@ -566,6 +574,11 @@ async function guests() {
   await w.clock.advance(120);
   check("run resolves at deadline plus grace when nothing ever settles", w.out.at === 1120 && w.out.end!.record.agents.length > 6 && w.out.end!.record.agents.every((a) => a.reason === "no end in time"), w.out.at);
   check("and leaves no timer", w.clock.pending === 0);
+
+  w = world({ graceMs: 20 });
+  w.start(async (ctx) => { ctx.spawn(spec("reader", 1, never)); return 1; });
+  await w.clock.advance(20);
+  check("each record is of its moment, when two agents end at once too", same(w.records.slice(2).map((r) => r.agents.map((a) => a.status).join()), ["running,stopped", "done,stopped"]), w.records.length);
 
   // Code a task left running, holding a frame and a lane, when it returned.
   w = world({ concurrency: 1 });
@@ -615,6 +628,17 @@ async function framesCases() {
   ready[0]({ n: 0 });
   await w.clock.advance(50);
   check("the first to ask gets the first frame that is ready", same(order, ["a0.1:1@0", "a0.2:0@5", "a0.3:1@10"]), order);
+
+  w = world({ concurrency: 2 }, { frames: slow() });
+  let halves = w.run(async (ctx) => {
+    const both = [1, 2].map(() => ctx.spawn(spec("explorer", 1, async (c) => c.withFrame(async (f) => (f as Frame).n).catch((e) => e === fault))));
+    return (await ctx.join(both as never)).map((o) => (o as { result: unknown }).result);
+  }, 5);
+  await flush();
+  fail[1](fault);
+  ready[0]({ n: 0 });
+  halves = halves.then(() => w.out.end!);
+  check("a frame that cannot be made fails the agent it was made for, not the first in the queue", same(((await halves).outcome as { result: unknown }).result, [0, true]), (await halves).outcome);
 
   // Cancelled while its frame is being made, and while it queues.
   w = world({ concurrency: 1, graceMs: 20 }, { frames: slow() });
@@ -677,6 +701,32 @@ async function framesCases() {
     return [...seen, (await ctx.join([h]))[0]];
   }, 10);
   check("the misuses that could never end are refused inside the task", same(end?.outcome.status === "done" && end.outcome.result, [true, true, true, true, "two lanes", true, true, { id: "a0.1", status: "failed", reason: "failed: this role does not use frames" }]), end?.outcome);
+  w = world({ concurrency: 1 });
+  end = await w.run(async (ctx) => {
+    const h = ctx.spawn(spec("explorer", 5, (c) => c.withFrame(() => c.exclusive("l", () => w.clock.sleep(5))))) as AgentHandle<unknown>;
+    await w.clock.sleep(1);
+    const frame = ctx.withFrame(async () => "frame");
+    const seen: unknown[] = [await misuse(ctx.withFrame(async () => 1)), await misuse(ctx.join([h])), await frame];
+    const next = ctx.spawn(spec("reader", 1, (c) => c.exclusive("l", () => w.clock.sleep(5)))) as AgentHandle<unknown>;
+    await w.clock.sleep(1);
+    const lane = ctx.exclusive("l", async () => "lane");
+    return [...seen, await misuse(ctx.exclusive("l", async () => 1)), await misuse(ctx.join([next])), await lane];
+  }, 20);
+  check("waiting for a frame or a lane counts as holding it", end?.outcome.status === "done" && same(end.outcome.result, [true, true, "frame", true, true, "lane"]), end?.outcome);
+
+  // Cancelled after the frame or the lane was given and before the function has started.
+  w = world({ graceMs: 20 });
+  let ran = 0;
+  const given: unknown[] = [];
+  w.start(async (ctx) => {
+    await ctx.withFrame(async () => 1);
+    const waits = [ctx.withFrame(async () => { ran += 1; }), ctx.exclusive("l", async () => { ran += 1; })];
+    w.swarm.cancel("stop");
+    for (const p of waits) given.push((await caught(p)) instanceof SwarmCancelled);
+  });
+  await flush();
+  check("nothing is started with a frame or a lane after a cancel", ran === 0 && same(given, [true, true]) && w.kinds("frame").length === w.kinds("frame_released").length && w.out.end?.outcome.status === "stopped", [ran, given]);
+
   w = world({}, { frames: null });
   end = await w.run((ctx) => ctx.withFrame(async () => 1));
   check("so is a frame in a swarm without frames", same(end.outcome, { id: "a0", status: "failed", reason: "failed: this swarm has no frames" }), end.outcome);
@@ -735,14 +785,17 @@ async function observing() {
 // ── Events, the record, copies ──
 async function reporting() {
   const w = world({ budget: { steps: 10 } });
+  let cutTo = 0;
   const end = await w.run(async (ctx) => {
     ctx.step("s".repeat(200), { ok: false, durationMs: 12 });
     ctx.step(5 as never, { ok: "yes", durationMs: NaN } as never);
     ctx.step("plain", null as never);
+    cutTo = w.events[1].label!.length;
     (w.events[1] as { label: string }).label = "changed";
     await ctx.join([ctx.spawn(spec("reader", 2, async () => { throw new Error("no"); }, { area: "/x" }))] as never);
   }, 0, { area: "home" });
   const e = w.events;
+  check("a step's label is cut to 120", cutTo === 120);
   check("seq counts every event from 1", same(e.map((x) => x.seq), e.map((_, i) => i + 1)) && e.every((x) => x.swarmId === "s" && x.t === 1000));
   const shapes = e.map((x) => [x.kind, x.agentId, x.parentId, x.label, x.ok, x.durationMs, x.data]);
   check("each kind of event has what the brief gives it", same(shapes, [
@@ -791,7 +844,8 @@ function handoff() {
     ["nothing to split", [50], {}, "k0|||nothing to split"],
     ["no items", [], {}, "|||nothing to split"],
     ["a role that does not spawn", [50, 50], { role: "verifier" }, "k0,k1|||this role does not spawn"],
-    ["a role that does not exist", [50, 50], { role: "toString" as AgentRole }, "k0,k1|||this role does not spawn"],
+    ["a role that does not exist", [50, 50], { role: "wizard" as AgentRole }, "k0,k1|||this role does not spawn"],
+    ["a budget that the first gift used up", [5, 20, 20], { remaining: { ...remaining, steps: 67 } }, "k0|k1:30|k2|split"],
     ["the last depth", [50, 50], { depth: 2 }, "k0,k1|||depth limit"],
     ["one above the last depth", [20, 20], { depth: 1 }, "k0|k1:30||split"],
     ["a full run", [50, 50], { agents: 5 }, "k0,k1|||agent limit"],

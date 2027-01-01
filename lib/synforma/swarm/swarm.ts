@@ -502,13 +502,8 @@ export class Swarm<F = unknown> {
   private ringAt(guest: Guest, at: number, ring: () => void): void {
     const wait = Math.max(0, at - this.now());
     const lap = Math.min(wait, LONGEST_TIMER);
-    const alarm: { handle: unknown } = { handle: undefined };
-    guest.alarm = alarm;
-    alarm.handle = this.timers.set(() => {
-      if (guest.alarm !== alarm) return; // replaced meanwhile
-      if (lap < wait) this.ringAt(guest, at, ring);
-      else ring();
-    }, lap);
+    const handle = this.timers.set(() => (lap < wait ? this.ringAt(guest, at, ring) : ring()), lap);
+    guest.alarm = { handle };
   }
 
   private settled(id: string, how: { how: "returned"; result: unknown } | { how: "threw"; message: string }): void {
