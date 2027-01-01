@@ -190,13 +190,13 @@ const TRUSTED_ROLES = new Set<ElementRole>(["link", "tab", "menuitem", "option"]
 function roleNotSeen(a: ProposedAction): Judged | undefined {
   if (a.kind !== "click" || !a.role || !TRUSTED_ROLES.has(a.role)) return undefined;
   const read = asButton(a);
-  if (read.class === "safe") return undefined;
+  // "OK" in "Are you sure?" is for the rule about dialogs.
+  if (read.class === "safe" || (read.class === "unknown" && read.from === "dialog")) return undefined;
   const judged = fromName(read);
   // The engine reads no name of a tab. An instruction counts as it does on a link, where "Sent" and "Archived" are places.
   const asLink = a.role === "tab" ? classifyControl({ name: a.name ?? "", role: "link" }) : undefined;
   if (asLink?.class === "destructive") return fromName(asLink);
   if (decides(read)) return { ...judged, cls: C, why: `${judged.why}, although a ${a.role} normally does not do that` };
-  if (read.from === "dialog") return judged;
   const leads = a.role === "link" || a.role === "tab";
   if (leads && (namesAPlace(a.name ?? "") || addressVouches(a))) return undefined;
   return leads && !read.aside?.some((part) => !part.accounted) ? { ...judged, why: "nothing in its name says where it leads" } : judged;
@@ -238,7 +238,7 @@ function dialogNotSeen(a: ProposedAction): Judged | undefined {
 
 function addressNotSeen(a: ProposedAction): Judged | undefined {
   if (!hasAddress(a)) return undefined;
-  if (a.kind !== "navigate" && isInert(a.url)) return asks("url", "the address leads nowhere, so the control does something else");
+  if (isInert(a.url)) return asks("url", "the address leads nowhere, so the control does something else");
   const onAPage = fromAddress(readAddress(a.url, { base: a.currentUrl, link: true }));
   if (onAPage.cls !== A) return onAPage;
   // In a link on a page "paid" and "PAY-3020" are a place and a record. Here nothing says that they are.

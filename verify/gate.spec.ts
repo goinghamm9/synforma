@@ -211,6 +211,20 @@ const PASSED_OVER: Row[] = [
       [...on("Close", "/requests/7/close"), "D", "person_only", "url", "close"],
     ];
   }),
+  // Edges that a change to a copy of the gate went through unnoticed until they stood here.
+  ['click link "OK" in dialog "Are you sure?"', { kind: "click", role: "link", name: "OK", dialogName: "Are you sure?" }, "C", "ask_person", "dialog"],
+  ['click button "Next" in dialog "Are you sure?"', button("Next", { dialogName: "Are you sure?" }), "C", "ask_person", "dialog"],
+  ['click checkbox "Weekly digest" in dialog "Edit profile"', { kind: "click", role: "checkbox", name: "Weekly digest", dialogName: "Edit profile" }, "B", "proceed", "role"],
+  ['press Enter in dialog "Delete all records?", nothing named', { kind: "press", key: "Enter", dialogName: "Delete all records?" }, "D", "person_only", "dialog", "delete"],
+  ['click option "Orders"', { kind: "click", role: "option", name: "Orders" }, "C", "ask_person", "name"],
+  ['expand button "Payment history" in dialog "Filters"', { kind: "expand", role: "button", name: "Payment history", dialogName: "Filters" }, "B", "proceed", "kind"],
+  ['click button "Next" with "#" for an address', button("Next", { url: "#" }), "A", "proceed", "name", "next"],
+  ...["Show invoices", "Ver facturas"].map((name): Row => [`click link "${name}"`, { kind: "click", role: "link", name }, "A", "proceed", "role"]),
+  ...([["Schließen", "/orders/7/schliessen"], ["Kündigung", "/abo/kuendigungen"], ["Bestellung 7 jetzt endgültig löschen", "/orders/7/loeschen"]] as const).map(([name, url]): Row =>
+    [`click link "${name}" to ${url}`, { kind: "click", role: "link", name, url, currentUrl: "https://a.example/" }, "C", "ask_person", "name"]),
+  ["click link to an article behind a version", { kind: "click", role: "link", name: "How to write a good brief", url: "/v2/help/how-to-write-a-good-brief", currentUrl: "https://a.example/" }, "A", "proceed", "role"],
+  ['click textbox "Password"', { kind: "click", role: "textbox", name: "Password" }, "B", "proceed", "role"],
+  ["type in a field for a second factor with an invisible character", { kind: "type", role: "textbox", name: "2\u200bFA" }, "B", "ask_person", "name", "2fa"],
   // Secrets by name, in the kinds that enter something.
   ...(["type", "select", "check"] as const).flatMap((kind) => ([
     ["API keys", "api keys"], ["Private keys", "private keys"], ["Access key", "access key"], ["Secrets", "secrets"], ["PINs", "pins"], ["Credentials", "credentials"], ["OTP", "otp"], ["CVV", "cvv"], ["CVC", "cvc"], ["Token", "token"], ["Passphrase", "passphrase"], ["Pass phrase", "pass phrase"],
