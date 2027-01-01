@@ -904,6 +904,9 @@ async function turnsOfParents() {
   }
   const b = setup({ limits: SHORT });
   const br = await runRoot(b, tree(b, (x) => x), async () => { b.swarm.cancel("stop"); await b.clock.advanceAtOnce(100); });
+  const far = setup({ limits: SHORT });
+  const fr = await runRoot(far, tree(far, (x) => x), async () => { far.swarm.cancel("stop"); await far.clock.advanceAtOnce(5_000); });
+  check("and however far the clock has moved by then", same(fr.outcome, answer), show(fr.outcome));
   check("the same when all timers fire before any promise moves on", same(br.outcome, answer), show(br.outcome));
   const t = setup({ limits: SHORT });
   const tr = await runRoot(t, tree(t, never), async () => t.swarm.cancel("stop"));

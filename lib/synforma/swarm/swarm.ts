@@ -359,7 +359,7 @@ export class Swarm<F = unknown> {
   private graceOver(agent: Agent): boolean {
     if (agent.phase !== "stopping") return false;
     // By the clock a turn is over after another grace period: a loop that lets no timer run must not hold the run.
-    if (agent.turn !== "none" && this.at <= agent.turnSince + this.limits.graceMs) return false;
+    if (agent.turn === "owed" || (agent.turn === "running" && this.at <= agent.turnSince + this.limits.graceMs)) return false;
     if (!agent.graceUp && this.at <= agent.graceEndAt) return false;
     // Children are abandoned before their parents, and a parent may be waiting for just that.
     return this.stoppingBelow(agent).length === 0;
@@ -530,6 +530,7 @@ export class Swarm<F = unknown> {
   private answered(agent: Agent): void {
     if (agent.turn !== "owed") return;
     agent.turn = agent.phase === "stopping" ? "running" : "none";
+    agent.turnSince = this.at;
     // Where its own timer is still to come, that is the turn.
     if (agent.turn === "running" && (agent.graceUp || this.at > agent.graceEndAt)) agent.stopTurn = this.after(0, () => this.turnOver(agent));
   }
@@ -583,7 +584,6 @@ export class Swarm<F = unknown> {
       if (agent.reason === NO_END || (parent.phase === "stopping" && (parent.graceUp || this.at >= parent.graceEndAt))) {
         parent.stopTurn();
         parent.turn = "owed";
-        parent.turnSince = this.at;
       }
       join.finish();
     }
@@ -650,7 +650,7 @@ export class Swarm<F = unknown> {
     const readable = typeof cost === "object" && cost !== null;
     const asked = { modelCalls: read(cost, "modelCalls"), tokens: read(cost, "tokens") } as Partial<Carved>;
     // Nothing is free for everybody, also for a role without models.
-    const permitted = ROLE_PROFILES[agent.role].models || CARVED.every((d) => !asked[d] && asked[d] !== null && !Number.isNaN(asked[d]));
+    const permitted = ROLE_PROFILES[agent.role].models || CARVED.every((d) => asked[d] === undefined || asked[d] === 0);
     return this.act(() => this.allowed(agent, "charge") && readable && this.spend(agent, asked, permitted));
   }
 
