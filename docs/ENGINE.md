@@ -287,8 +287,9 @@ requirement nobody flagged. What it may enter never depends on what something is
   The text a landmark refers to for its name (`aria-labelledby` on a form or a region) is treated the same way. A heading over
   only some of the fields, one in a part that a tab or a button shows, and a landmark's or section's own `aria-label` are
   read; a fieldset's legend and a named group always are, also when they hold every field. Nothing is exempt because of its
-  words, whether it sounds like a task ("Confirm the budget"), a search or a statement. So is a field that may answer a flagged requirement (`judgmentAnsweredBy`, a score of 0.5 or more,
-  for a requirement of any kind), unless the plan's entry in it is bound. That score reads one field alone, never the others
+  words, whether it sounds like a task ("Confirm the budget"), a search or a statement. A field
+  that may answer a flagged requirement (`judgmentAnsweredBy`, a score of 0.5 or more, for a requirement of any kind) is a
+  judgment field as well, unless the plan's entry in it is bound. That score reads one field alone, never the others
   of the form. It says under which requirement the field is put to the person and what the ledger notes, and nothing else
   rests on it.
 - **Bound, or the person's.** No reading of names can tell which field a requirement means ("Signatory" beside "Buyer
